@@ -23,6 +23,7 @@
 //	CM_SECRET_<NAME>    secrets referenced by connectors as ${secret:NAME}
 //	LOG_FORMAT     json for one JSON object per line (default text); LOG_LEVEL=debug logs every request
 //	RATE_LIMIT     requests per second per user (default 30, burst 2x; 0 = off)
+//	EVENTS_NATS_URL     publish case events to NATS (JetStream when available), subjects <tenant>.cm.<event>
 //	DATABASE_READ_URL   read replica for reports and monitoring (optional)
 //	CM_ARCHIVE_AFTER_DAYS  move cases closed this many days ago to the archive (0 = off)
 package main
@@ -40,6 +41,7 @@ import (
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/api"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/broker"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/connector"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/importer"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -77,6 +79,16 @@ func main() {
 	}
 
 	svc := app.New(st, connector.New(os.Getenv("RULES_URL"), os.Getenv("RULES_TOKEN")), []byte(secret))
+	if nu := os.Getenv("EVENTS_NATS_URL"); nu != "" {
+		b, err := broker.NewNATS(nu, envOr("TENANT", "default"), "case-management")
+		if err != nil {
+			slog.Error("nats", "err", err)
+			os.Exit(1)
+		}
+		defer b.Close()
+		svc.Broker = b
+		slog.Info("events published to NATS", "url", nu)
+	}
 	if ru := os.Getenv("DATABASE_READ_URL"); ru != "" {
 		if pg, ok := st.(*store.Postgres); ok {
 			r, err := pg.Reader(ctx, ru)
