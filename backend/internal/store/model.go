@@ -40,6 +40,13 @@ type DataField struct {
 	Searchable bool     `json:"searchable,omitempty"`
 	Summary    bool     `json:"summary,omitempty"` // show in case header
 	Help       string   `json:"help,omitempty"`
+	// Field access: hidden from or read-only for some roles, masked (last 4
+	// characters shown) except for some roles, and views recorded.
+	HiddenFor   []string `json:"hiddenFor,omitempty"`
+	ReadOnlyFor []string `json:"readOnlyFor,omitempty"`
+	Mask        bool     `json:"mask,omitempty"`
+	UnmaskFor   []string `json:"unmaskFor,omitempty"`
+	LogView     bool     `json:"logView,omitempty"`
 }
 
 // DataRule is a validation across fields, e.g. approved <= requested.

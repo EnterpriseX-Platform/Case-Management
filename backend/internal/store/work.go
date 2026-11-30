@@ -9,15 +9,18 @@ import (
 // registered automatically when they first call the API (identity and roles
 // come from the IAM); skills, capacity and out-of-office are kept here.
 type UserProfile struct {
-	ID       string       `json:"id"`
-	Name     string       `json:"name"`
-	Email    string       `json:"email,omitempty"`
-	Roles    []string     `json:"roles"`
-	Skills   []string     `json:"skills,omitempty"`
-	Capacity int          `json:"capacity,omitempty"` // max open items (0 = unlimited)
-	Active   bool         `json:"active"`
-	OOO      *OutOfOffice `json:"ooo,omitempty"`
-	LastSeen time.Time    `json:"lastSeen"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Email    string   `json:"email,omitempty"`
+	Roles    []string `json:"roles"`
+	Skills   []string `json:"skills,omitempty"`
+	Capacity int      `json:"capacity,omitempty"` // max open items (0 = unlimited)
+	// Attributes such as department or region, used by access rules
+	// ("cases of my department"). Set by admins or from sign-in claims.
+	Attributes map[string]string `json:"attributes,omitempty"`
+	Active     bool              `json:"active"`
+	OOO        *OutOfOffice      `json:"ooo,omitempty"`
+	LastSeen   time.Time         `json:"lastSeen"`
 }
 
 type OutOfOffice struct {
@@ -158,6 +161,24 @@ type Webhook struct {
 	UpdatedAt   time.Time  `json:"updatedAt"`
 }
 
+// AccessPolicy says what one role may do. Entries target a case type
+// ("case:<key>") or an area ("area:operations", "area:studio",
+// "area:dashboards").
+type AccessPolicy struct {
+	Role      string        `json:"role"`
+	Entries   []AccessEntry `json:"entries"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+}
+
+type AccessEntry struct {
+	Target     string     `json:"target"`
+	Level      string     `json:"level"`           // none | view | work | manage
+	Scope      []ViewRule `json:"scope,omitempty"` // only matching cases; values $me or $user.<attribute>
+	Any        bool       `json:"any,omitempty"`   // scope rules joined by OR
+	Actions    []string   `json:"actions,omitempty"`
+	AllActions bool       `json:"allActions,omitempty"` // every action, including ones added later
+}
+
 // AssignRule is an organisation-wide work distribution rule. Rules are
 // checked in order and the first that matches decides: who gets the work,
 // a cap per person, extra urgency and SLA. Built in the admin screen.
@@ -217,6 +238,10 @@ type WorkOps interface {
 	AddNotification(ctx context.Context, n *Notification) error
 	ListNotifications(ctx context.Context, user string, limit int) ([]*Notification, error)
 	MarkNotificationsRead(ctx context.Context, user string, ids []string) error
+
+	PutAccess(ctx context.Context, p *AccessPolicy) error
+	ListAccess(ctx context.Context) ([]*AccessPolicy, error)
+	DeleteAccess(ctx context.Context, role string) error
 
 	PutAssignRule(ctx context.Context, r *AssignRule) error
 	ListAssignRules(ctx context.Context) ([]*AssignRule, error)

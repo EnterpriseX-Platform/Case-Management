@@ -15,6 +15,7 @@ type memWork struct {
 	views    map[string]*WorkView
 	hooks    map[string]*Webhook
 	rules    map[string]*AssignRule
+	access   map[string]*AccessPolicy
 }
 
 func (m *Memory) wk() *memWork {
@@ -282,5 +283,31 @@ func (m *Memory) DeleteAssignRule(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().rules, id)
+	return nil
+}
+
+func (m *Memory) PutAccess(_ context.Context, a *AccessPolicy) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.wk().access == nil {
+		m.wk().access = map[string]*AccessPolicy{}
+	}
+	m.wk().access[a.Role] = cp(a)
+	return nil
+}
+func (m *Memory) ListAccess(context.Context) ([]*AccessPolicy, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*AccessPolicy
+	for _, a := range m.wk().access {
+		out = append(out, cp(a))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Role < out[j].Role })
+	return out, nil
+}
+func (m *Memory) DeleteAccess(_ context.Context, role string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.wk().access, role)
 	return nil
 }

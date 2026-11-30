@@ -125,7 +125,7 @@ func (s *Service) WorkFields(ctx context.Context) ([]store.DataField, error) {
 }
 
 // WithCaseData adds the requested case data fields to work items.
-func (s *Service) WithCaseData(ctx context.Context, ws []*store.Work, fields []string) []map[string]any {
+func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, fields []string) []map[string]any {
 	out := make([]map[string]any, 0, len(ws))
 	cases := map[string]map[string]any{}
 	for _, w := range ws {
@@ -133,8 +133,9 @@ func (s *Service) WithCaseData(ctx context.Context, ws []*store.Work, fields []s
 		if !ok {
 			if c, err := s.S.GetCase(ctx, w.CaseID); err == nil {
 				vars = map[string]any{}
+				seen, _ := s.RedactVars(ctx, by, c, c.Instance.Vars, "")
 				for _, f := range fields {
-					if v, ok := c.Instance.Vars[f]; ok {
+					if v, ok := seen[f]; ok {
 						vars[f] = v
 					}
 				}

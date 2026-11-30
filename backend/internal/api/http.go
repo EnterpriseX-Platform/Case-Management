@@ -412,7 +412,8 @@ func (s *Server) Handler() http.Handler {
 			if c.Test != tests {
 				continue
 			}
-			if (fy == 0 || c.FiscalYear == fy) && (st == "" || c.Status == st) && (!mine || c.CreatedBy == actor(r).ID) {
+			if (fy == 0 || c.FiscalYear == fy) && (st == "" || c.Status == st) && (!mine || c.CreatedBy == actor(r).ID) &&
+				s.S.Access(r.Context(), actor(r), c).Can("view") {
 				out = append(out, c)
 			}
 		}
@@ -431,9 +432,27 @@ func (s *Server) Handler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
+		acc := s.S.Access(ctx, actor(r), c)
+		if !acc.Can("view") {
+			return nil, app.ErrForbidden
+		}
+		var fv app.FieldView
+		c.Instance.Vars, fv = s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, "")
 		work, _ := s.S.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
 		audit, _ := s.S.S.ListAudit(ctx, c.ID, 200)
+		audit = app.RedactAudit(audit, fv)
 		v, _ := s.S.S.GetVersion(ctx, c.VersionID)
+		if v != nil && v.Model != nil && len(fv.Hidden) > 0 { // hidden fields are not listed either
+			vc, mc := *v, *v.Model
+			mc.Data = nil
+			for _, f := range v.Model.Data {
+				if !fv.Hidden[f.Key] {
+					mc.Data = append(mc.Data, f)
+				}
+			}
+			vc.Model = &mc
+			v = &vc
+		}
 		all, _ := s.S.S.ListCases(ctx, "", "", 0)
 		var kids []*store.Case
 		for _, k := range all {
@@ -490,7 +509,7 @@ func (s *Server) Handler() http.Handler {
 				fields = append(fields, f)
 			}
 		}
-		return s.S.WithCaseData(r.Context(), ws, fields), nil
+		return s.S.WithCaseData(r.Context(), actor(r), ws, fields), nil
 	})
 	h("GET /api/work/fields", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.WorkFields(r.Context()) })
 	h("GET /api/views", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Views(r.Context(), actor(r)) })
@@ -514,14 +533,20 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		out := map[string]any{"work": wk}
+		var form *store.Form
 		if wk.FormKey != "" {
-			out["form"], _ = s.S.S.GetForm(ctx, wk.FormKey)
+			form, _ = s.S.S.GetForm(ctx, wk.FormKey)
+			out["form"] = form
 		}
 		if wk.ScreenKey != "" {
 			out["screen"], _ = s.S.S.GetScreen(ctx, wk.ScreenKey)
 		}
 		if c, err := s.S.S.GetCase(ctx, wk.CaseID); err == nil {
-			out["vars"] = c.Instance.Vars
+			vars, fv := s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, wk.FormKey)
+			out["vars"] = vars
+			if form != nil {
+				out["form"] = app.RedactForm(form, fv)
+			}
 		}
 		if wk.UI == engine.UIExternal {
 			out["callback"] = strings.TrimRight(s.PublicURL, "/") + "/api/callback/" + wk.ID + "?token=" + s.S.CallbackToken(wk.ID)
@@ -547,6 +572,21 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// events
+	h("GET /api/me/access", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.MyAccess(r.Context(), actor(r)) })
+	h("GET /api/access", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.AccessPolicies(r.Context(), actor(r))
+	})
+	h("PUT /api/access/{role}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var p store.AccessPolicy
+		if err := decode(r, &p); err != nil {
+			return nil, err
+		}
+		p.Role = r.PathValue("role")
+		return s.S.SaveAccessPolicy(r.Context(), actor(r), &p)
+	})
+	h("DELETE /api/access/{role}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]bool{"ok": true}, s.S.DeleteAccessPolicy(r.Context(), actor(r), r.PathValue("role"))
+	})
 	h("GET /api/assign-rules", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.AssignRules(r.Context(), actor(r))
 	})
@@ -837,8 +877,21 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 				writeErr(w, err)
 				return
 			}
+			s.S.TouchUser(r.Context(), a) // real roles, before any preview
+			if va := r.Header.Get("X-View-As"); va != "" {
+				// an admin previews what a role sees: read-only
+				if r.Method != http.MethodGet {
+					writeJSON(w, http.StatusForbidden, map[string]string{"error": "viewing as another role is read-only"})
+					return
+				}
+				va2, err := app.ViewAs(a, strings.Split(va, ","))
+				if err != nil {
+					writeErr(w, err)
+					return
+				}
+				a = va2
+			}
 			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, a))
-			s.S.TouchUser(r.Context(), a)
 			if ok, wait := s.lim.allow(clientKey(r, a.ID), time.Now()); !ok {
 				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many requests, slow down"})

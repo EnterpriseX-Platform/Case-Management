@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -340,5 +341,132 @@ func TestArchiveAndRollup(t *testing.T) {
 	ms, err := st.(store.Scaler).DailyMetrics(ctx, past.AddDate(0, 0, -1), past.AddDate(0, 0, 1), "quick")
 	if err != nil || len(ms) != 1 || ms[0].Started != 3 || ms[0].Completed != 3 {
 		t.Fatalf("daily summary: %+v %v", ms, err)
+	}
+}
+
+// Role-based access: open until configured, then policy-driven with scopes,
+// creator and participant read access, action and manage rights.
+func TestAccessPolicies(t *testing.T) {
+	s, ctx, _ := opsSetup(t, &flaky{})
+	admin := app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}
+	ann := app.Actor{ID: "ann", Roles: []string{"clerk"}}
+	bob := app.Actor{ID: "bob", Roles: []string{"clerk"}}
+	eve := app.Actor{ID: "eve", Roles: []string{"auditor"}}
+	mgr := app.Actor{ID: "mgr", Roles: []string{"lead"}}
+	s.S.PutUser(ctx, &store.UserProfile{ID: "ann", Active: true, Attributes: map[string]string{"department": "IT"}})
+	s.S.PutUser(ctx, &store.UserProfile{ID: "bob", Active: true, Attributes: map[string]string{"department": "Legal"}})
+
+	c, err := s.StartCase(ctx, ann, app.StartInput{ProcessKey: "ops", FiscalYear: 2027, Vars: map[string]any{"department": "IT"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Access(ctx, eve, c).Can("view") {
+		t.Fatal("without policies the case type should stay open")
+	}
+	if _, err := s.SaveAccessPolicy(ctx, ann, &store.AccessPolicy{Role: "clerk"}); err == nil {
+		t.Fatal("non-admin changed access")
+	}
+	must := func(p *store.AccessPolicy) {
+		if _, err := s.SaveAccessPolicy(ctx, admin, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(&store.AccessPolicy{Role: "clerk", Entries: []store.AccessEntry{{Target: "case:ops", Level: "work", Any: true,
+		Scope:   []store.ViewRule{{Field: "createdBy", Op: "eq", Value: "$me"}, {Field: "data.department", Op: "eq", Value: "$user.department"}},
+		Actions: []string{"create"}}}})
+	must(&store.AccessPolicy{Role: "lead", Entries: []store.AccessEntry{{Target: "case:ops", Level: "manage", AllActions: true}}})
+
+	if !s.Access(ctx, ann, c).Can("work") {
+		t.Fatal("creator / same department lost access")
+	}
+	if !s.Access(ctx, bob, c).Can("view") {
+		t.Fatal("a clerk who can pick up the open task should read the case")
+	}
+	// once the clerks' task is done, another department no longer sees it
+	w0 := inbox(t, s, ctx, ann, c.ID)[0]
+	if _, err := s.Complete(ctx, ann, w0.ID, map[string]any{"amount": 10.0}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Access(ctx, bob, c).Can("view") {
+		t.Fatal("other department can see the case")
+	}
+	if s.Access(ctx, eve, c).Can("view") {
+		t.Fatal("role without a policy can see a configured case type")
+	}
+	if _, err := s.StartCase(ctx, eve, app.StartInput{ProcessKey: "ops", FiscalYear: 2027}); err == nil {
+		t.Fatal("role without access opened a case")
+	}
+	if _, err := s.Cancel(ctx, ann, c.ID, "x"); err == nil {
+		t.Fatal("work level cancelled a case")
+	}
+	// a task reassigned to bob makes him a participant of that case
+	c2, err := s.StartCase(ctx, ann, app.StartInput{ProcessKey: "ops", FiscalYear: 2027, Vars: map[string]any{"department": "IT"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := inbox(t, s, ctx, ann, c2.ID)[0]
+	if _, err := s.Reassign(ctx, mgr, w.ID, "bob", ""); err != nil {
+		t.Fatalf("manage level could not reassign: %v", err)
+	}
+	if !s.Access(ctx, bob, c2).Can("view") {
+		t.Fatal("participant cannot read the case")
+	}
+	if _, err := s.Cancel(ctx, mgr, c.ID, "duplicate"); err != nil {
+		t.Fatalf("manage level could not cancel: %v", err)
+	}
+	my, _ := s.MyAccess(ctx, eve)
+	if my.CaseTypes["ops"].Level != "none" || my.Areas["operations"] != "none" {
+		t.Fatalf("my access: %+v", my)
+	}
+}
+
+// Hidden fields never leave the server, masked ones are shortened, read-only
+// ones cannot be changed, and viewing a logged field is audited.
+func TestFieldAccess(t *testing.T) {
+	ctx := context.Background()
+	s := app.New(newStore(t), &flaky{}, []byte("x"))
+	if _, err := s.CreateProcess(ctx, designer, store.ProcessDef{Key: "pay", Name: "Pay"}); err != nil {
+		t.Fatal(err)
+	}
+	v, _, err := s.CreateDraft(ctx, designer, "pay", `<?xml version="1.0"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:cm="http://enterprisex.io/schema/cm/1.0"><process id="p"><startEvent id="s"/><userTask id="t" cm:role="clerk"/><endEvent id="e"/><sequenceFlow id="1" sourceRef="s" targetRef="t"/><sequenceFlow id="2" sourceRef="t" targetRef="e"/></process></definitions>`, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &app.CaseModel{Data: []store.DataField{
+		{Key: "salary", Label: "Salary", Type: "money", HiddenFor: []string{"clerk"}},
+		{Key: "account", Label: "Account", Type: "text", Mask: true, UnmaskFor: []string{"finance"}, LogView: true},
+		{Key: "amount", Label: "Amount", Type: "money", ReadOnlyFor: []string{"clerk"}},
+	}}
+	if _, err := s.PutModel(ctx, designer, v.ID, m); err != nil {
+		t.Fatal(err)
+	}
+	publish(t, s, ctx, v.ID)
+	c, err := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "pay", Vars: map[string]any{"salary": 90000.0, "account": "1234567890", "amount": 500.0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen, fv := s.RedactVars(ctx, clerk, c, c.Instance.Vars, "")
+	if _, ok := seen["salary"]; ok || !fv.Hidden["salary"] {
+		t.Fatal("hidden field was sent")
+	}
+	if seen["account"] != "••••••7890" {
+		t.Fatalf("masked value: %v", seen["account"])
+	}
+	fin := app.Actor{ID: "f1", Roles: []string{"finance"}}
+	if fs, _ := s.RedactVars(ctx, fin, c, c.Instance.Vars, ""); fs["account"] != "1234567890" {
+		t.Fatal("unmask role sees a masked value")
+	}
+	if as, _ := s.S.ListAudit(ctx, c.ID, 50); !strings.Contains(fmt.Sprint(as[0].Action, as[1].Action), "field.view") && !strings.Contains(fmt.Sprint(as), "field.view") {
+		t.Fatal("viewing a logged field was not audited")
+	}
+	w := inbox(t, s, ctx, clerk, c.ID)[0]
+	if _, err := s.Complete(ctx, clerk, w.ID, map[string]any{"amount": 999.0}); err == nil {
+		t.Fatal("read-only field changed")
+	}
+	if _, err := s.Complete(ctx, clerk, w.ID, map[string]any{"amount": 500.0, "account": "••••••7890"}); err != nil {
+		t.Fatalf("unchanged values sent back were refused: %v", err)
+	}
+	if got, _ := s.S.GetCase(ctx, c.ID); got.Instance.Vars["account"] != "1234567890" {
+		t.Fatalf("masked value overwrote the real one: %v", got.Instance.Vars["account"])
 	}
 }

@@ -138,3 +138,13 @@ func (p *Postgres) ListAssignRules(ctx context.Context) ([]*AssignRule, error) {
 func (p *Postgres) DeleteAssignRule(ctx context.Context, id string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='assignrule' AND key=$2`, p.Tenant, id)
 }
+
+func (p *Postgres) PutAccess(ctx context.Context, a *AccessPolicy) error {
+	return p.putDoc(ctx, "access", a.Role, a)
+}
+func (p *Postgres) ListAccess(ctx context.Context) ([]*AccessPolicy, error) {
+	return many[AccessPolicy](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='access' ORDER BY key`, p.Tenant)
+}
+func (p *Postgres) DeleteAccess(ctx context.Context, role string) error {
+	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='access' AND key=$2`, p.Tenant, role)
+}

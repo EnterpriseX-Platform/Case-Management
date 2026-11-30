@@ -64,10 +64,11 @@ type Service struct {
 	Broker Broker      // optional message broker for events
 	R      store.Store // optional read replica for reports and monitoring
 
-	mu    sync.Mutex
-	cache map[string]*bpmn.Process // published versions only (immutable)
-	hooks hookCache
-	rules ruleCache
+	mu     sync.Mutex
+	cache  map[string]*bpmn.Process // published versions only (immutable)
+	hooks  hookCache
+	rules  ruleCache
+	access accessCache
 }
 
 func New(s store.Store, h engine.Handlers, secret []byte) *Service {
@@ -180,6 +181,11 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	c := &store.Case{ID: id.New(), Number: fmt.Sprintf("%s-%d-%05d", strings.ToUpper(v.ProcessKey), s.numberYear(fy), n),
 		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID,
 		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now, Test: in.Test}
+	if !in.Test && in.ParentID == "" && !strings.HasPrefix(by.ID, "system:") {
+		if a := s.TypeAccess(ctx, by, v.ProcessKey); !a.Can("work") || !a.Allows("create") {
+			return nil, fmt.Errorf("%w: you cannot open %s cases", ErrForbidden, v.ProcessKey)
+		}
+	}
 	if in.Test {
 		if !by.Has(RoleDesigner) {
 			return nil, ErrForbidden
@@ -544,8 +550,10 @@ func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Wo
 
 // Reassign (supervisor) gives a work item to a user or back to the role queue.
 func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role string) (*store.Work, error) {
-	if !by.Has(RoleSupervisor) {
-		return nil, ErrForbidden
+	if w, err := s.S.GetWork(ctx, workID); err != nil {
+		return nil, err
+	} else if err := s.mustManage(ctx, by, w.CaseID); err != nil {
+		return nil, err
 	}
 	var out *store.Work
 	err := s.S.Tx(ctx, func(ctx context.Context) error {
@@ -598,6 +606,9 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		}
 		p, _, err := s.Process(ctx, c.VersionID)
 		if err != nil {
+			return err
+		}
+		if err := s.checkWritable(ctx, by, c, w.FormKey, data); err != nil {
 			return err
 		}
 		if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil {
@@ -665,8 +676,8 @@ func (s *Service) withCase(ctx context.Context, caseID string, fn func(ctx conte
 }
 
 func (s *Service) Cancel(ctx context.Context, by Actor, caseID, reason string) (*store.Case, error) {
-	if !by.Has(RoleSupervisor) {
-		return nil, ErrForbidden
+	if err := s.mustManage(ctx, by, caseID); err != nil {
+		return nil, err
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
 		s.audit(ctx, by, "case.cancel", "case", c.ID, map[string]any{"reason": reason})
@@ -677,8 +688,8 @@ func (s *Service) Cancel(ctx context.Context, by Actor, caseID, reason string) (
 
 // Move sends a case token to another step (send back / skip ahead).
 func (s *Service) Move(ctx context.Context, by Actor, caseID, tokenID, toNode, reason string) (*store.Case, error) {
-	if !by.Has(RoleSupervisor) {
-		return nil, ErrForbidden
+	if err := s.mustManage(ctx, by, caseID); err != nil {
+		return nil, err
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
 		s.audit(ctx, by, "case.move", "case", c.ID, map[string]any{"token": tokenID, "to": toNode, "reason": reason})
@@ -804,4 +815,19 @@ func (s *Service) numberYear(fy int) int {
 		return fy
 	}
 	return s.Now().Year()
+}
+
+// mustManage allows supervisors, and people with manage access to the case.
+func (s *Service) mustManage(ctx context.Context, by Actor, caseID string) error {
+	if superuser(by) {
+		return nil
+	}
+	c, err := s.S.GetCase(ctx, caseID)
+	if err != nil {
+		return err
+	}
+	if !s.Access(ctx, by, c).Can("manage") {
+		return ErrForbidden
+	}
+	return nil
 }

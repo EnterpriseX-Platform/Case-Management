@@ -463,8 +463,9 @@ func (s *Service) CaseOverview(ctx context.Context, by Actor, c *store.Case) ([]
 	}
 	var acts []ActionView
 	running := c.Instance.Status == engine.Running
+	acc := s.Access(ctx, by, c)
 	for _, a := range m.Actions {
-		ok := running && (len(a.Stages) == 0 || contains(a.Stages, c.Stage))
+		ok := running && (len(a.Stages) == 0 || contains(a.Stages, c.Stage)) && acc.Can("work") && acc.Allows(a.Key)
 		if ok && len(a.Roles) > 0 {
 			ok = false
 			for _, r := range a.Roles {
@@ -522,6 +523,9 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	}
 	if act == nil {
 		return nil, invalid("unknown action %q", key)
+	}
+	if err := s.checkWritable(ctx, by, c, act.FormKey, data); err != nil {
+		return nil, err
 	}
 	_, allowed, _ := s.CaseOverview(ctx, by, c)
 	ok := false

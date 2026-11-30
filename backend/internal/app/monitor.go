@@ -459,8 +459,8 @@ func (s *Service) Inspect(ctx context.Context, by Actor, caseID string) (*Inspec
 
 // SetVars lets a supervisor correct case data (with a reason, audited).
 func (s *Service) SetVars(ctx context.Context, by Actor, caseID string, vars map[string]any, reason string) (*store.Case, error) {
-	if !by.Has(RoleSupervisor) {
-		return nil, ErrForbidden
+	if err := s.mustManage(ctx, by, caseID); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(reason) == "" {
 		return nil, invalid("a reason is required to change case data")
@@ -486,8 +486,8 @@ func (s *Service) SetVars(ctx context.Context, by Actor, caseID string, vars map
 
 // Skip completes the step a token waits on without doing it (supervisor).
 func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason string) (*store.Case, error) {
-	if !by.Has(RoleSupervisor) {
-		return nil, ErrForbidden
+	if err := s.mustManage(ctx, by, caseID); err != nil {
+		return nil, err
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
 		var t *engine.Token
