@@ -24,7 +24,7 @@
     "emailVerified": true,
     "firstName": "QA",
     "lastName": "Administrator",
-    "credentials": [{ "type": "password", "value": "${CM_ADMIN_PASSWORD}", "temporary": false }],
+    "credentials": [{ "type": "password", "value": "${CM_ADMIN_PASSWORD}", "temporary": true }],
     "realmRoles": ["admin", "supervisor", "designer", "approver"]
   }]
 }

@@ -4,10 +4,6 @@
 # __HOST__, __NAMESPACE__ and __STORAGE_CLASS__ are filled in by deploy/qa/Jenkinsfile.
 # Secret cm-secret is created by the pipeline and never committed.
 apiVersion: v1
-kind: Namespace
-metadata: { name: __NAMESPACE__ }
----
-apiVersion: v1
 kind: ConfigMap
 metadata: { name: cm-postgres-init, namespace: __NAMESPACE__ }
 data:

@@ -3,7 +3,10 @@
 // Credentials (in Jenkins only, never in this repo):
 //   DOCKER_CREDENTIAL_ID      registry login with push access to IMAGE_REPO
 //   KUBECONFIG_CREDENTIAL_ID  secret file: kubeconfig of the QA cluster (this job only touches KUBE_NAMESPACE)
-//   ADMIN_CREDENTIAL_ID       username/password of the first QA administrator (sign-in account)
+//   ADMIN_CREDENTIAL_ID       optional username/password of the first administrator. When empty, the first run
+//                             makes Secret cm-admin with user "admin" and a random password that must be changed
+//                             at first sign-in (read it with: kubectl -n <ns> get secret cm-admin -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d)
+// The namespace must exist (the kubeconfig may be limited to it).
 // First run: creates Secret cm-secret with random passwords, applies deploy/qa/k8s.yaml.
 // Every run: build -> push -> set image -> rollout (undone if it fails) -> check the public URL.
 pipeline {
@@ -23,7 +26,7 @@ pipeline {
         string(name: 'STORAGE_CLASS', defaultValue: '', description: 'Storage class for the database volume')
         string(name: 'DOCKER_CREDENTIAL_ID', defaultValue: 'docker-credential', description: 'Jenkins credential for the registry')
         string(name: 'KUBECONFIG_CREDENTIAL_ID', defaultValue: '', description: 'Jenkins secret-file credential with the kubeconfig')
-        string(name: 'ADMIN_CREDENTIAL_ID', defaultValue: 'case-qa-admin', description: 'Jenkins username/password credential of the first administrator')
+        string(name: 'ADMIN_CREDENTIAL_ID', defaultValue: '', description: 'Optional Jenkins username/password credential of the first administrator')
     }
     environment { DOCKER_BUILDKIT = '1' }
     stages {
@@ -72,12 +75,15 @@ pipeline {
         stage('Deploy') {
             when { expression { params.DEPLOY } }
             steps {
-                withCredentials([file(credentialsId: params.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG'),
-                                 usernamePassword(credentialsId: params.ADMIN_CREDENTIAL_ID, usernameVariable: 'ADMIN_USER', passwordVariable: 'ADMIN_PASSWORD')]) {
+                script {
+                    def creds = [file(credentialsId: params.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG')]
+                    if (params.ADMIN_CREDENTIAL_ID?.trim()) {
+                        creds << usernamePassword(credentialsId: params.ADMIN_CREDENTIAL_ID, usernameVariable: 'ADMIN_USER', passwordVariable: 'ADMIN_PASSWORD')
+                    }
+                    withCredentials(creds) {
                     sh '''
                     set -e
                     NS="$KUBE_NAMESPACE"
-                    kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS"
                     set +x
                     if ! kubectl -n "$NS" get secret cm-secret >/dev/null 2>&1; then
                         PG=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \\n')
@@ -88,7 +94,13 @@ pipeline {
                           --from-literal=KEYCLOAK_ADMIN_PASSWORD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \\n')" >/dev/null
                         echo "Secret cm-secret created"
                     fi
-                    kubectl -n "$NS" create secret generic cm-admin --from-literal=ADMIN_USER="$ADMIN_USER" --from-literal=ADMIN_PASSWORD="$ADMIN_PASSWORD" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+                    if [ -n "${ADMIN_USER:-}" ]; then
+                        kubectl -n "$NS" create secret generic cm-admin --from-literal=ADMIN_USER="$ADMIN_USER" --from-literal=ADMIN_PASSWORD="$ADMIN_PASSWORD" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+                    elif ! kubectl -n "$NS" get secret cm-admin >/dev/null 2>&1; then
+                        kubectl -n "$NS" create secret generic cm-admin --from-literal=ADMIN_USER=admin \
+                          --from-literal=ADMIN_PASSWORD="$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \\n')" >/dev/null
+                        echo "Secret cm-admin created (user admin, password changed at first sign-in)"
+                    fi
                     set -x
                     kubectl -n "$NS" create configmap cm-realm --from-file=case-realm.json=deploy/qa/realm.json --dry-run=client -o yaml | kubectl apply -f -
                     if ! kubectl -n "$NS" get deployment cm-api >/dev/null 2>&1; then
@@ -105,8 +117,9 @@ pipeline {
                             exit 1
                         fi
                     done
-                    kubectl -n "$NS" get pods -o wide
+                    kubectl -n "$NS" get pods -o wide -l 'app in (cm-api,cm-web,cm-keycloak,cm-postgres)'
                     '''
+                    }
                 }
             }
         }
