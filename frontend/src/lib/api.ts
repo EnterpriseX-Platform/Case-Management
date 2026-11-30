@@ -51,6 +51,8 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
     headers["X-User-Name"] = encodeURIComponent(s.name);
     headers["X-Roles"] = s.roles.join(",");
   }
+  // an admin previewing a role (read-only on the server)
+  try { const va = sessionStorage.getItem("cm.viewAs"); if (va && method === "GET") headers["X-View-As"] = va; } catch { /* storage blocked */ }
   let init: RequestInit = { method, headers };
   if (raw) init.body = raw;
   else if (body !== undefined) {
@@ -162,10 +164,13 @@ export type Connector = {
 
 // ---- work management ----
 export type OutOfOffice = { from?: string; to?: string; delegate?: string };
-export type UserProfile = { id: string; name: string; email?: string; roles: string[]; skills?: string[]; capacity?: number; active: boolean; ooo?: OutOfOffice; lastSeen?: string };
+export type UserProfile = { id: string; name: string; email?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string };
 export type Queue = { key: string; name: string; roles?: string[]; members?: string[]; supervisors?: string[] };
 export type Calendar = { enabled: boolean; days: number[]; start: string; end: string; holidays?: string[]; tz?: string };
 export type Notification = { id: string; at: string; kind: string; title: string; link?: string; read: boolean };
 export type Routing = { mode?: string; queue?: string; user?: string; skill?: string; expr?: string };
 export type Escalation = { at: "goal" | "deadline"; do: "notify" | "urgency" | "reassign" | "queue"; target?: string; amount?: number };
 export type Incident = { id: string; caseId: string; caseNumber: string; processKey: string; tokenId: string; node: string; nodeName: string; message: string; status: string; createdAt: string; resolvedAt?: string; resolvedBy?: string; resolution?: string };
+
+export type CaseAccess = { level: "none" | "view" | "work" | "manage"; actions?: Record<string, boolean> | null };
+export type MyAccess = { caseTypes: Record<string, CaseAccess>; areas: Record<string, string> };

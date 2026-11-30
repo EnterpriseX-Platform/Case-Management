@@ -4,11 +4,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, Case, ProcessDef, Version } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
+import { useMyAccess } from "@/lib/access";
 import Dropdown from "@/components/Dropdown";
 import { Err, Field, Page } from "@/components/ui";
 
 export default function NewCase() {
   const r = useRouter();
+  const acc = useMyAccess();
+  const canCreate = (k: string) => { const a = acc?.caseTypes[k]; return !a || ((a.level === "work" || a.level === "manage") && (!a.actions || a.actions.create)); };
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
   const [key, setKey] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(location.search).get("type") ?? "" : ""));
   const { data: vers } = useLoad(() => (key ? api.get<Version[]>(`/api/processes/${key}/versions`) : Promise.resolve([])), [key]);
@@ -25,7 +28,7 @@ export default function NewCase() {
     <Page title={t("New case")}>
       <div className="card narrow">
         <Field label={t("Case type")}>
-          <Dropdown value={key} onChange={(v) => { setKey(v); setFy(""); }} options={(procs ?? []).map((p) => ({ value: p.key, label: p.name }))} />
+          <Dropdown value={key} onChange={(v) => { setKey(v); setFy(""); }} options={(procs ?? []).filter((p) => canCreate(p.key)).map((p) => ({ value: p.key, label: p.name }))} />
         </Field>
         {byYear && (
           <Field label={t("Fiscal year")}>

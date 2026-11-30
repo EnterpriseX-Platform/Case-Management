@@ -611,10 +611,13 @@ func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfil
 	} else {
 		cur.Name, cur.Email, cur.Skills, cur.Capacity, cur.Active, cur.OOO = firstNonEmpty(u.Name, cur.Name), u.Email, u.Skills, u.Capacity, u.Active, u.OOO
 	}
+	if by.Has(RoleAdmin) && u.Attributes != nil { // attributes drive access rules: admins only
+		cur.Attributes = u.Attributes
+	}
 	if cur.OOO != nil && cur.OOO.Delegate == cur.ID {
 		return nil, invalid("cannot delegate to yourself")
 	}
-	s.audit(ctx, by, "user.update", "user", u.ID, nil)
+	s.audit(ctx, by, "user.update", "user", u.ID, map[string]any{"attributes": cur.Attributes})
 	return cur, s.S.PutUser(ctx, cur)
 }
 

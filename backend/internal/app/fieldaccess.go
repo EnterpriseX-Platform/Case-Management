@@ -210,3 +210,39 @@ func RedactAudit(as []*store.Audit, fv FieldView) []*store.Audit {
 	}
 	return out
 }
+
+// FieldAccess is the access part of one case data field.
+type FieldAccess struct {
+	HiddenFor   []string `json:"hiddenFor,omitempty"`
+	ReadOnlyFor []string `json:"readOnlyFor,omitempty"`
+	Mask        bool     `json:"mask,omitempty"`
+	UnmaskFor   []string `json:"unmaskFor,omitempty"`
+	LogView     bool     `json:"logView,omitempty"`
+}
+
+// SetFieldAccess changes only the access settings of a version's data
+// fields. It is allowed on published versions too (it is security
+// configuration, not a change to the flow) and is audited.
+func (s *Service) SetFieldAccess(ctx context.Context, by Actor, versionID string, in map[string]FieldAccess) (*store.Version, error) {
+	if !by.Has(RoleAdmin) {
+		return nil, ErrForbidden
+	}
+	v, err := s.S.GetVersion(ctx, versionID)
+	if err != nil {
+		return nil, err
+	}
+	if v.Model == nil {
+		return nil, invalid("this version has no case data")
+	}
+	for i := range v.Model.Data {
+		f := &v.Model.Data[i]
+		if a, ok := in[f.Key]; ok {
+			f.HiddenFor, f.ReadOnlyFor, f.Mask, f.UnmaskFor, f.LogView = a.HiddenFor, a.ReadOnlyFor, a.Mask, a.UnmaskFor, a.LogView
+		}
+	}
+	if err := s.S.PutVersion(ctx, v); err != nil {
+		return nil, err
+	}
+	s.audit(ctx, by, "access.fields", "version", v.ID, map[string]any{"fields": in})
+	return v, nil
+}

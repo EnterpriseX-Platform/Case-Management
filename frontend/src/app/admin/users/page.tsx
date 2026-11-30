@@ -24,6 +24,7 @@ export default function UsersQueues() {
   const uo = (users ?? []).map((u) => ({ value: u.id, label: u.name || u.id, hint: u.id }));
   const roles = Array.from(new Set((users ?? []).flatMap((u) => u.roles ?? []))).map((r) => ({ value: r, label: r }));
   const allSkills = Array.from(new Set((users ?? []).flatMap((u) => u.skills ?? []))).map((r) => ({ value: r, label: r }));
+  const allDepts = Array.from(new Set((users ?? []).map((u) => u.attributes?.department ?? "").filter(Boolean))).sort().map((r) => ({ value: r, label: r }));
   const ok = (m: string) => { setMsg(m); setE(undefined); };
   const saveUser = (u: UserProfile) => api.put(`/api/users/${u.id}`, u).then(() => { ok(`${u.id}: ${t("Saved")}`); reloadU(); }).catch((x) => setE(x.message));
   const saveQueue = () => q && api.put(`/api/queues/${q.key}`, q).then(() => { ok(t("Saved")); setQ(null); reloadQ(); }).catch((x) => setE(x.message));
@@ -37,12 +38,14 @@ export default function UsersQueues() {
       <Err e={e} />{msg && <div className="ok">{msg}</div>}
       {tab === "users" && (
         <table className="tbl map">
-          <thead><tr><th>{t("User")}</th><th>{t("Roles")}</th><th>{t("Skills")}</th><th>{t("Capacity")}</th><th>{t("Active")}</th><th>{t("Away / delegate")}</th><th>{t("Last seen")}</th><th /></tr></thead>
+          <thead><tr><th>{t("User")}</th><th>{t("Roles")}</th><th>{t("Department")}</th><th>{t("Skills")}</th><th>{t("Capacity")}</th><th>{t("Active")}</th><th>{t("Away / delegate")}</th><th>{t("Last seen")}</th><th /></tr></thead>
           <tbody>
             {Object.values(edit).map((u) => (
               <tr key={u.id}>
                 <td>{u.name}<div className="small muted mono">{u.id}</div></td>
                 <td className="small">{(u.roles ?? []).join(", ")}</td>
+                <td><Dropdown allowCustom options={allDepts} value={u.attributes?.department ?? ""} placeholder="—"
+                  onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, attributes: { ...(u.attributes ?? {}), department: v } } })} /></td>
                 <td><Dropdown multiple allowCustom options={allSkills} value={u.skills ?? []} onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, skills: v } })} placeholder="—" /></td>
                 <td><input className="sm" inputMode="numeric" value={u.capacity || ""} placeholder="∞" onChange={(x) => setEdit({ ...edit, [u.id]: { ...u, capacity: Number(x.target.value) || 0 } })} /></td>
                 <td><button className={"check" + (u.active ? " on" : "")} onClick={() => setEdit({ ...edit, [u.id]: { ...u, active: !u.active } })}>{u.active ? "✓" : ""}</button></td>

@@ -573,6 +573,13 @@ func (s *Server) Handler() http.Handler {
 
 	// events
 	h("GET /api/me/access", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.MyAccess(r.Context(), actor(r)) })
+	h("PUT /api/versions/{id}/field-access", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in map[string]app.FieldAccess
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SetFieldAccess(r.Context(), actor(r), r.PathValue("id"), in)
+	})
 	h("GET /api/access", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.AccessPolicies(r.Context(), actor(r))
 	})

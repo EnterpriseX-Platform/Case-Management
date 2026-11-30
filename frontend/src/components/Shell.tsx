@@ -10,6 +10,7 @@ import { api, Incident, Notification, Work } from "@/lib/api";
 import { signOut } from "@/lib/oidc";
 import { has, useSession } from "@/lib/useSession";
 import { useTheme } from "@/lib/theme";
+import { setViewAs, useMyAccess, viewingAs } from "@/lib/access";
 import type { Session } from "@/lib/api";
 
 type Item = { href: string; label: string; count?: "work" | "incidents"; exact?: boolean };
@@ -44,7 +45,7 @@ export const WORKSPACES: WS[] = [
     key: "admin", name: "Admin", who: "Users, settings and data", home: "/admin/users", roles: ["cm:admin", "cm:supervisor"],
     match: (p) => /^\/admin(\/|$)/.test(p),
     items: [
-      { href: "/admin/users", label: "Users & queues" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/integrations", label: "Integrations" },
+      { href: "/admin/users", label: "Users & queues" }, { href: "/admin/access", label: "Access" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/integrations", label: "Integrations" },
       { href: "/admin", label: "Import", exact: true }, { href: "/admin/migration", label: "Version migration" }, { href: "/admin/audit", label: "Audit log" },
     ],
   },
@@ -77,6 +78,8 @@ function useCounts(ws: string) {
 export default function Shell({ children }: { children: React.ReactNode }) {
   const s = useSession();
   const theme = useTheme();
+  const acc = useMyAccess();
+  const asRole = typeof window !== "undefined" ? viewingAs() : "";
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -95,7 +98,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   if (path === "/login" || path.startsWith("/auth/")) return <>{children}</>;
   if (!s) return null;
-  const mine = WORKSPACES.filter((w) => allowed(w, s));
+  // workspaces follow access policies once loaded (roles as a fallback)
+  const areaOf: Record<string, string> = { operations: "operations", studio: "studio" };
+  const mine = WORKSPACES.filter((w) => {
+    if (asRole && w.key === "admin") return false;
+    const area = areaOf[w.key];
+    if (area && acc) return acc.areas[area] && acc.areas[area] !== "none";
+    return allowed(w, s);
+  });
   // inside an app the studio uses its own tabs and the full width
   const inApp = /^\/studio\/[^/]+\/[^/]+/.test(path) || /^\/designer\/forms\/[^/]+/.test(path);
   const active = (i: Item) => (i.exact ? path === i.href : path === i.href || path.startsWith(i.href + "/"));
@@ -137,7 +147,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           ))}
         </aside>
       )}
-      <main className="main">{children}</main>
+      <main className="main">
+        {asRole && <div className="viewas">Viewing as <b>{asRole}</b> · read-only preview <button className="link" onClick={() => setViewAs("")}>Stop</button></div>}
+        {children}
+      </main>
     </div>
   );
 }
