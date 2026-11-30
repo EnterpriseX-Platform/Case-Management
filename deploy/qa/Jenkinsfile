@@ -26,6 +26,7 @@ pipeline {
         string(name: 'DOCKER_CREDENTIAL_ID', defaultValue: 'docker-credential', description: 'Jenkins credential for the registry')
         string(name: 'KUBECONFIG_CREDENTIAL_ID', defaultValue: '', description: 'Jenkins secret-file credential with the kubeconfig')
         string(name: 'ADMIN_CREDENTIAL_ID', defaultValue: '', description: 'Optional Jenkins username/password credential of the first administrator')
+        string(name: 'REMOVE_ADMIN_USER', defaultValue: '', description: 'Optional: sign-in user to delete (e.g. after switching ADMIN_CREDENTIAL_ID)')
         string(name: 'REMOVE_FROM_NAMESPACE', defaultValue: '', description: 'Optional: delete an earlier Case Management install from this namespace first (moving namespaces)')
     }
     environment { DOCKER_BUILDKIT = '1' }
@@ -128,6 +129,29 @@ pipeline {
                             exit 1
                         fi
                     done
+                    # keep the first administrator in step with the credential (the realm file is read only once)
+                    if [ -n "${ADMIN_USER:-}" ]; then
+                        kubectl -n "$NS" rollout status deployment/cm-keycloak --timeout=8m
+                        KC=$(kubectl -n "$NS" get pod -l app=cm-keycloak -o jsonpath='{.items[0].metadata.name}')
+                        set +x
+                        KP=$(kubectl -n "$NS" get secret cm-secret -o jsonpath='{.data.KEYCLOAK_ADMIN_PASSWORD}' | base64 -d)
+                        kubectl -n "$NS" exec "$KC" -- sh -c '
+                          set -e
+                          k=/opt/keycloak/bin/kcadm.sh
+                          $k config credentials --server http://localhost:8080/auth --realm master --user kcadmin --password "$1" >/dev/null
+                          id=$($k get users -r case -q exact=true -q username="$2" --fields id --format csv --noquotes)
+                          [ -n "$id" ] || id=$($k create users -r case -s username="$2" -s enabled=true -s emailVerified=true -i)
+                          $k set-password -r case --userid "$id" --new-password "$3" >/dev/null
+                          $k update users/$id -r case -s "requiredActions=[]" >/dev/null
+                          $k add-roles -r case --uid "$id" --rolename admin --rolename supervisor --rolename designer --rolename approver >/dev/null
+                          echo "Administrator $2 is ready"
+                          if [ -n "$4" ] && [ "$4" != "$2" ]; then
+                            old=$($k get users -r case -q exact=true -q username="$4" --fields id --format csv --noquotes)
+                            [ -z "$old" ] || { $k delete users/$old -r case; echo "Removed user $4"; }
+                          fi
+                        ' sh "$KP" "$ADMIN_USER" "$ADMIN_PASSWORD" "$REMOVE_ADMIN_USER"
+                        set -x
+                    fi
                     kubectl -n "$NS" get pods -o wide -l 'app in (cm-api,cm-web,cm-keycloak,cm-postgres)'
                     '''
                     }
