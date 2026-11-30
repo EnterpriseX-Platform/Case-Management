@@ -1,0 +1,134 @@
+// Case Management -> QA.
+// Jenkins: Pipeline job "Pipeline script from SCM", Script Path deploy/qa/Jenkinsfile.
+// Credentials (in Jenkins only, never in this repo):
+//   DOCKER_CREDENTIAL_ID      registry login with push access to IMAGE_REPO
+//   KUBECONFIG_CREDENTIAL_ID  secret file: kubeconfig of the QA cluster (this job only touches KUBE_NAMESPACE)
+//   ADMIN_CREDENTIAL_ID       username/password of the first QA administrator (sign-in account)
+// First run: creates Secret cm-secret with random passwords, applies deploy/qa/k8s.yaml.
+// Every run: build -> push -> set image -> rollout (undone if it fails) -> check the public URL.
+pipeline {
+    agent any
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+        timeout(time: 60, unit: 'MINUTES')
+    }
+    parameters {
+        choice(name: 'COMPONENT', choices: ['both', 'api', 'web'], description: 'What to build and deploy')
+        booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy after the images are pushed')
+        string(name: 'PUBLIC_HOST', defaultValue: '', description: 'Site host name, e.g. case.example.com')
+        string(name: 'IMAGE_REPO', defaultValue: '', description: 'Image namespace; images become <repo>/case-<part>:<tag>')
+        string(name: 'KUBE_NAMESPACE', defaultValue: 'case-management', description: 'Kubernetes namespace')
+        string(name: 'STORAGE_CLASS', defaultValue: '', description: 'Storage class for the database volume')
+        string(name: 'DOCKER_CREDENTIAL_ID', defaultValue: 'docker-credential', description: 'Jenkins credential for the registry')
+        string(name: 'KUBECONFIG_CREDENTIAL_ID', defaultValue: '', description: 'Jenkins secret-file credential with the kubeconfig')
+        string(name: 'ADMIN_CREDENTIAL_ID', defaultValue: 'case-qa-admin', description: 'Jenkins username/password credential of the first administrator')
+    }
+    environment { DOCKER_BUILDKIT = '1' }
+    stages {
+        stage('Version') {
+            steps {
+                script {
+                    if (!params.PUBLIC_HOST?.trim() || !params.IMAGE_REPO?.trim() || !params.KUBECONFIG_CREDENTIAL_ID?.trim() || !params.STORAGE_CLASS?.trim()) {
+                        error 'Set PUBLIC_HOST, IMAGE_REPO, STORAGE_CLASS and KUBECONFIG_CREDENTIAL_ID'
+                    }
+                    def sha = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+                    def ts = new Date().format('yyyyMMdd.HHmm', TimeZone.getTimeZone('Asia/Bangkok'))
+                    env.TAG = "v1.${ts}-${sha}"
+                    env.PARTS = params.COMPONENT == 'both' ? 'api web' : params.COMPONENT
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.TAG} ${params.COMPONENT}"
+                }
+            }
+        }
+        stage('Test') {
+            when { expression { env.PARTS.contains('api') } }
+            steps {
+                sh 'docker run --rm -v "$PWD/backend":/src -w /src golang:1.26-alpine sh -c "go vet ./... && go test ./... -count=1"'
+            }
+        }
+        stage('Build & push') {
+            steps {
+                script {
+                    docker.withRegistry('', params.DOCKER_CREDENTIAL_ID) {
+                        env.PARTS.split(' ').each { p ->
+                            def img = "${params.IMAGE_REPO}/case-${p}:${env.TAG}"
+                            if (p == 'api') {
+                                sh "docker build --pull --platform=linux/amd64 -t ${img} backend"
+                            } else {
+                                sh """docker build --pull --platform=linux/amd64 \
+                                  --build-arg API_URL=http://cm-api:8080 \
+                                  --build-arg NEXT_PUBLIC_OIDC_ISSUER=https://${params.PUBLIC_HOST}/auth/realms/case \
+                                  --build-arg NEXT_PUBLIC_OIDC_CLIENT_ID=case-web \
+                                  --build-arg NEXT_PUBLIC_OIDC_ROLES_CLAIM=realm_access.roles \
+                                  -t ${img} frontend"""
+                            }
+                            sh "docker push ${img}"
+                        }
+                    }
+                }
+            }
+        }
+        stage('Deploy') {
+            when { expression { params.DEPLOY } }
+            steps {
+                withCredentials([file(credentialsId: params.KUBECONFIG_CREDENTIAL_ID, variable: 'KUBECONFIG'),
+                                 usernamePassword(credentialsId: params.ADMIN_CREDENTIAL_ID, usernameVariable: 'ADMIN_USER', passwordVariable: 'ADMIN_PASSWORD')]) {
+                    sh '''
+                    set -e
+                    NS="$KUBE_NAMESPACE"
+                    kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS"
+                    set +x
+                    if ! kubectl -n "$NS" get secret cm-secret >/dev/null 2>&1; then
+                        PG=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \\n')
+                        kubectl -n "$NS" create secret generic cm-secret \
+                          --from-literal=POSTGRES_PASSWORD="$PG" \
+                          --from-literal=DATABASE_URL="postgres://cm:$PG@cm-postgres:5432/cm?sslmode=disable" \
+                          --from-literal=CALLBACK_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n')" \
+                          --from-literal=KEYCLOAK_ADMIN_PASSWORD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \\n')" >/dev/null
+                        echo "Secret cm-secret created"
+                    fi
+                    kubectl -n "$NS" create secret generic cm-admin --from-literal=ADMIN_USER="$ADMIN_USER" --from-literal=ADMIN_PASSWORD="$ADMIN_PASSWORD" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+                    set -x
+                    kubectl -n "$NS" create configmap cm-realm --from-file=case-realm.json=deploy/qa/realm.json --dry-run=client -o yaml | kubectl apply -f -
+                    if ! kubectl -n "$NS" get deployment cm-api >/dev/null 2>&1; then
+                        echo "First install into $NS"
+                        sed -e "s|__HOST__|$PUBLIC_HOST|g" -e "s|__NAMESPACE__|$NS|g" -e "s|__STORAGE_CLASS__|$STORAGE_CLASS|g" deploy/qa/k8s.yaml | kubectl apply -f -
+                    fi
+                    for p in $PARTS; do
+                        kubectl -n "$NS" set image deployment/cm-$p "$( [ $p = api ] && echo api || echo web )=docker.io/$IMAGE_REPO/case-$p:$TAG"
+                    done
+                    for p in $PARTS; do
+                        if ! kubectl -n "$NS" rollout status deployment/cm-$p --timeout=8m; then
+                            echo "Rollout of cm-$p failed - rolling back"
+                            kubectl -n "$NS" rollout undo deployment/cm-$p || true
+                            exit 1
+                        fi
+                    done
+                    kubectl -n "$NS" get pods -o wide
+                    '''
+                }
+            }
+        }
+        stage('Verify') {
+            when { expression { params.DEPLOY } }
+            steps {
+                sh '''
+                for i in $(seq 1 18); do
+                    w=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/login" || true)
+                    a=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/api/theme" || true)
+                    k=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/auth/realms/case/.well-known/openid-configuration" || true)
+                    echo "web $w · api $a · sign-in $k"
+                    [ "$w" = "200" ] && [ "$a" = "200" ] && [ "$k" = "200" ] && exit 0
+                    sleep 10
+                done
+                exit 1
+                '''
+            }
+        }
+    }
+    post {
+        success { echo "Case Management ${env.TAG} (${params.COMPONENT}) " + (params.DEPLOY ? "deployed to https://${params.PUBLIC_HOST}" : 'pushed') }
+        failure { echo "Case Management ${env.TAG} failed - check the stage above" }
+    }
+}
