@@ -24,7 +24,7 @@ export default function Home() {
   const r = useRouter();
   const { data } = useLoad(() => api.get<Screen[]>("/api/screens"), [s?.id]);
   const { data: work } = useLoad(() => api.get<Work[]>("/api/work"), [s?.id]);
-  if (!s || !data) return null;
+  if (!s || data === undefined) return null;
   const screen = portalFor(data ?? [], s.roles) ?? DEFAULT_HOME;
   const w = work ?? [];
   const late = w.filter((x) => overdue(x.dueAt)).length;

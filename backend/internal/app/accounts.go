@@ -335,9 +335,21 @@ func (s *Service) EnsureFirstAdmin(ctx context.Context) {
 		}
 		return
 	}
+	// the organisation's own administrator role name (CM_ADMIN_ROLES), never an internal key
 	role := RoleAdmin
-	if m := s.SystemRoles(ctx)["admin"]; len(m) > 0 {
-		role = m[0]
+	for _, r := range strings.Split(os.Getenv("CM_ADMIN_ROLES"), ",") {
+		if r = strings.TrimSpace(r); r != "" && !strings.HasPrefix(r, "cm:") {
+			role = r
+			break
+		}
+	}
+	if role == RoleAdmin {
+		for _, r := range s.SystemRoles(ctx)["admin"] {
+			if !strings.HasPrefix(r, "cm:") {
+				role = r
+				break
+			}
+		}
 	}
 	if _, err := s.createAccount(ctx, email, "Administrator", pw, []string{role}); err != nil {
 		slog.Error("first administrator", "err", err)
