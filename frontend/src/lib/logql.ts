@@ -194,7 +194,7 @@ export function fmtValue(v: number | null | undefined, unit = "short", decimals?
 
 /** Series name from a legend template ("{{level}}") or its labels. */
 export function seriesName(s: Series, legend?: string, ref?: string) {
-  if (legend) return legend.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => s.labels[k] ?? "");
+  if (legend) { const n = legend.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => s.labels[k] ?? "").trim(); return n || "(none)"; }
   const ks = Object.keys(s.labels);
   if (!ks.length) return ref ?? "value";
   if (ks.length === 1) return s.labels[ks[0]];

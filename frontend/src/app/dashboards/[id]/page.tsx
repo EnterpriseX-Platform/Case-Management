@@ -185,15 +185,15 @@ export default function DashboardPage() {
     <div className={"db" + (edit ? " db-edit" : "")}>
       {dlg.node}
       <div className="db-head">
-        {edit ? <input className="fb-name" value={d.name} onChange={(x) => upd({ name: x.target.value })} aria-label={t("Dashboard name")} /> : <h1>{d.name}</h1>}
-        <span className="muted small">{d.folder ? `${d.folder} · ` : ""}{d.roles?.length ? `${t("Shared with")} ${d.roles.join(", ")}` : t("Only you")}</span>
+        <div className="db-titles">
+          <span className="small"><Link href="/dashboards">{t("Dashboards")}</Link>{d.folder ? ` / ${d.folder}` : ""}<span className="muted"> · {d.roles?.length ? `${t("Shared with")} ${d.roles.join(", ")}` : t("Only you")}</span></span>
+          {edit ? <input className="fb-name" value={d.name} onChange={(x) => upd({ name: x.target.value })} aria-label={t("Dashboard name")} /> : <h1>{d.name}</h1>}
+        </div>
         <span className="fb-sp" />
         {msg && <span className="small th-ok">{msg}</span>}
         <TimePicker value={range} onChange={(x) => { setRange(x); if (edit) setDirty(true); }} refresh={refresh} onRefresh={(x) => { setRefresh(x); if (edit) setDirty(true); }} onRun={() => setTick((k) => k + 1)} />
         {canEdit && <div className="fb-seg"><button className={!edit ? "on" : ""} onClick={() => { setEdit(false); setSel(-1); setSettings(false); }}>{t("View")}</button><button className={edit ? "on" : ""} onClick={() => setEdit(true)}>{t("Edit")}</button></div>}
-        {edit && <button className="btn" disabled={!dirty} onClick={save}>{t("Save")}</button>}
-        <button className="btn-s" onClick={() => exportDash(d)}>{t("Export")}</button>
-        <Link className="btn-s" href="/dashboards">{t("All dashboards")}</Link>
+        {edit ? <button className="btn" disabled={!dirty} onClick={save}>{t("Save")}</button> : <button className="btn-s" onClick={() => exportDash(d)}>{t("Export")}</button>}
       </div>
       <Err e={error ?? e} />
       <div className="db-filters">
@@ -240,7 +240,7 @@ export default function DashboardPage() {
         {edit && (
           <aside className="db-side">
             <div className="fb-seg db-sidetabs"><button className={!settings ? "on" : ""} onClick={() => setSettings(false)}>{t("Panels")}</button><button className={settings ? "on" : ""} onClick={() => { setSettings(true); setSel(-1); }}>{t("Settings")}</button></div>
-            {settings ? <DashSettings d={d} upd={upd} roles={roles} onDelete={remove} /> : <>
+            {settings ? <><DashSettings d={d} upd={upd} roles={roles} onDelete={remove} /><button className="btn-s" onClick={() => exportDash(d)}>{t("Export as JSON")}</button></> : <>
             <h3>{t("Add")}</h3>
             <div className="fb-pal">
               <button onClick={() => add("query")}>{t("Event panel")}</button>

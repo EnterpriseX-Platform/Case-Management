@@ -985,3 +985,18 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .al-ed h3 { font-size: 14px; margin: 0 0 8px; }
 .al-ed .pe-row .dd { min-width: 140px; }
 .al-num { width: 100px; height: 40px; flex: none !important; }
+.db-head { flex-wrap: nowrap; }
+.db-head h1, .db-head .fb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.db-head > .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.db-head .btn { flex: none; height: 32px; min-height: 32px; padding: 0 16px; }
+@media (max-width: 1200px) { .db-head { flex-wrap: wrap; } }
+.tp-ref .dd { min-width: 150px; } .tp-ref .dd-btn { height: 32px; background: var(--cds-field-02); font-size: 13px; }
+.db-rs { width: 18px; height: 18px; right: 0; bottom: 0; border: 0; background: linear-gradient(135deg, transparent 50%, var(--cds-border-strong) 50%, var(--cds-border-strong) 58%, transparent 58%, transparent 70%, var(--cds-border-strong) 70%, var(--cds-border-strong) 78%, transparent 78%); }
+.ob-chart.lr .ob-legend { max-width: 50%; min-width: 96px; }
+.ob-legend.right button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: block; }
+.ob-legend.right button i { margin-right: 4px; vertical-align: middle; }
+.ex-bar { flex-wrap: nowrap; overflow-x: auto; }
+.ex-bar .btn { flex: none; height: 32px; min-height: 32px; padding: 0 16px; }
+.ex-split .ex-bar { flex-wrap: wrap; }
+.db-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 0 1 auto; }
+.db-titles h1, .db-titles .fb-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

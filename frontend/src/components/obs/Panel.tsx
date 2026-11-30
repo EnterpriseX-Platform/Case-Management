@@ -114,12 +114,15 @@ export function PanelView({ p, range, vars, marks = [], tick, onZoom, onTitle }:
     case "table": return <SeriesTable series={series} opts={o} mode={o.tableMode === "time" ? "time" : "series"} onPick={pick} />;
     case "heatmap": return <Heatmap series={series} from={+from} to={+to} step={step} opts={o} />;
     case "histogram": return <Histogram series={series} opts={o} />;
-    case "bar": return <TimeChart series={series} from={+from} to={+to} step={step} opts={{ ...o, style: "bars" }} marks={marks} onZoom={onZoom} height={chartH(p)} onPick={pick ? (s) => pick(s) : undefined} />;
+    case "bar": return <TimeChart series={series} from={+from} to={+to} step={step} opts={{ ...o, style: "bars" }} marks={marks} onZoom={onZoom} height={chartH(p, series.length)} onPick={pick ? (s) => pick(s) : undefined} />;
   }
-  return <TimeChart series={series} from={+from} to={+to} step={step} opts={o} marks={marks} onZoom={onZoom} height={chartH(p)} onPick={pick ? (s) => pick(s) : undefined} />;
+  return <TimeChart series={series} from={+from} to={+to} step={step} opts={o} marks={marks} onZoom={onZoom} height={chartH(p, series.length)} onPick={pick ? (s) => pick(s) : undefined} />;
 }
 
-const chartH = (p: QueryPanel) => Math.max(100, (p.pos?.h ?? 8) * 44 - 90);
+const chartH = (p: QueryPanel, n = 1) => {
+  const legendRows = n < 2 || p.options?.legend === "hidden" || p.options?.legend === "right" ? 0 : Math.ceil(n / Math.max(1, Math.floor((p.pos?.w ?? 12) / 4)));
+  return Math.max(80, (p.pos?.h ?? 8) * 44 - 70 - legendRows * 20);
+};
 
 export function PanelEditor({ p, onChange, onClose, range, vars, varNames, labels, children }: {
   p: QueryPanel; onChange: (p: Partial<QueryPanel>) => void; onClose: () => void; range: TimeRange; vars: VarValues; varNames: string[];

@@ -39,19 +39,19 @@ export async function addFilter(query: string, key: string, value: string, op: "
 }
 
 export default function ExplorePage() {
-  const [split, setSplit] = useState(false);
+  const [split, setSplit] = useState<{ q: Q[]; r: TimeRange } | null>(null);
   return (
     <div className={"ex" + (split ? " ex-split" : "")}>
-      <Pane split={split} onSplit={() => setSplit(!split)} primary />
-      {split && <Pane split onSplit={() => setSplit(false)} />}
+      <Pane split={!!split} onSplit={(q, r) => setSplit(split ? null : { q, r })} primary />
+      {split && <Pane split onSplit={() => setSplit(null)} init={split} />}
     </div>
   );
 }
 
-function Pane({ split, onSplit, primary }: { split: boolean; onSplit: () => void; primary?: boolean }) {
+function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: Q[], r: TimeRange) => void; primary?: boolean; init?: { q: Q[]; r: TimeRange } }) {
   const router = useRouter();
-  const [queries, setQueries] = useState<Q[]>([{ ref: "A", expr: "" }]);
-  const [range, setRange] = useState<TimeRange>({ from: "now-1h", to: "now" });
+  const [queries, setQueries] = useState<Q[]>(init?.q ?? [{ ref: "A", expr: "" }]);
+  const [range, setRange] = useState<TimeRange>(init?.r ?? { from: "now-1h", to: "now" });
   const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [res, setRes] = useState<Record<string, LogResult>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -78,6 +78,7 @@ function Pane({ split, onSplit, primary }: { split: boolean; onSplit: () => void
     const { from, to } = resolved(range);
     api.get<LabelInfo[]>(`/api/logs/labels?from=${from.toISOString()}&to=${to.toISOString()}`).then((x) => setLabels(x ?? [])).catch(() => {});
   }, [range]);
+  useEffect(() => { if (init) run(init.q, init.r); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.get<{ derivedFields?: Derived[] }>("/api/observability").then((o) => setDerived(o?.derivedFields ?? [])).catch(() => {}); }, []);
 
   const run = useCallback((qs: Q[] = queries, r: TimeRange = range) => {
@@ -140,7 +141,7 @@ function Pane({ split, onSplit, primary }: { split: boolean; onSplit: () => void
         <span className="fb-sp" />
         <TimePicker value={range} onChange={(r) => { setRange(r); run(queries, r); }} />
         <button className="btn-s" onClick={() => setShowHist(!showHist)}>Query history</button>
-        <button className="btn-s" onClick={onSplit}>{split ? (primary ? "Close split" : "Close") : "Split"}</button>
+        <button className="btn-s" onClick={() => onSplit(queries, range)}>{split ? (primary ? "Close split" : "Close") : "Split"}</button>
         <button className={"btn-s" + (live ? " ex-live" : "")} onClick={() => setLive(!live)}>{live ? "Stop live" : "Live"}</button>
         <button className="btn-s" onClick={() => setAddDash(true)} disabled={!queries.some((q) => q.expr)}>Add to dashboard</button>
         <button className="btn" onClick={() => run()}>Run query</button>

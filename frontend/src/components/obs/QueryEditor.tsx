@@ -65,7 +65,7 @@ export default function QueryEditor({ value, onChange, onRun, labels, fields = [
   const [model, setModel] = useState<Model | null>(null);
   const [err, setErr] = useState<string>();
   const [why, setWhy] = useState(false);
-  const last = useRef<string>("");
+  const last = useRef<string | null>(null);
   useEffect(() => {
     if (value === last.current) return;
     last.current = value;
