@@ -6,7 +6,6 @@
 //   ADMIN_CREDENTIAL_ID       optional username/password of the first administrator. When empty, the first run
 //                             makes Secret cm-admin with user "admin" and a random password that must be changed
 //                             at first sign-in (read it with: kubectl -n <ns> get secret cm-admin -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d)
-// The namespace must exist (the kubeconfig may be limited to it).
 // First run: creates Secret cm-secret with random passwords, applies deploy/qa/k8s.yaml.
 // Every run: build -> push -> set image -> rollout (undone if it fails) -> check the public URL.
 pipeline {
@@ -27,6 +26,7 @@ pipeline {
         string(name: 'DOCKER_CREDENTIAL_ID', defaultValue: 'docker-credential', description: 'Jenkins credential for the registry')
         string(name: 'KUBECONFIG_CREDENTIAL_ID', defaultValue: '', description: 'Jenkins secret-file credential with the kubeconfig')
         string(name: 'ADMIN_CREDENTIAL_ID', defaultValue: '', description: 'Optional Jenkins username/password credential of the first administrator')
+        string(name: 'REMOVE_FROM_NAMESPACE', defaultValue: '', description: 'Optional: delete an earlier Case Management install from this namespace first (moving namespaces)')
     }
     environment { DOCKER_BUILDKIT = '1' }
     stages {
@@ -84,6 +84,17 @@ pipeline {
                     sh '''
                     set -e
                     NS="$KUBE_NAMESPACE"
+                    OLD="$REMOVE_FROM_NAMESPACE"
+                    if [ -n "$OLD" ] && [ "$OLD" != "$NS" ]; then
+                        echo "Removing the earlier install from $OLD"
+                        kubectl -n "$OLD" delete ingress cm --ignore-not-found
+                        kubectl -n "$OLD" delete deployment cm-api cm-web cm-keycloak cm-postgres --ignore-not-found
+                        kubectl -n "$OLD" delete service cm-api cm-web cm-keycloak cm-postgres --ignore-not-found
+                        kubectl -n "$OLD" delete configmap cm-realm cm-postgres-init --ignore-not-found
+                        kubectl -n "$OLD" delete secret cm-secret cm-admin cm-tls --ignore-not-found
+                        kubectl -n "$OLD" delete pvc cm-postgres-pvc --ignore-not-found --wait=false
+                    fi
+                    kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS"
                     set +x
                     if ! kubectl -n "$NS" get secret cm-secret >/dev/null 2>&1; then
                         PG=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \\n')
