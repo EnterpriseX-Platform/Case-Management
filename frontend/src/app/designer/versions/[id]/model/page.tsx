@@ -4,7 +4,7 @@ import { useStudioRedirect } from "@/components/StudioRedirect";
 // contain, the case data model with calculated fields and rules, and the
 // actions users may run outside the flow.
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { usePathname, useSearchParams, useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api, ActionDef, CaseModel, DataFieldDef, Form, ProcessDef, StageDef, Version } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
@@ -32,12 +32,12 @@ export default function ModelDesigner() {
   const [m, setM] = useState<CaseModel>({ stages: [], data: [], rules: [], actions: [] });
   const inStudio = !!prm.vid;
   useStudioRedirect(id, inStudio, "data");
-  const [tab, setTab] = useState<Tab>(() => {
-    if (typeof window === "undefined") return "stages";
-    const seg = location.pathname.split("/")[4];
-    const q = new URLSearchParams(location.search).get("tab") ?? seg;
-    return (q === "data" || q === "actions" ? q : "stages") as Tab;
-  });
+  // the tab comes from the address (studio section or ?tab=), read on every render
+  const path = usePathname();
+  const search = useSearchParams();
+  const fromUrl = ((q) => (q === "data" || q === "actions" ? q : "stages"))(search.get("tab") ?? path.split("/")[4]) as Tab;
+  const [picked, setTab] = useState<Tab | null>(null);
+  const tab: Tab = inStudio ? fromUrl : picked ?? fromUrl;
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   const [focus, setFocus] = useState<string>();

@@ -27,7 +27,7 @@ export default function UsersQueues() {
   const [msg, setMsg] = useState<string>();
   useEffect(() => { if (users) setEdit(Object.fromEntries(users.map((u) => [u.id, u]))); }, [users]);
   const uo = (users ?? []).map((u) => ({ value: u.id, label: u.name || u.id, hint: u.id }));
-  const roles = Array.from(new Set((users ?? []).flatMap((u) => u.roles ?? []))).map((r) => ({ value: r, label: r }));
+  const roles = Array.from(new Set((users ?? []).flatMap((u) => u.roles ?? []).filter((r) => !r.startsWith("cm:")))).map((r) => ({ value: r, label: r }));
   const allSkills = Array.from(new Set((users ?? []).flatMap((u) => u.skills ?? []))).map((r) => ({ value: r, label: r }));
   const { data: attrs, reload: reloadA } = useLoad(() => api.get<UserAttribute[]>("/api/user-attributes").catch(() => [] as UserAttribute[]));
   const valuesOf = (a: UserAttribute) => (a.options?.length ? a.options : Array.from(new Set((users ?? []).map((u) => u.attributes?.[a.key] ?? "").filter(Boolean))).sort()).map((r) => ({ value: r, label: r }));
@@ -51,7 +51,7 @@ export default function UsersQueues() {
             {Object.values(edit).map((u) => (
               <tr key={u.id}>
                 <td>{u.name}<div className="small muted mono">{u.id}</div></td>
-                <td className="small">{(u.roles ?? []).join(", ")}</td>
+                <td>{local ? <Dropdown multiple allowCustom options={roles} value={(u.roles ?? []).filter((r) => !r.startsWith("cm:"))} onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, roles: v } })} placeholder="—" /> : <span className="small">{(u.roles ?? []).join(", ")}</span>}</td>
                 {(attrs ?? []).map((a) => (
                   <td key={a.key}><Dropdown allowCustom={!a.options?.length} options={valuesOf(a)} value={u.attributes?.[a.key] ?? ""} placeholder="—"
                     onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, attributes: { ...(u.attributes ?? {}), [a.key]: v } } })} /></td>

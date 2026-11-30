@@ -135,3 +135,22 @@ func TestAdminPasswordReset(t *testing.T) {
 		t.Fatal("reset applied twice")
 	}
 }
+
+func TestAdminSetsRoles(t *testing.T) {
+	svc := app.New(store.NewMemory(), nil, []byte("s"))
+	admin := app.Actor{ID: "a", Roles: []string{app.RoleAdmin}}
+	sup := app.Actor{ID: "s", Roles: []string{app.RoleSupervisor}}
+	if _, err := svc.SaveProfile(t.Context(), admin, &store.UserProfile{ID: "u1", Roles: []string{"manager"}, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := svc.S.GetUser(t.Context(), "u1"); len(u.Roles) != 1 || u.Roles[0] != "manager" {
+		t.Fatalf("roles not saved: %v", u.Roles)
+	}
+	if _, err := svc.SaveProfile(t.Context(), admin, &store.UserProfile{ID: "u1", Roles: []string{"cm:admin"}}); err == nil {
+		t.Fatal("internal role accepted")
+	}
+	svc.SaveProfile(t.Context(), sup, &store.UserProfile{ID: "u1", Roles: []string{"boss"}, Active: true})
+	if u, _ := svc.S.GetUser(t.Context(), "u1"); u.Roles[0] != "manager" {
+		t.Fatal("supervisor changed roles")
+	}
+}

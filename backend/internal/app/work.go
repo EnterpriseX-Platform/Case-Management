@@ -623,10 +623,26 @@ func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfil
 	if by.Has(RoleAdmin) && u.Attributes != nil { // attributes drive access rules: admins only
 		cur.Attributes = u.Attributes
 	}
+	// roles: administrators set them for built-in accounts (with SSO the sign-in
+	// provider's roles replace them on the next request). Internal cm: keys are
+	// granted only through the system role mapping.
+	if u.Roles != nil && by.Has(RoleAdmin) { // others' saves keep the roles as they are
+		roles := []string{}
+		for _, r := range u.Roles {
+			if r = strings.TrimSpace(r); r == "" {
+				continue
+			}
+			if strings.HasPrefix(r, "cm:") {
+				return nil, invalid("role %q is reserved; map your own role names to system rights under Access → System roles", r)
+			}
+			roles = append(roles, r)
+		}
+		cur.Roles = roles
+	}
 	if cur.OOO != nil && cur.OOO.Delegate == cur.ID {
 		return nil, invalid("cannot delegate to yourself")
 	}
-	s.audit(ctx, by, "user.update", "user", u.ID, map[string]any{"attributes": cur.Attributes})
+	s.audit(ctx, by, "user.update", "user", u.ID, map[string]any{"attributes": cur.Attributes, "roles": cur.Roles})
 	return cur, s.S.PutUser(ctx, cur)
 }
 
