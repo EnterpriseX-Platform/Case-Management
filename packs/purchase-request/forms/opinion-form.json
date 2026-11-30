@@ -1,32 +1,32 @@
 {
   "key": "opinion-form",
-  "name": "ความเห็นหน่วยงาน",
+  "name": "Department opinion",
   "schema": {
     "fields": [
       {
         "key": "reviewer",
-        "label": "หน่วยงาน",
+        "label": "Department",
         "type": "display"
       },
       {
         "key": "opinion",
-        "label": "ความเห็น",
+        "label": "Opinion",
         "type": "radio",
         "required": true,
         "options": [
           {
             "value": "agree",
-            "label": "เห็นด้วย"
+            "label": "Agree"
           },
           {
             "value": "disagree",
-            "label": "ไม่เห็นด้วย"
+            "label": "Disagree"
           }
         ]
       },
       {
         "key": "comment",
-        "label": "หมายเหตุ",
+        "label": "Note",
         "type": "textarea"
       }
     ]

@@ -1,461 +1,461 @@
-# แผนพัฒนา Case Management ให้เทียบเท่า Pega / IBM BAW
+# Plan to bring Case Management to parity with Pega / IBM BAW
 
-> สถานะเอกสาร: ร่างเพื่อเคาะ · 26 พ.ย. 2569
-> ขอบเขต: product กลาง (ไม่มีข้อมูลลูกค้า) · Go backend · Next.js frontend · IBM Carbon · ภาษาอังกฤษเป็นหลัก
+> Document status: draft for decision · 26 Nov 2026
+> Scope: shared product (no customer data) · Go backend · Next.js frontend · IBM Carbon · English as the primary language
 
 ---
 
-## 1. สรุปสั้น
+## 1. Summary
 
-ตอนนี้ระบบมี **แกน workflow ที่ทำงานได้จริง**: BPMN engine, version รายปี, งานตามบทบาท, ฟอร์มพื้นฐาน, import และหน้าจอครบ 5 role (โค้ด ~7,300 บรรทัด)
-แต่ยัง **ไม่ใช่ case management platform** ในความหมายของ Pega / BAW เพราะขาด 3 แกนหลัก:
+The system currently has a **working workflow core**: BPMN engine, yearly versions, role-based work, basic forms, import, and screens for all 5 roles (~7,300 lines of code).
+But it is **not yet a case management platform** in the Pega / BAW sense, because it lacks 3 core pillars:
 
-| แกน | สิ่งที่ขาด |
+| Pillar | What is missing |
 |---|---|
-| **Case model** | ยังเป็น "process ที่มีเลขเรื่อง" ไม่มี stage, case data model, เอกสาร, ความเห็น, ความสัมพันธ์ระหว่างเรื่อง, งานที่ผู้ใช้เลือกทำเอง (optional action) |
-| **Low-code studio** | เครื่องมือแยกกันเป็นหน้า ๆ ไม่มีที่ออกแบบ data model, กฎ, decision table, SLA, routing, integration, persona และไม่มีที่รวมทั้ง app |
-| **Monitor / operations** | มีแค่ตารางงานค้าง ไม่มี process monitor แบบ live, heatmap, SLA dashboard, การจัดการเรื่องที่ error, รายงาน, การวิเคราะห์ประสิทธิภาพ |
+| **Case model** | Still a "process with a case number": no stage, case data model, documents, comments, relationships between cases, or user-chosen work (optional action) |
+| **Low-code studio** | Tools are separate pages; nowhere to design data model, rules, decision tables, SLA, routing, integration, persona, and nowhere that brings the whole app together |
+| **Monitor / operations** | Only a backlog table; no live process monitor, heatmap, SLA dashboard, error case handling, reports, or performance analysis |
 
-แผนนี้แบ่งงานเป็น **6 เฟส ใช้เวลา ~24 สัปดาห์** (ทีม 3–4 คน หรือเทียบเท่า) แต่ละเฟสส่งมอบของที่ใช้ได้จริง และมีเกณฑ์รับงานชัดเจน
+This plan splits the work into **6 phases over ~24 weeks** (team of 3–4 or equivalent). Each phase delivers something usable and has clear acceptance criteria.
 
 ---
 
-## 2. ศึกษาความสามารถอ้างอิง
+## 2. Reference capability study
 
 ### 2.1 Pega Platform (Infinity / Constellation)
 
-| หมวด | ความสามารถหลัก |
+| Area | Key capabilities |
 |---|---|
-| Case lifecycle | Case type ประกอบด้วย **Stage → Process → Step** · primary / alternate stage · resolution stage · ข้าม stage ตามเงื่อนไข · optional action (ผู้ใช้กดเพิ่มงานเองระหว่างทาง) · optional process |
+| Case lifecycle | Case type made of **Stage → Process → Step** · primary / alternate stage · resolution stage · conditional stage skipping · optional action (user adds work along the way) · optional process |
 | Case hierarchy | parent / child case · spin-off case · wait for child (all / any / specific) · related case · case dependency |
-| Data | data object (case data model) · data reference / page list · data page (ดึงข้อมูลภายนอกแบบ cache) · calculated field (declare expression) · validation rule |
-| UI | Constellation: view ประกอบจาก template (form / details / table / tabs) · ไม่เขียน HTML · persona-based portal · responsive · localization |
+| Data | data object (case data model) · data reference / page list · data page (cached external data) · calculated field (declare expression) · validation rule |
+| UI | Constellation: views composed from templates (form / details / table / tabs) · no HTML · persona-based portal · responsive · localization |
 | Rules | When rule · decision table · decision tree · map value · declare expression · validate rule · rule versioning / ruleset |
-| Assignment | routing ไปคน / work queue / skill / ภาระงาน (balanced) · get next work · pull/push · delegation · reassign · bulk action |
-| SLA | goal / deadline / passed-deadline · urgency · escalation action (แจ้งเตือน, ย้ายคิว, เพิ่ม urgency) · SLA ระดับ case / stage / step |
-| Collaboration | pulse (ความเห็น, @mention) · follow case · attachment พร้อม category · email ขาเข้าเปิด/ต่อ case · notification (email, in-app, push) |
+| Assignment | routing to person / work queue / skill / workload (balanced) · get next work · pull/push · delegation · reassign · bulk action |
+| SLA | goal / deadline / passed-deadline · urgency · escalation action (notify, move queue, raise urgency) · SLA at case / stage / step level |
+| Collaboration | pulse (comments, @mention) · follow case · attachments with category · inbound email opens/continues a case · notification (email, in-app, push) |
 | Integration | REST / SOAP connector · data page · service (expose REST) · queue processor · job scheduler |
 | Studio | **App Studio** (business): case designer, data designer, UX, persona, channel · **Dev Studio** (technical) · branch / merge · test case / scenario test · deployment pipeline |
-| Ops / Insight | **Insights** (report แบบลากวาง, chart, dashboard) · Process Mining · case explorer · broken process queue · Admin Studio (agents, queue, log) · PDC monitor |
+| Ops / Insight | **Insights** (drag-and-drop reports, chart, dashboard) · Process Mining · case explorer · broken process queue · Admin Studio (agents, queue, log) · PDC monitor |
 | Security | access group · role · privilege · attribute-based access (ABAC) · field-level security · audit trail |
 
 ### 2.2 IBM Business Automation Workflow (BAW) + Case Manager
 
-| หมวด | ความสามารถหลัก |
+| Area | Key capabilities |
 |---|---|
-| Process | BPMN 2.0 เต็ม · process app / toolkit (นำกลับมาใช้ซ้ำ) · snapshot = version · instance migration · process inspector (ดู token, แก้ data, retry, ย้าย) |
-| Case | case type · **case property** · **case folder** (เอกสาร FileNet) · **discretionary task** (ผู้ใช้สร้างงานเอง) · activity ที่เริ่มด้วยเงื่อนไข (precondition) · stage · case history / timeline |
-| UI | **Coaches** (หน้าจอ low-code จาก view ที่นำกลับมาใช้ซ้ำ) · Process Portal · Workplace · dashboard ในตัว |
+| Process | Full BPMN 2.0 · process app / toolkit (reusable) · snapshot = version · instance migration · process inspector (view tokens, edit data, retry, move) |
+| Case | case type · **case property** · **case folder** (FileNet documents) · **discretionary task** (user-created work) · condition-started activity (precondition) · stage · case history / timeline |
+| UI | **Coaches** (low-code screens from reusable views) · Process Portal · Workplace · built-in dashboard |
 | Rules | ODM / decision service · BAW decision table |
 | Ops | **Process Inspector** · **Performance Data Warehouse** · tracking group · team performance dashboard · SLA / KPI · process federation |
 | Integration | REST / SOAP / JDBC / event emitter · external activity · Automation Services |
-| Governance | process app versioning · track (branch) · approval ก่อน deploy · environment variable แยกต่อ environment |
+| Governance | process app versioning · track (branch) · approval before deploy · per-environment environment variables |
 
-### 2.3 ความสามารถที่ทั้งสองมีร่วมกัน (= ขั้นต่ำของ "full feature")
+### 2.3 Capabilities both share (= the minimum for "full feature")
 
-1. Case model มี **stage** และ **data model** ของตัวเอง
-2. **Low-code studio เดียว** ครอบทั้ง app (case, data, UI, rule, SLA, routing, integration, persona)
+1. Case model with its own **stage** and **data model**
+2. **One low-code studio** covering the whole app (case, data, UI, rule, SLA, routing, integration, persona)
 3. **Work management**: work queue, get-next-work, skill / workload routing, delegation, bulk action
-4. **SLA + escalation** หลายระดับ
-5. **เอกสาร + ความเห็น + แจ้งเตือน** ในเรื่อง
-6. **Process inspector**: แก้ instance ที่ค้าง / error ได้
-7. **Monitor + report + dashboard** ในตัว
-8. **Versioning + migration + การ deploy ข้าม environment**
-9. **Security** ระดับ role / attribute / field + audit
+4. Multi-level **SLA + escalation**
+5. **Documents + comments + notifications** on a case
+6. **Process inspector**: fix stuck / errored instances
+7. Built-in **monitor + report + dashboard**
+8. **Versioning + migration + cross-environment deploy**
+9. **Security** at role / attribute / field level + audit
 
 ---
 
-## 3. ตารางเทียบความสามารถ (gap)
+## 3. Capability comparison (gap)
 
-สัญลักษณ์: ✅ มีครบ · 🟡 มีบางส่วน · ❌ ไม่มี
+Legend: ✅ complete · 🟡 partial · ❌ none
 
-| # | ความสามารถ | Pega | BAW | ของเรา | หมายเหตุสถานะปัจจุบัน |
+| # | Capability | Pega | BAW | Ours | Current status notes |
 |---|---|---|---|---|---|
-| 1 | BPMN engine (token, gateway, event, sub-process, MI, call) | 🟡 | ✅ | ✅ | ผ่าน test ครบ MVP node |
-| 2 | Stage (case lifecycle) | ✅ | ✅ | ❌ | มีแค่ flow |
-| 3 | Case data model (typed field, ใช้ร่วมทุกฟอร์ม) | ✅ | ✅ | ❌ | เก็บเป็น vars แบบอิสระ |
+| 1 | BPMN engine (token, gateway, event, sub-process, MI, call) | 🟡 | ✅ | ✅ | All MVP nodes pass tests |
+| 2 | Stage (case lifecycle) | ✅ | ✅ | ❌ | Flow only |
+| 3 | Case data model (typed fields, shared by all forms) | ✅ | ✅ | ❌ | Stored as free-form vars |
 | 4 | Calculated field / validation rule | ✅ | ✅ | ❌ | |
-| 5 | Parent / child / related case | ✅ | ✅ | 🟡 | มี call activity + parent id ไม่มี UI สร้าง/ผูก |
+| 5 | Parent / child / related case | ✅ | ✅ | 🟡 | Call activity + parent id exist; no UI to create/link |
 | 6 | Optional action / discretionary task | ✅ | ✅ | ❌ | |
-| 7 | Form designer ลากวาง + layout + section | ✅ | ✅ | 🟡 | เพิ่มช่องได้ ไม่มีลากวาง/section/tab |
-| 8 | View / screen ที่ใช้ซ้ำ (template) | ✅ | ✅ | 🟡 | มี screen layout 12 คอลัมน์ |
-| 9 | Persona portal (หน้าแรกตาม role) | ✅ | ✅ | 🟡 | เมนูตาม role แต่หน้าแรกตายตัว |
-| 10 | Decision table / when rule | ✅ | ✅ | ❌ | มีแค่ expression ใน gateway และเรียก rule engine ภายนอก |
-| 11 | Routing: queue / skill / workload / get-next | ✅ | ✅ | 🟡 | queue ตาม role + claim เท่านั้น |
+| 7 | Drag-and-drop form designer + layout + section | ✅ | ✅ | 🟡 | Can add fields; no drag-and-drop/section/tab |
+| 8 | Reusable view / screen (template) | ✅ | ✅ | 🟡 | 12-column screen layout exists |
+| 9 | Persona portal (role-based home page) | ✅ | ✅ | 🟡 | Role-based menu but fixed home page |
+| 10 | Decision table / when rule | ✅ | ✅ | ❌ | Only gateway expressions and calls to an external rule engine |
+| 11 | Routing: queue / skill / workload / get-next | ✅ | ✅ | 🟡 | Role queue + claim only |
 | 12 | Delegation / out-of-office | ✅ | ✅ | ❌ | |
 | 13 | Bulk action | ✅ | ✅ | ❌ | |
-| 14 | SLA goal / deadline / escalation | ✅ | ✅ | 🟡 | มี SLA → due date ไม่มี goal / escalation |
-| 15 | Business calendar (วันหยุด / เวลาทำการ) | ✅ | ✅ | ❌ | SLA นับเวลาปฏิทิน |
-| 16 | เอกสารแนบ + หมวดเอกสาร + preview | ✅ | ✅ | ❌ | ฟอร์มเก็บแค่ชื่อไฟล์ |
-| 17 | ความเห็น / @mention / follow | ✅ | 🟡 | ❌ | |
-| 18 | แจ้งเตือน (email / in-app) | ✅ | ✅ | ❌ | |
-| 19 | ค้นหาเรื่องแบบเต็ม + filter ที่บันทึกไว้ | ✅ | ✅ | 🟡 | filter 3 ตัว |
-| 20 | Integration designer (REST connector, data page) | ✅ | ✅ | 🟡 | service task ยิง URL ได้ ไม่มีหน้าออกแบบ/ mapping |
-| 21 | Expose API / webhook ขาออก | ✅ | ✅ | 🟡 | REST มี · webhook ไม่มี |
-| 22 | App Studio รวมทุกอย่าง | ✅ | ✅ | ❌ | เครื่องมือแยกกัน |
-| 23 | ทดสอบ flow ใน studio (run / step-through) | ✅ | ✅ | ❌ | |
-| 24 | Version + approval + migration | ✅ | ✅ | ✅ | มี diff / dry-run / mapping |
-| 25 | Promote ข้าม environment (export/import app) | ✅ | ✅ | 🟡 | มี pack import ไม่มี export app |
-| 26 | Process monitor แบบ live บนแผนภาพ | ✅ | ✅ | ❌ | |
-| 27 | Process inspector (แก้ instance / retry / แก้ data) | ✅ | ✅ | 🟡 | ย้ายขั้นตอน + ยกเลิกได้ |
-| 28 | Error / incident queue | ✅ | ✅ | ❌ | instance failed เงียบ |
-| 29 | SLA dashboard / workload / throughput / cycle time | ✅ | ✅ | ❌ | มีตารางงานค้าง |
+| 14 | SLA goal / deadline / escalation | ✅ | ✅ | 🟡 | SLA → due date; no goal / escalation |
+| 15 | Business calendar (holidays / working hours) | ✅ | ✅ | ❌ | SLA counts calendar time |
+| 16 | Attachments + document categories + preview | ✅ | ✅ | ❌ | Forms store file name only |
+| 17 | Comments / @mention / follow | ✅ | 🟡 | ❌ | |
+| 18 | Notifications (email / in-app) | ✅ | ✅ | ❌ | |
+| 19 | Full case search + saved filters | ✅ | ✅ | 🟡 | 3 filters |
+| 20 | Integration designer (REST connector, data page) | ✅ | ✅ | 🟡 | Service task can call a URL; no design/mapping screen |
+| 21 | Expose API / outbound webhook | ✅ | ✅ | 🟡 | REST yes · webhook no |
+| 22 | All-in-one App Studio | ✅ | ✅ | ❌ | Separate tools |
+| 23 | Test flows in studio (run / step-through) | ✅ | ✅ | ❌ | |
+| 24 | Version + approval + migration | ✅ | ✅ | ✅ | diff / dry-run / mapping available |
+| 25 | Cross-environment promote (export/import app) | ✅ | ✅ | 🟡 | Pack import exists; no app export |
+| 26 | Live process monitor on the diagram | ✅ | ✅ | ❌ | |
+| 27 | Process inspector (fix instance / retry / edit data) | ✅ | ✅ | 🟡 | Can move step + cancel |
+| 28 | Error / incident queue | ✅ | ✅ | ❌ | Instances fail silently |
+| 29 | SLA dashboard / workload / throughput / cycle time | ✅ | ✅ | ❌ | Backlog table only |
 | 30 | Report builder + export | ✅ | ✅ | ❌ | |
-| 31 | Process mining (variant, คอขวด) | ✅ | 🟡 | ❌ | |
-| 32 | RBAC + ABAC + field-level security | ✅ | ✅ | 🟡 | role เท่านั้น |
-| 33 | Audit trail ครบ | ✅ | ✅ | ✅ | |
-| 34 | Multi-tenant | ✅ | 🟡 | 🟡 | schema รองรับ ยังไม่แยกจริง |
-| 35 | Localization (หลายภาษา) | ✅ | ✅ | ❌ | อังกฤษอย่างเดียว |
-| 36 | Import จากระบบอื่น (BPMN / Pega / Excel) | — | 🟡 | 🟡 | BPMN, pack, CSV, XLSX |
-| 37 | ติดตั้งที่ลูกค้า (container, HA, backup) | ✅ | ✅ | ❌ | |
+| 31 | Process mining (variants, bottlenecks) | ✅ | 🟡 | ❌ | |
+| 32 | RBAC + ABAC + field-level security | ✅ | ✅ | 🟡 | Roles only |
+| 33 | Complete audit trail | ✅ | ✅ | ✅ | |
+| 34 | Multi-tenant | ✅ | 🟡 | 🟡 | Schema supports it; not truly isolated yet |
+| 35 | Localization (multiple languages) | ✅ | ✅ | ❌ | English only |
+| 36 | Import from other systems (BPMN / Pega / Excel) | — | 🟡 | 🟡 | BPMN, pack, CSV, XLSX |
+| 37 | On-premise install (container, HA, backup) | ✅ | ✅ | ❌ | |
 
-**สรุป:** ครบ 3 / 37 · บางส่วน 15 / 37 · ไม่มี 19 / 37
+**Summary:** complete 3 / 37 · partial 15 / 37 · none 19 / 37
 
 ---
 
-## 4. สถาปัตยกรรมเป้าหมาย
+## 4. Target architecture
 
 ```
                  ┌──────────────── Next.js (Carbon) ────────────────┐
                  │ App Studio │ Workspace (persona) │ Monitor │ Admin │
                  └──────────────────────┬───────────────────────────┘
                                         │ REST + SSE (live)
-┌───────────────────────────── Go API ──┴────────────────────────────────┐
+┌───────────────────────────── Go API ──┴─────────────────────────────────┐
 │ Studio svc   │ Case svc     │ Work svc      │ Monitor svc │ Admin svc   │
 │ (model,ver,  │ (stage,data, │ (queue,route, │ (metrics,   │ (tenant,IAM,│
 │  test-run)   │  docs,notes) │  SLA,deleg.)  │  inspector) │  env,export)│
 ├──────────────┴──────────────┴───────────────┴─────────────┴─────────────┤
-│ Case engine = Stage layer  ▸  BPMN token engine (มีอยู่)  ▸  Rule engine │
+│ Case engine = Stage layer ▸ BPMN token engine (existing) ▸ Rule engine  │
 │ Event bus (outbox in Postgres → LISTEN/NOTIFY / NATS)                   │
 │ Workers: timer · SLA · connector retry · notification · metrics rollup  │
-├──────────────────────────────────────────────────────────────────────────┤
-│ PostgreSQL (case, work, event, metric) · Object store (S3/MinIO) │
-│ Full-text search (Postgres FTS → OpenSearch ภายหลัง)                     │
-└──────────────────────────────────────────────────────────────────────────┘
+├─────────────────────────────────────────────────────────────────────────┤
+│ PostgreSQL (case, work, event, metric) · Object store (S3/MinIO)        │
+│ Full-text search (Postgres FTS → OpenSearch later)                      │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
-หลักการ:
-- **Case engine ครอบ BPMN engine**: stage คือชั้นบน แต่ละ stage มี process (BPMN) ได้ ≥ 1 ตัว ใช้ engine เดิม ไม่เขียนใหม่
-- **ทุกอย่างที่ออกแบบใน studio คือ "artifact" ที่มี version**: case type, data type, view, rule, SLA, routing, connector รวมกันเป็น **Application version** เดียว ใช้วงจร draft → review → publish เดิม
-- **Event outbox**: ทุกการเปลี่ยนแปลงของ case และงานเขียน event ลงตาราง ใช้ทำ monitor แบบ live, report, notification, webhook และ process mining จากแหล่งเดียว
-- **Monitor ไม่ query ตารางงานสด**: worker สรุปเป็น metric รายนาที/ชั่วโมง/วันลงตาราง metric
+Principles:
+- **Case engine wraps the BPMN engine**: stage is the upper layer; each stage can have ≥ 1 process (BPMN) running on the existing engine, not rewritten
+- **Everything designed in the studio is a versioned "artifact"**: case type, data type, view, rule, SLA, routing, connector combine into a single **Application version** using the existing draft → review → publish cycle
+- **Event outbox**: every case and work change writes an event to a table, used for live monitor, reports, notifications, webhooks and process mining from one source
+- **Monitor does not query live work tables**: a worker rolls up per-minute/hour/day metrics into metric tables
 
 ---
 
-## 4.1 Workflow engine ของเราเอง (ตัดสินใจแล้ว: ไม่พึ่ง Temporal / Camunda / Flowable)
+## 4.1 Our own workflow engine (decided: no Temporal / Camunda / Flowable)
 
-### ทำไมทำเอง
-- **ไม่ผูกกับผู้ขาย** ทั้ง license (Camunda 8 เปลี่ยนเป็นเชิงพาณิชย์), infra (Temporal ต้องมี cluster + Cassandra/Postgres + worker) และรูปแบบการเขียน (Temporal เขียน flow เป็นโค้ด ซึ่งขัดกับ low-code)
-- **case management ต้องการมากกว่า BPMN**: stage, optional action, discretionary task, sentry แบบ CMMN, SLA หลายระดับ, การแก้ instance โดยมนุษย์ ไม่มี engine สำเร็จรูปตัวไหนทำครบ ต้องเขียนชั้นบนเองอยู่แล้ว
-- **ติดตั้งที่ลูกค้าราชการง่าย**: binary Go ตัวเดียว + Postgres ไม่มี broker หรือ cluster เพิ่ม
-- แกนที่มีอยู่ทำงานได้แล้ว (token engine, MVP node ผ่าน test ครบ) ต่อยอดถูกกว่าย้าย
+### Why build our own
+- **No vendor lock-in** on license (Camunda 8 went commercial), infra (Temporal needs a cluster + Cassandra/Postgres + workers) or authoring style (Temporal writes flows as code, which conflicts with low-code)
+- **Case management needs more than BPMN**: stage, optional action, discretionary task, CMMN-style sentry, multi-level SLA, human instance repair. No off-the-shelf engine covers all of it; we would have to write the upper layer anyway
+- **Easy on-premise install for government customers**: a single Go binary + Postgres, no extra broker or cluster
+- The existing core already works (token engine, all MVP nodes pass tests); extending it is cheaper than migrating
 
-**กันไม่ให้ผูกกับตัวเราเองด้วย:** นิยาม flow เก็บเป็น **BPMN 2.0 มาตรฐาน** (+ attribute `cm:`) นำเข้า/ส่งออกกับเครื่องมืออื่นได้เสมอ
+**Avoid locking into ourselves too:** flow definitions are stored as **standard BPMN 2.0** (+ `cm:` attributes) and can always be imported/exported with other tools
 
-### หลักการออกแบบ
-1. **Engine เป็น pure function**: `(definition, instance, trigger) → (instance', effects)` ไม่แตะ DB หรือเครือข่ายเอง ทำให้ test, จำลอง, replay และย้ายที่เก็บข้อมูลได้ (โครงนี้มีอยู่แล้ว)
-2. **ทุกงานที่ออกนอกระบบเป็น job แบบ async**: service task, connector, ส่งอีเมล, webhook ไม่ยิงใน transaction ของ case อีกต่อไป
-3. **Exactly-once ต่อ step ภายในระบบ, at-least-once + idempotency key กับภายนอก**
-4. **Append-only event log** ต่อ instance คือความจริงหลัก snapshot เป็นแค่ cache
-5. **ไม่มี dependency ที่เปลี่ยนแทนไม่ได้**: ใช้ Go stdlib + pgx + ตัวประเมิน expression ที่อยู่หลัง interface ของเราเอง
+### Design principles
+1. **Engine is a pure function**: `(definition, instance, trigger) → (instance', effects)`; it never touches the DB or network itself, so it can be tested, simulated, replayed and moved to other storage (this structure already exists)
+2. **Every outbound task is an async job**: service task, connector, email, webhook no longer run inside the case transaction
+3. **Exactly-once per step internally, at-least-once + idempotency key externally**
+4. **Append-only event log** per instance is the source of truth; snapshot is only a cache
+5. **No irreplaceable dependencies**: Go stdlib + pgx + an expression evaluator behind our own interface
 
-### ชั้นของ engine
+### Engine layers
 ```
 ┌ Case layer ─────────────────────────────────────────────┐
-│ stage · sentry (เงื่อนไขเข้า/ออก) · optional action ·     │
-│ discretionary task · child case · case-level SLA         │
+│ stage · sentry (entry/exit conditions) · optional action │
+│ · discretionary task · child case · case-level SLA       │
 ├ Process runtime (BPMN token engine) ────────────────────┤
 │ token · scope · gateway · event · MI · compensation      │
 ├ Definition compiler ────────────────────────────────────┤
-│ BPMN XML → graph ที่ validate แล้ว + cache ตาม checksum  │
+│ BPMN XML → validated graph + cache by checksum           │
 ├ Job executor ───────────────────────────────────────────┤
-│ connector · script ยาว · notification · retry/backoff ·  │
+│ connector · long script · notification · retry/backoff · │
 │ incident · lease + heartbeat · SKIP LOCKED               │
 ├ Scheduler ──────────────────────────────────────────────┤
 │ timer · SLA · business calendar · cycle                  │
 ├ Persistence ────────────────────────────────────────────┤
 │ instance snapshot (+revision) · event log · job · timer  │
-│ · outbox (ทั้งหมดใน Postgres, ใน transaction เดียว)       │
+│ · outbox (all in Postgres, in a single transaction)      │
 └─────────────────────────────────────────────────────────┘
 ```
 
-### จุดอ่อนของ engine ปัจจุบันที่ต้องแก้ (ตรวจจากโค้ดจริง)
-| # | ปัญหา | ผลกระทบ | แก้อย่างไร |
+### Current engine weaknesses to fix (checked against actual code)
+| # | Problem | Impact | Fix |
 |---|---|---|---|
-| E1 | บันทึก case ทับทั้งก้อน ไม่มีตรวจ revision | สองคนกดส่งงานในเรื่องเดียวกันพร้อมกัน ข้อมูลหาย | `revision` + `UPDATE … WHERE revision = $n` · ชนกันให้ retry อัตโนมัติ |
-| E2 | service task ยิง HTTP ใน transaction | transaction ค้างนาน, ยิงซ้ำเมื่อ rollback, ระบบภายนอกช้าทำให้ทั้งระบบช้า | เปลี่ยนเป็น job: token รอสถานะ `job` → worker ทำ → ส่งผลกลับเป็น trigger |
-| E3 | error ที่ไม่ใช่ BPMN error ทำให้ instance `failed` ทั้งเรื่อง | เรื่องตายถาวร | สร้าง **incident** ที่ token นั้น เรื่องยังเดินส่วนอื่นได้ · retry / แก้ data / ข้ามได้ |
-| E4 | ประวัติเก็บใน instance (โตไม่หยุด) | เรื่องยาว ๆ ช้า | ย้ายไปตาราง event log แยก |
-| E5 | message ส่งข้ามเรื่องด้วยการ scan ทุก case | ช้าเมื่อเรื่องเยอะ | ตาราง subscription (ชื่อ message + correlation key → token) |
-| E6 | ยังไม่มี compensation, transaction, complex gateway, event sub-process | BPMN ไม่ครบ | ทำในเฟส 1–2 ตามลำดับความจำเป็น |
-| E7 | ไม่มี benchmark | ไม่รู้ขีดจำกัด | ตั้งเกณฑ์และวัดทุก release |
+| E1 | Case saved as a whole blob with no revision check | Two users submitting work on the same case at once lose data | `revision` + `UPDATE … WHERE revision = $n` · auto-retry on conflict |
+| E2 | Service task makes HTTP calls inside the transaction | Long-held transactions, duplicate calls on rollback, slow external systems slow the whole system | Change to a job: token waits in `job` state → worker runs it → result returns as a trigger |
+| E3 | Non-BPMN errors mark the whole instance `failed` | Case dies permanently | Create an **incident** on that token; the rest of the case continues · retry / edit data / skip |
+| E4 | History stored inside the instance (grows unbounded) | Long cases get slow | Move to a separate event log table |
+| E5 | Cross-case messages delivered by scanning every case | Slow with many cases | Subscription table (message name + correlation key → token) |
+| E6 | No compensation, transaction, complex gateway, event sub-process yet | BPMN incomplete | Do in phases 1–2 by priority |
+| E7 | No benchmark | Limits unknown | Set targets and measure every release |
 
-### เกณฑ์คุณภาพของ engine
-- **Conformance**: ผ่านชุดตัวอย่าง BPMN MIWG สำหรับ import/export และ scenario test ราย node ทุกตัวที่ประกาศว่ารองรับ
-- **ความทนทาน**: ฆ่า process กลาง job / กลาง transaction แล้วเรื่องต้องเดินต่อถูกต้อง ไม่ซ้ำ ไม่หาย (chaos test ใน CI)
-- **ความถูกต้องเมื่อทำพร้อมกัน**: test 100 goroutine กดส่งงานเรื่องเดียวกัน → สำเร็จ 1 ที่เหลือได้ conflict
-- **ประสิทธิภาพ (1 node, Postgres ปกติ)**: ≥ 200 step/วินาที · timer คลาดไม่เกิน 10 วินาที · 1 ล้านเรื่องในฐานยังเปิดงานได้ < 300 ms
-- **Replay**: สร้าง instance ใหม่จาก event log ได้ตรงกับ snapshot ทุกครั้ง (property test)
+### Engine quality criteria
+- **Conformance**: pass the BPMN MIWG sample suite for import/export and per-node scenario tests for every node declared supported
+- **Durability**: kill the process mid-job / mid-transaction and the case must continue correctly, no duplicates, no loss (chaos test in CI)
+- **Concurrency correctness**: test 100 goroutines submitting work on the same case → 1 succeeds, the rest get a conflict
+- **Performance (1 node, standard Postgres)**: ≥ 200 steps/second · timer drift ≤ 10 seconds · with 1 million cases in the database, work still opens in < 300 ms
+- **Replay**: rebuilding an instance from the event log always matches the snapshot (property test)
 
-### อะไรที่ไม่ทำเอง
-- ตัวแปลง expression: ใช้ library ที่มี (expr-lang) ซ่อนหลัง interface `Evaluator` เปลี่ยนเป็น FEEL ภายหลังได้
-- ฐานข้อมูล: Postgres อย่างเดียว ไม่ต้องมี Kafka/NATS (เพิ่มได้ภายหลังผ่าน outbox)
-- ตัววาด BPMN: bpmn-js (open source, MIT-like license ของ bpmn.io) ฝั่งหน้าจอเท่านั้น
+### What we do not build ourselves
+- Expression evaluator: use an existing library (expr-lang) behind an `Evaluator` interface; can switch to FEEL later
+- Database: Postgres only, no Kafka/NATS required (can be added later via outbox)
+- BPMN modeler: bpmn-js (open source, bpmn.io's MIT-like license), frontend only
 
 ---
 
-## 4.2 UX/UI: ใช้ได้ทั้ง business user และ developer
+## 4.2 UX/UI: usable by both business users and developers
 
-### แนวคิด: studio เดียว สองโหมด บนโมเดลเดียวกัน
-ทั้งสองโหมดแก้ **artifact ชุดเดียวกัน** (case type, data, view, rule, connector) ไม่ใช่สองระบบ business ร่างได้ developer ต่อยอดได้ โดยไม่ต้องแปลงไปมา (แนวเดียวกับ Pega App Studio / Dev Studio)
+### Concept: one studio, two modes, on the same model
+Both modes edit **the same set of artifacts** (case type, data, view, rule, connector), not two systems. Business users draft, developers extend, with no conversion back and forth (same approach as Pega App Studio / Dev Studio)
 
-| | **Business mode** (ค่าเริ่มต้น) | **Developer mode** |
+| | **Business mode** (default) | **Developer mode** |
 |---|---|---|
-| ผู้ใช้ | เจ้าของกระบวนงาน, BA | developer, architect |
-| Case / flow | แถบ stage + การ์ด step แบบลากวาง · เพิ่ม step จากเมนูสำเร็จรูป (อนุมัติ, กรอกฟอร์ม, ส่งเรื่องต่อ, รอเอกสาร, เรียกระบบ) | BPMN เต็มทุก element · แก้ XML ได้ · ดู token path |
-| Data | ตารางช่องข้อมูล ภาษาคน (ชื่อ, ชนิด, บังคับ) | ชนิดซับซ้อน, reference, calculated expression, index ค้นหา |
-| UI | ลากวางช่องลง template (ฟอร์ม, รายละเอียด, แท็บ) · preview ตาม persona | กำหนด component เอง, ฉีด custom widget (React) ผ่าน SDK |
-| Rule | decision table แบบ spreadsheet · เงื่อนไขแบบเลือกจากเมนู ("วงเงิน มากกว่า 1,000,000") | expression editor + autocomplete + test case |
-| Integration | เลือก connector สำเร็จรูป → map ช่องข้อมูลด้วยการลากเส้น | REST/GraphQL เอง, script ก่อน/หลังเรียก, secret, retry policy |
-| คุณภาพ | ตรวจความครบถ้วนแบบ checklist ("step นี้ยังไม่มีผู้รับผิดชอบ") | lint, unit/scenario test, diff, branch, CI |
-| เผยแพร่ | ปุ่ม "ส่งขออนุมัติ" | export/import app, pipeline ข้าม environment, API |
+| Users | process owners, BA | developers, architects |
+| Case / flow | Stage bar + drag-and-drop step cards · add steps from a ready-made menu (approve, fill form, forward, wait for document, call system) | Full BPMN with every element · XML editable · view token path |
+| Data | Field table in plain language (name, type, required) | Complex types, references, calculated expressions, search indexes |
+| UI | Drag fields into templates (form, details, tabs) · preview by persona | Define components, inject custom widgets (React) via SDK |
+| Rule | Spreadsheet-style decision table · menu-built conditions ("amount greater than 1,000,000") | Expression editor + autocomplete + test cases |
+| Integration | Pick a ready-made connector → map fields by drawing lines | Custom REST/GraphQL, pre/post-call scripts, secrets, retry policy |
+| Quality | Completeness checklist ("this step has no assignee yet") | lint, unit/scenario test, diff, branch, CI |
+| Publishing | "Submit for approval" button | export/import app, cross-environment pipeline, API |
 
-### หลัก UX สำหรับ business user
-1. **ไม่ต้องรู้ BPMN**: เห็นแค่ stage และ step เป็นภาษางาน ระบบแปลงเป็น BPMN ให้เอง
-2. **ตั้งค่าจากเมนู ไม่ต้องพิมพ์ expression**: เงื่อนไข, ผู้รับผิดชอบ, SLA เลือกจากรายการที่อ้าง data model จริง
-3. **เห็นผลทันที**: preview หน้าจอตาม persona และปุ่ม **Run** จำลองเรื่องได้จากใน studio
-4. **กันพลาดก่อนเผยแพร่**: ตรวจความครบถ้วนอัตโนมัติ เผยแพร่ไม่ได้ถ้ายังมีจุดแดง
-5. **แก้กลับได้เสมอ**: undo/redo, ประวัติการแก้ราย artifact, draft แยกจากของที่ใช้งาน
-6. **เริ่มจาก template**: คำขออนุมัติ, เรื่องร้องเรียน, จัดซื้อ, onboarding ฯลฯ
-7. **Carbon + กติกาเดิม**: dropdown/กล่องลากวางของระบบ, ไม่มีตัวโหลดหมุน, ไม่มีข้อความสอนวิธีใช้บนจอ
+### UX principles for business users
+1. **No BPMN knowledge needed**: they see only stages and steps in business language; the system converts to BPMN
+2. **Configure from menus, no expression typing**: conditions, assignees and SLA are picked from lists that reference the real data model
+3. **Instant feedback**: persona-based screen preview and a **Run** button to simulate a case inside the studio
+4. **Catch mistakes before publishing**: automatic completeness checks; cannot publish while red flags remain
+5. **Always reversible**: undo/redo, per-artifact edit history, drafts separate from what is live
+6. **Start from templates**: approval request, complaint, procurement, onboarding, etc.
+7. **Carbon + existing rules**: system dropdowns/drag-and-drop boxes, no loading spinners, no how-to text on screens
 
-### เครื่องมือสำหรับ developer
-- **CLI `cm`**: pull/push app เป็นไฟล์ (YAML + BPMN) → เก็บใน git, review ได้
-- **SDK**: Go (custom connector, job handler) · TypeScript (custom widget, embed หน้าจองานในระบบอื่น)
-- **API ครบ + OpenAPI spec** · webhook ขาออก · event stream
-- **Local dev**: `docker compose up` ได้ทั้งระบบ · hot reload ของ app ที่แก้ใน studio
-- **Test framework**: scenario test เขียนเป็น YAML/Go รันใน CI
+### Developer tools
+- **CLI `cm`**: pull/push the app as files (YAML + BPMN) → stored in git, reviewable
+- **SDK**: Go (custom connector, job handler) · TypeScript (custom widget, embed work screens in other systems)
+- **Complete API + OpenAPI spec** · outbound webhooks · event stream
+- **Local dev**: `docker compose up` runs the whole system · hot reload of apps edited in the studio
+- **Test framework**: scenario tests written in YAML/Go, run in CI
 
 ---
 
-## 4.3 สถาปัตยกรรมรองรับ workload สูง
+## 4.3 Architecture for high workload
 
-### เป้าหมาย (ทดสอบจริงก่อนประกาศ)
-| ตัวชี้วัด | 1 node | cluster (3–5 node) |
+### Targets (tested before announcing)
+| Metric | 1 node | cluster (3–5 nodes) |
 |---|---|---|
-| step ที่ engine ประมวลผล | ≥ 200 / วินาที | ≥ 2,000 / วินาที |
-| เรื่องเปิดพร้อมกัน (active) | 1 ล้าน | 10 ล้าน+ |
-| ผู้ใช้ใช้งานพร้อมกัน | 2,000 | 20,000 |
-| เปิดกล่องงาน / หน้าเรื่อง | p95 < 300 ms | p95 < 300 ms |
-| timer คลาดเคลื่อน | < 10 วินาที | < 10 วินาที |
+| Steps processed by the engine | ≥ 200 / second | ≥ 2,000 / second |
+| Concurrent open cases (active) | 1 million | 10 million+ |
+| Concurrent users | 2,000 | 20,000 |
+| Open worklist / case page | p95 < 300 ms | p95 < 300 ms |
+| Timer drift | < 10 seconds | < 10 seconds |
 
-### หลักการ
-1. **API ไม่เก็บ state** → เพิ่ม replica ได้แนวนอนหลัง load balancer
-2. **แยก process ตามหน้าที่** (โค้ดชุดเดียว เลือกโหมดตอนรัน): `api` · `engine-worker` · `job-worker` · `scheduler` · `projector` (สร้างตาราง read/metric) — ขยายแต่ละส่วนตามภาระจริง
-3. **Partition ตาม case id**: งานของเรื่องเดียวกันวิ่งที่ worker เดียวกันตามลำดับ (hash partition + lease) → ไม่ชนกัน ไม่ต้อง lock กว้าง
-4. **CQRS**: เขียนลงตาราง write (instance, event) · อ่านจากตาราง read ที่ projector สร้าง (worklist, case list, metric) → หน้าจอเร็วโดยไม่แย่ง lock กับ engine
-5. **Postgres ก่อน ขยายทีหลัง**: partition ตารางใหญ่ตามเดือน (event, history) · read replica ให้หน้ารายงาน · archive เรื่องที่ปิดแล้วไป cold storage · connection pool (pgbouncer)
-6. **Outbox → event bus เมื่อจำเป็น**: เริ่มด้วย Postgres LISTEN/NOTIFY · โหลดสูงสลับเป็น NATS JetStream / Kafka ได้โดยไม่แก้ engine
-7. **Backpressure + rate limit**: job queue มีเพดานต่อ connector · ระบบภายนอกช้าไม่ลากทั้งระบบ (circuit breaker)
-8. **Cache**: definition ที่ compile แล้ว, data page, สิทธิ์ผู้ใช้ (in-memory + invalidate ผ่าน event)
-9. **Observability**: OpenTelemetry (trace ข้าม api → engine → job → connector) · Prometheus metric · log แบบ structured · dashboard ระบบใน Admin
-10. **HA**: ทุก process มีหลาย replica · scheduler/partition ใช้ lease ใน Postgres (ตัวไหนตายอีกตัวรับต่อใน < 30 วินาที) · zero-downtime deploy (migration แบบเข้ากันได้ย้อนหลัง)
+### Principles
+1. **Stateless API** → scale replicas horizontally behind a load balancer
+2. **Split processes by role** (one codebase, mode chosen at runtime): `api` · `engine-worker` · `job-worker` · `scheduler` · `projector` (builds read/metric tables) — scale each part to its actual load
+3. **Partition by case id**: work for the same case runs on the same worker in order (hash partition + lease) → no conflicts, no broad locks
+4. **CQRS**: write to write tables (instance, event) · read from read tables built by the projector (worklist, case list, metric) → fast screens without lock contention with the engine
+5. **Postgres first, scale later**: partition large tables by month (event, history) · read replicas for reports · archive closed cases to cold storage · connection pool (pgbouncer)
+6. **Outbox → event bus when needed**: start with Postgres LISTEN/NOTIFY · switch to NATS JetStream / Kafka under high load without changing the engine
+7. **Backpressure + rate limit**: job queue has a per-connector cap · slow external systems do not drag down the whole system (circuit breaker)
+8. **Cache**: compiled definitions, data pages, user permissions (in-memory + invalidation via events)
+9. **Observability**: OpenTelemetry (trace across api → engine → job → connector) · Prometheus metrics · structured logs · system dashboard in Admin
+10. **HA**: every process has multiple replicas · scheduler/partition use leases in Postgres (if one dies another takes over in < 30 seconds) · zero-downtime deploy (backward-compatible migrations)
 
-### การพิสูจน์
-- **Load test** (k6) ทุก release: สร้างเรื่อง, ส่งงาน, ค้นหา, dashboard ตามสัดส่วนการใช้งานจริง
-- **Soak test** 24 ชม. ดู memory/connection รั่ว
-- **Failover test**: ฆ่า node ระหว่างโหลด ต้องไม่มีงานหาย/ซ้ำ
-- ผลวัดเก็บใน repo เทียบย้อนหลังทุก release
+### Proof
+- **Load test** (k6) every release: create case, submit work, search, dashboard in realistic usage proportions
+- **Soak test** 24 h to check memory/connection leaks
+- **Failover test**: kill a node under load; no work may be lost/duplicated
+- Results stored in the repo and compared against every past release
 
 ---
 
-## 5. โมเดลข้อมูลใหม่ (เพิ่มจากของเดิม)
+## 5. New data model (in addition to existing)
 
-| ตาราง | หน้าที่ |
+| Table | Purpose |
 |---|---|
-| `cm_app` / `cm_app_version` | application (กลุ่ม case type) + version รวม · แทน version ราย process |
-| `cm_case_type` | stage, optional action, case-level SLA, child case rule, data type ที่ใช้ |
-| `cm_data_type` | นิยามข้อมูล: field, type, required, ค่าเริ่มต้น, calculated expr, validation, ref ไปยัง data type อื่น / list |
-| `cm_view` | หน้าจอ low-code (form / details / table / tabs) อ้าง field จาก data type |
-| `cm_rule` | when rule, decision table, validation rule (มี version) |
+| `cm_app` / `cm_app_version` | application (group of case types) + combined version · replaces per-process versions |
+| `cm_case_type` | stage, optional action, case-level SLA, child case rule, data types used |
+| `cm_data_type` | data definition: field, type, required, default value, calculated expr, validation, ref to another data type / list |
+| `cm_view` | low-code screen (form / details / table / tabs) referencing fields from a data type |
+| `cm_rule` | when rule, decision table, validation rule (versioned) |
 | `cm_sla` | goal / deadline / passed-deadline + escalation action + business calendar |
-| `cm_calendar` | วันทำการ เวลาทำการ วันหยุด |
-| `cm_routing` | กติกาแจกงาน: queue, skill, workload, round-robin, ตัวแปร |
-| `cm_queue` / `cm_queue_member` / `cm_skill` | work queue, สมาชิก, skill ของผู้ใช้ |
-| `cm_delegation` | มอบอำนาจ / out-of-office |
+| `cm_calendar` | working days, working hours, holidays |
+| `cm_routing` | work assignment rules: queue, skill, workload, round-robin, variable |
+| `cm_queue` / `cm_queue_member` / `cm_skill` | work queues, members, user skills |
+| `cm_delegation` | delegation / out-of-office |
 | `cm_connector` | REST connector: URL, auth, request/response mapping, retry |
-| `cm_case_data` | ข้อมูล case แบบ typed (jsonb ตาม data type) + index ช่องที่ค้นหาได้ |
-| `cm_document` | เอกสาร: หมวด, ไฟล์ (object store), version, ผู้อัปโหลด |
-| `cm_note` | ความเห็น, @mention |
-| `cm_follow` / `cm_notification` | ติดตามเรื่อง, กล่องแจ้งเตือน |
+| `cm_case_data` | typed case data (jsonb per data type) + indexes on searchable fields |
+| `cm_document` | documents: category, file (object store), version, uploader |
+| `cm_note` | comments, @mention |
+| `cm_follow` / `cm_notification` | case following, notification inbox |
 | `cm_event` | event outbox (case.created, stage.entered, work.created/completed, sla.breached, error …) |
-| `cm_metric_*` | สรุปรายช่วงเวลา: throughput, cycle time, backlog, SLA |
-| `cm_incident` | instance ที่ error / ติด: สาเหตุ, step, retry count, สถานะการแก้ |
-| `cm_report` / `cm_dashboard` | report ที่ผู้ใช้สร้างและ dashboard ที่บันทึกไว้ |
-| `cm_saved_search` | ตัวกรองที่บันทึก |
-| `cm_access_policy` | ABAC: เงื่อนไขการเห็น / แก้ case และ field |
+| `cm_metric_*` | per-period rollups: throughput, cycle time, backlog, SLA |
+| `cm_incident` | errored / stuck instances: cause, step, retry count, resolution status |
+| `cm_report` / `cm_dashboard` | user-built reports and saved dashboards |
+| `cm_saved_search` | saved filters |
+| `cm_access_policy` | ABAC: conditions for viewing / editing cases and fields |
 
 ---
 
-## 6. รายการหน้าจอเป้าหมาย (ตาม persona)
+## 6. Target screens (by persona)
 
 ### 6.1 App Studio (Designer)
-1. **App overview**: case type, data, persona, สถานะ version, ผลการตรวจความครบถ้วน
-2. **Case type designer**: แถบ stage แนวนอนแบบ Pega · ในแต่ละ stage มี process/step · ตั้ง optional action, child case, SLA ราย stage · สลับไปแก้ BPMN เต็มได้
-3. **Data model designer**: ตาราง field, ชนิด, ความสัมพันธ์ (ER แบบย่อ), calculated field, validation
-4. **View designer**: ลากวาง field จาก data model ลง region (form / details / table / tabs / section) · preview ตาม persona และขนาดจอ
-5. **Rule designer**: decision table แบบ spreadsheet · when rule · ทดสอบ rule ในหน้าเดียว
+1. **App overview**: case types, data, personas, version status, completeness check results
+2. **Case type designer**: Pega-style horizontal stage bar · each stage has processes/steps · set optional actions, child cases, per-stage SLA · switch to full BPMN editing
+3. **Data model designer**: field table, types, relationships (compact ER), calculated fields, validation
+4. **View designer**: drag fields from the data model into regions (form / details / table / tabs / section) · preview by persona and screen size
+5. **Rule designer**: spreadsheet-style decision table · when rule · test rules on the same page
 6. **SLA & calendar designer**
 7. **Routing & queue designer**
-8. **Integration designer**: สร้าง REST connector, ทดลองยิง, map request/response กับ data model
-9. **Persona & portal designer**: หน้าแรก, เมนู, widget ของแต่ละ persona
-10. **Test run**: รันเรื่องจำลองทีละ step, ดู data และ token, บันทึกเป็น scenario test
-11. **Versions & deploy**: diff, approval, publish, export/import app ข้าม environment
+8. **Integration designer**: create REST connectors, test calls, map request/response to the data model
+9. **Persona & portal designer**: home page, menu, widgets for each persona
+10. **Test run**: run a simulated case step by step, view data and tokens, save as a scenario test
+11. **Versions & deploy**: diff, approval, publish, cross-environment export/import app
 
-### 6.2 Workspace (ผู้ปฏิบัติงาน / ผู้ยื่น)
-12. **My work**: งานของฉัน + **Get next work** + filter ที่บันทึกได้
-13. **Case view**: header (stage bar), ข้อมูล, งานปัจจุบัน, optional action, เอกสาร, ความเห็น, เรื่องที่เกี่ยวข้อง, timeline
-14. **Create case**: เลือก case type → ฟอร์มขั้นแรกทันที
-15. **Search**: ค้นหาเต็ม + facet
+### 6.2 Workspace (workers / requesters)
+12. **My work**: my work + **Get next work** + saved filters
+13. **Case view**: header (stage bar), data, current work, optional actions, documents, comments, related cases, timeline
+14. **Create case**: pick a case type → first-step form immediately
+15. **Search**: full search + facets
 16. **Notifications** + **Delegation settings**
 
-### 6.3 Monitor (หัวหน้า / operations)
-17. **Operations dashboard**: backlog, throughput, cycle time, SLA (on-time / at-risk / breached), workload รายคน/คิว · ช่วงเวลาเลือกได้ · ดูแบบ live
-18. **Process monitor**: แผนภาพ flow + ตัวเลขบนแต่ละ step (ค้าง, เวลาเฉลี่ย, เกิน SLA) + heatmap คอขวด · คลิก step เพื่อดูเรื่องในนั้น
-19. **Case explorer**: ค้นหาเรื่องตาม stage / step / SLA / ผู้รับผิดชอบ · bulk reassign / move / cancel
-20. **Process inspector**: เปิดเรื่องเดียว เห็น token, ตัวแปร, งาน, timer · แก้ data / retry / ย้าย / ข้าม / ยกเลิก (ทุกอย่างบันทึก audit)
-21. **Incident queue**: เรื่องที่ error / connector ล้ม / timer ค้าง · retry ทีละรายการหรือทั้งชุด
-22. **SLA monitor**: เรื่องที่ใกล้เกินและเกินแล้ว แยก stage / step / queue
-23. **Team workload**: งานรายคน, การแจกงานใหม่
-24. **Reports**: report builder (เลือก field, กลุ่ม, chart) · export Excel/CSV/PDF · ตั้งส่งตามเวลา
-25. **Process analytics**: variant ของเส้นทางที่เรื่องเดินจริง, rework loop, เทียบ version
+### 6.3 Monitor (supervisors / operations)
+17. **Operations dashboard**: backlog, throughput, cycle time, SLA (on-time / at-risk / breached), workload per person/queue · selectable time range · live view
+18. **Process monitor**: flow diagram + numbers on each step (pending, average time, SLA breached) + bottleneck heatmap · click a step to see its cases
+19. **Case explorer**: search cases by stage / step / SLA / assignee · bulk reassign / move / cancel
+20. **Process inspector**: open a single case to see tokens, variables, work, timers · edit data / retry / move / skip / cancel (all audited)
+21. **Incident queue**: errored cases / failed connectors / stuck timers · retry individually or in bulk
+22. **SLA monitor**: cases near and past breach, by stage / step / queue
+23. **Team workload**: work per person, reassignment
+24. **Reports**: report builder (choose fields, groups, chart) · export Excel/CSV/PDF · scheduled delivery
+25. **Process analytics**: variants of the paths cases actually take, rework loops, version comparison
 
 ### 6.4 Admin
-26. Users / roles / skills / queues (sync จาก IAM)
+26. Users / roles / skills / queues (synced from IAM)
 27. Access policy (ABAC / field-level)
 28. Tenants
 29. Environments & connectors credentials
-30. Import / export / migration (มีแล้ว)
+30. Import / export / migration (exists)
 31. System health: worker, timer, event lag, storage
-32. Audit log (มีแล้ว)
+32. Audit log (exists)
 
 ---
 
-## 7. แผนเป็นเฟส
+## 7. Phased plan
 
-| เฟส | ชื่อ | สัปดาห์ | ส่งมอบ |
+| Phase | Name | Weeks | Deliverables |
 |---|---|---|---|
-| **0** | ฐานรากแพลตฟอร์ม | 1–2 | event outbox, Postgres เป็นค่าเริ่มต้น + test, IAM (OIDC), docker-compose, CI, i18n (EN/TH) |
-| **1** | Case model | 3–6 | stage, data model, case data แบบ typed, calculated / validation, optional action, child / related case, case view ใหม่ (stage bar, timeline) |
-| **2** | App Studio | 7–12 | App + app version, case type designer, data designer, view designer (ลากวาง), rule designer (decision table), integration designer, persona, test run |
+| **0** | Platform foundation | 1–2 | event outbox, Postgres as default + tests, IAM (OIDC), docker-compose, CI, i18n (EN/TH) |
+| **1** | Case model | 3–6 | stage, data model, typed case data, calculated / validation, optional action, child / related case, new case view (stage bar, timeline) |
+| **2** | App Studio | 7–12 | App + app version, case type designer, data designer, view designer (drag-and-drop), rule designer (decision table), integration designer, persona, test run |
 | **3** | Work management | 13–15 | work queue, routing (skill / workload / round-robin), get next work, delegation, bulk action, SLA goal/deadline/escalation, business calendar, notification |
-| **4** | Monitor & operations | 16–19 | metric rollup, operations dashboard, process monitor + heatmap, case explorer, process inspector, incident queue, SLA monitor, team workload (live ผ่าน SSE) |
-| **5** | Collaboration & documents | 20–21 | เอกสาร (object store, หมวด, preview, version), ความเห็น/@mention, follow, ค้นหาเต็ม |
-| **6** | Reports, analytics, enterprise | 22–24 | report builder + export + ตั้งเวลา, process analytics (variant), ABAC/field security, multi-tenant จริง, export/import app ข้าม environment, HA / backup / คู่มือติดตั้ง |
+| **4** | Monitor & operations | 16–19 | metric rollup, operations dashboard, process monitor + heatmap, case explorer, process inspector, incident queue, SLA monitor, team workload (live via SSE) |
+| **5** | Collaboration & documents | 20–21 | documents (object store, category, preview, version), comments/@mention, follow, full search |
+| **6** | Reports, analytics, enterprise | 22–24 | report builder + export + scheduling, process analytics (variant), ABAC/field security, true multi-tenant, cross-environment export/import app, HA / backup / installation guide |
 
-ลำดับนี้ทำตาม dependency: เฟส 1 ต้องมาก่อน studio (studio ออกแบบ stage/data) และ monitor ต้องมี event (เฟส 0) กับ SLA/queue (เฟส 3) ก่อน
-ถ้าต้องการเห็นผลเร็ว **เฟส 4 แบบย่อ** (dashboard + process monitor + inspector + incident) ทำคู่ขนานกับเฟส 2 ได้ เพราะใช้แค่ event outbox จากเฟส 0
+This order follows dependencies: phase 1 must come before the studio (the studio designs stages/data), and the monitor needs events (phase 0) and SLA/queues (phase 3) first.
+For faster visible results, a **slim phase 4** (dashboard + process monitor + inspector + incident) can run in parallel with phase 2, since it only needs the event outbox from phase 0.
 
 ---
 
-## 8. รายละเอียดงานรายเฟส
+## 8. Phase details
 
-### เฟส 0: ฐานราก
-- **Engine hardening (E1–E5 ในข้อ 4.1)**: revision lock, job executor + retry + incident, event log แยกตาราง, ตาราง message subscription, chaos test + benchmark
-- **แยกโหมด process** (api / engine-worker / job-worker / scheduler / projector) + partition ตาม case id + lease (ข้อ 4.3)
-- **OpenTelemetry + Prometheus** และชุด load test k6 ตั้งต้น
-- **Event outbox** `cm_event` เขียนใน transaction เดียวกับการเปลี่ยน case · worker กระจายต่อ (SSE, notification, webhook, metric)
-- **Postgres เป็นหลัก**: integration test ทั้งชุดรันบน Postgres (testcontainers) · memory store เหลือไว้ unit test
-- **IAM**: OIDC (authorization code + PKCE) · map group → role · header auth เหลือเฉพาะ dev
-- **i18n**: dictionary EN / TH · label ใน artifact ที่ออกแบบ (field, step) รองรับหลายภาษา
+### Phase 0: Foundation
+- **Engine hardening (E1–E5 in section 4.1)**: revision lock, job executor + retry + incident, separate event log table, message subscription table, chaos test + benchmark
+- **Process modes** (api / engine-worker / job-worker / scheduler / projector) + partition by case id + lease (section 4.3)
+- **OpenTelemetry + Prometheus** and an initial k6 load test suite
+- **Event outbox** `cm_event` written in the same transaction as the case change · workers fan out (SSE, notification, webhook, metric)
+- **Postgres as primary**: the full integration test suite runs on Postgres (testcontainers) · memory store kept for unit tests
+- **IAM**: OIDC (authorization code + PKCE) · map group → role · header auth kept for dev only
+- **i18n**: EN / TH dictionary · labels in designed artifacts (field, step) support multiple languages
 - **docker-compose** (api, web, postgres, minio) · Dockerfile · Jenkinsfile → QA
-- **เกณฑ์รับงาน**: test ทั้งหมดผ่านบน Postgres · login ผ่าน OIDC จริง · `docker compose up` แล้วใช้งานได้
+- **Acceptance criteria**: all tests pass on Postgres · login via real OIDC · `docker compose up` yields a working system
 
-### เฟส 1: Case model
-- **Stage layer**: case type = รายการ stage (primary / alternate / resolution) · stage มี process ≥ 1 ตัว (BPMN เดิม), เงื่อนไขเข้า/ข้าม, SLA ราย stage · ย้าย stage ด้วย action หรืออัตโนมัติเมื่อ process ใน stage จบ
-- **Data model**: data type + field (text, number, money, date, bool, enum, reference, list, attachment, user, org) · case มี data type หลัก · ฟอร์มอ้าง field ไม่เก็บ key อิสระ
-- **Calculated field / validation rule** ใช้ expression ชุดเดียวกับ engine
-- **Optional action**: ปุ่มบนหน้า case เปิด process ย่อยหรือ step เดี่ยว (เช่น "ขอข้อมูลเพิ่ม", "แก้ไขผู้รับผิดชอบ")
-- **Child / related case**: สร้างลูกจาก step หรือจาก action · รอลูก all / any · ผูกเรื่องที่เกี่ยวข้องได้
-- **Case view ใหม่**: stage bar ด้านบน · tab: Overview / Data / Documents / Notes / Related / Timeline
-- **Migration**: เรื่องที่มีอยู่ map เข้า stage เดียว ("Default")
-- **เกณฑ์รับงาน**: สร้าง case type 4 stage มี alternate stage และ optional action · child case รอครบแล้ว parent เดินต่อ · ข้อมูล typed ตรวจ validation ฝั่ง server
+### Phase 1: Case model
+- **Stage layer**: case type = list of stages (primary / alternate / resolution) · a stage has ≥ 1 process (existing BPMN), entry/skip conditions, per-stage SLA · stage moves by action or automatically when the stage's process ends
+- **Data model**: data type + fields (text, number, money, date, bool, enum, reference, list, attachment, user, org) · a case has a primary data type · forms reference fields instead of storing free keys
+- **Calculated field / validation rule** using the same expressions as the engine
+- **Optional action**: button on the case page that starts a sub-process or single step (e.g. "Request more information", "Change assignee")
+- **Child / related case**: create children from a step or an action · wait for all / any children · link related cases
+- **New case view**: stage bar on top · tabs: Overview / Data / Documents / Notes / Related / Timeline
+- **Migration**: existing cases mapped into a single stage ("Default")
+- **Acceptance criteria**: create a 4-stage case type with an alternate stage and an optional action · parent continues once all child cases complete · typed data validated server-side
 
-### เฟส 2: App Studio
-- โครง studio แบบ Carbon สองโหมด Business / Developer ตามข้อ 4.2 (left nav: Case types / Data / Views / Rules / Integrations / Personas / Settings · right panel: properties)
-- **Case type designer**: ลาก stage, เพิ่ม step (user / approval / automation / sub-process / child case), กำหนด condition, เปิด BPMN เต็มได้
-- **View designer**: palette field จาก data model · region / section / tab / repeating table · กฎ visible / required / read-only ตามเงื่อนไขและ persona · preview desktop / tablet / mobile
-- **Rule designer**: decision table (เงื่อนไข × ผลลัพธ์, ตรวจ overlap / gap), when rule, ทดสอบด้วยข้อมูลตัวอย่าง
-- **Integration designer**: REST connector (method, URL, header, auth แบบอ้าง secret), ทดลองยิง, map JSON ↔ data model, retry policy, timeout
-- **Persona designer**: หน้าแรก, เมนู, widget
-- **Test run**: สร้าง case จำลองใน sandbox, กดเดินทีละ step, ดู data / token / rule ที่ถูกเรียก, บันทึกเป็น scenario test ใช้รันใน CI
-- **App version**: publish ทั้ง app ทีเดียว · diff ระดับ artifact · export `.cmapp`
-- **Developer tooling**: CLI `cm` (pull/push app เป็นไฟล์ใน git), OpenAPI, SDK Go/TS, custom widget
-- **เกณฑ์รับงาน**: ผู้ใช้ที่ไม่ใช่นักพัฒนาสร้าง app คำขอจัดซื้อครบ (3 stage, 2 view, decision table, 1 connector) โดยไม่แตะ BPMN XML หรือโค้ด ภายใน 1 ชั่วโมงตามบทสาธิต
+### Phase 2: App Studio
+- Carbon studio shell with two modes, Business / Developer, per section 4.2 (left nav: Case types / Data / Views / Rules / Integrations / Personas / Settings · right panel: properties)
+- **Case type designer**: drag stages, add steps (user / approval / automation / sub-process / child case), set conditions, open full BPMN
+- **View designer**: field palette from the data model · region / section / tab / repeating table · visible / required / read-only rules by condition and persona · preview desktop / tablet / mobile
+- **Rule designer**: decision table (conditions × results, overlap / gap check), when rule, test with sample data
+- **Integration designer**: REST connector (method, URL, header, auth via secret reference), test calls, map JSON ↔ data model, retry policy, timeout
+- **Persona designer**: home page, menu, widgets
+- **Test run**: create a simulated case in a sandbox, step through, view data / tokens / rules invoked, save as a scenario test run in CI
+- **App version**: publish the whole app at once · artifact-level diff · export `.cmapp`
+- **Developer tooling**: CLI `cm` (pull/push app as files in git), OpenAPI, Go/TS SDK, custom widget
+- **Acceptance criteria**: a non-developer builds a complete procurement request app (3 stages, 2 views, decision table, 1 connector) without touching BPMN XML or code, within 1 hour following the demo script
 
-### เฟส 3: Work management
-- **Work queue** + สมาชิก · **routing**: ไปคน / queue / skill / workload ต่ำสุด / round-robin / ตาม expression
-- **Get next work**: ดึงงานถัดไปตาม urgency และ SLA จากคิวที่ตัวเองอยู่
-- **Urgency** (0–100) คำนวณจาก SLA + ค่าที่ตั้ง
-- **SLA**: goal → deadline → passed-deadline · escalation action: แจ้งเตือน, เพิ่ม urgency, ย้ายคิว, มอบหมายหัวหน้า, เริ่ม process
-- **Business calendar**: เวลาทำการ วันหยุด (นับ SLA ตามวันทำการ)
+### Phase 3: Work management
+- **Work queue** + members · **routing**: to person / queue / skill / lowest workload / round-robin / by expression
+- **Get next work**: pull the next item by urgency and SLA from the user's queues
+- **Urgency** (0–100) computed from SLA + configured values
+- **SLA**: goal → deadline → passed-deadline · escalation actions: notify, raise urgency, move queue, assign to supervisor, start process
+- **Business calendar**: working hours, holidays (SLA counted in working days)
 - **Delegation / out-of-office** · **bulk action** (reassign, transfer, cancel)
-- **Notification**: in-app + email (template) · ตั้งค่ารายผู้ใช้
-- **เกณฑ์รับงาน**: งานแจกตาม workload ได้สมดุล ±1 · SLA นับข้ามวันหยุดถูก · escalation ทำงานตามเวลาจริงเมื่อเลื่อนนาฬิกาใน test
+- **Notification**: in-app + email (template) · per-user settings
+- **Acceptance criteria**: workload-based assignment balanced within ±1 · SLA counts across holidays correctly · escalation fires on time when the clock is advanced in tests
 
-### เฟส 4: Monitor & operations
-- **Metric rollup worker** จาก event: backlog, arrivals, completions, cycle time (p50/p90), เวลารอ, SLA status ราย app / case type / stage / step / queue / คน
-- **Operations dashboard** (Carbon charts): KPI tile, trend, SLA donut, top คอขวด · filter ช่วงเวลา / case type / version · อัปเดตแบบ live (SSE)
-- **Process monitor**: แผนภาพ BPMN / stage + overlay ตัวเลข + heatmap · คลิก step → case explorer ที่กรองไว้แล้ว
-- **Case explorer**: ตาราง Carbon ที่ filter / sort / เลือกหลายรายการได้ · bulk action
-- **Process inspector**: token tree, ตัวแปร (แก้ได้พร้อมเหตุผล), work item, timer, connector call ล่าสุด · action: retry, skip, move, cancel, เพิ่ม timer
-- **Incident queue**: จับ error ของ connector / script / timer / migration · สถานะ open → resolved · retry ทีละรายการหรือทั้งชุด · แจ้งเตือนผู้ดูแล
+### Phase 4: Monitor & operations
+- **Metric rollup worker** from events: backlog, arrivals, completions, cycle time (p50/p90), wait time, SLA status per app / case type / stage / step / queue / person
+- **Operations dashboard** (Carbon charts): KPI tiles, trends, SLA donut, top bottlenecks · filter by time range / case type / version · live updates (SSE)
+- **Process monitor**: BPMN / stage diagram + number overlay + heatmap · click a step → pre-filtered case explorer
+- **Case explorer**: Carbon table with filter / sort / multi-select · bulk action
+- **Process inspector**: token tree, variables (editable with a reason), work items, timers, recent connector calls · actions: retry, skip, move, cancel, add timer
+- **Incident queue**: capture connector / script / timer / migration errors · status open → resolved · retry individually or in bulk · notify administrators
 - **SLA monitor** + **team workload**
-- **เกณฑ์รับงาน**: ข้อมูล 10,000 เรื่อง dashboard เปิดภายใน 2 วินาที · ทำให้ connector ล้มแล้วเรื่องเข้า incident queue, retry แล้วเดินต่อ · ตัวเลขบน process monitor ตรงกับ query ตรงจากฐานข้อมูล
+- **Acceptance criteria**: with 10,000 cases the dashboard opens within 2 seconds · forcing a connector failure sends the case to the incident queue, and after retry it continues · process monitor numbers match direct database queries
 
-### เฟส 5: Collaboration & documents
-- เอกสาร: อัปโหลดลากวาง, หมวดตาม case type, version, preview (PDF / รูป), เก็บใน object store (S3 / MinIO)
-- ความเห็นพร้อม @mention, แนบไฟล์, แจ้งเตือนคนที่ถูก mention และคนที่ follow
-- ค้นหาเต็มด้วย Postgres FTS (ไทย + อังกฤษ) ครอบข้อมูล case, ความเห็น และชื่อเอกสาร
-- **เกณฑ์รับงาน**: ค้นหาคำภาษาไทยในความเห็นเจอ · ไฟล์ 50 MB อัปโหลดได้ · สิทธิ์ดูเอกสารเป็นไปตาม policy
+### Phase 5: Collaboration & documents
+- Documents: drag-and-drop upload, categories per case type, version, preview (PDF / image), stored in object store (S3 / MinIO)
+- Comments with @mention, attachments, notifications to mentioned users and followers
+- Full-text search with Postgres FTS (Thai + English) covering case data, comments and document names
+- **Acceptance criteria**: Thai words in comments are found by search · 50 MB files upload successfully · document view permissions follow policy
 
-### เฟส 6: Reports, analytics, enterprise
-- Report builder: เลือก case type → field → group / aggregate → table / chart · บันทึก / แชร์ / ตั้งส่งอีเมล · export XLSX / CSV / PDF
-- Process analytics: variant ของเส้นทาง, rework, เวลาต่อ variant, เทียบ version
-- ABAC + field-level security (ซ่อน / อ่านอย่างเดียวตามเงื่อนไข)
-- Multi-tenant จริง (row-level security ใน Postgres)
-- Export / import app ข้าม environment พร้อมตัวแปรต่อ environment
-- HA + failover test, CQRS read model ครบ, partition ตารางใหญ่, archive, load/soak test ตามเป้าข้อ 4.3, backup / restore, คู่มือติดตั้ง
-- **เกณฑ์รับงาน**: ผู้ใช้สร้าง report ได้เองโดยไม่ต้องเขียน SQL · tenant A มองไม่เห็นข้อมูล tenant B (มี test) · ติดตั้งใหม่จากคู่มือได้ภายใน 1 ชั่วโมง
-
----
-
-## 9. มาตรฐานที่ใช้ทุกเฟส
-
-- **UI**: IBM Carbon (g10) · component ของเราเอง ไม่ใช้ native select / choose file · ไม่มีตัวโหลดหมุน · ไม่มีข้อความสอนวิธีใช้บนจอ · ไม่มีป้ายตัวเลขมุมโค้ง
-- **ID**: CUID ทั้งหมดรวมใน URL · URL ตัวพิมพ์เล็ก
-- **API**: REST + JSON · PUT/DELETE ส่งผ่าน POST + `X-HTTP-Method-Override` ได้
-- **ข้อมูลลูกค้า**: ห้ามขึ้น repo · ชุดตัวอย่างใน repo เป็นงานกลาง (เช่น คำขอจัดซื้อ)
-- **คุณภาพ**: ทุกฟีเจอร์มี test ฝั่ง Go · เปิดดูทุกหน้าในเบราว์เซอร์ก่อนส่ง · deploy ผ่าน Jenkins → QA ก่อน UAT
+### Phase 6: Reports, analytics, enterprise
+- Report builder: choose case type → field → group / aggregate → table / chart · save / share / schedule email · export XLSX / CSV / PDF
+- Process analytics: path variants, rework, time per variant, version comparison
+- ABAC + field-level security (hide / read-only by condition)
+- True multi-tenant (row-level security in Postgres)
+- Cross-environment export / import app with per-environment variables
+- HA + failover test, complete CQRS read model, large-table partitioning, archive, load/soak tests against section 4.3 targets, backup / restore, installation guide
+- **Acceptance criteria**: users build reports themselves without writing SQL · tenant A cannot see tenant B's data (tested) · fresh install from the guide within 1 hour
 
 ---
 
-## 10. ความเสี่ยงและวิธีรับมือ
+## 9. Standards for every phase
 
-| ความเสี่ยง | ผลกระทบ | วิธีรับมือ |
+- **UI**: IBM Carbon (g10) · our own components, no native select / choose file · no loading spinners · no how-to text on screens · no rounded number badges
+- **ID**: CUID everywhere, including in URLs · lowercase URLs
+- **API**: REST + JSON · PUT/DELETE may be sent via POST + `X-HTTP-Method-Override`
+- **Customer data**: never in the repo · sample sets in the repo are generic (e.g. procurement request)
+- **Quality**: every feature has Go tests · open every page in a browser before delivery · deploy via Jenkins → QA before UAT
+
+---
+
+## 10. Risks and mitigation
+
+| Risk | Impact | Mitigation |
 |---|---|---|
-| ขอบเขตใหญ่ (studio คือ product ในตัวเอง) | เลื่อน | ทำ "บทสาธิต" ของแต่ละเฟสก่อน แล้วค่อยเติมให้ครบ · ตัดของที่ไม่อยู่ในเกณฑ์รับงาน |
-| Stage layer ชนกับ BPMN ที่มีอยู่ | engine ซับซ้อน | stage คุม process เป็นกล่องดำ ไม่แก้ token engine · มี migration ให้ของเดิม |
-| Performance ของ monitor | dashboard ช้า | metric rollup + index · ทดสอบโหลด 10k / 100k เรื่องตั้งแต่เฟส 4 |
-| View designer ลากวางทำยาก | UX ไม่ดี | ใช้ dnd-kit · ยึด region template แบบ Constellation แทนวางอิสระ |
-| ภาษาไทยใน FTS | ค้นไม่เจอ | ตัดคำด้วย ICU ในฝั่ง Go ก่อนบันทึก |
+| Large scope (the studio is a product in itself) | Delays | Build each phase's "demo script" first, then fill in · cut anything outside acceptance criteria |
+| Stage layer conflicts with existing BPMN | Engine complexity | Stage controls processes as black boxes, token engine unchanged · migration for existing data |
+| Monitor performance | Slow dashboard | metric rollup + indexes · load test 10k / 100k cases from phase 4 |
+| Drag-and-drop view designer is hard | Poor UX | Use dnd-kit · stick to Constellation-style region templates instead of free placement |
+| Thai in FTS | Search misses | Word segmentation with ICU on the Go side before saving |
 
 ---
 
-## 11. สิ่งที่ต้องเคาะก่อนเริ่ม
+## 11. Decisions needed before starting
 
-1. **ลำดับเฟส**: ตามตารางข้อ 7 หรือดึง monitor (เฟส 4 แบบย่อ) มาทำคู่กับเฟส 2
-2. ~~Workflow engine~~ **เคาะแล้ว: ทำ engine เอง** (ข้อ 4.1) · เฟส 0 ขยายเป็น 3 สัปดาห์เพื่อรวม engine hardening
-3. **Object store**: MinIO ในตัว หรือ object store ที่องค์กรมีอยู่
-4. **IAM**: OIDC มาตรฐาน (แนะนำ ใช้ได้กับทุกลูกค้า) หรือผูก IAM ภายในองค์กรโดยตรง
-5. **ภาษา**: EN เป็นหลัก + TH ในเฟส 0 (แนะนำ) หรือ EN อย่างเดียว
+1. **Phase order**: as in the section 7 table, or pull the monitor (slim phase 4) in parallel with phase 2
+2. ~~Workflow engine~~ **Decided: build our own engine** (section 4.1) · phase 0 extended to 3 weeks to include engine hardening
+3. **Object store**: built-in MinIO, or the organization's existing object store
+4. **IAM**: standard OIDC (recommended, works for every customer) or direct integration with an in-house IAM
+5. **Language**: EN primary + TH in phase 0 (recommended) or EN only

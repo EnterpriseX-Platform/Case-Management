@@ -1,24 +1,24 @@
 {
   "key": "approval-form",
-  "name": "ผลการพิจารณา",
+  "name": "Decision",
   "schema": {
     "fields": [
       {
         "key": "approvedAmount",
-        "label": "วงเงินที่อนุมัติ (บาท)",
+        "label": "Approved amount (THB)",
         "type": "money",
         "required": true,
         "min": 0
       },
       {
         "key": "reason",
-        "label": "เหตุผลการปรับลด",
+        "label": "Reason for reducing",
         "type": "textarea",
         "visibleIf": "approvedAmount < amount"
       },
       {
         "key": "remark",
-        "label": "ความเห็นผู้พิจารณา",
+        "label": "Approver's comment",
         "type": "textarea",
         "required": true
       }

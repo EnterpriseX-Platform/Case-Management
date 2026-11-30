@@ -104,7 +104,7 @@ func do(t *testing.T, s *app.Service, ctx context.Context, a app.Actor, caseID, 
 
 func TestPurchaseEndToEnd(t *testing.T) {
 	s, ctx, _ := setup(t)
-	c, err := s.StartCase(ctx, reqr, app.StartInput{ProcessKey: "purchase-request", FiscalYear: 2027, Title: "จัดซื้อคอมพิวเตอร์"})
+	c, err := s.StartCase(ctx, reqr, app.StartInput{ProcessKey: "purchase-request", FiscalYear: 2027, Title: "Buy computers"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +132,8 @@ func TestPurchaseEndToEnd(t *testing.T) {
 	if len(ap) != 1 || ap[0].ScreenKey != "task-approval" {
 		t.Fatalf("approval work %+v", ap)
 	}
-	do(t, s, ctx, mgr, c.ID, "approve", map[string]any{"approvedAmount": 500000.0, "remark": "เกินอำนาจ", "withinLimit": false})
-	do(t, s, ctx, reqr, c.ID, "revise", map[string]any{"approvedAmount": 300000.0, "remark": "ปรับลดแล้ว", "withinLimit": true})
+	do(t, s, ctx, mgr, c.ID, "approve", map[string]any{"approvedAmount": 500000.0, "remark": "Above my limit", "withinLimit": false})
+	do(t, s, ctx, reqr, c.ID, "revise", map[string]any{"approvedAmount": 300000.0, "remark": "Reduced", "withinLimit": true})
 	do(t, s, ctx, buyer, c.ID, "purchase", map[string]any{"poNumber": "PO-1", "vendor": "A", "poDate": "2026-12-01"})
 	do(t, s, ctx, reqr, c.ID, "receive", map[string]any{"result": "accepted", "receiveDate": "2026-12-10"})
 	c = do(t, s, ctx, finance, c.ID, "accounting", map[string]any{"voucher": "V-1", "postDate": "2026-12-11"})
@@ -148,7 +148,7 @@ func TestUrgentRejectedOverLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c = do(t, s, ctx, reqr, c.ID, "justification", map[string]any{"amount": 1e9, "necessity": "เร่งด่วน", "withinLimit": false})
+	c = do(t, s, ctx, reqr, c.ID, "justification", map[string]any{"amount": 1e9, "necessity": "Urgent", "withinLimit": false})
 	if c.Status != string(engine.Completed) {
 		t.Fatalf("status %s", c.Status)
 	}
@@ -170,7 +170,7 @@ func TestVersionPerFiscalYearAndMigration(t *testing.T) {
 	// and rename approve -> approve_v2 (removed + added)
 	x := v2.BPMN
 	x = strings.Replace(x, `<sequenceFlow id="f2" sourceRef="request" targetRef="review"/>`,
-		`<userTask id="policy" name="ตรวจตามระเบียบ" cm:role="finance"></userTask>`+
+		`<userTask id="policy" name="Policy check" cm:role="finance"></userTask>`+
 			`<sequenceFlow id="f2" sourceRef="request" targetRef="policy"/><sequenceFlow id="f2b" sourceRef="policy" targetRef="review"/>`, 1)
 	x = strings.ReplaceAll(x, `"approve"`, `"approve_v2"`)
 	if _, _, err := s.UpdateDraft(ctx, designer, v2.ID, x, 0, ""); err != nil {
@@ -265,7 +265,7 @@ func TestScreenModesToggleAndExternalCallback(t *testing.T) {
 	if _, err := s.Move(ctx, mgr, c.ID, c.Instance.Tokens[0].ID, "request", ""); err == nil {
 		t.Fatal("non-supervisor moved a case")
 	}
-	if _, err := s.Move(ctx, boss, c.ID, c.Instance.Tokens[0].ID, "request", "แก้ไขคำขอ"); err != nil {
+	if _, err := s.Move(ctx, boss, c.ID, c.Instance.Tokens[0].ID, "request", "Fix the request"); err != nil {
 		t.Fatal(err)
 	}
 	if len(inbox(t, s, ctx, reqr, c.ID)) != 1 {

@@ -68,27 +68,27 @@ def task(i, name, x, y, role, form=None, sla=None, kind="userTask", **extra):
 
 Y, D = 100, 170
 main_nodes = [
-    {"id": "start", "type": "startEvent", "name": "เริ่มคำขอจัดซื้อ", "x": 0, "y": Y},
-    task("request", "จัดทำคำขอจัดซื้อ", D, Y, "requester", "purchase-request", "P3D"),
-    dict(task("review", "หน่วยงานที่เกี่ยวข้องให้ความเห็น", 2*D, Y, "reviewer", "opinion-form", "P5D"),
+    {"id": "start", "type": "startEvent", "name": "Purchase needed", "x": 0, "y": Y},
+    task("request", "Prepare purchase request", D, Y, "requester", "purchase-request", "P3D"),
+    dict(task("review", "Departments give opinions", 2*D, Y, "reviewer", "opinion-form", "P5D"),
          inner='<multiInstanceLoopCharacteristics cm:collection="reviewers" cm:elementVariable="reviewer"/>'),
-    {"id": "review_reminder", "type": "boundaryEvent", "name": "ใกล้ครบกำหนดให้ความเห็น", "x": 2*D + 80, "y": Y + 62,
+    {"id": "review_reminder", "type": "boundaryEvent", "name": "Opinion due soon", "x": 2*D + 80, "y": Y + 62,
      "attrs": {"attachedToRef": "review", "cancelActivity": "false"},
      "inner": "<timerEventDefinition><timeDuration>P4D</timeDuration></timerEventDefinition>"},
-    task("follow_up", "ติดตามความเห็นที่ยังไม่ได้รับ", 2*D + 40, Y + 200, "requester", "note-form", "P1D"),
+    task("follow_up", "Follow up missing opinions", 2*D + 40, Y + 200, "requester", "note-form", "P1D"),
     {"id": "follow_end", "type": "endEvent", "name": "", "x": 3*D + 40, "y": Y + 200},
-    task("approve", "พิจารณาอนุมัติคำขอ", 3*D, Y, "approver", "approval-form", "P3D"),
-    task("limit_check", "ตรวจวงเงินตามอำนาจอนุมัติ", 4*D, Y, "", kind="businessRuleTask", rule="approval-limit-check"),
-    {"id": "gw_limit", "type": "exclusiveGateway", "name": "อยู่ในวงเงิน?", "x": 5*D, "y": Y, "attrs": {"default": "f_over"}},
-    task("revise", "ปรับปรุงคำขอ", 5*D, Y + 200, "requester", "approval-form", "P2D"),
-    task("purchase", "ดำเนินการจัดซื้อ", 6*D, Y, "procurement", "purchase-order", "P14D"),
-    task("receive", "ตรวจรับพัสดุ", 7*D, Y, "requester", "receive-form", "P7D"),
-    {"id": "accounting", "type": "manualTask", "name": "บันทึกบัญชี", "x": 8*D, "y": Y,
+    task("approve", "Approve request", 3*D, Y, "approver", "approval-form", "P3D"),
+    task("limit_check", "Check approval limit", 4*D, Y, "", kind="businessRuleTask", rule="approval-limit-check"),
+    {"id": "gw_limit", "type": "exclusiveGateway", "name": "Within limit?", "x": 5*D, "y": Y, "attrs": {"default": "f_over"}},
+    task("revise", "Revise request", 5*D, Y + 200, "requester", "approval-form", "P2D"),
+    task("purchase", "Purchase", 6*D, Y, "procurement", "purchase-order", "P14D"),
+    task("receive", "Inspect delivery", 7*D, Y, "requester", "receive-form", "P7D"),
+    {"id": "accounting", "type": "manualTask", "name": "Record in accounts", "x": 8*D, "y": Y,
      "attrs": {"cm:role": "finance", "cm:form": "accounting-form"}},
-    {"id": "end", "type": "endEvent", "name": "ปิดคำขอ", "x": 9*D, "y": Y},
-    {"id": "withdrawn", "type": "manualTask", "name": "บันทึกการถอนคำขอ", "x": 7*D, "y": Y + 200,
+    {"id": "end", "type": "endEvent", "name": "Request closed", "x": 9*D, "y": Y},
+    {"id": "withdrawn", "type": "manualTask", "name": "Record withdrawal", "x": 7*D, "y": Y + 200,
      "attrs": {"cm:role": "requester", "cm:form": "note-form"}},
-    {"id": "withdrawn_end", "type": "endEvent", "name": "ถอนคำขอแล้ว", "x": 8*D, "y": Y + 200},
+    {"id": "withdrawn_end", "type": "endEvent", "name": "Request withdrawn", "x": 8*D, "y": Y + 200},
 ]
 main_flows = [
     ("f1", "start", "request"), ("f2", "request", "review"), ("f3", "review", "approve"),
@@ -99,14 +99,14 @@ main_flows = [
     ("f12", "withdrawn", "withdrawn_end"),
 ]
 sup_nodes = [
-    {"id": "start", "type": "startEvent", "name": "มีความจำเป็นเร่งด่วน", "x": 0, "y": Y},
-    task("justification", "ระบุเหตุผลความเร่งด่วน", D, Y, "requester", "urgent-request", "P1D"),
-    task("limit_check", "ตรวจวงเงินตามอำนาจอนุมัติ", 2*D, Y, "", kind="businessRuleTask", rule="approval-limit-check"),
-    {"id": "gw_limit", "type": "exclusiveGateway", "name": "อยู่ในวงเงิน?", "x": 3*D, "y": Y, "attrs": {"default": "s_no"}},
-    {"id": "rejected", "type": "endEvent", "name": "ไม่อนุมัติ", "x": 3*D, "y": Y + 200},
-    task("approve", "อนุมัติเร่งด่วน", 4*D, Y, "approver", "approval-form", "PT8H"),
-    task("purchase", "ดำเนินการจัดซื้อ", 5*D, Y, "procurement", "purchase-order", "P3D"),
-    {"id": "end", "type": "endEvent", "name": "ปิดคำขอ", "x": 6*D, "y": Y},
+    {"id": "start", "type": "startEvent", "name": "Urgent need", "x": 0, "y": Y},
+    task("justification", "Give the reason for urgency", D, Y, "requester", "urgent-request", "P1D"),
+    task("limit_check", "Check approval limit", 2*D, Y, "", kind="businessRuleTask", rule="approval-limit-check"),
+    {"id": "gw_limit", "type": "exclusiveGateway", "name": "Within limit?", "x": 3*D, "y": Y, "attrs": {"default": "s_no"}},
+    {"id": "rejected", "type": "endEvent", "name": "Not approved", "x": 3*D, "y": Y + 200},
+    task("approve", "Urgent approval", 4*D, Y, "approver", "approval-form", "PT8H"),
+    task("purchase", "Purchase", 5*D, Y, "procurement", "purchase-order", "P3D"),
+    {"id": "end", "type": "endEvent", "name": "Request closed", "x": 6*D, "y": Y},
 ]
 sup_flows = [
     ("s1", "start", "justification"), ("s2", "justification", "limit_check"), ("s3", "limit_check", "gw_limit"),
@@ -120,49 +120,49 @@ def F(key, label, type_, **kw):
     return d
 
 forms = {
-    "purchase-request": ("คำขอจัดซื้อ", [
-        F("amount", "วงเงิน (บาท)", "money", required=True, min=0),
-        F("reviewers", "หน่วยงานที่ต้องให้ความเห็น", "multiselect", required=True, source="org"),
-        F("items", "รายการ", "table", columns=[F("item", "รายการ", "text"), F("qty", "จำนวน", "number"), F("price", "ราคา", "money")]),
-        F("attachments", "เอกสารประกอบ", "file")]),
-    "opinion-form": ("ความเห็นหน่วยงาน", [
-        F("reviewer", "หน่วยงาน", "display"),
-        F("opinion", "ความเห็น", "radio", required=True, options=[{"value": "agree", "label": "เห็นด้วย"}, {"value": "disagree", "label": "ไม่เห็นด้วย"}]),
-        F("comment", "หมายเหตุ", "textarea")]),
-    "approval-form": ("ผลการพิจารณา", [
-        F("approvedAmount", "วงเงินที่อนุมัติ (บาท)", "money", required=True, min=0),
-        F("reason", "เหตุผลการปรับลด", "textarea", visibleIf="approvedAmount < amount"),
-        F("remark", "ความเห็นผู้พิจารณา", "textarea", required=True)]),
-    "purchase-order": ("ใบสั่งซื้อ", [
-        F("poNumber", "เลขที่ใบสั่งซื้อ", "text", required=True),
-        F("vendor", "ผู้ขาย", "text", required=True),
-        F("poDate", "วันที่สั่งซื้อ", "date", required=True)]),
-    "receive-form": ("ตรวจรับพัสดุ", [
-        F("result", "ผลการตรวจรับ", "radio", required=True, options=[{"value": "accepted", "label": "ครบถ้วน"}, {"value": "partial", "label": "ไม่ครบ"}]),
-        F("receiveDate", "วันที่ตรวจรับ", "date", required=True)]),
-    "accounting-form": ("บันทึกบัญชี", [
-        F("voucher", "เลขที่เอกสารบัญชี", "text", required=True),
-        F("postDate", "วันที่บันทึก", "date", required=True)]),
-    "urgent-request": ("คำขอจัดซื้อเร่งด่วน", [
-        F("amount", "วงเงิน (บาท)", "money", required=True, min=0),
-        F("necessity", "เหตุผลความเร่งด่วน", "textarea", required=True)]),
-    "note-form": ("บันทึกการติดตาม", [F("note", "บันทึก", "textarea", required=True)]),
-    "details-form": ("แก้ไขรายละเอียดคำขอ", [
-        F("priority", "ความเร่งด่วน", "radio", required=True, options=[{"value": "normal", "label": "ปกติ"}, {"value": "urgent", "label": "ด่วน"}]),
-        F("note", "หมายเหตุ", "textarea")]),
-    "withdraw-form": ("ถอนคำขอ", [F("withdrawReason", "เหตุผลการถอน", "textarea", required=True)]),
-    "sub-request-form": ("คำขอย่อยเร่งด่วน", [F("title", "ชื่อคำขอย่อย", "text", required=True)]),
+    "purchase-request": ("Purchase request", [
+        F("amount", "Amount (THB)", "money", required=True, min=0),
+        F("reviewers", "Departments to give opinions", "multiselect", required=True, source="org"),
+        F("items", "Items", "table", columns=[F("item", "Items", "text"), F("qty", "Quantity", "number"), F("price", "Price", "money")]),
+        F("attachments", "Attachments", "file")]),
+    "opinion-form": ("Department opinion", [
+        F("reviewer", "Department", "display"),
+        F("opinion", "Opinion", "radio", required=True, options=[{"value": "agree", "label": "Agree"}, {"value": "disagree", "label": "Disagree"}]),
+        F("comment", "Note", "textarea")]),
+    "approval-form": ("Decision", [
+        F("approvedAmount", "Approved amount (THB)", "money", required=True, min=0),
+        F("reason", "Reason for reducing", "textarea", visibleIf="approvedAmount < amount"),
+        F("remark", "Approver's comment", "textarea", required=True)]),
+    "purchase-order": ("Purchase order", [
+        F("poNumber", "PO number", "text", required=True),
+        F("vendor", "Vendor", "text", required=True),
+        F("poDate", "Order date", "date", required=True)]),
+    "receive-form": ("Inspect delivery", [
+        F("result", "Inspection result", "radio", required=True, options=[{"value": "accepted", "label": "Complete"}, {"value": "partial", "label": "Incomplete"}]),
+        F("receiveDate", "Inspection date", "date", required=True)]),
+    "accounting-form": ("Record in accounts", [
+        F("voucher", "Voucher number", "text", required=True),
+        F("postDate", "Posting date", "date", required=True)]),
+    "urgent-request": ("Urgent purchase request", [
+        F("amount", "Amount (THB)", "money", required=True, min=0),
+        F("necessity", "Reason for urgency", "textarea", required=True)]),
+    "note-form": ("Follow-up note", [F("note", "Note", "textarea", required=True)]),
+    "details-form": ("Edit request details", [
+        F("priority", "Priority", "radio", required=True, options=[{"value": "normal", "label": "Normal"}, {"value": "urgent", "label": "Urgent"}]),
+        F("note", "Note", "textarea")]),
+    "withdraw-form": ("Withdraw request", [F("withdrawReason", "Reason for withdrawal", "textarea", required=True)]),
+    "sub-request-form": ("Urgent sub-request", [F("title", "Sub-request title", "text", required=True)]),
 }
 
 screens = {
-    "task-standard": {"name": "หน้าทำงานมาตรฐาน", "kind": "task", "layout": {"rows": [
+    "task-standard": {"name": "Standard task page", "kind": "task", "layout": {"rows": [
         {"cols": [{"width": 8, "widget": "form"}, {"width": 4, "widget": "caseInfo"}]},
         {"cols": [{"width": 6, "widget": "attachments"}, {"width": 6, "widget": "history"}]}]}},
-    "task-approval": {"name": "หน้าพิจารณาอนุมัติ", "kind": "task", "roles": ["approver"], "layout": {"rows": [
+    "task-approval": {"name": "Approval page", "kind": "task", "roles": ["approver"], "layout": {"rows": [
         {"cols": [{"width": 12, "widget": "caseInfo"}]},
         {"cols": [{"width": 7, "widget": "form"}, {"width": 5, "widget": "relatedCases"}]},
         {"cols": [{"width": 12, "widget": "history"}]}]}},
-    "case-overview": {"name": "ภาพรวมเรื่อง", "kind": "case", "layout": {"rows": [
+    "case-overview": {"name": "Case overview", "kind": "case", "layout": {"rows": [
         {"cols": [{"width": 12, "widget": "caseInfo"}]},
         {"cols": [{"width": 12, "widget": "flow"}]},
         {"cols": [{"width": 6, "widget": "subCases"}, {"width": 6, "widget": "history"}]}]}},
@@ -176,56 +176,56 @@ bindings_main = [
 
 model_main = {
     "stages": [
-        {"key": "request", "name": "ยื่นคำขอ", "kind": "primary", "steps": ["request"]},
-        {"key": "review", "name": "ให้ความเห็น", "kind": "primary", "sla": "P7D",
+        {"key": "request", "name": "Request", "kind": "primary", "steps": ["request"]},
+        {"key": "review", "name": "Opinions", "kind": "primary", "sla": "P7D",
          "steps": ["review", "review_reminder", "follow_up", "follow_end"]},
-        {"key": "approval", "name": "อนุมัติ", "kind": "primary", "sla": "P5D",
+        {"key": "approval", "name": "Approval", "kind": "primary", "sla": "P5D",
          "steps": ["approve", "limit_check", "gw_limit", "revise"]},
-        {"key": "fulfilment", "name": "จัดซื้อและตรวจรับ", "kind": "primary", "steps": ["purchase", "receive", "accounting"]},
-        {"key": "withdrawn", "name": "ถอนคำขอ", "kind": "alternate", "entry": "withdrawn", "steps": ["withdrawn"]},
-        {"key": "closed", "name": "ปิดเรื่อง", "kind": "resolution", "steps": ["end", "withdrawn_end"]},
+        {"key": "fulfilment", "name": "Purchase and delivery", "kind": "primary", "steps": ["purchase", "receive", "accounting"]},
+        {"key": "withdrawn", "name": "Withdraw request", "kind": "alternate", "entry": "withdrawn", "steps": ["withdrawn"]},
+        {"key": "closed", "name": "Closed", "kind": "resolution", "steps": ["end", "withdrawn_end"]},
     ],
     "data": [
-        {"key": "amount", "label": "วงเงินที่ขอ", "type": "money", "required": True, "summary": True, "searchable": True},
-        {"key": "vat", "label": "ภาษีมูลค่าเพิ่ม", "type": "money", "calc": "amount != nil ? amount * 0.07 : nil"},
-        {"key": "total", "label": "รวมทั้งสิ้น", "type": "money", "calc": "amount != nil ? amount + vat : nil", "summary": True},
-        {"key": "reviewers", "label": "หน่วยงานที่ให้ความเห็น", "type": "list"},
-        {"key": "priority", "label": "ความเร่งด่วน", "type": "enum", "summary": True,
-         "options": [{"value": "normal", "label": "ปกติ"}, {"value": "urgent", "label": "ด่วน"}]},
-        {"key": "approvedAmount", "label": "วงเงินที่อนุมัติ", "type": "money", "requiredIn": ["fulfilment"], "required": True},
-        {"key": "withinLimit", "label": "อยู่ในวงเงินอำนาจ", "type": "boolean"},
-        {"key": "poNumber", "label": "เลขที่ใบสั่งซื้อ", "type": "text", "searchable": True},
-        {"key": "vendor", "label": "ผู้ขาย", "type": "text", "searchable": True},
+        {"key": "amount", "label": "Requested amount", "type": "money", "required": True, "summary": True, "searchable": True},
+        {"key": "vat", "label": "VAT", "type": "money", "calc": "amount != nil ? amount * 0.07 : nil"},
+        {"key": "total", "label": "Total", "type": "money", "calc": "amount != nil ? amount + vat : nil", "summary": True},
+        {"key": "reviewers", "label": "Reviewing departments", "type": "list"},
+        {"key": "priority", "label": "Priority", "type": "enum", "summary": True,
+         "options": [{"value": "normal", "label": "Normal"}, {"value": "urgent", "label": "Urgent"}]},
+        {"key": "approvedAmount", "label": "Approved amount", "type": "money", "requiredIn": ["fulfilment"], "required": True},
+        {"key": "withinLimit", "label": "Within approval limit", "type": "boolean"},
+        {"key": "poNumber", "label": "PO number", "type": "text", "searchable": True},
+        {"key": "vendor", "label": "Vendor", "type": "text", "searchable": True},
     ],
     "rules": [
         {"when": "approvedAmount != nil && amount != nil", "check": "approvedAmount <= amount",
-         "message": "วงเงินที่อนุมัติต้องไม่เกินวงเงินที่ขอ"},
+         "message": "The approved amount cannot be more than the requested amount"},
     ],
     "actions": [
-        {"key": "update-details", "label": "แก้ไขรายละเอียด", "kind": "update", "formKey": "details-form",
+        {"key": "update-details", "label": "Edit details", "kind": "update", "formKey": "details-form",
          "stages": ["request", "review", "approval"]},
-        {"key": "withdraw", "label": "ถอนคำขอ", "kind": "stage", "target": "withdrawn", "formKey": "withdraw-form",
+        {"key": "withdraw", "label": "Withdraw request", "kind": "stage", "target": "withdrawn", "formKey": "withdraw-form",
          "stages": ["request", "review", "approval"], "roles": ["requester"], "confirm": True},
-        {"key": "sub-request", "label": "เปิดคำขอย่อยเร่งด่วน", "kind": "child", "target": "purchase-request-urgent",
+        {"key": "sub-request", "label": "Open urgent sub-request", "kind": "child", "target": "purchase-request-urgent",
          "formKey": "sub-request-form", "stages": ["approval", "fulfilment"], "pass": ["amount"]},
     ],
 }
 model_urgent = {
     "stages": [
-        {"key": "request", "name": "ยื่นคำขอ", "kind": "primary", "steps": ["justification", "limit_check", "gw_limit"]},
-        {"key": "approval", "name": "อนุมัติ", "kind": "primary", "steps": ["approve"]},
-        {"key": "fulfilment", "name": "จัดซื้อ", "kind": "primary", "steps": ["purchase"]},
-        {"key": "closed", "name": "ปิดเรื่อง", "kind": "resolution", "steps": ["end", "rejected"]},
+        {"key": "request", "name": "Request", "kind": "primary", "steps": ["justification", "limit_check", "gw_limit"]},
+        {"key": "approval", "name": "Approval", "kind": "primary", "steps": ["approve"]},
+        {"key": "fulfilment", "name": "Purchase", "kind": "primary", "steps": ["purchase"]},
+        {"key": "closed", "name": "Closed", "kind": "resolution", "steps": ["end", "rejected"]},
     ],
-    "data": [{"key": "amount", "label": "วงเงิน", "type": "money", "required": True, "summary": True}],
+    "data": [{"key": "amount", "label": "Amount", "type": "money", "required": True, "summary": True}],
     "actions": [],
 }
 
 def main():
     os.makedirs(os.path.join(HERE, "flows"), exist_ok=True)
     files = {
-        "flows/purchase-request.bpmn": bpmn("purchase_request", "คำขอจัดซื้อ", main_nodes, main_flows),
-        "flows/purchase-request-urgent.bpmn": bpmn("purchase_request_urgent", "คำขอจัดซื้อเร่งด่วน", sup_nodes, sup_flows),
+        "flows/purchase-request.bpmn": bpmn("purchase_request", "Purchase request", main_nodes, main_flows),
+        "flows/purchase-request-urgent.bpmn": bpmn("purchase_request_urgent", "Urgent purchase request", sup_nodes, sup_flows),
         "bindings/purchase-request.json": json.dumps(bindings_main, ensure_ascii=False, indent=2),
         "models/purchase-request.json": json.dumps(model_main, ensure_ascii=False, indent=2),
         "models/purchase-request-urgent.json": json.dumps(model_urgent, ensure_ascii=False, indent=2),
@@ -237,10 +237,10 @@ def main():
     files["manifest.json"] = json.dumps({
         "name": "Purchase Request Sample", "version": "1.0.0",
         "processes": [
-            {"key": "purchase-request", "name": "คำขอจัดซื้อ", "category": "procurement",
+            {"key": "purchase-request", "name": "Purchase request", "category": "procurement",
              "bpmn": "flows/purchase-request.bpmn", "bindings": "bindings/purchase-request.json",
              "model": "models/purchase-request.json"},
-            {"key": "purchase-request-urgent", "name": "คำขอจัดซื้อเร่งด่วน", "category": "procurement",
+            {"key": "purchase-request-urgent", "name": "Urgent purchase request", "category": "procurement",
              "parentKey": "purchase-request", "bpmn": "flows/purchase-request-urgent.bpmn",
              "model": "models/purchase-request-urgent.json"}],
         "forms": ["forms/*.json"], "screens": ["screens/*.json"]}, ensure_ascii=False, indent=2)

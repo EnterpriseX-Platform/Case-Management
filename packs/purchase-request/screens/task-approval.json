@@ -1,6 +1,6 @@
 {
   "key": "task-approval",
-  "name": "หน้าพิจารณาอนุมัติ",
+  "name": "Approval page",
   "kind": "task",
   "roles": [
     "approver"

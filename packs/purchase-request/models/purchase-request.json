@@ -2,7 +2,7 @@
   "stages": [
     {
       "key": "request",
-      "name": "ยื่นคำขอ",
+      "name": "Request",
       "kind": "primary",
       "steps": [
         "request"
@@ -10,7 +10,7 @@
     },
     {
       "key": "review",
-      "name": "ให้ความเห็น",
+      "name": "Opinions",
       "kind": "primary",
       "sla": "P7D",
       "steps": [
@@ -22,7 +22,7 @@
     },
     {
       "key": "approval",
-      "name": "อนุมัติ",
+      "name": "Approval",
       "kind": "primary",
       "sla": "P5D",
       "steps": [
@@ -34,7 +34,7 @@
     },
     {
       "key": "fulfilment",
-      "name": "จัดซื้อและตรวจรับ",
+      "name": "Purchase and delivery",
       "kind": "primary",
       "steps": [
         "purchase",
@@ -44,7 +44,7 @@
     },
     {
       "key": "withdrawn",
-      "name": "ถอนคำขอ",
+      "name": "Withdraw request",
       "kind": "alternate",
       "entry": "withdrawn",
       "steps": [
@@ -53,7 +53,7 @@
     },
     {
       "key": "closed",
-      "name": "ปิดเรื่อง",
+      "name": "Closed",
       "kind": "resolution",
       "steps": [
         "end",
@@ -64,7 +64,7 @@
   "data": [
     {
       "key": "amount",
-      "label": "วงเงินที่ขอ",
+      "label": "Requested amount",
       "type": "money",
       "required": true,
       "summary": true,
@@ -72,41 +72,41 @@
     },
     {
       "key": "vat",
-      "label": "ภาษีมูลค่าเพิ่ม",
+      "label": "VAT",
       "type": "money",
       "calc": "amount != nil ? amount * 0.07 : nil"
     },
     {
       "key": "total",
-      "label": "รวมทั้งสิ้น",
+      "label": "Total",
       "type": "money",
       "calc": "amount != nil ? amount + vat : nil",
       "summary": true
     },
     {
       "key": "reviewers",
-      "label": "หน่วยงานที่ให้ความเห็น",
+      "label": "Reviewing departments",
       "type": "list"
     },
     {
       "key": "priority",
-      "label": "ความเร่งด่วน",
+      "label": "Priority",
       "type": "enum",
       "summary": true,
       "options": [
         {
           "value": "normal",
-          "label": "ปกติ"
+          "label": "Normal"
         },
         {
           "value": "urgent",
-          "label": "ด่วน"
+          "label": "Urgent"
         }
       ]
     },
     {
       "key": "approvedAmount",
-      "label": "วงเงินที่อนุมัติ",
+      "label": "Approved amount",
       "type": "money",
       "requiredIn": [
         "fulfilment"
@@ -115,18 +115,18 @@
     },
     {
       "key": "withinLimit",
-      "label": "อยู่ในวงเงินอำนาจ",
+      "label": "Within approval limit",
       "type": "boolean"
     },
     {
       "key": "poNumber",
-      "label": "เลขที่ใบสั่งซื้อ",
+      "label": "PO number",
       "type": "text",
       "searchable": true
     },
     {
       "key": "vendor",
-      "label": "ผู้ขาย",
+      "label": "Vendor",
       "type": "text",
       "searchable": true
     }
@@ -135,13 +135,13 @@
     {
       "when": "approvedAmount != nil && amount != nil",
       "check": "approvedAmount <= amount",
-      "message": "วงเงินที่อนุมัติต้องไม่เกินวงเงินที่ขอ"
+      "message": "The approved amount cannot be more than the requested amount"
     }
   ],
   "actions": [
     {
       "key": "update-details",
-      "label": "แก้ไขรายละเอียด",
+      "label": "Edit details",
       "kind": "update",
       "formKey": "details-form",
       "stages": [
@@ -152,7 +152,7 @@
     },
     {
       "key": "withdraw",
-      "label": "ถอนคำขอ",
+      "label": "Withdraw request",
       "kind": "stage",
       "target": "withdrawn",
       "formKey": "withdraw-form",
@@ -168,7 +168,7 @@
     },
     {
       "key": "sub-request",
-      "label": "เปิดคำขอย่อยเร่งด่วน",
+      "label": "Open urgent sub-request",
       "kind": "child",
       "target": "purchase-request-urgent",
       "formKey": "sub-request-form",

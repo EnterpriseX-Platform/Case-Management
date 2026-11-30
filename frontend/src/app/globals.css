@@ -726,3 +726,9 @@ body:not(.dev) .fb-orow .dev-only-inline { display: none; }
 .ar-kv { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px; gap: 4px; margin-bottom: 4px; }
 .ar-kv input { background: var(--cds-field-02); }
 .ar-result { margin-top: 12px; background: var(--cds-layer-02); padding: 12px; display: grid; gap: 4px; font-size: 13px; border-left: 3px solid var(--cds-interactive); }
+/* ===== integrations ===== */
+.ig-edit { margin-bottom: 16px; }
+.ig-edit .fb-prop input { background: var(--cds-field-02); }
+.ig-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 16px; }
+.ig-ev { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 4px 0; cursor: pointer; }
+.ig-ev input { width: 16px; height: 16px; margin: 0; accent-color: var(--cds-interactive); }

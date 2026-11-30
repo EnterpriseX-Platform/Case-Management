@@ -1,27 +1,27 @@
 {
   "key": "details-form",
-  "name": "แก้ไขรายละเอียดคำขอ",
+  "name": "Edit request details",
   "schema": {
     "fields": [
       {
         "key": "priority",
-        "label": "ความเร่งด่วน",
+        "label": "Priority",
         "type": "radio",
         "required": true,
         "options": [
           {
             "value": "normal",
-            "label": "ปกติ"
+            "label": "Normal"
           },
           {
             "value": "urgent",
-            "label": "ด่วน"
+            "label": "Urgent"
           }
         ]
       },
       {
         "key": "note",
-        "label": "หมายเหตุ",
+        "label": "Note",
         "type": "textarea"
       }
     ]

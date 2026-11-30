@@ -1,11 +1,11 @@
 {
   "key": "withdraw-form",
-  "name": "ถอนคำขอ",
+  "name": "Withdraw request",
   "schema": {
     "fields": [
       {
         "key": "withdrawReason",
-        "label": "เหตุผลการถอน",
+        "label": "Reason for withdrawal",
         "type": "textarea",
         "required": true
       }

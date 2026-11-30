@@ -42,3 +42,22 @@ On Kubernetes, apply `deploy/k8s/case-management.yaml` once per environment. The
 Jenkinsfile then rolls new image tags to every deployment.
 
 Every background service serves `/healthz` and `/metrics` on port 8081.
+
+## Large deployments
+
+| Setting | What it does |
+|---|---|
+| `DATABASE_READ_URL` | Monitoring and report queries read from a Postgres replica |
+| `CM_ARCHIVE_AFTER_DAYS` | The scheduler moves cases closed this many days ago, with their events and work items, to archive tables. Archived cases still open, read-only |
+| (automatic) | Daily summary table `cm_metric_daily`, rebuilt on first start and refreshed every 10 minutes, feeds the overview at any volume |
+| `EVENTS_NATS_URL` | Publish case events to NATS (JetStream when available). See [EXTENDING.md](EXTENDING.md) |
+| `RATE_LIMIT` | Requests per second per user (default 30, burst 2×, 0 = off), per API replica |
+| `LOG_FORMAT=json` | One JSON object per log line, each with the request's `trace_id` |
+
+Every request carries a W3C `traceparent` (kept from the caller or created),
+which follows it into background jobs and outgoing calls. Responses include
+`X-Request-ID`.
+
+Organisations: one deployment serves one tenant (`TENANT`). Several
+organisations can share a database and a NATS server, with one set of
+services each.

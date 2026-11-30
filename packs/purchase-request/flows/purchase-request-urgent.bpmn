@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_purchase_request_urgent" targetNamespace="http://enterprisex.io/cm/packs">
-  <process id="purchase_request_urgent" name="คำขอจัดซื้อเร่งด่วน" isExecutable="true">
-    <startEvent id="start" name="มีความจำเป็นเร่งด่วน"></startEvent>
-    <userTask id="justification" name="ระบุเหตุผลความเร่งด่วน" cm:role="requester" cm:form="urgent-request" cm:sla="P1D"></userTask>
-    <businessRuleTask id="limit_check" name="ตรวจวงเงินตามอำนาจอนุมัติ" cm:role="" cm:rule="approval-limit-check"></businessRuleTask>
-    <exclusiveGateway id="gw_limit" name="อยู่ในวงเงิน?" default="s_no"></exclusiveGateway>
-    <endEvent id="rejected" name="ไม่อนุมัติ"></endEvent>
-    <userTask id="approve" name="อนุมัติเร่งด่วน" cm:role="approver" cm:form="approval-form" cm:sla="PT8H"></userTask>
-    <userTask id="purchase" name="ดำเนินการจัดซื้อ" cm:role="procurement" cm:form="purchase-order" cm:sla="P3D"></userTask>
-    <endEvent id="end" name="ปิดคำขอ"></endEvent>
+  <process id="purchase_request_urgent" name="Urgent purchase request" isExecutable="true">
+    <startEvent id="start" name="Urgent need"></startEvent>
+    <userTask id="justification" name="Give the reason for urgency" cm:role="requester" cm:form="urgent-request" cm:sla="P1D"></userTask>
+    <businessRuleTask id="limit_check" name="Check approval limit" cm:role="" cm:rule="approval-limit-check"></businessRuleTask>
+    <exclusiveGateway id="gw_limit" name="Within limit?" default="s_no"></exclusiveGateway>
+    <endEvent id="rejected" name="Not approved"></endEvent>
+    <userTask id="approve" name="Urgent approval" cm:role="approver" cm:form="approval-form" cm:sla="PT8H"></userTask>
+    <userTask id="purchase" name="Purchase" cm:role="procurement" cm:form="purchase-order" cm:sla="P3D"></userTask>
+    <endEvent id="end" name="Request closed"></endEvent>
     <sequenceFlow id="s1" sourceRef="start" targetRef="justification"/>
     <sequenceFlow id="s2" sourceRef="justification" targetRef="limit_check"/>
     <sequenceFlow id="s3" sourceRef="limit_check" targetRef="gw_limit"/>

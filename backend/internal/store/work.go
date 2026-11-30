@@ -68,7 +68,7 @@ type Settings struct {
 // Theme is how the system looks for one organisation (tenant): name, logo,
 // colours, type, shape and density. Applied to every screen and the portal.
 type Theme struct {
-	Product  string `json:"product,omitempty"` // system name in the header, e.g. "ระบบติดตามเรื่อง"
+	Product  string `json:"product,omitempty"` // system name in the header, e.g. "Case Tracking"
 	Org      string `json:"org,omitempty"`     // organisation name
 	Logo     string `json:"logo,omitempty"`    // data: URL (png, jpeg or svg), small
 	Accent   string `json:"accent,omitempty"`  // #rrggbb buttons, links, selection

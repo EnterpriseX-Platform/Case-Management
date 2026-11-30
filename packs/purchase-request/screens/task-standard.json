@@ -1,6 +1,6 @@
 {
   "key": "task-standard",
-  "name": "หน้าทำงานมาตรฐาน",
+  "name": "Standard task page",
   "kind": "task",
   "layout": {
     "rows": [

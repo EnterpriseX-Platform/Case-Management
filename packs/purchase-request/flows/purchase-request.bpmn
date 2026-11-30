@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_purchase_request" targetNamespace="http://enterprisex.io/cm/packs">
-  <process id="purchase_request" name="คำขอจัดซื้อ" isExecutable="true">
-    <startEvent id="start" name="เริ่มคำขอจัดซื้อ"></startEvent>
-    <userTask id="request" name="จัดทำคำขอจัดซื้อ" cm:role="requester" cm:form="purchase-request" cm:sla="P3D"></userTask>
-    <userTask id="review" name="หน่วยงานที่เกี่ยวข้องให้ความเห็น" cm:role="reviewer" cm:form="opinion-form" cm:sla="P5D"><multiInstanceLoopCharacteristics cm:collection="reviewers" cm:elementVariable="reviewer"/></userTask>
-    <boundaryEvent id="review_reminder" name="ใกล้ครบกำหนดให้ความเห็น" attachedToRef="review" cancelActivity="false"><timerEventDefinition><timeDuration>P4D</timeDuration></timerEventDefinition></boundaryEvent>
-    <userTask id="follow_up" name="ติดตามความเห็นที่ยังไม่ได้รับ" cm:role="requester" cm:form="note-form" cm:sla="P1D"></userTask>
+  <process id="purchase_request" name="Purchase request" isExecutable="true">
+    <startEvent id="start" name="Purchase needed"></startEvent>
+    <userTask id="request" name="Prepare purchase request" cm:role="requester" cm:form="purchase-request" cm:sla="P3D"></userTask>
+    <userTask id="review" name="Departments give opinions" cm:role="reviewer" cm:form="opinion-form" cm:sla="P5D"><multiInstanceLoopCharacteristics cm:collection="reviewers" cm:elementVariable="reviewer"/></userTask>
+    <boundaryEvent id="review_reminder" name="Opinion due soon" attachedToRef="review" cancelActivity="false"><timerEventDefinition><timeDuration>P4D</timeDuration></timerEventDefinition></boundaryEvent>
+    <userTask id="follow_up" name="Follow up missing opinions" cm:role="requester" cm:form="note-form" cm:sla="P1D"></userTask>
     <endEvent id="follow_end" name=""></endEvent>
-    <userTask id="approve" name="พิจารณาอนุมัติคำขอ" cm:role="approver" cm:form="approval-form" cm:sla="P3D"></userTask>
-    <businessRuleTask id="limit_check" name="ตรวจวงเงินตามอำนาจอนุมัติ" cm:role="" cm:rule="approval-limit-check"></businessRuleTask>
-    <exclusiveGateway id="gw_limit" name="อยู่ในวงเงิน?" default="f_over"></exclusiveGateway>
-    <userTask id="revise" name="ปรับปรุงคำขอ" cm:role="requester" cm:form="approval-form" cm:sla="P2D"></userTask>
-    <userTask id="purchase" name="ดำเนินการจัดซื้อ" cm:role="procurement" cm:form="purchase-order" cm:sla="P14D"></userTask>
-    <userTask id="receive" name="ตรวจรับพัสดุ" cm:role="requester" cm:form="receive-form" cm:sla="P7D"></userTask>
-    <manualTask id="accounting" name="บันทึกบัญชี" cm:role="finance" cm:form="accounting-form"></manualTask>
-    <endEvent id="end" name="ปิดคำขอ"></endEvent>
-    <manualTask id="withdrawn" name="บันทึกการถอนคำขอ" cm:role="requester" cm:form="note-form"></manualTask>
-    <endEvent id="withdrawn_end" name="ถอนคำขอแล้ว"></endEvent>
+    <userTask id="approve" name="Approve request" cm:role="approver" cm:form="approval-form" cm:sla="P3D"></userTask>
+    <businessRuleTask id="limit_check" name="Check approval limit" cm:role="" cm:rule="approval-limit-check"></businessRuleTask>
+    <exclusiveGateway id="gw_limit" name="Within limit?" default="f_over"></exclusiveGateway>
+    <userTask id="revise" name="Revise request" cm:role="requester" cm:form="approval-form" cm:sla="P2D"></userTask>
+    <userTask id="purchase" name="Purchase" cm:role="procurement" cm:form="purchase-order" cm:sla="P14D"></userTask>
+    <userTask id="receive" name="Inspect delivery" cm:role="requester" cm:form="receive-form" cm:sla="P7D"></userTask>
+    <manualTask id="accounting" name="Record in accounts" cm:role="finance" cm:form="accounting-form"></manualTask>
+    <endEvent id="end" name="Request closed"></endEvent>
+    <manualTask id="withdrawn" name="Record withdrawal" cm:role="requester" cm:form="note-form"></manualTask>
+    <endEvent id="withdrawn_end" name="Request withdrawn"></endEvent>
     <sequenceFlow id="f1" sourceRef="start" targetRef="request"/>
     <sequenceFlow id="f2" sourceRef="request" targetRef="review"/>
     <sequenceFlow id="f3" sourceRef="review" targetRef="approve"/>

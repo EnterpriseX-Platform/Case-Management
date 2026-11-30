@@ -2,7 +2,7 @@
   "stages": [
     {
       "key": "request",
-      "name": "ยื่นคำขอ",
+      "name": "Request",
       "kind": "primary",
       "steps": [
         "justification",
@@ -12,7 +12,7 @@
     },
     {
       "key": "approval",
-      "name": "อนุมัติ",
+      "name": "Approval",
       "kind": "primary",
       "steps": [
         "approve"
@@ -20,7 +20,7 @@
     },
     {
       "key": "fulfilment",
-      "name": "จัดซื้อ",
+      "name": "Purchase",
       "kind": "primary",
       "steps": [
         "purchase"
@@ -28,7 +28,7 @@
     },
     {
       "key": "closed",
-      "name": "ปิดเรื่อง",
+      "name": "Closed",
       "kind": "resolution",
       "steps": [
         "end",
@@ -39,7 +39,7 @@
   "data": [
     {
       "key": "amount",
-      "label": "วงเงิน",
+      "label": "Amount",
       "type": "money",
       "required": true,
       "summary": true

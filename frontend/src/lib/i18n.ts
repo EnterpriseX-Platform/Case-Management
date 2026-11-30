@@ -1,22 +1,7 @@
-// UI language. English strings are the keys; other languages map them.
-// The choice is kept per browser; switching reloads the page.
-import th from "./th.json";
-
-const dicts: Record<string, Record<string, string>> = { th };
-export const languages = [{ value: "en", label: "English" }, { value: "th", label: "ไทย" }];
-
-let lang = "en";
-if (typeof window !== "undefined") {
-  try { lang = localStorage.getItem("cm.lang") || (navigator.language.startsWith("th") ? "th" : "en"); } catch {}
-}
-
-export const currentLang = () => lang;
+// The user interface is in English. Screens wrap their text in t() so a
+// translation layer can be added later without touching every page.
+export const currentLang = () => "en";
 
 export function t(s: string): string {
-  return (lang !== "en" && dicts[lang]?.[s]) || s;
-}
-
-export function setLang(l: string) {
-  try { localStorage.setItem("cm.lang", l); } catch {}
-  location.reload();
+  return s;
 }

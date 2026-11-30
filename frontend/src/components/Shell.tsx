@@ -2,7 +2,7 @@
 // UI shell: a workspace switcher in the header (Workspace, Operations,
 // Studio, Admin) and one short side navigation per workspace. People only
 // see the workspaces their roles open.
-import { currentLang, setLang, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -44,7 +44,7 @@ export const WORKSPACES: WS[] = [
     key: "admin", name: "Admin", who: "Users, settings and data", home: "/admin/users", roles: ["cm:admin", "cm:supervisor"],
     match: (p) => /^\/admin(\/|$)/.test(p),
     items: [
-      { href: "/admin/users", label: "Users & queues" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" },
+      { href: "/admin/users", label: "Users & queues" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/integrations", label: "Integrations" },
       { href: "/admin", label: "Import", exact: true }, { href: "/admin/migration", label: "Version migration" }, { href: "/admin/audit", label: "Audit log" },
     ],
   },
@@ -121,7 +121,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
         <div className="hdr-sp" />
         <div className="hdr-user">
-          <button onClick={() => setLang(currentLang() === "th" ? "en" : "th")}>{currentLang() === "th" ? "EN" : "ไทย"}</button>
           <Bell />
           <Link href="/profile" className="hdr-link">{s.name}</Link>
           <button onClick={() => signOut()}>{t("Sign out")}</button>

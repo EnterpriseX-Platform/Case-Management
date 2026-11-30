@@ -344,10 +344,10 @@ export default function FormBuilder() {
 
 const PATTERNS = [
   { value: "", label: "—" },
-  { value: "\\d{13}", label: "เลขประจำตัวประชาชน 13 หลัก" },
-  { value: "0\\d{8,9}", label: "เบอร์โทรศัพท์" },
-  { value: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+", label: "อีเมล" },
-  { value: "\\d{5}", label: "รหัสไปรษณีย์" },
+  { value: "\\d{13}", label: "National ID (13 digits)" },
+  { value: "0\\d{8,9}", label: "Phone number" },
+  { value: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+", label: "E-mail" },
+  { value: "\\d{5}", label: "Postcode (5 digits)" },
   { value: "custom", label: "Custom (regex)" },
 ];
 

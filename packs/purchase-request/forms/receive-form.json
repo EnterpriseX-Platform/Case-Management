@@ -1,27 +1,27 @@
 {
   "key": "receive-form",
-  "name": "ตรวจรับพัสดุ",
+  "name": "Inspect delivery",
   "schema": {
     "fields": [
       {
         "key": "result",
-        "label": "ผลการตรวจรับ",
+        "label": "Inspection result",
         "type": "radio",
         "required": true,
         "options": [
           {
             "value": "accepted",
-            "label": "ครบถ้วน"
+            "label": "Complete"
           },
           {
             "value": "partial",
-            "label": "ไม่ครบ"
+            "label": "Incomplete"
           }
         ]
       },
       {
         "key": "receiveDate",
-        "label": "วันที่ตรวจรับ",
+        "label": "Inspection date",
         "type": "date",
         "required": true
       }

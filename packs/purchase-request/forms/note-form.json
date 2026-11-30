@@ -1,11 +1,11 @@
 {
   "key": "note-form",
-  "name": "บันทึกการติดตาม",
+  "name": "Follow-up note",
   "schema": {
     "fields": [
       {
         "key": "note",
-        "label": "บันทึก",
+        "label": "Note",
         "type": "textarea",
         "required": true
       }

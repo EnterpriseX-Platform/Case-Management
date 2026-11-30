@@ -45,8 +45,8 @@ func waiting(in *Instance, node string) *Token {
 }
 
 func TestExclusiveAndUserTask(t *testing.T) {
-	p := proc(t, `<startEvent id="s"/><userTask id="review" name="พิจารณา" cm:role="analyst" cm:form="review-form" cm:sla="P10D"/>
-	<exclusiveGateway id="g" default="f4"/><endEvent id="ok"/><userTask id="fix" name="แก้ไข"/>`+
+	p := proc(t, `<startEvent id="s"/><userTask id="review" name="Review" cm:role="analyst" cm:form="review-form" cm:sla="P10D"/>
+	<exclusiveGateway id="g" default="f4"/><endEvent id="ok"/><userTask id="fix" name="Fix"/>`+
 		flow("f1", "s", "review")+flow("f2", "review", "g")+cflow("f3", "g", "ok", "${approved == true}")+
 		flow("f4", "g", "fix")+flow("f5", "fix", "review"))
 	e := eng()
@@ -102,7 +102,7 @@ func TestInclusive(t *testing.T) {
 }
 
 func TestMultiInstancePerDepartment(t *testing.T) {
-	p := proc(t, `<startEvent id="s"/><userTask id="req" name="ยื่นคำขอ"><multiInstanceLoopCharacteristics cm:collection="departments" cm:elementVariable="dept"/></userTask><endEvent id="e"/>`+
+	p := proc(t, `<startEvent id="s"/><userTask id="req" name="Request"><multiInstanceLoopCharacteristics cm:collection="departments" cm:elementVariable="dept"/></userTask><endEvent id="e"/>`+
 		flow("1", "s", "req")+flow("2", "req", "e"))
 	e, ctx := eng(), context.Background()
 	in, fx, err := e.Start(ctx, p, "i", "v", "", map[string]any{"departments": []any{"A", "B", "C"}})

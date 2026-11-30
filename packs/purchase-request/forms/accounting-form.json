@@ -1,17 +1,17 @@
 {
   "key": "accounting-form",
-  "name": "บันทึกบัญชี",
+  "name": "Record in accounts",
   "schema": {
     "fields": [
       {
         "key": "voucher",
-        "label": "เลขที่เอกสารบัญชี",
+        "label": "Voucher number",
         "type": "text",
         "required": true
       },
       {
         "key": "postDate",
-        "label": "วันที่บันทึก",
+        "label": "Posting date",
         "type": "date",
         "required": true
       }

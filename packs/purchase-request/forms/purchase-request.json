@@ -1,47 +1,47 @@
 {
   "key": "purchase-request",
-  "name": "คำขอจัดซื้อ",
+  "name": "Purchase request",
   "schema": {
     "fields": [
       {
         "key": "amount",
-        "label": "วงเงิน (บาท)",
+        "label": "Amount (THB)",
         "type": "money",
         "required": true,
         "min": 0
       },
       {
         "key": "reviewers",
-        "label": "หน่วยงานที่ต้องให้ความเห็น",
+        "label": "Departments to give opinions",
         "type": "multiselect",
         "required": true,
         "source": "org"
       },
       {
         "key": "items",
-        "label": "รายการ",
+        "label": "Items",
         "type": "table",
         "columns": [
           {
             "key": "item",
-            "label": "รายการ",
+            "label": "Items",
             "type": "text"
           },
           {
             "key": "qty",
-            "label": "จำนวน",
+            "label": "Quantity",
             "type": "number"
           },
           {
             "key": "price",
-            "label": "ราคา",
+            "label": "Price",
             "type": "money"
           }
         ]
       },
       {
         "key": "attachments",
-        "label": "เอกสารประกอบ",
+        "label": "Attachments",
         "type": "file"
       }
     ]

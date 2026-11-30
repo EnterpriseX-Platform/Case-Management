@@ -13,7 +13,7 @@ import (
 
 // Low-code form schema (stored in Form.Schema):
 //
-//	{ "fields": [ { "key":"amount", "label":"วงเงิน", "type":"number", "required":true,
+//	{ "fields": [ { "key":"amount", "label":"Amount", "type":"number", "required":true,
 //	                "min":0, "max":1e12, "options":[{"value":"a","label":"A"}],
 //	                "visibleIf":"type == 'x'", "readOnly":false, "width":6 } ],
 //	  "sections": [ { "title":"...", "fields":["amount", ...] } ] }

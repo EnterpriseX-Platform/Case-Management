@@ -1,23 +1,23 @@
 {
   "key": "purchase-order",
-  "name": "ใบสั่งซื้อ",
+  "name": "Purchase order",
   "schema": {
     "fields": [
       {
         "key": "poNumber",
-        "label": "เลขที่ใบสั่งซื้อ",
+        "label": "PO number",
         "type": "text",
         "required": true
       },
       {
         "key": "vendor",
-        "label": "ผู้ขาย",
+        "label": "Vendor",
         "type": "text",
         "required": true
       },
       {
         "key": "poDate",
-        "label": "วันที่สั่งซื้อ",
+        "label": "Order date",
         "type": "date",
         "required": true
       }

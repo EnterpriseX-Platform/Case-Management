@@ -166,10 +166,10 @@ func TestTheme(t *testing.T) {
 			t.Fatalf("accepted %+v", bad)
 		}
 	}
-	if _, err := s.SaveTheme(ctx, admin, &store.Theme{Product: "ระบบติดตามเรื่อง", Accent: "#00539c", Header: "#00305e", Radius: 4, Mode: "dark"}); err != nil {
+	if _, err := s.SaveTheme(ctx, admin, &store.Theme{Product: "Case Tracking", Accent: "#00539c", Header: "#00305e", Radius: 4, Mode: "dark"}); err != nil {
 		t.Fatal(err)
 	}
-	if th := s.Theme(ctx); th.Accent != "#00539c" || th.Product != "ระบบติดตามเรื่อง" {
+	if th := s.Theme(ctx); th.Accent != "#00539c" || th.Product != "Case Tracking" {
 		t.Fatalf("theme not stored: %+v", th)
 	}
 }

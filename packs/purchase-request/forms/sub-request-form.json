@@ -1,11 +1,11 @@
 {
   "key": "sub-request-form",
-  "name": "คำขอย่อยเร่งด่วน",
+  "name": "Urgent sub-request",
   "schema": {
     "fields": [
       {
         "key": "title",
-        "label": "ชื่อคำขอย่อย",
+        "label": "Sub-request title",
         "type": "text",
         "required": true
       }

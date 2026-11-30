@@ -305,5 +305,21 @@ func seed(ctx context.Context, svc *app.Service, path string) error {
 		return err
 	}
 	slog.Info("seed pack imported", "summary", job.Summary)
+	// a seed is for a fresh install: publish what it brought so cases can start
+	// (maker-checker is kept: a different system actor approves)
+	maker := app.Actor{ID: "system:seed", Roles: []string{app.RoleAdmin, app.RoleDesigner}}
+	checker := app.Actor{ID: "system:seed-approver", Roles: []string{app.RoleApprover}}
+	vs, _ := job.Summary["versions"].([]string)
+	for _, vid := range vs {
+		for _, step := range []struct {
+			a      app.Actor
+			action string
+		}{{maker, "submit"}, {checker, "approve"}, {checker, "publish"}} {
+			if _, err := svc.Transition(ctx, step.a, vid, step.action); err != nil {
+				slog.Warn("seed: could not publish", "version", vid, "step", step.action, "err", err)
+				break
+			}
+		}
+	}
 	return nil
 }

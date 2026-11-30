@@ -1,18 +1,18 @@
 {
   "key": "urgent-request",
-  "name": "คำขอจัดซื้อเร่งด่วน",
+  "name": "Urgent purchase request",
   "schema": {
     "fields": [
       {
         "key": "amount",
-        "label": "วงเงิน (บาท)",
+        "label": "Amount (THB)",
         "type": "money",
         "required": true,
         "min": 0
       },
       {
         "key": "necessity",
-        "label": "เหตุผลความเร่งด่วน",
+        "label": "Reason for urgency",
         "type": "textarea",
         "required": true
       }
