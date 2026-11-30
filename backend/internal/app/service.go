@@ -64,11 +64,12 @@ type Service struct {
 	Broker Broker      // optional message broker for events
 	R      store.Store // optional read replica for reports and monitoring
 
-	mu     sync.Mutex
-	cache  map[string]*bpmn.Process // published versions only (immutable)
-	hooks  hookCache
-	rules  ruleCache
-	access accessCache
+	mu       sync.Mutex
+	cache    map[string]*bpmn.Process // published versions only (immutable)
+	hooks    hookCache
+	rules    ruleCache
+	access   accessCache
+	sysroles sysRoleCache
 }
 
 func New(s store.Store, h engine.Handlers, secret []byte) *Service {

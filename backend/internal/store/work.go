@@ -66,6 +66,19 @@ type Calendar struct {
 type Settings struct {
 	Calendar Calendar `json:"calendar"`
 	Theme    *Theme   `json:"theme,omitempty"`
+	// SystemRoles maps each system right (admin, supervisor, designer,
+	// approver) to the sign-in role names that grant it, so organisations
+	// keep their own role names. Unset = the built-in cm:* names.
+	SystemRoles map[string][]string `json:"systemRoles,omitempty"`
+	// UserAttributes are the person attributes this organisation keeps
+	// (department, region, ...), used by access rules and routing.
+	UserAttributes []UserAttribute `json:"userAttributes,omitempty"`
+}
+
+type UserAttribute struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Options []string `json:"options,omitempty"` // allowed values (empty = free text)
 }
 
 // Theme is how the system looks for one organisation (tenant): name, logo,

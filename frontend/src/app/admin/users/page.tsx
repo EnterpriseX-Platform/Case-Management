@@ -2,7 +2,7 @@
 // Users (registered on first sign-in), their skills, capacity and absence,
 // and work queues with members and supervisors.
 import { useEffect, useState } from "react";
-import { api, Queue, UserProfile } from "@/lib/api";
+import { api, Queue, UserAttribute, UserProfile } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useDialog } from "@/components/useDialog";
@@ -14,7 +14,7 @@ import { Page } from "@/components/ui";
 export default function UsersQueues() {
   const { data: users, reload: reloadU } = useLoad(() => api.get<UserProfile[]>("/api/users"));
   const { data: queues, reload: reloadQ } = useLoad(() => api.get<Queue[]>("/api/queues"));
-  const [tab, setTab] = useState<"users" | "queues">("users");
+  const [tab, setTab] = useState<"users" | "queues" | "attributes">("users");
   const dlg = useDialog();
   const [edit, setEdit] = useState<Record<string, UserProfile>>({});
   const [q, setQ] = useState<Queue | null>(null);
@@ -24,7 +24,8 @@ export default function UsersQueues() {
   const uo = (users ?? []).map((u) => ({ value: u.id, label: u.name || u.id, hint: u.id }));
   const roles = Array.from(new Set((users ?? []).flatMap((u) => u.roles ?? []))).map((r) => ({ value: r, label: r }));
   const allSkills = Array.from(new Set((users ?? []).flatMap((u) => u.skills ?? []))).map((r) => ({ value: r, label: r }));
-  const allDepts = Array.from(new Set((users ?? []).map((u) => u.attributes?.department ?? "").filter(Boolean))).sort().map((r) => ({ value: r, label: r }));
+  const { data: attrs, reload: reloadA } = useLoad(() => api.get<UserAttribute[]>("/api/user-attributes").catch(() => [] as UserAttribute[]));
+  const valuesOf = (a: UserAttribute) => (a.options?.length ? a.options : Array.from(new Set((users ?? []).map((u) => u.attributes?.[a.key] ?? "").filter(Boolean))).sort()).map((r) => ({ value: r, label: r }));
   const ok = (m: string) => { setMsg(m); setE(undefined); };
   const saveUser = (u: UserProfile) => api.put(`/api/users/${u.id}`, u).then(() => { ok(`${u.id}: ${t("Saved")}`); reloadU(); }).catch((x) => setE(x.message));
   const saveQueue = () => q && api.put(`/api/queues/${q.key}`, q).then(() => { ok(t("Saved")); setQ(null); reloadQ(); }).catch((x) => setE(x.message));
@@ -34,18 +35,21 @@ export default function UsersQueues() {
       <div className="tabs">
         <button className={tab === "users" ? "on" : ""} onClick={() => setTab("users")}>{t("Users")} ({users?.length ?? 0})</button>
         <button className={tab === "queues" ? "on" : ""} onClick={() => setTab("queues")}>{t("Queues")} ({queues?.length ?? 0})</button>
+        <button className={tab === "attributes" ? "on" : ""} onClick={() => setTab("attributes")}>{t("Attributes")} ({attrs?.length ?? 0})</button>
       </div>
       <Err e={e} />{msg && <div className="ok">{msg}</div>}
       {tab === "users" && (
         <table className="tbl map">
-          <thead><tr><th>{t("User")}</th><th>{t("Roles")}</th><th>{t("Department")}</th><th>{t("Skills")}</th><th>{t("Capacity")}</th><th>{t("Active")}</th><th>{t("Away / delegate")}</th><th>{t("Last seen")}</th><th /></tr></thead>
+          <thead><tr><th>{t("User")}</th><th>{t("Roles")}</th>{(attrs ?? []).map((a) => <th key={a.key}>{a.label}</th>)}<th>{t("Skills")}</th><th>{t("Capacity")}</th><th>{t("Active")}</th><th>{t("Away / delegate")}</th><th>{t("Last seen")}</th><th /></tr></thead>
           <tbody>
             {Object.values(edit).map((u) => (
               <tr key={u.id}>
                 <td>{u.name}<div className="small muted mono">{u.id}</div></td>
                 <td className="small">{(u.roles ?? []).join(", ")}</td>
-                <td><Dropdown allowCustom options={allDepts} value={u.attributes?.department ?? ""} placeholder="—"
-                  onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, attributes: { ...(u.attributes ?? {}), department: v } } })} /></td>
+                {(attrs ?? []).map((a) => (
+                  <td key={a.key}><Dropdown allowCustom={!a.options?.length} options={valuesOf(a)} value={u.attributes?.[a.key] ?? ""} placeholder="—"
+                    onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, attributes: { ...(u.attributes ?? {}), [a.key]: v } } })} /></td>
+                ))}
                 <td><Dropdown multiple allowCustom options={allSkills} value={u.skills ?? []} onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, skills: v } })} placeholder="—" /></td>
                 <td><input className="sm" inputMode="numeric" value={u.capacity || ""} placeholder="∞" onChange={(x) => setEdit({ ...edit, [u.id]: { ...u, capacity: Number(x.target.value) || 0 } })} /></td>
                 <td><button className={"check" + (u.active ? " on" : "")} onClick={() => setEdit({ ...edit, [u.id]: { ...u, active: !u.active } })}>{u.active ? "✓" : ""}</button></td>
@@ -57,6 +61,7 @@ export default function UsersQueues() {
           </tbody>
         </table>
       )}
+      {tab === "attributes" && <AttributesEditor attrs={attrs ?? []} onSaved={() => { ok(t("Saved")); reloadA(); }} onError={setE} />}
       {tab === "queues" && (
         <>
           <div className="bar" style={{ marginTop: 0, marginBottom: 16 }}><button className="btn" onClick={() => setQ({ key: "", name: "", members: [], roles: [], supervisors: [] })}>{t("New queue")}</button></div>
@@ -88,5 +93,30 @@ export default function UsersQueues() {
         </>
       )}
     </Page>
+  );
+}
+
+// Person attributes this organisation keeps (department, region, grade ...).
+// They appear as columns above and can be used in access rules.
+function AttributesEditor({ attrs, onSaved, onError }: { attrs: UserAttribute[]; onSaved: () => void; onError: (e: string) => void }) {
+  const [rows, setRows] = useState<UserAttribute[]>(attrs);
+  useEffect(() => setRows(attrs), [attrs]);
+  const set = (i: number, p: Partial<UserAttribute>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  const save = () => api.put("/api/user-attributes", rows).then(onSaved).catch((x) => onError(x.message));
+  return (
+    <section className="card">
+      <table className="tbl">
+        <thead><tr><th>{t("Label")}</th><th>{t("Key")}</th><th>{t("Allowed values (empty = any)")}</th><th /></tr></thead>
+        <tbody>{rows.map((r, i) => (
+          <tr key={i}>
+            <td><input value={r.label} onChange={(x) => set(i, { label: x.target.value, key: r.key || x.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") })} /></td>
+            <td><input className="mono" value={r.key} onChange={(x) => set(i, { key: x.target.value.replace(/[^A-Za-z0-9_]/g, "") })} /></td>
+            <td><Dropdown multiple allowCustom options={(r.options ?? []).map((o) => ({ value: o, label: o }))} value={r.options ?? []} onChange={(v: any) => set(i, { options: v })} placeholder={t("Any value")} /></td>
+            <td><button className="fb-x" aria-label={t("Remove")} onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button></td>
+          </tr>
+        ))}</tbody>
+      </table>
+      <div className="bar mt"><button className="link" onClick={() => setRows([...rows, { key: "", label: "" }])}>+ {t("Attribute")}</button><span className="fb-sp" /><button className="btn" onClick={save}>{t("Save")}</button></div>
+    </section>
   );
 }

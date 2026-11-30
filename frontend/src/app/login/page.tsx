@@ -3,24 +3,14 @@
 // gateway; this page lets testers act as any role.
 import { t } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { setSession } from "@/lib/api";
 import Dropdown from "@/components/Dropdown";
 import { Field } from "@/components/ui";
 import { oidc, oidcEnabled, signIn } from "@/lib/oidc";
 import { useTheme } from "@/lib/theme";
 
-const personas = [
-  { id: "admin", name: "Administrator", roles: ["cm:admin"] },
-  { id: "designer", name: "Flow designer", roles: ["cm:designer"] },
-  { id: "approver", name: "Version approver", roles: ["cm:approver"] },
-  { id: "supervisor", name: "Supervisor", roles: ["cm:supervisor"] },
-  { id: "requester", name: "Requester", roles: ["requester"] },
-  { id: "reviewer", name: "Reviewer", roles: ["reviewer"] },
-  { id: "manager", name: "Approver", roles: ["approver"] },
-  { id: "buyer", name: "Procurement officer", roles: ["procurement"] },
-  { id: "finance", name: "Finance officer", roles: ["finance"] },
-];
+type Account = { id: string; name: string; roles: string[] };
 
 export default function Login() {
   const theme = useTheme();
@@ -28,7 +18,10 @@ export default function Login() {
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [roles, setRoles] = useState<string[]>([]);
-  const all = Array.from(new Set(personas.flatMap((p) => p.roles)));
+  // development sign-in: the accounts that exist in this system (never with SSO)
+  const [personas, setPersonas] = useState<Account[]>([]);
+  useEffect(() => { fetch("/api/dev/accounts").then((x) => (x.ok ? x.json() : [])).then((x) => setPersonas(x ?? [])).catch(() => {}); }, []);
+  const all = Array.from(new Set(personas.flatMap((p) => p.roles ?? [])));
   return (
     <div className="login">
       <h1>{theme.logo && <img className="login-logo" src={theme.logo} alt="" />}{theme.product || "Case Management"}</h1>{theme.org && <div className="muted">{theme.org}</div>}
@@ -39,7 +32,7 @@ export default function Login() {
       <div className="login-grid">
         {personas.map((p) => (
           <button key={p.id} className="persona" onClick={() => { setSession(p); r.replace("/"); }}>
-            <div>{p.name}</div><div className="muted small">{p.roles.join(", ")}</div>
+            <div>{p.name || p.id}</div><div className="muted small">{(p.roles ?? []).join(", ")}</div>
           </button>
         ))}
       </div>

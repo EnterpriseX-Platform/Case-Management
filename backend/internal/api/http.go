@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,6 +35,9 @@ type Server struct {
 	Auth func(r *http.Request) (app.Actor, error)
 	// PublicURL is used to build callback links for external screens.
 	PublicURL string
+	// DevLogin lists existing accounts on the sign-in page (development
+	// header authentication only, never with OIDC).
+	DevLogin bool
 
 	limOnce sync.Once
 	lim     *limiter
@@ -80,6 +84,42 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	h("GET /api/me", func(w http.ResponseWriter, r *http.Request) (any, error) { return actor(r), nil })
+	h("GET /api/user-attributes", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.UserAttributes(r.Context()), nil })
+	h("PUT /api/user-attributes", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in []store.UserAttribute
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveUserAttributes(r.Context(), actor(r), in)
+	})
+	m.HandleFunc("GET /api/dev/accounts", func(w http.ResponseWriter, r *http.Request) {
+		if !s.DevLogin {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not available"})
+			return
+		}
+		us, _ := s.S.S.ListUsers(r.Context())
+		out := []map[string]any{}
+		for _, u := range us {
+			if u.Active && len(out) < 60 {
+				out = append(out, map[string]any{"id": u.ID, "name": u.Name, "roles": u.Roles})
+			}
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	h("GET /api/system-roles", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		if !actor(r).Has(app.RoleAdmin) {
+			return nil, app.ErrForbidden
+		}
+		return map[string]any{"rights": app.SystemRights, "roles": s.S.SystemRoles(r.Context()), "envAdmin": os.Getenv("CM_ADMIN_ROLES")}, nil
+	})
+	h("PUT /api/system-roles", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in map[string][]string
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		real, _ := s.Auth(r) // the caller's own sign-in roles
+		return s.S.SaveSystemRoles(r.Context(), actor(r), real.Roles, in)
+	})
 
 	// work management
 	h("GET /api/me/profile", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -906,14 +946,17 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 		// the theme is public so the sign-in page can show the organisation's look
 		// inbound calls from other systems are signed instead (HMAC)
 		public := r.URL.Path == "/api/openapi.yaml" || (r.URL.Path == "/api/theme" && r.Method == http.MethodGet) ||
-			(strings.HasPrefix(r.URL.Path, "/api/inbound/") && r.Method == http.MethodPost)
+			(strings.HasPrefix(r.URL.Path, "/api/inbound/") && r.Method == http.MethodPost) ||
+			(r.URL.Path == "/api/dev/accounts" && r.Method == http.MethodGet)
 		if strings.HasPrefix(r.URL.Path, "/api/") && !public {
 			a, err := s.Auth(r)
 			if err != nil {
 				writeErr(w, err)
 				return
 			}
-			s.S.TouchUser(r.Context(), a) // real roles, before any preview
+			signIn := a.Roles
+			a = s.S.ExpandActor(r.Context(), a)                                          // sign-in roles -> system rights
+			s.S.TouchUser(r.Context(), app.Actor{ID: a.ID, Name: a.Name, Roles: signIn}) // real roles, before any preview
 			if va := r.Header.Get("X-View-As"); va != "" {
 				// an admin previews what a role sees: read-only
 				if r.Method != http.MethodGet {
@@ -925,7 +968,7 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 					writeErr(w, err)
 					return
 				}
-				a = va2
+				a = s.S.ExpandActor(r.Context(), va2)
 			}
 			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, a))
 			if ok, wait := s.lim.allow(clientKey(r, a.ID), time.Now()); !ok {

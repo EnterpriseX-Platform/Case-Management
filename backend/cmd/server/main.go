@@ -175,6 +175,7 @@ func apiServer(svc *app.Service) *api.Server {
 		slog.Info("auth: OIDC", "issuer", iss)
 	} else {
 		slog.Warn("auth: development headers (set OIDC_ISSUER in production)")
+		srv.DevLogin = true
 	}
 	return srv
 }

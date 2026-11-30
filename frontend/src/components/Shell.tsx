@@ -13,16 +13,16 @@ import { useTheme } from "@/lib/theme";
 import { setViewAs, useMyAccess, viewingAs } from "@/lib/access";
 import type { Session } from "@/lib/api";
 
-type Item = { href: string; label: string; count?: "work" | "incidents"; exact?: boolean };
+type Item = { href: string; label: string; count?: "work" | "incidents"; exact?: boolean; area?: string };
 type WS = { key: string; name: string; who: string; home: string; roles?: string[]; match: (p: string) => boolean; items: Item[] };
 
 export const WORKSPACES: WS[] = [
   {
     key: "workspace", name: "Workspace", who: "Submit cases and do your work", home: "/home",
-    match: (p) => /^\/(home|work|cases|profile|notifications)(\/|$)/.test(p) || p === "/",
+    match: (p) => /^\/(home|work|cases|profile|notifications|dashboards)(\/|$)/.test(p) || p === "/",
     items: [
       { href: "/home", label: "Home" }, { href: "/work", label: "My work", count: "work" },
-      { href: "/cases", label: "Cases", exact: true }, { href: "/cases/new", label: "New case" },
+      { href: "/cases", label: "Cases", exact: true }, { href: "/cases/new", label: "New case" }, { href: "/dashboards", label: "Dashboards", area: "dashboards" },
     ],
   },
   {
@@ -139,7 +139,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       {!inApp && (
         <aside className="side">
           <div className="side-h">{t(ws.name)}</div>
-          {ws.items.map((i) => (
+          {ws.items.filter((i) => !i.area || !acc || (acc.areas[i.area] && acc.areas[i.area] !== "none")).map((i) => (
             <Link key={i.href} href={i.href} className={"side-a" + (active(i) ? " on" : "")}>
               <span>{t(i.label)}</span>
               {i.count && counts[i.count] ? <span className="side-n">{counts[i.count]}</span> : null}

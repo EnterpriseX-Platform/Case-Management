@@ -87,3 +87,47 @@ function bar(x: number, base: number, w: number, h: number) {
   const t = base - h;
   return `M${x},${base}V${t + r}Q${x},${t} ${x + r},${t}H${x + w - r}Q${x + w},${t} ${x + w},${t + r}V${base}Z`;
 }
+
+/** Lines over a category or time axis; same data shape as GroupedBars. */
+export function Lines({ data, series, height = 180, xLabel }: {
+  data: { x: string; values: Record<string, number> }[]; series: Series[]; height?: number; xLabel: (x: string) => string;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 640, H = height, padL = 32, padB = 22, padT = 8;
+  const max = Math.max(1, ...data.flatMap((d) => series.map((s) => d.values[s.key] ?? 0)));
+  const step = niceStep(max);
+  const top = Math.ceil(max / step) * step;
+  const ticks = Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step);
+  const gx = (W - padL - 8) / Math.max(1, data.length - 1);
+  const x = (i: number) => padL + 4 + i * gx;
+  const y = (v: number) => padT + (H - padT - padB) * (1 - v / top);
+  const every = Math.ceil(data.length / 8);
+  return (
+    <div className="chart">
+      <div className="legend">{series.map((s) => <span key={s.key}><i style={{ background: s.color }} />{s.label}</span>)}</div>
+      <div style={{ position: "relative" }}>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={series.map((s) => s.label).join(", ")} onMouseLeave={() => setHover(null)}>
+          {ticks.map((t) => <g key={t}><line x1={padL} x2={W} y1={y(t)} y2={y(t)} className="grid" /><text x={padL - 6} y={y(t) + 3} textAnchor="end" className="tick">{t}</text></g>)}
+          {series.map((s) => (
+            <polyline key={s.key} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round"
+              points={data.map((d, i) => `${x(i)},${y(d.values[s.key] ?? 0)}`).join(" ")} />
+          ))}
+          {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={padT} y2={H - padB} className="grid" />}
+          {data.map((d, i) => (
+            <g key={i}>
+              {i % every === 0 && <text x={x(i)} y={H - 6} textAnchor="middle" className="tick">{xLabel(d.x)}</text>}
+              <rect x={x(i) - gx / 2} y={padT} width={Math.max(gx, 8)} height={H - padT - padB} fill="transparent" onMouseEnter={() => setHover(i)} />
+              {hover === i && series.map((s) => <circle key={s.key} cx={x(i)} cy={y(d.values[s.key] ?? 0)} r={4} fill={s.color} stroke="var(--cds-layer-01)" strokeWidth={2} />)}
+            </g>
+          ))}
+        </svg>
+        {hover !== null && data[hover] && (
+          <div className="tip" style={{ left: `${(x(hover) / W) * 100}%` }}>
+            <b>{xLabel(data[hover].x)}</b>
+            {series.map((s) => <div key={s.key}><i style={{ background: s.color }} />{s.label}: {data[hover].values[s.key] ?? 0}</div>)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

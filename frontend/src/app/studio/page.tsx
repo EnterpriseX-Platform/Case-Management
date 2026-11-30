@@ -11,8 +11,8 @@ import { Err, Field, Page, Status } from "@/components/ui";
 const BLANK = `<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="p"><startEvent id="start"/><endEvent id="end"/><sequenceFlow id="f1" sourceRef="start" targetRef="end"/></process></definitions>`;
 const STARTER = {
   stages: [
-    { key: "submit", name: "Submit", kind: "primary", steps: [{ key: "submit-request", name: "Submit request", kind: "task", role: "requester" }] },
-    { key: "review", name: "Review", kind: "primary", sla: "P5D", steps: [{ key: "approve", name: "Approve request", kind: "approval", role: "approver", onReject: "end" }] },
+    { key: "submit", name: "Submit", kind: "primary", steps: [{ key: "submit-request", name: "Submit request", kind: "task" }] },
+    { key: "review", name: "Review", kind: "primary", sla: "P5D", steps: [{ key: "approve", name: "Approve request", kind: "approval", onReject: "end" }] },
     { key: "resolved", name: "Resolved", kind: "resolution", steps: [] },
   ],
 };

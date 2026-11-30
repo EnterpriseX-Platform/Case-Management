@@ -521,3 +521,40 @@ func TestDashboardQueries(t *testing.T) {
 		t.Fatalf("shared dashboard not visible: %v", ds)
 	}
 }
+
+// Organisations choose which sign-in roles grant the system rights.
+func TestSystemRoles(t *testing.T) {
+	ctx := context.Background()
+	s := app.New(newStore(t), nil, []byte("x"))
+	legacy := s.ExpandActor(ctx, app.Actor{ID: "a", Roles: []string{"cm:admin"}})
+	if !legacy.Has(app.RoleAdmin) {
+		t.Fatal("built-in names stopped working")
+	}
+	admin := s.ExpandActor(ctx, app.Actor{ID: "a", Roles: []string{"cm:admin"}})
+	if _, err := s.SaveSystemRoles(ctx, admin, []string{"cm:admin"}, map[string][]string{"admin": {"it-admins"}}); err == nil {
+		t.Fatal("saving locked the admin out")
+	}
+	if _, err := s.SaveSystemRoles(ctx, admin, []string{"cm:admin"}, map[string][]string{"admin": {"it-admins", "cm:admin"}, "supervisor": {"team-leads"}}); err != nil {
+		t.Fatal(err)
+	}
+	lead := s.ExpandActor(ctx, app.Actor{ID: "l", Roles: []string{"team-leads"}})
+	if !lead.Has(app.RoleSupervisor) || lead.Has(app.RoleAdmin) {
+		t.Fatalf("team-leads rights: %v", lead.Roles)
+	}
+	if old := s.ExpandActor(ctx, app.Actor{ID: "o", Roles: []string{"cm:supervisor"}}); old.Has(app.RoleSupervisor) {
+		t.Fatal("a role that is no longer mapped still grants supervisor")
+	}
+	t.Setenv("CM_ADMIN_ROLES", "root-group")
+	if !s.ExpandActor(ctx, app.Actor{ID: "r", Roles: []string{"root-group"}}).Has(app.RoleAdmin) {
+		t.Fatal("CM_ADMIN_ROLES not applied")
+	}
+}
+
+func contains(l []string, v string) bool {
+	for _, x := range l {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}

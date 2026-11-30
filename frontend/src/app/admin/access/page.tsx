@@ -13,6 +13,7 @@ import { Err, Page } from "@/components/ui";
 type Rule = { field: string; op: string; value?: string };
 type Entry = { target: string; level: string; scope?: Rule[]; any?: boolean; actions?: string[]; allActions?: boolean };
 type Policy = { role: string; entries: Entry[] };
+type SysRoles = { rights: { Key: string; Internal: string; Label: string }[]; roles: Record<string, string[]>; envAdmin?: string };
 type Field = { key: string; label: string; type: string; hiddenFor?: string[]; readOnlyFor?: string[]; mask?: boolean; unmaskFor?: string[]; logView?: boolean };
 
 const LEVELS = [{ value: "unset", label: "Not set (open)" }, { value: "none", label: "No access" }, { value: "view", label: "View" }, { value: "work", label: "Create and work" }, { value: "manage", label: "Manage" }];
@@ -22,23 +23,23 @@ const AREA_LEVELS: Record<string, { value: string; label: string }[]> = {
   dashboards: [{ value: "none", label: "No access" }, { value: "view", label: "View shared with this role" }, { value: "work", label: "Build dashboards" }],
 };
 const AREAS = [{ key: "operations", label: "Operations" }, { key: "studio", label: "Studio" }, { key: "dashboards", label: "Dashboards" }];
-const SCOPES = [{ value: "all", label: "All cases" }, { value: "own", label: "Own cases" }, { value: "dept", label: "Own or same department" }, { value: "custom", label: "Custom" }];
 const OPS = [{ value: "eq", label: "is" }, { value: "ne", label: "is not" }, { value: "in", label: "is one of" }, { value: "contains", label: "contains" }];
 
 const scopeKind = (e?: Entry) => {
   const s = e?.scope ?? [];
   if (!s.length) return "all";
   if (s.length === 1 && s[0].field === "createdBy" && s[0].value === "$me") return "own";
-  if (s.length === 2 && e?.any && s[0].value === "$me" && s[1].value === "$user.department") return "dept";
+  if (s.length === 2 && e?.any && s[0].value === "$me" && s[1].value?.startsWith("$user.") && s[1].field === "data." + s[1].value.slice(6)) return "same:" + s[1].value.slice(6);
   return "custom";
 };
 const scopeFor = (k: string): Pick<Entry, "scope" | "any"> =>
   k === "own" ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }], any: false }
-    : k === "dept" ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }, { field: "data.department", op: "eq", value: "$user.department" }], any: true }
+    : k.startsWith("same:") ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }, { field: "data." + k.slice(5), op: "eq", value: "$user." + k.slice(5) }], any: true }
     : { scope: [], any: false };
 
 export default function AccessPage() {
-  const [tab, setTab] = useState<"roles" | "fields">("roles");
+  const [tab, setTab] = useState<"roles" | "fields" | "system">("roles");
+  const { data: sys, reload: reloadSys } = useLoad(() => api.get<SysRoles>("/api/system-roles").catch(() => null as unknown as SysRoles));
   const { data: saved, reload, error } = useLoad(() => api.get<Policy[]>("/api/access"));
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
   const { data: users } = useLoad(() => api.get<UserProfile[]>("/api/users").catch(() => [] as UserProfile[]));
@@ -54,14 +55,20 @@ export default function AccessPage() {
   useEffect(() => { if (saved) setPols(saved); }, [saved]);
   const roles = useMemo(() => Array.from(new Set([
     ...pols.map((p) => p.role), ...(users ?? []).flatMap((u) => u.roles ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? []),
-  ].filter((r) => r && !r.startsWith("queue:") && r !== "cm:admin"))).sort(), [pols, users, queues]);
+  ].filter((r) => r && !r.startsWith("queue:") && !/^cm:(admin|supervisor|designer|approver)$/.test(r) || (r && Object.values(sys?.roles ?? {}).flat().includes(r) && !r.startsWith("cm:"))))).sort(), [pols, users, queues, sys]);
+  const rightsOf = (r: string) => (sys?.rights ?? []).filter((x) => (sys?.roles[x.Key] ?? []).includes(r)).map((x) => x.Label);
   const [role, setRole] = useState("");
-  useEffect(() => { if (!role && roles.length) setRole(roles.find((r) => !r.startsWith("cm:")) ?? roles[0]); }, [roles, role]);
+  useEffect(() => { if (!role && roles.length) setRole(roles[0]); }, [roles, role]);
   const [open, setOpen] = useState("");
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
-  const attrs = useMemo(() => Array.from(new Set(["department", ...(users ?? []).flatMap((u) => Object.keys(u.attributes ?? {}))])).sort(), [users]);
+  const { data: attrDefs } = useLoad(() => api.get<{ key: string; label: string }[]>("/api/user-attributes").catch(() => [] as { key: string; label: string }[]));
+  const attrs = useMemo(() => (attrDefs ?? []).map((a) => a.key), [attrDefs]);
+  const attrLabel = (k: string) => attrDefs?.find((a) => a.key === k)?.label ?? k;
+  // presets: all, own, and "own or same <attribute>" for every attribute the organisation keeps
+  const scopes = [{ value: "all", label: t("All cases") }, { value: "own", label: t("Own cases") },
+    ...(attrDefs ?? []).map((a) => ({ value: "same:" + a.key, label: `${t("Own or same")} ${a.label.toLowerCase()}` })), { value: "custom", label: t("Custom") }];
 
   const pol = pols.find((p) => p.role === role) ?? { role, entries: [] };
   const entry = (target: string) => pol.entries.find((x) => x.target === target);
@@ -78,7 +85,8 @@ export default function AccessPage() {
   const people = (users ?? []).filter((u) => (u.roles ?? []).includes(role)).length;
   const summary = (r: string) => {
     const p = pols.find((x) => x.role === r);
-    if (r === "cm:supervisor") return t("everything");
+    const rs = rightsOf(r);
+    if (rs.includes("Administrator") || rs.includes("Supervisor")) return t("everything");
     const n = (p?.entries ?? []).filter((x) => x.target.startsWith("case:") && x.level !== "none").length;
     return p ? `${n} ${t(n === 1 ? "case type" : "case types")}` : t("not set");
   };
@@ -99,6 +107,7 @@ export default function AccessPage() {
       <div className="tabs">
         <button className={tab === "roles" ? "on" : ""} onClick={() => setTab("roles")}>{t("Roles")}</button>
         <button className={tab === "fields" ? "on" : ""} onClick={() => setTab("fields")}>{t("Fields")}</button>
+        <button className={tab === "system" ? "on" : ""} onClick={() => setTab("system")}>{t("System roles")}</button>
       </div>
       <Err e={error ?? e} />
       {tab === "roles" ? (
@@ -109,7 +118,8 @@ export default function AccessPage() {
           </aside>
           <div className="acx-main">
             <div className="acx-title"><b>{role}</b><span className="muted small">{people} {t(people === 1 ? "person" : "people")}</span></div>
-            {role === "cm:supervisor" ? <div className="muted acx-note">{t("Supervisors always manage every case type and area.")}</div> : <>
+            {rightsOf(role).length > 0 && <div className="small muted acx-rights">{t("System rights")}: {rightsOf(role).map((x) => t(x)).join(", ")}</div>}
+            {rightsOf(role).some((x) => x === "Administrator" || x === "Supervisor") ? <div className="muted acx-note">{t("This role has the Administrator or Supervisor right, so it manages every case type and area.")}</div> : <>
               <table className="tbl acx-tbl">
                 <thead><tr><th>{t("Case type")}</th><th>{t("Can")}</th><th>{t("Which cases")}</th><th>{t("Actions")}</th></tr></thead>
                 <tbody>
@@ -124,7 +134,7 @@ export default function AccessPage() {
                         <td>{p.name}</td>
                         <td onClick={(x) => x.stopPropagation()}><Dropdown options={LEVELS.map((l) => ({ ...l, label: t(l.label) }))} value={lvl} onChange={(v) => v === "unset" ? clearEntry(tg) : setEntry(tg, { level: v, ...(v === "none" ? { scope: [], actions: [], allActions: false } : {}), ...(!en && v !== "none" ? { allActions: true } : {}) })} /></td>
                         <td onClick={(x) => x.stopPropagation()}>{lvl === "none" || lvl === "unset" ? <span className="muted">—</span>
-                          : <Dropdown options={SCOPES.map((x) => ({ ...x, label: t(x.label) }))} value={scopeKind(en)} onChange={(v) => { if (v === "custom") { setOpen(tg); if (scopeKind(en) === "all") setEntry(tg, { scope: [{ field: "createdBy", op: "eq", value: "$me" }] }); } else setEntry(tg, scopeFor(v)); }} />}</td>
+                          : <Dropdown options={scopes} value={scopeKind(en)} onChange={(v) => { if (v === "custom") { setOpen(tg); if (scopeKind(en) === "all") setEntry(tg, { scope: [{ field: "createdBy", op: "eq", value: "$me" }] }); } else setEntry(tg, scopeFor(v)); }} />}</td>
                         <td className="muted">{lvl === "none" || lvl === "unset" ? "—" : `${allowedN} ${t("of")} ${acts.length}`}</td>
                       </tr>,
                       isOpen && lvl !== "none" && lvl !== "unset" ? (
@@ -140,13 +150,13 @@ export default function AccessPage() {
                                     <Dropdown options={[{ value: "createdBy", label: t("Created by") }, { value: "stage", label: t("Stage") }, { value: "status", label: t("Status") }, ...fields.map((f) => ({ value: "data." + f.key, label: f.label, hint: t("Case data") }))]}
                                       value={r.field} onChange={(v) => setEntry(tg, { scope: (en?.scope ?? []).map((x, j) => (j === i ? { ...x, field: v } : x)) })} />
                                     <Dropdown options={OPS.map((o) => ({ ...o, label: t(o.label) }))} value={r.op} onChange={(v) => setEntry(tg, { scope: (en?.scope ?? []).map((x, j) => (j === i ? { ...x, op: v } : x)) })} />
-                                    <Dropdown allowCustom options={[{ value: "$me", label: t("me") }, ...attrs.map((a) => ({ value: "$user." + a, label: `${t("my")} ${a}` }))]} value={r.value}
+                                    <Dropdown allowCustom options={[{ value: "$me", label: t("me") }, ...attrs.map((a) => ({ value: "$user." + a, label: `${t("my")} ${attrLabel(a).toLowerCase()}` }))]} value={r.value}
                                       onChange={(v) => setEntry(tg, { scope: (en?.scope ?? []).map((x, j) => (j === i ? { ...x, value: v } : x)) })} />
                                     <button className="fb-x" aria-label={t("Remove")} onClick={() => setEntry(tg, { scope: (en?.scope ?? []).filter((_, j) => j !== i) })}>×</button>
                                   </div>
                                 </div>
                               ))}
-                              <button className="link" onClick={() => setEntry(tg, { scope: [...(en?.scope ?? []), { field: "data.department", op: "eq", value: "$user.department" }] })}>+ {t("Condition")}</button>
+                              <button className="link" onClick={() => setEntry(tg, { scope: [...(en?.scope ?? []), attrs[0] ? { field: "data." + attrs[0], op: "eq", value: "$user." + attrs[0] } : { field: "createdBy", op: "eq", value: "$me" }] })}>+ {t("Condition")}</button>
                             </div>
                             <div>
                               <div className="small muted">{t("Actions")}</div>
@@ -174,7 +184,8 @@ export default function AccessPage() {
             </>}
           </div>
         </div>
-      ) : <FieldsTab procs={procs ?? []} models={models} roles={roles} onSaved={(k, m) => setModels((x) => ({ ...x, [k]: { ...x[k], model: m } }))} />}
+      ) : tab === "fields" ? <FieldsTab procs={procs ?? []} models={models} roles={roles} onSaved={(k, m) => setModels((x) => ({ ...x, [k]: { ...x[k], model: m } }))} />
+        : <SystemTab sys={sys} roles={roles} onSaved={reloadSys} />}
     </Page>
   );
 }
@@ -230,6 +241,39 @@ function FieldsTab({ procs, models, roles, onSaved }: { procs: ProcessDef[]; mod
       </table>
       {!rows.length && <div className="muted mt">{t("This case type has no case data fields.")}</div>}
       <div className="small muted mt">{t("Hidden fields are not sent by the server, so they cannot be read in the browser either. Admins and supervisors see every field.")}</div>
+    </div>
+  );
+}
+
+function SystemTab({ sys, roles, onSaved }: { sys: SysRoles | null | undefined; roles: string[]; onSaved: () => void }) {
+  const [m, setM] = useState<Record<string, string[]>>({});
+  useEffect(() => { if (sys) setM(sys.roles); }, [sys]);
+  const [e, setE] = useState<string>();
+  const [msg, setMsg] = useState<string>();
+  if (!sys) return null;
+  const opts = Array.from(new Set([...roles, ...Object.values(m).flat()])).sort().map((r) => ({ value: r, label: r }));
+  const desc: Record<string, string> = {
+    admin: "Users, access, settings, import and every other right",
+    supervisor: "Operations, work queues and rules, reassign and fix cases, build dashboards",
+    designer: "Build apps: case types, flows, forms and screens",
+    approver: "Approve and publish app versions",
+  };
+  const save = () => api.put("/api/system-roles", m).then(() => { setMsg(t("Saved")); setE(undefined); onSaved(); }).catch((x) => setE(x.message));
+  return (
+    <div>
+      <Err e={e} />
+      <table className="tbl acx-tbl">
+        <thead><tr><th>{t("System right")}</th><th>{t("Granted by these sign-in roles")}</th></tr></thead>
+        <tbody>{sys.rights.map((r) => (
+          <tr key={r.Key} style={{ cursor: "default" }}>
+            <td><b>{t(r.Label)}</b><div className="small muted">{t(desc[r.Key])}</div></td>
+            <td><Dropdown multiple allowCustom options={opts} value={m[r.Key] ?? []} onChange={(v: any) => { setM({ ...m, [r.Key]: v }); setMsg(undefined); }} placeholder={t("Type a role name")} />
+              {r.Key === "admin" && sys.envAdmin && <div className="small muted">{t("Also from the server setting")} CM_ADMIN_ROLES: {sys.envAdmin}</div>}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      <div className="acx-bar mt"><span className="small muted">{t("Use the role names your sign-in (SSO) sends. You must keep one of your own roles under Administrator.")}</span><span className="fb-sp" />
+        {msg && <span className="small th-ok">{msg}</span>}<button className="btn" onClick={save}>{t("Save")}</button></div>
     </div>
   );
 }

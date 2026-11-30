@@ -232,6 +232,16 @@ func caseField(c *store.Case, field string, now time.Time) any {
 			return now.Sub(c.CreatedAt).Hours()
 		}
 		return nil
+	case "cycleDays":
+		if c.Status == "completed" {
+			return c.UpdatedAt.Sub(c.CreatedAt).Hours() / 24
+		}
+		return nil
+	case "ageDays":
+		if c.Status == "running" {
+			return now.Sub(c.CreatedAt).Hours() / 24
+		}
+		return nil
 	case "created.day", "created.week", "created.month":
 		return bucket(c.CreatedAt, strings.TrimPrefix(field, "created."))
 	case "closed.day", "closed.week", "closed.month":
@@ -413,6 +423,9 @@ func (s *Service) figures(ctx context.Context, by Actor, w store.Widget, f DashF
 
 func (s *Service) processNames(ctx context.Context) map[string]string {
 	out := map[string]string{}
+	for k, v := range s.stageNames(ctx, "") {
+		out["stage:"+k] = v
+	}
 	if ps, err := s.S.ListProcesses(ctx); err == nil {
 		for _, p := range ps {
 			out[p.Key] = p.Name
@@ -427,6 +440,9 @@ func groupTable(gets []func(string) any, w store.Widget, note string, names map[
 		k := groupKey(v)
 		if (field == "processKey" || field == "caseType") && names[k] != "" {
 			return names[k]
+		}
+		if field == "stage" && names["stage:"+k] != "" {
+			return names["stage:"+k]
 		}
 		return k
 	}

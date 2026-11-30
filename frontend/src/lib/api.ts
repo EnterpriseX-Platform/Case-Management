@@ -174,3 +174,4 @@ export type Incident = { id: string; caseId: string; caseNumber: string; process
 
 export type CaseAccess = { level: "none" | "view" | "work" | "manage"; actions?: Record<string, boolean> | null };
 export type MyAccess = { caseTypes: Record<string, CaseAccess>; areas: Record<string, string> };
+export type UserAttribute = { key: string; label: string; options?: string[] };
