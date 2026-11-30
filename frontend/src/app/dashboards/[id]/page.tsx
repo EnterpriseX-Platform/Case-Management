@@ -4,7 +4,7 @@
 import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, DataFieldDef, ProcessDef, Queue, UserProfile } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
 import { useMyAccess } from "@/lib/access";
@@ -13,12 +13,14 @@ import { useDialog } from "@/components/useDialog";
 import Dropdown from "@/components/Dropdown";
 import { GroupedBars, Lines, StackBar } from "@/components/Charts";
 import { Err } from "@/components/ui";
-import { AGGS, Dash, Measure, Result, Rule, Widget, WIDGET_TYPES } from "../model";
+import { AGGS, Annotation, Dash, DashVar, Measure, Pos, Result, Rule, Widget, WIDGET_TYPES } from "../model";
+import { interpolate, jsonLine, LabelInfo, LogResult, resolved, TimeRange, VarValues } from "@/lib/logql";
+import TimePicker from "@/components/obs/TimePicker";
+import { PanelEditor, PanelLinks, PanelView, QueryPanel } from "@/components/obs/Panel";
+import { Mark } from "@/components/obs/viz";
 
 const COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)", "var(--series-5)"];
-const PERIODS = [7, 30, 90, 365];
 const OPS = [{ value: "eq", label: "=" }, { value: "ne", label: "≠" }, { value: "gt", label: ">" }, { value: "gte", label: "≥" }, { value: "lt", label: "<" }, { value: "lte", label: "≤" }, { value: "in", label: "is one of" }, { value: "contains", label: "contains" }, { value: "filled", label: "is filled" }, { value: "empty", label: "is empty" }];
-const WIDTHS = [{ v: 3, l: "¼" }, { v: 4, l: "⅓" }, { v: 6, l: "½" }, { v: 8, l: "⅔" }, { v: 12, l: "1" }];
 
 export default function DashboardPage() {
   const { id } = useParams<{ id: string }>();
@@ -34,43 +36,109 @@ export default function DashboardPage() {
   const [d, setD] = useState<Dash | null>(null);
   const [edit, setEdit] = useState(false);
   const [sel, setSel] = useState(-1);
+  const [panelEdit, setPanelEdit] = useState(-1);
+  const [settings, setSettings] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
-  const [days, setDays] = useState(30);
+  const [range, setRange] = useState<TimeRange>({ from: "now-30d", to: "now" });
   const [proc, setProc] = useState("");
   const [tick, setTick] = useState(0);
-  useEffect(() => { if (loaded) { setD(loaded); setDays(loaded.days || 30); setProc(loaded.process ?? ""); } }, [loaded]);
+  const [refresh, setRefresh] = useState(0);
+  const [varVals, setVarVals] = useState<VarValues>({});
+  const [varOpts, setVarOpts] = useState<Record<string, string[]>>({});
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [labels, setLabels] = useState<LabelInfo[]>([]);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const grid = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{ i: number; mode: "move" | "size"; x0: number; y0: number; pos: Pos } | null>(null);
+
+  useEffect(() => { if (loaded) { setD({ ...loaded, widgets: layout(loaded.widgets) }); setRange({ from: loaded.from || `now-${loaded.days || 30}d`, to: loaded.to || "now" }); setProc(loaded.process ?? ""); setRefresh(loaded.refresh ?? 0); } }, [loaded]);
   useEffect(() => { if (typeof window !== "undefined" && new URLSearchParams(location.search).get("edit") === "1") setEdit(true); }, []);
   useEffect(() => {
-    if (!d?.refresh || edit) return;
-    const h = setInterval(() => setTick((x) => x + 1), Math.max(30, d.refresh) * 1000);
+    if (!refresh || edit) return;
+    const h = setInterval(() => setTick((x) => x + 1), Math.max(5, refresh) * 1000);
     return () => clearInterval(h);
-  }, [d?.refresh, edit]);
+  }, [refresh, edit]);
+  const { from, to } = useMemo(() => resolved(range), [range, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const days = Math.max(1, Math.ceil((+to - +from) / 864e5));
+  // variables: options from the data, chained (a variable may use earlier ones)
+  const varKey = JSON.stringify([d?.variables, range]);
+  useEffect(() => {
+    if (!d?.variables?.length) return;
+    let dead = false;
+    (async () => {
+      const opts: Record<string, string[]> = {}, vals: VarValues = { ...varVals };
+      for (const v of d.variables ?? []) {
+        let o: string[] = [];
+        if (v.type === "query" && v.query) o = await api.get<string[]>(`/api/logs/variable?query=${encodeURIComponent(interpolate(v.query, vals))}&from=${from.toISOString()}&to=${to.toISOString()}`).catch(() => []) ?? [];
+        else if (v.type === "custom" || v.type === "interval") o = v.options ?? [];
+        else if (v.type === "constant") o = v.options?.slice(0, 1) ?? [];
+        opts[v.name] = o;
+        if (!vals[v.name]?.length || (v.type !== "textbox" && !vals[v.name].every((x) => x === "$__all" || o.includes(x))))
+          vals[v.name] = v.default?.length ? v.default : v.includeAll ? ["$__all"] : o.slice(0, 1);
+      }
+      if (!dead) { setVarOpts(opts); setVarVals(vals); }
+    })();
+    return () => { dead = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [varKey]);
+  // annotations: lines matching each annotation query become markers
+  const annKey = JSON.stringify([d?.annotations, range, varVals, tick]);
+  useEffect(() => {
+    const anns = (d?.annotations ?? []).filter((a) => !a.hidden && a.query);
+    if (!anns.length) { setMarks([]); return; }
+    Promise.all(anns.map((a) => api.post<LogResult>("/api/logs/query", { query: interpolate(a.query, varVals), from, to, limit: 100 })
+      .then((x) => (x.rows ?? []).map((row) => { const j = jsonLine(row.line); const txt = a.text ? (row.labels[a.text] ?? String(j?.[a.text] ?? "")) : String(j?.msg ?? row.line); return { t: +new Date(row.at), text: `${a.name}: ${txt}`, color: a.color }; })).catch(() => [] as Mark[])))
+      .then((all) => setMarks(all.flat()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annKey]);
+  useEffect(() => { if (edit) api.get<LabelInfo[]>(`/api/logs/labels?from=${from.toISOString()}&to=${to.toISOString()}`).then((x) => setLabels(x ?? [])).catch(() => {}); }, [edit, range]); // eslint-disable-line react-hooks/exhaustive-deps
+  // drag and resize on the 24-column grid
+  useEffect(() => {
+    if (!drag || !d) return;
+    const cell = () => { const g = grid.current!.getBoundingClientRect(); return { cw: (g.width + 8) / 24, rh: ROW_H + 8 }; };
+    const mv = (ev: PointerEvent) => {
+      const { cw, rh } = cell();
+      const dx = Math.round((ev.clientX - drag.x0) / cw), dy = Math.round((ev.clientY - drag.y0) / rh);
+      const p = drag.mode === "move" ? { ...drag.pos, x: clamp(drag.pos.x + dx, 0, 24 - drag.pos.w), y: Math.max(0, drag.pos.y + dy) }
+        : { ...drag.pos, w: clamp(drag.pos.w + dx, 2, 24 - drag.pos.x), h: Math.max(2, drag.pos.h + dy) };
+      setD((cur) => cur && { ...cur, widgets: cur.widgets.map((w, j) => (j === drag.i ? { ...w, pos: p } : w)) });
+    };
+    const up = () => { setD((cur) => cur && { ...cur, widgets: compact(cur.widgets, drag.i) }); setDrag(null); setDirty(true); };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    return () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); };
+  }, [drag]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const canEdit = !!d && !!s && (d.owner === s.id || (s.roles ?? []).includes("cm:admin")) && (acc?.areas.dashboards === "work" || acc?.areas.dashboards === "manage");
   const roles = useMemo(() => Array.from(new Set([...(users ?? []).flatMap((u) => u.roles ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? [])].filter((x) => x && !x.startsWith("queue:")))).sort(), [users, queues]);
   if (!d) return <div className="page"><Err e={error} /></div>;
   const upd = (p: Partial<Dash>) => { setD({ ...d, ...p }); setDirty(true); setMsg(undefined); };
   const updW = (i: number, p: Partial<Widget>) => upd({ widgets: d.widgets.map((w, j) => (j === i ? { ...w, ...p } : w)) });
+  const bottom = () => d.widgets.reduce((m, w) => Math.max(m, (w.pos?.y ?? 0) + (w.pos?.h ?? 0)), 0);
   const add = (type: string) => {
-    const w: Widget = { type, title: t(WIDGET_TYPES.find((x) => x.value === type)!.label), w: type === "chart" ? 8 : 6,
+    const base = WIDGET_TYPES.find((x) => x.value === type)!;
+    const w: Widget = { type, title: t(base.label), w: type === "chart" ? 8 : 6,
       ...(type === "chart" ? { groupBy: "created.week", chart: "bars", measures: [{ label: "Cases", agg: "count" }] } : {}),
       ...(type === "figures" ? { measures: [{ label: "Cases", agg: "count" }] } : {}),
       ...(type === "pivot" ? { groupBy: "stage", splitBy: "processKey", measures: [{ label: "Cases", agg: "count" }] } : {}),
-      ...(type === "work" || type === "cases" ? { limit: 10 } : {}), ...(type === "text" ? { text: "" } : {}) };
-    upd({ widgets: [...d.widgets, w] }); setSel(d.widgets.length);
+      ...(type === "work" || type === "cases" ? { limit: 10 } : {}), ...(type === "text" ? { text: "" } : {}),
+      ...(type === "query" ? { viz: "timeseries", queries: [{ ref: "A", expr: "" }], title: "New panel" } : {}),
+      ...(type === "row" ? { row: true, title: "Row" } : {}) };
+    w.pos = { x: 0, y: bottom(), w: type === "row" ? 24 : 12, h: type === "row" ? 1 : 8 };
+    if (type === "row") w.type = "text";
+    const next = [...d.widgets, w];
+    upd({ widgets: next }); setSel(next.length - 1);
+    if (type === "query") setPanelEdit(next.length - 1);
   };
-  const move = (i: number, dir: number) => {
-    const j = i + dir; if (j < 0 || j >= d.widgets.length) return;
-    const n = d.widgets.slice(); [n[i], n[j]] = [n[j], n[i]]; upd({ widgets: n }); setSel(j);
-  };
-  const save = () => api.put<Dash>(`/api/dashboards/${d.id}`, { ...d, days, process: proc || undefined })
-    .then((x) => { setD(x); setDirty(false); setMsg(t("Saved")); setTick((k) => k + 1); }).catch((x) => setE(x.message));
+  const save = () => api.put<Dash>(`/api/dashboards/${d.id}`, { ...d, from: range.from, to: range.to, days, process: proc || undefined, refresh: refresh || undefined })
+    .then((x) => { setD({ ...x, widgets: layout(x.widgets) }); setDirty(false); setMsg(t("Saved")); setTick((k) => k + 1); }).catch((x) => setE(x.message));
   const remove = async () => {
     if (await dlg.confirm(`${t("Delete dashboard")}: ${d.name}`, { ok: t("Delete"), danger: true })) api.del(`/api/dashboards/${d.id}`).then(() => r.push("/dashboards")).catch((x) => setE(x.message));
   };
   const cur = d.widgets[sel];
   const filter = { days, process: proc || undefined, where: d.where };
+  const zoom = (f: number, tt: number) => setRange({ from: new Date(f).toISOString(), to: new Date(tt).toISOString() });
   const caseFieldOpts = [
     { value: "processKey", label: t("Case type") }, { value: "stage", label: t("Stage") }, { value: "status", label: t("Status") }, { value: "createdBy", label: t("Opened by") },
     ...(fields ?? []).map((f) => ({ value: "data." + f.key, label: f.label, hint: t("Case data") })),
@@ -86,49 +154,108 @@ export default function DashboardPage() {
       : [{ value: "cycleDays", label: t("Days to close") }, { value: "ageDays", label: t("Age of open cases (days)") }]),
     ...(fields ?? []).filter((f) => f.type === "money" || f.type === "number").map((f) => ({ value: "data." + f.key, label: f.label, hint: t("Case data") })),
   ];
+  const varNames = (d.variables ?? []).map((v) => v.name);
+
+  if (panelEdit >= 0 && d.widgets[panelEdit]?.type === "query") {
+    return (
+      <div className="db db-pe">
+        <PanelEditor p={d.widgets[panelEdit] as QueryPanel} onChange={(p) => updW(panelEdit, p as Partial<Widget>)} onClose={() => setPanelEdit(-1)}
+          range={range} vars={varVals} varNames={varNames} labels={labels}>
+          <div className="pe-tp"><TimePicker value={range} onChange={setRange} /></div>
+        </PanelEditor>
+      </div>
+    );
+  }
+
+  // rows hide the panels under them when collapsed; repeat copies a panel per variable value
+  let hiddenBy = "";
+  const items: { w: Widget; i: number; vars: VarValues; key: string; pos: Pos }[] = [];
+  d.widgets.forEach((w, i) => {
+    const pos = w.pos ?? { x: 0, y: 0, w: 12, h: 8 };
+    if (w.row) { hiddenBy = collapsed[w.id ?? String(i)] ? w.id ?? String(i) : ""; items.push({ w, i, vars: varVals, key: w.id ?? String(i), pos }); return; }
+    if (hiddenBy && !edit) return;
+    const rv = w.repeat ? (varVals[w.repeat]?.includes("$__all") ? varOpts[w.repeat] ?? [] : varVals[w.repeat] ?? []) : [];
+    if (w.repeat && rv.length > 1 && !edit) {
+      const per = Math.max(2, Math.floor(24 / Math.min(rv.length, Math.floor(24 / Math.max(2, pos.w)))));
+      rv.forEach((v, k) => items.push({ w, i, vars: { ...varVals, [w.repeat!]: [v] }, key: `${w.id ?? i}-${v}`, pos: { ...pos, w: per, x: (k * per) % 24, y: pos.y + Math.floor((k * per) / 24) * pos.h } }));
+    } else items.push({ w, i, vars: varVals, key: w.id ?? String(i), pos });
+  });
 
   return (
     <div className={"db" + (edit ? " db-edit" : "")}>
       {dlg.node}
       <div className="db-head">
         {edit ? <input className="fb-name" value={d.name} onChange={(x) => upd({ name: x.target.value })} aria-label={t("Dashboard name")} /> : <h1>{d.name}</h1>}
-        <span className="muted small">{d.roles?.length ? `${t("Shared with")} ${d.roles.join(", ")}` : t("Only you")}{d.refresh ? ` · ${t("refresh every")} ${Math.round(d.refresh / 60)} min` : ""}</span>
+        <span className="muted small">{d.folder ? `${d.folder} · ` : ""}{d.roles?.length ? `${t("Shared with")} ${d.roles.join(", ")}` : t("Only you")}</span>
         <span className="fb-sp" />
         {msg && <span className="small th-ok">{msg}</span>}
-        {canEdit && <div className="fb-seg"><button className={!edit ? "on" : ""} onClick={() => { setEdit(false); setSel(-1); }}>{t("View")}</button><button className={edit ? "on" : ""} onClick={() => setEdit(true)}>{t("Edit")}</button></div>}
+        <TimePicker value={range} onChange={(x) => { setRange(x); if (edit) setDirty(true); }} refresh={refresh} onRefresh={(x) => { setRefresh(x); if (edit) setDirty(true); }} onRun={() => setTick((k) => k + 1)} />
+        {canEdit && <div className="fb-seg"><button className={!edit ? "on" : ""} onClick={() => { setEdit(false); setSel(-1); setSettings(false); }}>{t("View")}</button><button className={edit ? "on" : ""} onClick={() => setEdit(true)}>{t("Edit")}</button></div>}
         {edit && <button className="btn" disabled={!dirty} onClick={save}>{t("Save")}</button>}
+        <button className="btn-s" onClick={() => exportDash(d)}>{t("Export")}</button>
         <Link className="btn-s" href="/dashboards">{t("All dashboards")}</Link>
       </div>
       <Err e={error ?? e} />
       <div className="db-filters">
-        <div className="fb-seg">{PERIODS.map((p) => <button key={p} className={days === p ? "on" : ""} onClick={() => { setDays(p); if (edit) setDirty(true); }}>{p === 365 ? t("1 year") : `${p} ${t("days")}`}</button>)}</div>
-        <Dropdown placeholder={t("All case types")} options={[{ value: "", label: t("All case types") }, ...(procs ?? []).map((p) => ({ value: p.key, label: p.name }))]} value={proc} onChange={(v) => { setProc(v); if (edit) setDirty(true); }} />
+        {(d.variables ?? []).filter((v) => !v.hidden && v.type !== "constant").map((v) => (
+          <label key={v.name} className="db-var"><span>{v.label || v.name}</span>
+            {v.type === "textbox" ? <input value={varVals[v.name]?.[0] ?? ""} onChange={(x) => setVarVals({ ...varVals, [v.name]: [x.target.value] })} />
+              : v.type === "adhoc" ? <AdhocFilter value={varVals[v.name] ?? []} labels={labels} onChange={(x) => setVarVals({ ...varVals, [v.name]: x })} />
+              : <Dropdown multiple={v.multi} options={[...(v.includeAll ? [{ value: "$__all", label: t("All") }] : []), ...(varOpts[v.name] ?? []).map((o) => ({ value: o, label: o }))]}
+                value={v.multi ? varVals[v.name] ?? [] : varVals[v.name]?.[0] ?? ""} onChange={(x: string | string[]) => {
+                  let arr = Array.isArray(x) ? x : [x];
+                  if (arr.length > 1 && arr[arr.length - 1] === "$__all") arr = ["$__all"]; else if (arr.length > 1) arr = arr.filter((y) => y !== "$__all");
+                  setVarVals({ ...varVals, [v.name]: arr });
+                }} />}
+          </label>
+        ))}
+        {d.widgets.some((w) => w.type !== "query" && w.type !== "text") && <Dropdown placeholder={t("All case types")} options={[{ value: "", label: t("All case types") }, ...(procs ?? []).map((p) => ({ value: p.key, label: p.name }))]} value={proc} onChange={(v) => { setProc(v); if (edit) setDirty(true); }} />}
         {(d.where ?? []).map((w, i) => <span key={i} className="wq-chip">{caseFieldOpts.find((o) => o.value === w.field)?.label ?? w.field} {OPS.find((o) => o.value === w.op)?.label} {w.value}{edit && <button aria-label={t("Remove")} onClick={() => upd({ where: (d.where ?? []).filter((_, j) => j !== i) })}>×</button>}</span>)}
-        {edit && <AddRule fields={caseFieldOpts} onAdd={(x) => upd({ where: [...(d.where ?? []), x] })} label={t("Dashboard filter")} />}
+        {edit && <AddRule fields={caseFieldOpts} onAdd={(x) => upd({ where: [...(d.where ?? []), x] })} label={t("Case filter")} />}
+        {(d.annotations ?? []).length > 0 && <span className="db-ann">{(d.annotations ?? []).map((a, i) => <button key={i} className={"ob-ck" + (a.hidden ? "" : " on")} onClick={() => upd({ annotations: (d.annotations ?? []).map((x, j) => (j === i ? { ...x, hidden: !x.hidden } : x)) })}>{a.name}</button>)}</span>}
       </div>
       <div className="db-body">
-        <div className="db-board">
-          {d.widgets.map((w, i) => (
-            <section key={w.id ?? i} className={"db-w" + (sel === i ? " sel" : "")} style={{ gridColumn: `span ${w.w || 6}` }} onClick={() => edit && setSel(i)}>
-              <h4>{w.title}</h4>
-              <WidgetView w={w} filter={filter} tick={tick} />
+        <div className="db-grid" ref={grid} style={{ gridAutoRows: ROW_H }}>
+          {items.map(({ w, i, vars, key, pos }) => w.row ? (
+            <div key={key} className={"db-row" + (sel === i ? " sel" : "")} style={{ gridColumn: "1 / -1", gridRow: `${pos.y + 1} / span 1` }} onClick={() => edit && setSel(i)}>
+              <button className="db-rowt" onClick={() => setCollapsed({ ...collapsed, [key]: !collapsed[key] })}>{collapsed[key] ? "▸" : "▾"} {interpolate(w.title, vars)}</button>
+              {edit && <span className="db-handle" onPointerDown={(ev) => { ev.preventDefault(); setDrag({ i, mode: "move", x0: ev.clientX, y0: ev.clientY, pos }); }}>⠿</span>}
+            </div>
+          ) : (
+            <section key={key} className={"db-w" + (sel === i ? " sel" : "")} style={{ gridColumn: `${pos.x + 1} / span ${pos.w}`, gridRow: `${pos.y + 1} / span ${pos.h}` }} onClick={() => edit && setSel(i)}>
+              <h4 className={edit ? "db-drag" : ""} onPointerDown={(ev) => { if (!edit || (ev.target as HTMLElement).closest("button")) return; ev.preventDefault(); setDrag({ i, mode: "move", x0: ev.clientX, y0: ev.clientY, pos: w.pos ?? pos }); }}>
+                <span>{interpolate(w.title, vars)}</span>
+                {w.type === "query" && <PanelLinks p={w as QueryPanel} vars={vars} />}
+                {edit && w.type === "query" && <button className="btn-s db-pedit" onClick={() => setPanelEdit(i)}>{t("Edit")}</button>}
+                {!edit && w.type === "query" && <button className="btn-s db-pedit" title={t("Open in Explore")} onClick={() => { const q = (w.queries ?? [])[0]; if (q) r.push(`/explore?q=${encodeURIComponent(interpolate(q.expr, vars))}&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`); }}>{t("Explore")}</button>}
+              </h4>
+              <div className="db-wbody">
+                {w.type === "query" ? <PanelView p={w as QueryPanel} range={range} vars={vars} marks={marks} tick={tick} onZoom={zoom} /> : <WidgetView w={w} filter={filter} tick={tick} />}
+              </div>
+              {edit && <span className="db-rs" onPointerDown={(ev) => { ev.preventDefault(); ev.stopPropagation(); setDrag({ i, mode: "size", x0: ev.clientX, y0: ev.clientY, pos: w.pos ?? pos }); }} />}
             </section>
           ))}
-          {!d.widgets.length && <div className="wq-empty" style={{ gridColumn: "span 12" }}>{edit ? t("Add a widget from the panel.") : t("This dashboard has no widgets yet.")}</div>}
+          {!d.widgets.length && <div className="wq-empty" style={{ gridColumn: "1 / -1" }}>{edit ? t("Add a panel from the side.") : t("This dashboard has no panels yet.")}</div>}
         </div>
         {edit && (
           <aside className="db-side">
-            <h3>{t("Add widget")}</h3>
-            <div className="fb-pal">{WIDGET_TYPES.map((x) => <button key={x.value} onClick={() => add(x.value)}>{t(x.label)}</button>)}</div>
+            <div className="fb-seg db-sidetabs"><button className={!settings ? "on" : ""} onClick={() => setSettings(false)}>{t("Panels")}</button><button className={settings ? "on" : ""} onClick={() => { setSettings(true); setSel(-1); }}>{t("Settings")}</button></div>
+            {settings ? <DashSettings d={d} upd={upd} roles={roles} onDelete={remove} /> : <>
+            <h3>{t("Add")}</h3>
+            <div className="fb-pal">
+              <button onClick={() => add("query")}>{t("Event panel")}</button>
+              <button onClick={() => add("row")}>{t("Row")}</button>
+              {WIDGET_TYPES.map((x) => <button key={x.value} onClick={() => add(x.value)}>{t(x.label)}</button>)}
+            </div>
             {cur ? (
               <div className="db-props">
                 <div className="fb-selbar"><b>{cur.title || "—"}</b><span className="fb-sp" />
-                  <button className="btn-s" aria-label={t("Move earlier")} onClick={() => move(sel, -1)}>↑</button>
-                  <button className="btn-s" aria-label={t("Move later")} onClick={() => move(sel, 1)}>↓</button>
-                  <button className="btn-s danger" onClick={() => { upd({ widgets: d.widgets.filter((_, j) => j !== sel) }); setSel(-1); }}>{t("Remove")}</button></div>
+                  <button className="btn-s" onClick={() => { const c = { ...JSON.parse(JSON.stringify(cur)), id: undefined, pos: { ...(cur.pos ?? { x: 0, y: 0, w: 12, h: 8 }), y: bottom() } }; upd({ widgets: [...d.widgets, c] }); }}>{t("Duplicate")}</button>
+                  <button className="btn-s danger" onClick={() => { upd({ widgets: compact(d.widgets.filter((_, j) => j !== sel)) }); setSel(-1); }}>{t("Remove")}</button></div>
                 <label className="fb-prop"><span>{t("Title")}</span><input value={cur.title} onChange={(x) => updW(sel, { title: x.target.value })} /></label>
-                <div className="fb-prop"><span>{t("Width")}</span><div className="fb-seg fb-w">{WIDTHS.map((x) => <button key={x.v} className={cur.w === x.v ? "on" : ""} onClick={() => updW(sel, { w: x.v })}>{x.l}</button>)}</div></div>
-                {cur.type === "text" && <label className="fb-prop"><span>{t("Text")}</span><textarea rows={5} value={cur.text ?? ""} onChange={(x) => updW(sel, { text: x.target.value })} /></label>}
+                {cur.type === "query" && <button className="btn" onClick={() => setPanelEdit(sel)}>{t("Edit queries and visualisation")}</button>}
+                
+                {cur.type === "text" && !cur.row && <label className="fb-prop"><span>{t("Text")}</span><textarea rows={5} value={cur.text ?? ""} onChange={(x) => updW(sel, { text: x.target.value })} /></label>}
                 {cur.type === "chart" && <div className="fb-prop"><span>{t("Data")}</span><div className="fb-seg">{[{ v: "cases", l: t("Cases") }, { v: "work", l: t("Open work") }].map((x) => <button key={x.v} className={(cur.source ?? "cases") === x.v ? "on" : ""} onClick={() => updW(sel, { source: x.v, groupBy: x.v === "work" ? "step" : "created.week" })}>{x.l}</button>)}</div></div>}
                 {["chart", "figures", "pivot"].includes(cur.type) && (
                   <div className="fb-prop"><span>{cur.type === "figures" ? t("Figures") : t("Measures")}</span>
@@ -149,22 +276,103 @@ export default function DashboardPage() {
                 {cur.type === "chart" && <div className="fb-prop"><span>{t("Show as")}</span><div className="fb-seg">{[{ v: "bars", l: t("Bars") }, { v: "lines", l: t("Lines") }, { v: "table", l: t("Table") }].map((x) => <button key={x.v} className={(cur.chart ?? "bars") === x.v ? "on" : ""} onClick={() => updW(sel, { chart: x.v })}>{x.l}</button>)}</div></div>}
                 {cur.type === "figures" && <button type="button" className="fb-toggle" onClick={() => updW(sel, { compare: !cur.compare })}><span>{t("Compare with the previous period")}</span><i className={cur.compare ? "on" : ""} /></button>}
                 {["cases", "work", "chart", "pivot"].includes(cur.type) && <label className="fb-prop"><span>{t("Rows shown")}</span><input inputMode="numeric" value={cur.limit ?? ""} placeholder={cur.type === "chart" || cur.type === "pivot" ? "50" : "20"} onChange={(x) => updW(sel, { limit: x.target.value === "" ? undefined : Number(x.target.value) })} /></label>}
-                {cur.type !== "text" && <div className="fb-prop"><span>{t("Only where")}</span>
+                {!["text", "query"].includes(cur.type) && <div className="fb-prop"><span>{t("Only where")}</span>
                   {(cur.where ?? []).map((w, wi) => <span key={wi} className="wq-chip">{(isWork(cur) ? workFieldOpts : caseFieldOpts).find((o) => o.value === w.field)?.label ?? w.field} {OPS.find((o) => o.value === w.op)?.label} {w.value}<button aria-label={t("Remove")} onClick={() => updW(sel, { where: (cur.where ?? []).filter((_, j) => j !== wi) })}>×</button></span>)}
                   <AddRule fields={isWork(cur) ? workFieldOpts : caseFieldOpts} onAdd={(x) => updW(sel, { where: [...(cur.where ?? []), x] })} label={t("Condition")} />
                 </div>}
               </div>
-            ) : (
-              <div className="db-props">
-                <h3>{t("Dashboard")}</h3>
-                <label className="fb-prop"><span>{t("Share with roles")}</span><Dropdown multiple allowCustom options={roles.map((x) => ({ value: x, label: x }))} value={d.roles ?? []} onChange={(v: any) => upd({ roles: v })} /></label>
-                <label className="fb-prop"><span>{t("Refresh")}</span><Dropdown options={[{ value: "0", label: t("Off") }, { value: "60", label: "1 min" }, { value: "300", label: "5 min" }, { value: "900", label: "15 min" }]} value={String(d.refresh ?? 0)} onChange={(v) => upd({ refresh: Number(v) || undefined })} /></label>
-                <button className="btn-s danger mt" onClick={remove}>{t("Delete dashboard")}</button>
-              </div>
-            )}
+            ) : null}
+            </>}
           </aside>
         )}
       </div>
+    </div>
+  );
+}
+
+const ROW_H = 36;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const overlap = (a: Pos, b: Pos) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Gives older widgets (width in twelfths) a place on the 24-column grid. */
+function layout(ws: Widget[]): Widget[] {
+  let x = 0, y = 0, rowH = 0;
+  const out = ws.map((w) => {
+    if (w.pos) return w;
+    const width = Math.min(24, (w.w || 6) * 2), h = w.type === "sla" ? 4 : w.type === "text" ? 4 : 8;
+    if (x + width > 24) { x = 0; y += rowH; rowH = 0; }
+    const pos = { x, y, w: width, h };
+    x += width; rowH = Math.max(rowH, h);
+    return { ...w, pos };
+  });
+  return compact(out);
+}
+
+/** Moves panels up into free space and pushes overlapping ones down. */
+function compact(ws: Widget[], moved = -1): Widget[] {
+  const order = ws.map((w, i) => i).sort((a, b) => {
+    if (a === moved) return -1; if (b === moved) return 1;
+    const pa = ws[a].pos!, pb = ws[b].pos!; return pa.y - pb.y || pa.x - pb.x;
+  });
+  const placed: Pos[] = [];
+  const res = ws.slice();
+  for (const i of order) {
+    const p = { ...(ws[i].pos ?? { x: 0, y: 0, w: 12, h: 8 }) };
+    if (i !== moved) while (p.y > 0 && !placed.some((q) => overlap({ ...p, y: p.y - 1 }, q))) p.y--;
+    while (placed.some((q) => overlap(p, q))) p.y++;
+    placed.push(p);
+    res[i] = { ...ws[i], pos: p };
+  }
+  return res;
+}
+
+function exportDash(d: Dash) {
+  const a = document.createElement("a");
+  const { id, owner, updatedAt, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(rest, null, 2)], { type: "application/json" }));
+  a.download = `${d.name.replace(/[^\w-]+/g, "-").toLowerCase()}.json`; a.click();
+}
+
+function AdhocFilter({ value, labels, onChange }: { value: string[]; labels: LabelInfo[]; onChange: (v: string[]) => void }) {
+  const [k, setK] = useState("");
+  return (
+    <span className="db-adhoc">
+      {value.map((f) => <span key={f} className="wq-chip">{f}<button onClick={() => onChange(value.filter((x) => x !== f))}>×</button></span>)}
+      <Dropdown options={labels.map((l) => ({ value: l.name, label: l.name }))} value={k} onChange={setK} placeholder="label" allowCustom />
+      {k && <Dropdown options={Object.keys(labels.find((l) => l.name === k)?.values ?? {}).map((v) => ({ value: v, label: v }))} value="" allowCustom placeholder="value" onChange={(v) => { onChange([...value, `${k}="${v}"`]); setK(""); }} />}
+    </span>
+  );
+}
+
+function DashSettings({ d, upd, roles, onDelete }: { d: Dash; upd: (p: Partial<Dash>) => void; roles: string[]; onDelete: () => void }) {
+  const vars = d.variables ?? [];
+  const setV = (i: number, p: Partial<DashVar>) => upd({ variables: vars.map((v, j) => (j === i ? { ...v, ...p } : v)) });
+  const anns = d.annotations ?? [];
+  const setA = (i: number, p: Partial<Annotation>) => upd({ annotations: anns.map((a, j) => (j === i ? { ...a, ...p } : a)) });
+  return (
+    <div className="db-props">
+      <label className="fb-prop"><span>{t("Folder")}</span><input value={d.folder ?? ""} onChange={(x) => upd({ folder: x.target.value || undefined })} /></label>
+      <label className="fb-prop"><span>{t("Share with roles")}</span><Dropdown multiple allowCustom options={roles.map((x) => ({ value: x, label: x }))} value={d.roles ?? []} onChange={(v: any) => upd({ roles: v })} /></label>
+      <h3>{t("Variables")}</h3>
+      {vars.map((v, i) => (
+        <div key={i} className="db-vared">
+          <div className="pe-row"><input value={v.name} placeholder="name" onChange={(x) => setV(i, { name: x.target.value.replace(/\W/g, "") })} /><input value={v.label ?? ""} placeholder={t("Label")} onChange={(x) => setV(i, { label: x.target.value })} /><button className="fb-x" onClick={() => upd({ variables: vars.filter((_, j) => j !== i) })}>×</button></div>
+          <Dropdown options={[{ value: "query", label: t("Values from the data") }, { value: "custom", label: t("Fixed list") }, { value: "interval", label: t("Interval") }, { value: "textbox", label: t("Free text") }, { value: "constant", label: t("Constant") }, { value: "adhoc", label: t("Ad hoc filters") }]} value={v.type} onChange={(x) => setV(i, { type: x })} />
+          {v.type === "query" && <input className="mono" value={v.query ?? ""} placeholder='label_values({case_type=~".+"}, step)' onChange={(x) => setV(i, { query: x.target.value })} />}
+          {(v.type === "custom" || v.type === "interval" || v.type === "constant") && <input value={(v.options ?? []).join(", ")} placeholder={v.type === "interval" ? "1m, 5m, 1h" : "a, b, c"} onChange={(x) => setV(i, { options: x.target.value.split(",").map((y) => y.trim()).filter(Boolean) })} />}
+          {v.type !== "textbox" && v.type !== "constant" && v.type !== "adhoc" && <div className="pe-row"><button className={"ob-ck" + (v.multi ? " on" : "")} onClick={() => setV(i, { multi: !v.multi })}>{t("Several values")}</button><button className={"ob-ck" + (v.includeAll ? " on" : "")} onClick={() => setV(i, { includeAll: !v.includeAll })}>{t("Include All")}</button><button className={"ob-ck" + (v.hidden ? " on" : "")} onClick={() => setV(i, { hidden: !v.hidden })}>{t("Hide")}</button></div>}
+        </div>
+      ))}
+      <button className="link small" onClick={() => upd({ variables: [...vars, { name: "var" + (vars.length + 1), type: "query", query: "label_values(case_type)" }] })}>+ {t("Variable")}</button>
+      <h3>{t("Annotations")}</h3>
+      {anns.map((a, i) => (
+        <div key={i} className="db-vared">
+          <div className="pe-row"><input value={a.name} placeholder={t("Name")} onChange={(x) => setA(i, { name: x.target.value })} /><input value={a.text ?? ""} placeholder={t("Text field (default msg)")} onChange={(x) => setA(i, { text: x.target.value || undefined })} /><button className="fb-x" onClick={() => upd({ annotations: anns.filter((_, j) => j !== i) })}>×</button></div>
+          <input className="mono" value={a.query} placeholder='{event="incident.raised"}' onChange={(x) => setA(i, { query: x.target.value })} />
+        </div>
+      ))}
+      <button className="link small" onClick={() => upd({ annotations: [...anns, { name: t("Incidents"), query: '{level="error"}' }] })}>+ {t("Annotation")}</button>
+      <button className="btn-s danger mt" onClick={onDelete}>{t("Delete dashboard")}</button>
     </div>
   );
 }

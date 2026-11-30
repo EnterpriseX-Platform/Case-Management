@@ -19,10 +19,11 @@ type WS = { key: string; name: string; who: string; home: string; roles?: string
 export const WORKSPACES: WS[] = [
   {
     key: "workspace", name: "Workspace", who: "Submit cases and do your work", home: "/home",
-    match: (p) => /^\/(home|work|cases|profile|notifications|dashboards)(\/|$)/.test(p) || p === "/",
+    match: (p) => /^\/(home|work|cases|profile|notifications|dashboards|explore|alerts)(\/|$)/.test(p) || p === "/",
     items: [
       { href: "/home", label: "Home" }, { href: "/work", label: "My work", count: "work" },
       { href: "/cases", label: "Cases", exact: true }, { href: "/cases/new", label: "New case" }, { href: "/dashboards", label: "Dashboards", area: "dashboards" },
+      { href: "/explore", label: "Explore", area: "dashboards" }, { href: "/alerts", label: "Alert rules", area: "dashboards" },
     ],
   },
   {
@@ -45,7 +46,7 @@ export const WORKSPACES: WS[] = [
     key: "admin", name: "Admin", who: "Users, settings and data", home: "/admin/users", roles: ["cm:admin", "cm:supervisor"],
     match: (p) => /^\/admin(\/|$)/.test(p),
     items: [
-      { href: "/admin/users", label: "Users & queues" }, { href: "/admin/access", label: "Access" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/integrations", label: "Integrations" },
+      { href: "/admin/users", label: "Users & queues" }, { href: "/admin/access", label: "Access" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/integrations", label: "Integrations" }, { href: "/admin/observability", label: "Data sources" },
       { href: "/admin", label: "Import", exact: true }, { href: "/admin/migration", label: "Version migration" }, { href: "/admin/audit", label: "Audit log" },
     ],
   },

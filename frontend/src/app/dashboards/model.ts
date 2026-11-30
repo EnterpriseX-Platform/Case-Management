@@ -4,8 +4,16 @@ export type Measure = { label: string; agg: string; field?: string; where?: Rule
 export type Widget = {
   id?: string; type: string; title: string; w: number; source?: string; measures?: Measure[]; groupBy?: string; splitBy?: string;
   where?: Rule[]; chart?: string; limit?: number; text?: string; compare?: boolean;
+  pos?: Pos; queries?: { ref: string; expr: string; legend?: string; hide?: boolean }[]; viz?: string; options?: Record<string, any>;
+  transform?: Record<string, any>[]; links?: { title: string; url: string }[]; repeat?: string; row?: boolean; collapsed?: boolean;
 };
-export type Dash = { id?: string; name: string; owner?: string; roles?: string[]; days?: number; process?: string; where?: Rule[]; widgets: Widget[]; refresh?: number; updatedAt?: string };
+export type Pos = { x: number; y: number; w: number; h: number };
+export type DashVar = { name: string; label?: string; type: string; query?: string; options?: string[]; multi?: boolean; includeAll?: boolean; default?: string[]; hidden?: boolean };
+export type Annotation = { name: string; query: string; color?: string; text?: string; hidden?: boolean };
+export type Dash = {
+  id?: string; name: string; owner?: string; roles?: string[]; days?: number; process?: string; where?: Rule[]; widgets: Widget[]; refresh?: number; updatedAt?: string;
+  from?: string; to?: string; variables?: DashVar[]; annotations?: Annotation[]; folder?: string;
+};
 export type Result = { columns: string[]; rows: (string | number | null)[][]; note?: string };
 
 export const WIDGET_TYPES = [

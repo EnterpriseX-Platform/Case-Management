@@ -82,7 +82,7 @@ func (s *Service) logCaseEvent(ctx context.Context, c *store.Case, event string,
 	if c.Number == "" {
 		f["case"] = c.ID
 	}
-	msg := event
+	msg := eventTitle(event)
 	if w, ok := extra["work"].(map[string]any); ok {
 		f["step"], f["work"] = w["step"], w["id"]
 		if a, ok := w["assignee"]; ok {
@@ -91,7 +91,7 @@ func (s *Service) logCaseEvent(ctx context.Context, c *store.Case, event string,
 		if q, ok := w["queue"]; ok {
 			f["queue"] = q
 		}
-		msg = fmt.Sprintf("%s: %v", event, w["name"])
+		msg = fmt.Sprintf("%s: %v", eventTitle(event), w["name"])
 	}
 	if inc, ok := extra["incident"].(map[string]any); ok {
 		f["step"] = inc["step"]
@@ -99,12 +99,24 @@ func (s *Service) logCaseEvent(ctx context.Context, c *store.Case, event string,
 	}
 	if from, ok := extra["from"]; ok {
 		f["from"], f["to"] = from, extra["to"]
+		if from == "" || from == nil {
+			from = "(start)"
+		}
 		msg = fmt.Sprintf("Stage changed: %v → %v", from, extra["to"])
 	}
 	if by, ok := extra["by"]; ok {
 		f["actor"] = by
 	}
 	s.writeLog(ctx, event, msg, f)
+}
+
+// eventTitle turns "work.created" into "Work created".
+func eventTitle(e string) string {
+	t := strings.NewReplacer(".", " ", "_", " ").Replace(e)
+	if t == "" {
+		return t
+	}
+	return strings.ToUpper(t[:1]) + t[1:]
 }
 
 // logDelivery records the outcome of an outbox delivery.
