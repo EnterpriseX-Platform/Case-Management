@@ -75,25 +75,27 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
     const q = p.get("q");
     const r = p.get("from") ? { from: p.get("from")!, to: p.get("to") ?? "now" } : null;
     if (r) setRange(r);
-    if (q) { const qs = [{ ref: "A", expr: q }]; setQueries(qs); setTimeout(() => run(qs, r ?? range), 0); }
+    if (p.get("source")) setSource(p.get("source")!);
+    if (q) { const qs = [{ ref: "A", expr: q }]; setQueries(qs); setTimeout(() => run(qs, r ?? range, p.get("source") ?? ""), 0); }
   }, [primary]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const { from, to } = resolved(range);
     api.get<LabelInfo[]>(`/api/logs/labels?source=${source}&from=${from.toISOString()}&to=${to.toISOString()}`).then((x) => setLabels(x ?? [])).catch(() => setLabels([]));
   }, [range, source]);
-  useEffect(() => { if (init) run(init.q, init.r); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (init) run(init.q, init.r, init.s ?? ""); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.get<{ derivedFields?: Derived[] }>("/api/observability").then((o) => setDerived(o?.derivedFields ?? [])).catch(() => {}); }, []);
 
-  const run = useCallback((qs: Q[] = queries, r: TimeRange = range) => {
+  const run = useCallback((qs: Q[] = queries, r: TimeRange = range, src: string = source) => {
     const n = ++runSeq.current;
     const { from, to } = resolved(r);
     const todo = qs.filter((q) => q.expr.trim() && !q.hide);
     todo.forEach((q) => remember(q.expr));
     if (primary && todo[0]) {
       const u = new URL(location.href); u.searchParams.set("q", todo[0].expr); u.searchParams.set("from", r.from); u.searchParams.set("to", r.to);
+      if (src) u.searchParams.set("source", src); else u.searchParams.delete("source");
       history_replace(u.toString());
     }
-    Promise.all(todo.map((q) => api.post<LogResult>("/api/logs/query", { source: source || undefined, query: interpolate(q.expr, {}), from, to, limit: 1000 })
+    Promise.all(todo.map((q) => api.post<LogResult>("/api/logs/query", { source: src || undefined, query: interpolate(q.expr, {}), from, to, limit: 1000 })
       .then((x) => [q.ref, x, undefined] as const).catch((e) => [q.ref, undefined, e.message as string] as const)))
       .then((all) => {
         if (n !== runSeq.current) return;
@@ -150,7 +152,7 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
         <button className="btn" onClick={() => run()}>Run query</button>
       </div>
       <div className="ex-body">
-        {!split && (
+        {!split && sources.find((x) => x.id === source)?.kind !== "postgres" && (
           <aside className="ex-lb">
             <h3>Labels</h3>
             {!labels.length && <div className="small muted">No lines in this time range.</div>}
@@ -178,7 +180,7 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
           )}
           {queries.map((q, i) => (
             <div key={q.ref} className="card ex-q">
-              <QueryEditor refId={q.ref} value={q.expr} labels={labels} fields={Object.keys(fields)} onChange={(v) => upd(i, { expr: v })} onRun={() => run()}
+              <QueryEditor refId={q.ref} value={q.expr} sql={sources.find((x) => x.id === source)?.kind === "postgres"} labels={labels} fields={Object.keys(fields)} onChange={(v) => upd(i, { expr: v })} onRun={() => run()}
                 hidden={q.hide} onHide={() => upd(i, { hide: !q.hide })} legend={q.legend} onLegend={(v) => upd(i, { legend: v })}
                 onRemove={queries.length > 1 ? () => setQueries(queries.filter((_, j) => j !== i)) : undefined}
                 onDuplicate={() => setQueries([...queries, { ...q, ref: REFS[queries.length] ?? String(queries.length) }])} />

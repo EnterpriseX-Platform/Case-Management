@@ -50,12 +50,19 @@ func (s *Service) SaveSources(ctx context.Context, by Actor, in []store.LogSourc
 		if x.Kind == "" {
 			x.Kind = "loki"
 		}
-		if x.Kind != "loki" {
+		switch x.Kind {
+		case "loki":
+			u, err := url.Parse(x.URL)
+			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+				return nil, invalid("data source %s: the URL must start with https://", x.Name)
+			}
+		case "postgres":
+			if x.Secret == "" {
+				return nil, invalid("data source %s: give the name of the secret that holds the connection string", x.Name)
+			}
+			x.URL = ""
+		default:
 			return nil, invalid("data source %s: unsupported kind %q", x.Name, x.Kind)
-		}
-		u, err := url.Parse(x.URL)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			return nil, invalid("data source %s: the URL must start with https://", x.Name)
 		}
 		if strings.Contains(x.Secret, "${") || strings.ContainsAny(x.Secret, " /") {
 			return nil, invalid("data source %s: give the secret's name only (its value is set as CM_SECRET_<NAME>)", x.Name)
@@ -244,6 +251,13 @@ func (s *Service) lokiLabels(ctx context.Context, src *store.LogSource, from, to
 func (s *Service) TestSource(ctx context.Context, by Actor, src store.LogSource) (map[string]any, error) {
 	if !by.Has(RoleAdmin) {
 		return nil, ErrForbidden
+	}
+	if src.Kind == "postgres" {
+		n, err := s.sqlTables(ctx, &src)
+		if err != nil {
+			return nil, invalid("%v", err)
+		}
+		return map[string]any{"ok": true, "tables": n}, nil
 	}
 	ls, err := s.lokiLabels(ctx, &src, s.Now().Add(-time.Hour), s.Now())
 	if err != nil {

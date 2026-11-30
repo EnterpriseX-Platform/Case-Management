@@ -56,23 +56,28 @@ export function explain(m: Model): string[] {
   return out;
 }
 
-export default function QueryEditor({ value, onChange, onRun, labels, fields = [], refId, logsAllowed = true, metricOnly, onRemove, onDuplicate, hidden, onHide, legend, onLegend }: {
-  value: string; onChange: (q: string) => void; onRun?: () => void; labels: LabelInfo[]; fields?: string[]; refId?: string;
+export default function QueryEditor({ value, onChange, onRun, labels, fields = [], refId, logsAllowed = true, metricOnly, onRemove, onDuplicate, hidden, onHide, legend, onLegend, sql }: {
+  value: string; onChange: (q: string) => void; onRun?: () => void; labels: LabelInfo[]; fields?: string[]; refId?: string; sql?: boolean;
   logsAllowed?: boolean; metricOnly?: boolean; onRemove?: () => void; onDuplicate?: () => void; hidden?: boolean; onHide?: () => void;
   legend?: string; onLegend?: (s: string) => void;
 }) {
-  const [mode, setMode] = useState<"builder" | "code">("builder");
+  const [mode, setMode] = useState<"builder" | "code">(sql ? "code" : "builder");
   const [model, setModel] = useState<Model | null>(null);
   const [err, setErr] = useState<string>();
   const [why, setWhy] = useState(false);
   const last = useRef<string | null>(null);
+  const sqlRef = useRef(sql);
+  sqlRef.current = sql;
   useEffect(() => {
+    if (sql) { setMode("code"); setErr(undefined); last.current = null; return; }
     if (value === last.current) return;
     last.current = value;
     if (!value.trim()) { setModel({ log: { matchers: [], stages: [] }, metric: metricOnly ? { fn: "count_over_time", range: "$__auto", by: [], agg: "sum" } : null }); setErr(undefined); return; }
-    parseQuery(value).then((q) => { const m = toModel(q); setModel(m); setErr(undefined); if (!m) setMode("code"); }).catch((e) => { setErr(e.message); if (mode === "builder") setMode("code"); });
+    const asked = value;
+    parseQuery(value).then((q) => { if (sqlRef.current || last.current !== asked) return; const m = toModel(q); setModel(m); setErr(undefined); if (!m) setMode("code"); })
+      .catch((e) => { if (sqlRef.current || last.current !== asked) return; setErr(e.message); setMode("code"); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
+  }, [value, sql]);
   const set = (m: Model) => { setModel(m); if (!m.log.matchers.length) return; const s = fromModel(m); last.current = s; onChange(s); setErr(undefined); };
   const labelOpts = labels.map((l) => ({ value: l.name, label: l.name, hint: String(Object.keys(l.values).length) }));
   const valuesOf = (n: string) => Object.entries(labels.find((l) => l.name === n)?.values ?? {}).sort((a, b) => b[1] - a[1]).map(([v, c]) => ({ value: v, label: v, hint: String(c) }));
@@ -89,21 +94,22 @@ export default function QueryEditor({ value, onChange, onRun, labels, fields = [
     <div className={"qe" + (hidden ? " qe-hidden" : "")}>
       <div className="qe-h">
         {refId && <b className="qe-id">{refId}</b>}
-        <div className="fb-seg"><button className={mode === "builder" ? "on" : ""} disabled={!model} onClick={() => setMode("builder")}>Builder</button><button className={mode === "code" ? "on" : ""} onClick={() => setMode("code")}>Code</button></div>
+        {sql ? <span className="small muted">SQL</span> : <div className="fb-seg"><button className={mode === "builder" ? "on" : ""} disabled={!model} onClick={() => setMode("builder")}>Builder</button><button className={mode === "code" ? "on" : ""} onClick={() => setMode("code")}>Code</button></div>}
         {mode === "builder" && model && !metricOnly && logsAllowed && <div className="fb-seg"><button className={!isMetric ? "on" : ""} onClick={() => toggleMetric(false)}>Logs</button><button className={isMetric ? "on" : ""} onClick={() => toggleMetric(true)}>Metric</button></div>}
         {mode === "builder" && model && <button className={"ob-ck" + (why ? " on" : "")} onClick={() => setWhy(!why)}>Explain</button>}
-        {onLegend && isMetric && <input className="qe-legend" placeholder="Legend, e.g. {{level}}" value={legend ?? ""} onChange={(e) => onLegend(e.target.value)} />}
+        {onLegend && (isMetric || sql) && <input className="qe-legend" placeholder="Legend, e.g. {{level}}" value={legend ?? ""} onChange={(e) => onLegend(e.target.value)} />}
         <span className="fb-sp" />
         {onDuplicate && <button className="btn-s" onClick={onDuplicate}>Duplicate</button>}
         {onHide && <button className="btn-s" onClick={onHide}>{hidden ? "Show" : "Hide"}</button>}
         {onRemove && <button className="btn-s danger" onClick={onRemove}>Remove</button>}
       </div>
-      {mode === "code" || !model ? (
+      {mode === "code" || !model || sql ? (
         <>
           <textarea className="qe-code" rows={Math.min(8, Math.max(2, value.split("\n").length))} value={value} spellCheck={false}
-            placeholder={'{level="error"} |= "text" | json'} onChange={(e) => { last.current = ""; onChange(e.target.value); }}
+            placeholder={sql ? "SELECT $__timeGroup(created_at) AS time, status, count(*) FROM orders WHERE $__timeFilter(created_at) GROUP BY 1, 2" : '{level="error"} |= "text" | json'} onChange={(e) => { last.current = ""; onChange(e.target.value); }}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); onRun?.(); } }} />
-          <div className="qe-sugg">{labelOpts.slice(0, 14).map((l) => <button key={l.value} className="wq-chip" onClick={() => onChange(value + (value.trim() ? "" : "{") + l.value)}>{l.value}</button>)}</div>
+          {sql ? <div className="qe-sugg mono small">{["$__timeFilter(col)", "$__timeGroup(col)", "$__timeFrom", "$__timeTo", "$__interval"].map((m) => <button key={m} className="wq-chip" onClick={() => onChange(value + (value.endsWith(" ") || !value ? "" : " ") + m)}>{m}</button>)}</div> :
+          <div className="qe-sugg">{labelOpts.slice(0, 14).map((l) => <button key={l.value} className="wq-chip" onClick={() => onChange(value + (value.trim() ? "" : "{") + l.value)}>{l.value}</button>)}</div>}
         </>
       ) : (
         <div className="qe-b">

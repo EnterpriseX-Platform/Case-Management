@@ -2,7 +2,7 @@
 // Visualisations for event-log queries: time series (lines, bars, area,
 // stacked), stat, gauge, bar gauge, pie, heat map, histogram and table.
 // Every chart has a hover read-out; time charts zoom by dragging.
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { fmtTime, fmtValue, SERIES_COLORS, Series } from "@/lib/logql";
 
 export type Threshold = { value: number; color: string };
@@ -317,8 +317,8 @@ export function SeriesTable({ series, opts = {}, mode = "series", onPick }: { se
   const rows = series.map((s) => ({ s, value: reduceSeries(s, opts.reduce) }));
   rows.sort((a, b) => sort.k === "value" ? (a.value - b.value) * sort.d : String(a.s.labels[sort.k] ?? "").localeCompare(String(b.s.labels[sort.k] ?? "")) * sort.d);
   const head = (k: string, l: string, r?: boolean) => <th className={r ? "r" : ""} style={{ cursor: "pointer" }} onClick={() => setSort({ k, d: sort.k === k ? -sort.d : -1 })}>{l}{sort.k === k ? (sort.d > 0 ? " ↑" : " ↓") : ""}</th>;
-  return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr>{keys.length ? keys.map((k) => head(k, k)) : head("name", "Series")}{head("value", "Value", true)}</tr></thead>
-    <tbody>{rows.map(({ s, value }) => <tr key={s.name} onClick={() => onPick?.(s)} style={{ cursor: onPick ? "pointer" : undefined }}>{keys.length ? keys.map((k) => <td key={k}>{s.labels[k]}</td>) : <td>{s.name}</td>}<td className="r" style={cellStyle(value, opts)}>{mapped(value, opts).text}</td></tr>)}</tbody></table></div>;
+  return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr>{keys.length ? keys.map((k) => <Fragment key={k}>{head(k, k)}</Fragment>) : head("name", "Series")}{head("value", "Value", true)}</tr></thead>
+    <tbody>{rows.map(({ s, value }, ri) => <tr key={ri} onClick={() => onPick?.(s)} style={{ cursor: onPick ? "pointer" : undefined }}>{keys.length ? keys.map((k) => <td key={k}>{s.labels[k]}</td>) : <td>{s.name}</td>}<td className="r" style={cellStyle(value, opts)}>{mapped(value, opts).text}</td></tr>)}</tbody></table></div>;
 }
 
 function cellStyle(v: number | undefined, opts: VizOptions) {

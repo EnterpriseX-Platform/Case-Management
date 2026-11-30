@@ -155,7 +155,7 @@ export function PanelEditor({ p, onChange, onClose, range, vars, varNames, label
             {qs.map((q, i) => (
               <div key={q.ref} className="card pe-q">
                 {sources.length > 0 && <div className="pe-src"><SourcePick sources={sources} value={q.source ?? ""} onChange={(v) => setQ(i, { source: v || undefined })} /></div>}
-                <QueryEditor refId={q.ref} value={q.expr} labels={q.source ? extLabels[q.source] ?? [] : labels} onChange={(v) => setQ(i, { expr: v })} onRun={() => setTick(tick + 1)} logsAllowed={p.viz === "logs" || p.viz === "timeseries" || !p.viz}
+                <QueryEditor refId={q.ref} value={q.expr} sql={sources.find((x) => x.id === q.source)?.kind === "postgres"} labels={q.source ? extLabels[q.source] ?? [] : labels} onChange={(v) => setQ(i, { expr: v })} onRun={() => setTick(tick + 1)} logsAllowed={p.viz === "logs" || p.viz === "timeseries" || !p.viz}
                   legend={q.legend} onLegend={(v) => setQ(i, { legend: v })} hidden={q.hide} onHide={() => setQ(i, { hide: !q.hide })}
                   onRemove={qs.length > 1 ? () => onChange({ queries: qs.filter((_, j) => j !== i) }) : undefined}
                   onDuplicate={() => onChange({ queries: [...qs, { ...q, ref: "ABCDEFGHIJ"[qs.length] ?? "Z" }] })} />

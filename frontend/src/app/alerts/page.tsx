@@ -78,7 +78,7 @@ function RuleEditor({ r: init, contacts, onClose, onSaved }: { r: Rule; contacts
     <div className="al-ed">
       <section className="card"><h3>1 · Query</h3>
         {sources.length > 0 && <div className="pe-src"><SourcePick sources={sources} value={r.source ?? ""} onChange={(v) => u({ source: v || undefined })} /></div>}
-        <QueryEditor value={r.query} onChange={(q) => u({ query: q })} labels={labels} metricOnly onRun={preview} />
+        <QueryEditor value={r.query} onChange={(q) => u({ query: q })} labels={labels} metricOnly onRun={preview} sql={sources.find((x) => x.id === r.source)?.kind === "postgres"} />
       </section>
       <section className="card"><h3>2 · Condition</h3>
         <div className="pe-row">

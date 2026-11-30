@@ -1008,3 +1008,5 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .ob-hn { font-size: 12px; padding-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; align-self: center; }
 .ob-hx { display: flex; justify-content: space-between; padding-left: 88px; }
 .ob-hv { min-height: 16px; }
+.ex-body:not(:has(.ex-lb)) { grid-template-columns: minmax(0, 1fr); }
+.db-vared .pe-row .dd { min-width: 140px; flex: none; }

@@ -252,7 +252,12 @@ func (s *Service) EvalRule(ctx context.Context, r store.AlertRule) (firing bool,
 		if e != nil {
 			return false, 0, nil, false, e
 		}
-		res, err = s.queryLoki(ctx, src, LogRequest{Query: r.Query, From: now.Add(-10 * every), To: now}, every)
+		lr := LogRequest{Query: r.Query, From: now.Add(-10 * every), To: now}
+		if src.Kind == "postgres" {
+			res, err = s.querySQL(ctx, src, lr, every)
+		} else {
+			res, err = s.queryLoki(ctx, src, lr, every)
+		}
 	} else {
 		res, err = logql.Run(ctx, q, s.S.QueryLogs, logql.Params{From: now.Add(-10 * every), To: now, Step: every})
 	}

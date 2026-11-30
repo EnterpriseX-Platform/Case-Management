@@ -87,6 +87,14 @@ External Loki-compatible sources are added under Data sources (URL,
 tenant, and a secret **name** whose value is `CM_SECRET_<NAME>`; hosts are
 limited by `CM_CONNECTOR_ALLOW`). Queries are passed to the source as-is.
 
+PostgreSQL sources take a secret **name** whose value is the connection
+string. Queries are SQL, run read-only with a 30 s statement timeout and
+at most 10,000 rows. Macros: `$__timeFilter(col)`, `$__timeGroup(col)`,
+`$__timeFrom`, `$__timeTo`, `$__interval`. A `time` column gives time
+series (text columns become labels, number columns values); a `line` column
+gives log lines; otherwise each row is one value labelled by its text
+columns.
+
 Alert rules run in the scheduler (every 10 s check, each rule at its own
 interval), go pending, fire after their period, notify contact points
 (e-mail, webhook) and write `alert.firing` / `alert.resolved` lines.

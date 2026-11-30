@@ -254,7 +254,12 @@ func (s *Service) queryExternal(ctx context.Context, by Actor, r LogRequest) (*L
 		step, _ = time.ParseDuration(r.Step)
 	}
 	start := time.Now()
-	res, err := s.queryLoki(ctx, src, r, step)
+	var res *logql.Result
+	if src.Kind == "postgres" {
+		res, err = s.querySQL(ctx, src, r, step)
+	} else {
+		res, err = s.queryLoki(ctx, src, r, step)
+	}
 	if err != nil {
 		return nil, invalid("%v", err)
 	}
@@ -282,6 +287,9 @@ func (s *Service) LabelsFor(ctx context.Context, by Actor, source string, from, 
 	}
 	if from.IsZero() {
 		from = to.Add(-time.Hour)
+	}
+	if src.Kind == "postgres" {
+		return []LabelInfo{}, nil
 	}
 	ls, err := s.lokiLabels(ctx, src, from, to)
 	if err != nil {
