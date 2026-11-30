@@ -114,7 +114,7 @@ pipeline {
                     fi
                     set -x
                     kubectl -n "$NS" create configmap cm-realm --from-file=case-realm.json=deploy/qa/realm.json --dry-run=client -o yaml | kubectl apply -f -
-                    if ! kubectl -n "$NS" get deployment cm-api >/dev/null 2>&1; then
+                    if ! kubectl -n "$NS" get deployment cm-api >/dev/null 2>&1 || ! kubectl -n "$NS" get ingress cm >/dev/null 2>&1; then
                         echo "First install into $NS"
                         sed -e "s|__HOST__|$PUBLIC_HOST|g" -e "s|__NAMESPACE__|$NS|g" -e "s|__STORAGE_CLASS__|$STORAGE_CLASS|g" deploy/qa/k8s.yaml | kubectl apply -f -
                     fi
