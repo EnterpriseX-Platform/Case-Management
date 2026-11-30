@@ -28,6 +28,7 @@ type Memory struct {
 	seq      map[string]int
 	o        *memOps
 	w        *memWork
+	logs     []*LogLine
 }
 
 func NewMemory() *Memory {

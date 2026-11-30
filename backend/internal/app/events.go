@@ -66,6 +66,7 @@ func (s *Service) emit(ctx context.Context, c *store.Case, event string, extra m
 	if c == nil || c.Test {
 		return
 	}
+	s.logCaseEvent(ctx, c, event, extra)
 	now := s.Now()
 	base := map[string]any{
 		"event": event, "at": now.UTC().Format(time.RFC3339Nano), "id": id.New(),

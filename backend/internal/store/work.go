@@ -73,6 +73,58 @@ type Settings struct {
 	// UserAttributes are the person attributes this organisation keeps
 	// (department, region, ...), used by access rules and routing.
 	UserAttributes []UserAttribute `json:"userAttributes,omitempty"`
+	// Observability configures the event log: which keys become labels,
+	// how long lines are kept, links derived from line text, alert rules.
+	Observability *Observability `json:"observability,omitempty"`
+}
+
+type Observability struct {
+	Labels        []string       `json:"labels,omitempty"`        // keys indexed as labels (rest stay in the line)
+	RetentionDays int            `json:"retentionDays,omitempty"` // 0 = 30
+	DerivedFields []DerivedField `json:"derivedFields,omitempty"`
+	AlertRules    []AlertRule    `json:"alertRules,omitempty"`
+	Contacts      []Contact      `json:"contacts,omitempty"`
+	Silences      []Silence      `json:"silences,omitempty"`
+}
+
+// DerivedField turns text found in a line into a link.
+type DerivedField struct {
+	Name  string `json:"name"`
+	Regex string `json:"regex"` // first capture group is the value
+	URL   string `json:"url"`   // may use ${__value.raw}
+}
+
+// AlertRule evaluates a metric query on a schedule and notifies contacts.
+type AlertRule struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Query     string            `json:"query"`
+	Reduce    string            `json:"reduce,omitempty"` // last | max | min | avg | sum
+	Op        string            `json:"op"`               // > >= < <= == !=
+	Threshold float64           `json:"threshold"`
+	Every     string            `json:"every,omitempty"`  // evaluation interval, default 1m
+	For       string            `json:"for,omitempty"`    // pending period before firing
+	NoData    string            `json:"noData,omitempty"` // ok | alerting | keep
+	Labels    map[string]string `json:"labels,omitempty"`
+	Message   string            `json:"message,omitempty"` // template: {{ .Labels.x }} {{ .Value }}
+	Contacts  []string          `json:"contacts,omitempty"` // contact ids
+	Paused    bool              `json:"paused,omitempty"`
+}
+
+// Contact is where alert notifications go.
+type Contact struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Emails  []string `json:"emails,omitempty"`
+	Webhook string   `json:"webhook,omitempty"` // webhook id
+}
+
+// Silence mutes rules whose labels match until Until.
+type Silence struct {
+	ID       string            `json:"id"`
+	Matchers map[string]string `json:"matchers"` // label = value; "rule" matches the rule name
+	Until    time.Time         `json:"until"`
+	Comment  string            `json:"comment,omitempty"`
 }
 
 type UserAttribute struct {
@@ -185,7 +237,43 @@ type Dashboard struct {
 	Where     []ViewRule `json:"where,omitempty"` // dashboard-wide filter
 	Widgets   []Widget   `json:"widgets"`
 	Refresh   int        `json:"refresh,omitempty"` // seconds
-	UpdatedAt time.Time  `json:"updatedAt"`
+	// Time range as relative expressions ("now-7d", "now") or RFC 3339.
+	From        string       `json:"from,omitempty"`
+	To          string       `json:"to,omitempty"`
+	Variables   []DashVar    `json:"variables,omitempty"`
+	Annotations []Annotation `json:"annotations,omitempty"`
+	Folder      string       `json:"folder,omitempty"`
+	UpdatedAt   time.Time    `json:"updatedAt"`
+}
+
+// DashVar is a dashboard variable used in queries as $name.
+type DashVar struct {
+	Name       string   `json:"name"`
+	Label      string   `json:"label,omitempty"`
+	Type       string   `json:"type"`            // query | custom | interval | textbox | constant | adhoc
+	Query      string   `json:"query,omitempty"` // label_values({sel}, label) | label_names()
+	Options    []string `json:"options,omitempty"`
+	Multi      bool     `json:"multi,omitempty"`
+	IncludeAll bool     `json:"includeAll,omitempty"`
+	Default    []string `json:"default,omitempty"`
+	Hidden     bool     `json:"hidden,omitempty"`
+}
+
+// Annotation marks events from a log query on every time chart.
+type Annotation struct {
+	Name   string `json:"name"`
+	Query  string `json:"query"`
+	Color  string `json:"color,omitempty"`
+	Text   string `json:"text,omitempty"` // field shown as the label, default the line
+	Hidden bool   `json:"hidden,omitempty"`
+}
+
+// Pos places a panel on the 24-column grid.
+type Pos struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
 }
 
 // Widget is one block of a dashboard.
@@ -203,6 +291,29 @@ type Widget struct {
 	Limit    int        `json:"limit,omitempty"`
 	Text     string     `json:"text,omitempty"`
 	Compare  bool       `json:"compare,omitempty"` // figures: against the previous period
+	// Event-log panels (type "query"): a query per series, a visualisation
+	// and its options, transformations, links.
+	Pos       *Pos             `json:"pos,omitempty"`
+	Queries   []PanelQuery     `json:"queries,omitempty"`
+	Viz       string           `json:"viz,omitempty"` // timeseries | bar | stat | gauge | bargauge | table | logs | pie | heatmap | histogram | text
+	Options   map[string]any   `json:"options,omitempty"`
+	Transform []map[string]any `json:"transform,omitempty"`
+	Links     []PanelLink      `json:"links,omitempty"`
+	Repeat    string           `json:"repeat,omitempty"` // variable name: one copy per value
+	Row       bool             `json:"row,omitempty"`    // a collapsible row header
+	Collapsed bool             `json:"collapsed,omitempty"`
+}
+
+type PanelQuery struct {
+	Ref    string `json:"ref"` // A, B, ...
+	Expr   string `json:"expr"`
+	Legend string `json:"legend,omitempty"` // {{label}} template
+	Hide   bool   `json:"hide,omitempty"`
+}
+
+type PanelLink struct {
+	Title string `json:"title"`
+	URL   string `json:"url"` // ${__field.labels.x}, ${__value.raw}, $var
 }
 
 // Measure is a figure: an aggregate over a field, optionally filtered.

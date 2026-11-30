@@ -222,7 +222,7 @@ func keys(m map[string]bool) string {
 func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 	run := func(ctx context.Context) {
 		slog.Info("scheduler: active")
-		done := make(chan struct{}, 4)
+		done := make(chan struct{}, 6)
 		go func() {
 			loop(ctx, 5*time.Second, "timers", func() (int, error) { return svc.RunTimers(ctx) })
 			done <- struct{}{}
@@ -244,7 +244,15 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 			loop(ctx, 15*time.Minute, "archive", func() (int, error) { return svc.RunArchive(ctx) })
 			done <- struct{}{}
 		}()
-		for i := 0; i < 4; i++ {
+		go func() {
+			loop(ctx, 10*time.Second, "alerts", func() (int, error) { return svc.RunAlerts(ctx) })
+			done <- struct{}{}
+		}()
+		go func() {
+			loop(ctx, time.Hour, "log retention", func() (int, error) { return svc.RunLogRetention(ctx) })
+			done <- struct{}{}
+		}()
+		for i := 0; i < 6; i++ {
 			<-done
 		}
 		if ctx.Err() != nil {

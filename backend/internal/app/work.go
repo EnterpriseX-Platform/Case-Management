@@ -358,6 +358,11 @@ func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
 			}
 		}
 		_ = s.S.AppendEvents(ctx, []store.EventRec{{CaseID: w.CaseID, At: now, Type: "sla." + at, Node: w.Node, Data: map[string]any{"work": w.ID}}})
+		if !c.Test {
+			s.writeLog(ctx, "sla."+at, fmt.Sprintf("Work item passed its %s: %s", at, w.Name), map[string]any{
+				"case_type": c.ProcessKey, "case": c.Number, "case_id": c.ID, "stage": c.Stage, "step": w.Node, "work": w.ID,
+				"assignee": w.Assignee, "queue": w.Queue})
+		}
 	}
 	changed := false
 	if w.GoalAt != nil && !w.GoalDone && !w.GoalAt.After(now) {
@@ -576,6 +581,9 @@ func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
 		switch {
 		case err == nil, errors.Is(err, errNoMailer):
 			Metrics.MailSent.Add(1)
+			if m.Kind == "webhook" {
+				s.logDelivery(ctx, m, nil, false)
+			}
 			if err := s.S.DeleteOutbox(ctx, m.ID); err != nil {
 				return 0, err
 			}
@@ -588,6 +596,7 @@ func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
 			} else {
 				m.Status, m.NextRunAt = "pending", s.Now().Add(backoff(m.Attempts))
 			}
+			s.logDelivery(ctx, m, err, m.Status == "failed")
 			if err := s.S.PutOutbox(ctx, m); err != nil {
 				return 0, err
 			}

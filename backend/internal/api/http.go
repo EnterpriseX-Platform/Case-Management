@@ -641,6 +641,86 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.S.Query(r.Context(), actor(r), in.Widget, in.Filter)
 	})
+	// event log: Explore, panels, alert rules
+	tq := func(r *http.Request, k string) time.Time {
+		t, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get(k))
+		return t
+	}
+	h("POST /api/logs/query", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in app.LogRequest
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.QueryLogs(r.Context(), actor(r), in)
+	})
+	h("POST /api/logs/parse", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Query string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return app.ParseLogQuery(in.Query)
+	})
+	h("GET /api/logs/labels", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.LogLabelValues(r.Context(), actor(r), tq(r, "from"), tq(r, "to"), r.URL.Query().Get("selector"))
+	})
+	h("GET /api/logs/variable", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.VariableValues(r.Context(), actor(r), r.URL.Query().Get("query"), tq(r, "from"), tq(r, "to"))
+	})
+	h("GET /api/logs/context", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		n, _ := strconv.Atoi(q.Get("n"))
+		return s.S.LogContext(r.Context(), actor(r), tq(r, "at"), q.Get("key"), q.Get("value"), n, n)
+	})
+	h("GET /api/observability", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Observability(r.Context(), actor(r)) })
+	h("PUT /api/observability", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in store.Observability
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveObservability(r.Context(), actor(r), &in)
+	})
+	h("GET /api/alerts", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.AlertRules(r.Context(), actor(r)) })
+	h("PUT /api/alerts/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in store.AlertRule
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if id := r.PathValue("id"); id != "new" {
+			in.ID = id
+		}
+		return s.S.SaveAlertRule(r.Context(), actor(r), in)
+	})
+	h("DELETE /api/alerts/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]bool{"ok": true}, s.S.DeleteAlertRule(r.Context(), actor(r), r.PathValue("id"))
+	})
+	h("POST /api/alerts/preview", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in store.AlertRule
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if !s.S.AreaAllowed(r.Context(), actor(r), "dashboards", "view") {
+			return nil, app.ErrForbidden
+		}
+		firing, v, labels, nodata, err := s.S.EvalRule(r.Context(), in)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", app.ErrInvalid, err)
+		}
+		return map[string]any{"firing": firing, "value": v, "labels": labels, "noData": nodata}, nil
+	})
+	h("PUT /api/alerts-contacts", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in []store.Contact
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveContacts(r.Context(), actor(r), in)
+	})
+	h("PUT /api/alerts-silences", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in []store.Silence
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveSilences(r.Context(), actor(r), in)
+	})
 	h("GET /api/me/access", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.MyAccess(r.Context(), actor(r)) })
 	h("PUT /api/versions/{id}/field-access", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]app.FieldAccess

@@ -70,6 +70,7 @@ type Service struct {
 	rules    ruleCache
 	access   accessCache
 	sysroles sysRoleCache
+	alerts   alertStates
 }
 
 func New(s store.Store, h engine.Handlers, secret []byte) *Service {

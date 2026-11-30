@@ -22,7 +22,7 @@ import (
 
 const MaxDashboardCases = 50000
 
-var widgetTypes = map[string]bool{"chart": true, "figures": true, "pivot": true, "cases": true, "work": true, "sla": true, "text": true}
+var widgetTypes = map[string]bool{"chart": true, "figures": true, "pivot": true, "cases": true, "work": true, "sla": true, "text": true, "query": true}
 var aggs = map[string]bool{"count": true, "sum": true, "avg": true, "median": true, "p90": true, "min": true, "max": true}
 
 // ---- storage and sharing

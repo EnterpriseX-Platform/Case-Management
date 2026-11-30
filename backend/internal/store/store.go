@@ -223,6 +223,7 @@ type Store interface {
 
 	OpsStore
 	WorkOps
+	LogStore
 
 	// Tx runs fn atomically (Memory: global lock; Postgres: transaction).
 	Tx(ctx context.Context, fn func(ctx context.Context) error) error
