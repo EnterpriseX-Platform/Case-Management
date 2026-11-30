@@ -299,19 +299,39 @@ func (s *Service) EnsureFirstAdmin(ctx context.Context) {
 	if email == "" || pw == "" {
 		return
 	}
-	if cr, err := s.S.GetCredential(ctx, email); err == nil {
+	cr, err := s.S.GetCredential(ctx, email)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		slog.Error("first administrator: reading the account failed", "err", err)
+		return
+	}
+	if err == nil {
 		// ADMIN_PASSWORD_RESET=<id> sets the password again, once per id
-		if rid := os.Getenv("ADMIN_PASSWORD_RESET"); rid != "" && rid != cr.ResetID {
+		rid := os.Getenv("ADMIN_PASSWORD_RESET")
+		switch {
+		case rid == "":
+			slog.Info("first administrator exists", "email", cr.Email)
+		case rid == cr.ResetID:
+			slog.Info("administrator password reset already applied", "email", cr.Email, "reset", rid)
+		default:
 			if err := validPassword(pw); err != nil {
 				slog.Error("administrator password reset", "err", err)
 				return
 			}
-			if err := s.setPassword(ctx, cr.Email, cr.UserID, pw, false); err == nil {
-				n, _ := s.S.GetCredential(ctx, email)
-				n.ResetID = rid
-				_ = s.S.PutCredential(ctx, n)
-				slog.Info("administrator password reset", "email", cr.Email)
+			if err := s.setPassword(ctx, cr.Email, cr.UserID, pw, false); err != nil {
+				slog.Error("administrator password reset", "err", err)
+				return
 			}
+			n, err := s.S.GetCredential(ctx, email)
+			if err != nil {
+				slog.Error("administrator password reset", "err", err)
+				return
+			}
+			n.ResetID = rid
+			if err := s.S.PutCredential(ctx, n); err != nil {
+				slog.Error("administrator password reset", "err", err)
+				return
+			}
+			slog.Info("administrator password reset", "email", cr.Email, "reset", rid)
 		}
 		return
 	}
