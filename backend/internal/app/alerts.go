@@ -87,12 +87,17 @@ func (s *Service) SaveAlertRule(ctx context.Context, by Actor, r store.AlertRule
 	if strings.TrimSpace(r.Name) == "" {
 		return nil, invalid("a rule needs a name")
 	}
-	q, err := logql.Parse(r.Query)
-	if err != nil {
-		return nil, invalid("query: %v", err)
-	}
-	if q.Metric == nil {
-		return nil, invalid("an alert needs a metric query, e.g. count_over_time({...}[5m])")
+	var err error
+	if r.Source == "" {
+		q, err := logql.Parse(r.Query)
+		if err != nil {
+			return nil, invalid("query: %v", err)
+		}
+		if q.Metric == nil {
+			return nil, invalid("an alert needs a metric query, e.g. count_over_time({...}[5m])")
+		}
+	} else if _, err := s.source(ctx, by, r.Source); err != nil {
+		return nil, err
 	}
 	if !alertOps[r.Op] {
 		return nil, invalid("unknown condition %q", r.Op)
@@ -233,13 +238,24 @@ func breach(op string, v, t float64) bool {
 
 // EvalRule evaluates a rule once (also used for "preview" in the editor).
 func (s *Service) EvalRule(ctx context.Context, r store.AlertRule) (firing bool, worst float64, labels map[string]string, nodata bool, err error) {
-	q, err := logql.Parse(r.Query)
-	if err != nil {
-		return false, 0, nil, false, err
+	var q *logql.Query
+	if r.Source == "" {
+		if q, err = logql.Parse(r.Query); err != nil {
+			return false, 0, nil, false, err
+		}
 	}
 	every, _ := parseDur(r.Every, "1m")
 	now := s.Now()
-	res, err := logql.Run(ctx, q, s.S.QueryLogs, logql.Params{From: now.Add(-10 * every), To: now, Step: every})
+	var res *logql.Result
+	if r.Source != "" {
+		src, e := s.source(ctx, Actor{ID: "system:alerts", Roles: []string{RoleAdmin}}, r.Source)
+		if e != nil {
+			return false, 0, nil, false, e
+		}
+		res, err = s.queryLoki(ctx, src, LogRequest{Query: r.Query, From: now.Add(-10 * every), To: now}, every)
+	} else {
+		res, err = logql.Run(ctx, q, s.S.QueryLogs, logql.Params{From: now.Add(-10 * every), To: now, Step: every})
+	}
 	if err != nil {
 		return false, 0, nil, false, err
 	}

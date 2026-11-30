@@ -40,17 +40,17 @@ func run(t *testing.T, q string) *Result {
 
 func TestLogQueries(t *testing.T) {
 	cases := map[string]int{
-		`{case_type="claim"}`:                                 4,
-		`{case_type=~"claim|leave", level!="info"}`:           3,
-		`{level=~".+"} |= "connector"`:                        2,
-		`{level=~".+"} |= "connector" != "dms"`:               1,
-		`{level=~".+"} |~ "goal|stage"`:                       2,
-		`{level=~".+"} | json | duration_ms > 800`:            2,
-		`{level=~".+"} | json | duration_ms >= 1000`:          1,
-		`{level=~".+"} | json | http_status = "503"`:          1,
-		`{level=~".+"} | json | connector=~"e.*" and duration_ms < 2000`: 1,
-		`{case_type="claim"} | logfmt | to="assess"`:          1,
-		`{case_type="claim"} | pattern "<_>msg\":\"<m>\"<_>" | m="goal passed"`: 1,
+		`{case_type="claim"}`:                                                    4,
+		`{case_type=~"claim|leave", level!="info"}`:                              3,
+		`{level=~".+"} |= "connector"`:                                           2,
+		`{level=~".+"} |= "connector" != "dms"`:                                  1,
+		`{level=~".+"} |~ "goal|stage"`:                                          2,
+		`{level=~".+"} | json | duration_ms > 800`:                               2,
+		`{level=~".+"} | json | duration_ms >= 1000`:                             1,
+		`{level=~".+"} | json | http_status = "503"`:                             1,
+		`{level=~".+"} | json | connector=~"e.*" and duration_ms < 2000`:         1,
+		`{case_type="claim"} | logfmt | to="assess"`:                             1,
+		`{case_type="claim"} | pattern "<_>msg\":\"<m>\"<_>" | m="goal passed"`:  1,
 		`{case_type="claim"} | regexp "case\":\"(?P<cid>[A-Z]-\\d)" | cid="C-1"`: 2,
 	}
 	for q, want := range cases {

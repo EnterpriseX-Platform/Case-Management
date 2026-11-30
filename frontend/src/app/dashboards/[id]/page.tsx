@@ -13,8 +13,8 @@ import { useDialog } from "@/components/useDialog";
 import Dropdown from "@/components/Dropdown";
 import { GroupedBars, Lines, StackBar } from "@/components/Charts";
 import { Err } from "@/components/ui";
-import { AGGS, Annotation, Dash, DashVar, Measure, Pos, Result, Rule, Widget, WIDGET_TYPES } from "../model";
-import { interpolate, jsonLine, LabelInfo, LogResult, resolved, TimeRange, VarValues } from "@/lib/logql";
+import { AGGS, Annotation, Dash, DashVar, Measure, Pos, Report, Result, Rule, Widget, WIDGET_TYPES } from "../model";
+import { interpolate, interpolateText, jsonLine, LabelInfo, LogResult, resolved, TimeRange, VarValues } from "@/lib/logql";
 import TimePicker from "@/components/obs/TimePicker";
 import { PanelEditor, PanelLinks, PanelView, QueryPanel } from "@/components/obs/Panel";
 import { Mark } from "@/components/obs/viz";
@@ -218,13 +218,13 @@ export default function DashboardPage() {
         <div className="db-grid" ref={grid} style={{ gridAutoRows: ROW_H }}>
           {items.map(({ w, i, vars, key, pos }) => w.row ? (
             <div key={key} className={"db-row" + (sel === i ? " sel" : "")} style={{ gridColumn: "1 / -1", gridRow: `${pos.y + 1} / span 1` }} onClick={() => edit && setSel(i)}>
-              <button className="db-rowt" onClick={() => setCollapsed({ ...collapsed, [key]: !collapsed[key] })}>{collapsed[key] ? "▸" : "▾"} {interpolate(w.title, vars)}</button>
+              <button className="db-rowt" onClick={() => setCollapsed({ ...collapsed, [key]: !collapsed[key] })}>{collapsed[key] ? "▸" : "▾"} {interpolateText(w.title, vars)}</button>
               {edit && <span className="db-handle" onPointerDown={(ev) => { ev.preventDefault(); setDrag({ i, mode: "move", x0: ev.clientX, y0: ev.clientY, pos }); }}>⠿</span>}
             </div>
           ) : (
             <section key={key} className={"db-w" + (sel === i ? " sel" : "")} style={{ gridColumn: `${pos.x + 1} / span ${pos.w}`, gridRow: `${pos.y + 1} / span ${pos.h}` }} onClick={() => edit && setSel(i)}>
               <h4 className={edit ? "db-drag" : ""} onPointerDown={(ev) => { if (!edit || (ev.target as HTMLElement).closest("button")) return; ev.preventDefault(); setDrag({ i, mode: "move", x0: ev.clientX, y0: ev.clientY, pos: w.pos ?? pos }); }}>
-                <span>{interpolate(w.title, vars)}</span>
+                <span>{interpolateText(w.title, vars)}</span>
                 {w.type === "query" && <PanelLinks p={w as QueryPanel} vars={vars} />}
                 {edit && w.type === "query" && <button className="btn-s db-pedit" onClick={() => setPanelEdit(i)}>{t("Edit")}</button>}
                 {!edit && w.type === "query" && <button className="btn-s db-pedit" title={t("Open in Explore")} onClick={() => { const q = (w.queries ?? [])[0]; if (q) r.push(`/explore?q=${encodeURIComponent(interpolate(q.expr, vars))}&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`); }}>{t("Explore")}</button>}
@@ -372,8 +372,35 @@ function DashSettings({ d, upd, roles, onDelete }: { d: Dash; upd: (p: Partial<D
         </div>
       ))}
       <button className="link small" onClick={() => upd({ annotations: [...anns, { name: t("Incidents"), query: '{level="error"}' }] })}>+ {t("Annotation")}</button>
+      <ReportSettings d={d} upd={upd} />
       <button className="btn-s danger mt" onClick={onDelete}>{t("Delete dashboard")}</button>
     </div>
+  );
+}
+
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+function ReportSettings({ d, upd }: { d: Dash; upd: (p: Partial<Dash>) => void }) {
+  const r: Report = d.report ?? { enabled: false, every: "weekly", at: "08:00", weekday: 1, emails: [] };
+  const set = (p: Partial<Report>) => upd({ report: { ...r, ...p } });
+  const [msg, setMsg] = useState<string>();
+  return (
+    <>
+      <h3>{t("Scheduled report")}</h3>
+      <button type="button" className="fb-toggle" onClick={() => set({ enabled: !r.enabled })}><span>{t("E-mail a summary of this dashboard")}</span><i className={r.enabled ? "on" : ""} /></button>
+      {r.enabled && <div className="db-vared">
+        <div className="pe-row">
+          <Dropdown options={[{ value: "daily", label: t("Every day") }, { value: "weekly", label: t("Every week") }, { value: "monthly", label: t("Every month") }]} value={r.every} onChange={(v) => set({ every: v })} />
+          {r.every === "weekly" && <Dropdown options={DAYS.map((x, i) => ({ value: String(i), label: t(x) }))} value={String(r.weekday ?? 1)} onChange={(v) => set({ weekday: Number(v) })} />}
+          {r.every === "monthly" && <Dropdown options={Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: `${t("Day")} ${i + 1}` }))} value={String(r.day ?? 1)} onChange={(v) => set({ day: Number(v) })} />}
+          <Dropdown allowCustom options={["06:00", "07:00", "08:00", "09:00", "12:00", "17:00", "18:00"].map((x) => ({ value: x, label: x }))} value={r.at ?? "08:00"} onChange={(v) => set({ at: v })} />
+        </div>
+        <input value={r.emails.join(", ")} placeholder="name@example.com, team@example.com" onChange={(x) => set({ emails: x.target.value.split(",").map((y) => y.trim()).filter(Boolean) })} aria-label={t("Send to")} />
+        <input value={r.subject ?? ""} placeholder={`${t("Dashboard report")}: ${d.name}`} onChange={(x) => set({ subject: x.target.value || undefined })} aria-label={t("Subject")} />
+        <div className="pe-row">{r.lastSent && <span className="small muted">{t("Last sent")} {new Date(r.lastSent).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span>}<span className="fb-sp" />
+          <button className="btn-s" disabled={!d.id || !r.emails.length} onClick={() => api.post(`/api/dashboards/${d.id}/report`).then(() => setMsg(t("Queued"))).catch((x) => setMsg(x.message))}>{t("Send now")}</button></div>
+        {msg && <span className="small">{msg}</span>}
+      </div>}
+    </>
   );
 }
 

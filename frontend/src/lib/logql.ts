@@ -148,6 +148,15 @@ export function fmtTime(t: number | string | Date, spanMs: number) {
 export type VarValues = Record<string, string[]>;
 
 /** Replaces $name / ${name} / [[name]]; several values become (a|b), "All" becomes ".*". */
+/** Text for titles and legends: "All", or values joined with commas. */
+export function interpolateText(s: string, vars: VarValues): string {
+  return s.replace(/\$\{(\w+)\}|\$(\w+)|\[\[(\w+)\]\]/g, (all, a, b, c) => {
+    const v = vars[a ?? b ?? c];
+    if (!v) return all;
+    return v.includes("$__all") ? "All" : v.join(", ");
+  });
+}
+
 export function interpolate(s: string, vars: VarValues, interval?: string): string {
   return s.replace(/\$\{(\w+)(?::(\w+))?\}|\$(\w+)|\[\[(\w+)\]\]/g, (all, a, fmt, b, c) => {
     const name = a ?? b ?? c;

@@ -12,11 +12,12 @@ import QueryEditor from "@/components/obs/QueryEditor";
 import TimePicker from "@/components/obs/TimePicker";
 import LogsView, { Derived, LogOpts } from "@/components/obs/logs";
 import { colorize, SeriesTable, TimeChart } from "@/components/obs/viz";
+import { SourcePick, useSources } from "@/components/obs/Panel";
 import Dropdown from "@/components/Dropdown";
 import Modal from "@/components/Modal";
 import { Err } from "@/components/ui";
 
-type Q = { ref: string; expr: string; hide?: boolean; legend?: string };
+type Q = { ref: string; expr: string; hide?: boolean; legend?: string; source?: string };
 const REFS = "ABCDEFGHIJ";
 const HKEY = "cm.explore.history";
 
@@ -39,19 +40,21 @@ export async function addFilter(query: string, key: string, value: string, op: "
 }
 
 export default function ExplorePage() {
-  const [split, setSplit] = useState<{ q: Q[]; r: TimeRange } | null>(null);
+  const [split, setSplit] = useState<{ q: Q[]; r: TimeRange; s?: string } | null>(null);
   return (
     <div className={"ex" + (split ? " ex-split" : "")}>
-      <Pane split={!!split} onSplit={(q, r) => setSplit(split ? null : { q, r })} primary />
+      <Pane split={!!split} onSplit={(q, r, s) => setSplit(split ? null : { q, r, s })} primary />
       {split && <Pane split onSplit={() => setSplit(null)} init={split} />}
     </div>
   );
 }
 
-function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: Q[], r: TimeRange) => void; primary?: boolean; init?: { q: Q[]; r: TimeRange } }) {
+function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: Q[], r: TimeRange, s?: string) => void; primary?: boolean; init?: { q: Q[]; r: TimeRange; s?: string } }) {
   const router = useRouter();
   const [queries, setQueries] = useState<Q[]>(init?.q ?? [{ ref: "A", expr: "" }]);
   const [range, setRange] = useState<TimeRange>(init?.r ?? { from: "now-1h", to: "now" });
+  const sources = useSources();
+  const [source, setSource] = useState(init?.s ?? "");
   const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [res, setRes] = useState<Record<string, LogResult>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -76,8 +79,8 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
   }, [primary]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const { from, to } = resolved(range);
-    api.get<LabelInfo[]>(`/api/logs/labels?from=${from.toISOString()}&to=${to.toISOString()}`).then((x) => setLabels(x ?? [])).catch(() => {});
-  }, [range]);
+    api.get<LabelInfo[]>(`/api/logs/labels?source=${source}&from=${from.toISOString()}&to=${to.toISOString()}`).then((x) => setLabels(x ?? [])).catch(() => setLabels([]));
+  }, [range, source]);
   useEffect(() => { if (init) run(init.q, init.r); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.get<{ derivedFields?: Derived[] }>("/api/observability").then((o) => setDerived(o?.derivedFields ?? [])).catch(() => {}); }, []);
 
@@ -90,7 +93,7 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
       const u = new URL(location.href); u.searchParams.set("q", todo[0].expr); u.searchParams.set("from", r.from); u.searchParams.set("to", r.to);
       history_replace(u.toString());
     }
-    Promise.all(todo.map((q) => api.post<LogResult>("/api/logs/query", { query: interpolate(q.expr, {}), from, to, limit: 1000 })
+    Promise.all(todo.map((q) => api.post<LogResult>("/api/logs/query", { source: source || undefined, query: interpolate(q.expr, {}), from, to, limit: 1000 })
       .then((x) => [q.ref, x, undefined] as const).catch((e) => [q.ref, undefined, e.message as string] as const)))
       .then((all) => {
         if (n !== runSeq.current) return;
@@ -98,7 +101,7 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
         for (const [ref, x, e] of all) { if (x) rs[ref] = x; if (e) es[ref] = e; }
         setRes(rs); setErrs(es);
       });
-  }, [queries, range, primary]);
+  }, [queries, range, primary, source]);
 
   useEffect(() => {
     if (!live) return;
@@ -137,11 +140,11 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
   return (
     <div className="ex-pane">
       <div className="ex-bar">
-        <b className="ex-src">Case events</b>
+        {sources.length ? <span className="ex-srcp"><SourcePick sources={sources} value={source} onChange={(v) => { setSource(v); setRes({}); }} /></span> : <b className="ex-src">Case events</b>}
         <span className="fb-sp" />
         <TimePicker value={range} onChange={(r) => { setRange(r); run(queries, r); }} />
         <button className="btn-s" onClick={() => setShowHist(!showHist)}>Query history</button>
-        <button className="btn-s" onClick={() => onSplit(queries, range)}>{split ? (primary ? "Close split" : "Close") : "Split"}</button>
+        <button className="btn-s" onClick={() => onSplit(queries, range, source)}>{split ? (primary ? "Close split" : "Close") : "Split"}</button>
         <button className={"btn-s" + (live ? " ex-live" : "")} onClick={() => setLive(!live)}>{live ? "Stop live" : "Live"}</button>
         <button className="btn-s" onClick={() => setAddDash(true)} disabled={!queries.some((q) => q.expr)}>Add to dashboard</button>
         <button className="btn" onClick={() => run()}>Run query</button>
@@ -229,7 +232,7 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
           
         </main>
       </div>
-      {addDash && <AddToDashboard queries={queries.filter((q) => q.expr)} logs={!!logRes && !metricQs.length} range={range} onClose={() => setAddDash(false)} onDone={(id) => router.push(`/dashboards/${id}?edit=1`)} />}
+      {addDash && <AddToDashboard queries={queries.filter((q) => q.expr).map((q) => ({ ...q, source: source || undefined }))} logs={!!logRes && !metricQs.length} range={range} onClose={() => setAddDash(false)} onDone={(id) => router.push(`/dashboards/${id}?edit=1`)} />}
     </div>
   );
 
@@ -302,7 +305,7 @@ function AddToDashboard({ queries, logs, range, onClose, onDone }: { queries: Q[
   useEffect(() => { api.get<{ id: string; name: string }[]>("/api/dashboards").then((x) => setDashes(x ?? [])).catch(() => {}); }, []);
   const save = async () => {
     try {
-      const panel = { type: "query", title, w: 12, viz: logs ? "logs" : "timeseries", queries: queries.map((q) => ({ ref: q.ref, expr: q.expr, legend: q.legend })), pos: { x: 0, y: 999, w: 24, h: 8 } };
+      const panel = { type: "query", title, w: 12, viz: logs ? "logs" : "timeseries", queries: queries.map((q) => ({ ref: q.ref, expr: q.expr, legend: q.legend, source: q.source })), pos: { x: 0, y: 999, w: 24, h: 8 } };
       let d: any = pick === "new" ? { name: "New dashboard", widgets: [], from: range.from, to: range.to } : await api.get(`/api/dashboards/${pick}`);
       d = { ...d, widgets: [...(d.widgets ?? []), panel] };
       const saved = await api.put<{ id: string }>(`/api/dashboards/${pick === "new" ? "new" : pick}`, d);

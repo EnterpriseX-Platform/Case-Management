@@ -50,20 +50,20 @@ type LogQuery struct {
 
 // Expr is a metric expression node.
 type Expr struct {
-	Kind    string   `json:"kind"`              // range | agg | binary | number
-	Fn      string   `json:"fn,omitempty"`      // range function or aggregation operator
-	Param   float64  `json:"param,omitempty"`   // quantile / topk k
-	HasP    bool     `json:"hasParam,omitempty"`
-	Log     *LogQuery `json:"log,omitempty"`    // range
-	Range   string   `json:"range,omitempty"`   // range: "5m" | "$__auto" | "$__interval" | "$__range"
-	By      []string `json:"by,omitempty"`      // agg
-	Without bool     `json:"without,omitempty"` // agg
-	Op      string   `json:"op,omitempty"`      // binary
-	Bool    bool     `json:"bool,omitempty"`    // binary comparison returns 0/1
-	L       *Expr    `json:"l,omitempty"`
-	R       *Expr    `json:"r,omitempty"`
-	Inner   *Expr    `json:"inner,omitempty"` // agg
-	Value   float64  `json:"value,omitempty"` // number
+	Kind    string    `json:"kind"`            // range | agg | binary | number
+	Fn      string    `json:"fn,omitempty"`    // range function or aggregation operator
+	Param   float64   `json:"param,omitempty"` // quantile / topk k
+	HasP    bool      `json:"hasParam,omitempty"`
+	Log     *LogQuery `json:"log,omitempty"`     // range
+	Range   string    `json:"range,omitempty"`   // range: "5m" | "$__auto" | "$__interval" | "$__range"
+	By      []string  `json:"by,omitempty"`      // agg
+	Without bool      `json:"without,omitempty"` // agg
+	Op      string    `json:"op,omitempty"`      // binary
+	Bool    bool      `json:"bool,omitempty"`    // binary comparison returns 0/1
+	L       *Expr     `json:"l,omitempty"`
+	R       *Expr     `json:"r,omitempty"`
+	Inner   *Expr     `json:"inner,omitempty"` // agg
+	Value   float64   `json:"value,omitempty"` // number
 }
 
 // Query is a parsed query: either a log query or a metric expression.
@@ -181,7 +181,13 @@ type parser struct {
 }
 
 func (p *parser) peek() tok { return p.ts[p.i] }
-func (p *parser) next() tok  { t := p.ts[p.i]; if p.i < len(p.ts)-1 { p.i++ }; return t }
+func (p *parser) next() tok {
+	t := p.ts[p.i]
+	if p.i < len(p.ts)-1 {
+		p.i++
+	}
+	return t
+}
 func (p *parser) is(k, v string) bool {
 	t := p.peek()
 	return t.k == k && (v == "" || t.v == v)

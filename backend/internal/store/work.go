@@ -85,6 +85,20 @@ type Observability struct {
 	AlertRules    []AlertRule    `json:"alertRules,omitempty"`
 	Contacts      []Contact      `json:"contacts,omitempty"`
 	Silences      []Silence      `json:"silences,omitempty"`
+	Sources       []LogSource    `json:"sources,omitempty"`
+}
+
+// LogSource is an external Loki-compatible endpoint queried like the
+// built-in event log. Credentials are secret names, never values.
+type LogSource struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Kind   string   `json:"kind"`             // loki
+	URL    string   `json:"url"`              // base URL, e.g. https://loki.example.com
+	Tenant string   `json:"tenant,omitempty"` // X-Scope-OrgID
+	Secret string   `json:"secret,omitempty"` // name of a bearer token secret (CM_SECRET_<NAME>)
+	User   string   `json:"user,omitempty"`   // basic auth user (password from Secret)
+	Roles  []string `json:"roles,omitempty"`  // who may query (empty = administrators and supervisors)
 }
 
 // DerivedField turns text found in a line into a link.
@@ -106,9 +120,10 @@ type AlertRule struct {
 	For       string            `json:"for,omitempty"`    // pending period before firing
 	NoData    string            `json:"noData,omitempty"` // ok | alerting | keep
 	Labels    map[string]string `json:"labels,omitempty"`
-	Message   string            `json:"message,omitempty"` // template: {{ .Labels.x }} {{ .Value }}
+	Message   string            `json:"message,omitempty"`  // template: {{ .Labels.x }} {{ .Value }}
 	Contacts  []string          `json:"contacts,omitempty"` // contact ids
 	Paused    bool              `json:"paused,omitempty"`
+	Source    string            `json:"source,omitempty"` // log source id ("" = event log)
 }
 
 // Contact is where alert notifications go.
@@ -228,22 +243,35 @@ type Webhook struct {
 
 // Dashboard is a page of widgets built without code, shared with roles.
 type Dashboard struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Owner     string     `json:"owner"`
-	Roles     []string   `json:"roles,omitempty"` // shared with (empty = only the owner)
-	Days      int        `json:"days,omitempty"`  // default period
-	Process   string     `json:"process,omitempty"`
-	Where     []ViewRule `json:"where,omitempty"` // dashboard-wide filter
-	Widgets   []Widget   `json:"widgets"`
-	Refresh   int        `json:"refresh,omitempty"` // seconds
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Owner   string     `json:"owner"`
+	Roles   []string   `json:"roles,omitempty"` // shared with (empty = only the owner)
+	Days    int        `json:"days,omitempty"`  // default period
+	Process string     `json:"process,omitempty"`
+	Where   []ViewRule `json:"where,omitempty"` // dashboard-wide filter
+	Widgets []Widget   `json:"widgets"`
+	Refresh int        `json:"refresh,omitempty"` // seconds
 	// Time range as relative expressions ("now-7d", "now") or RFC 3339.
 	From        string       `json:"from,omitempty"`
 	To          string       `json:"to,omitempty"`
 	Variables   []DashVar    `json:"variables,omitempty"`
 	Annotations []Annotation `json:"annotations,omitempty"`
 	Folder      string       `json:"folder,omitempty"`
+	Report      *Report      `json:"report,omitempty"`
 	UpdatedAt   time.Time    `json:"updatedAt"`
+}
+
+// Report e-mails a summary of a dashboard on a schedule.
+type Report struct {
+	Enabled  bool       `json:"enabled"`
+	Every    string     `json:"every"`             // daily | weekly | monthly
+	At       string     `json:"at,omitempty"`      // HH:MM in the business calendar's time zone (server local)
+	Weekday  int        `json:"weekday,omitempty"` // 0 Sunday .. 6 Saturday (weekly)
+	Day      int        `json:"day,omitempty"`     // 1..28 (monthly)
+	Emails   []string   `json:"emails"`
+	Subject  string     `json:"subject,omitempty"`
+	LastSent *time.Time `json:"lastSent,omitempty"`
 }
 
 // DashVar is a dashboard variable used in queries as $name.
@@ -309,6 +337,7 @@ type PanelQuery struct {
 	Expr   string `json:"expr"`
 	Legend string `json:"legend,omitempty"` // {{label}} template
 	Hide   bool   `json:"hide,omitempty"`
+	Source string `json:"source,omitempty"` // log source id ("" = event log)
 }
 
 type PanelLink struct {

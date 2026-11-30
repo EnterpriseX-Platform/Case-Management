@@ -995,8 +995,16 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .ob-chart.lr .ob-legend { max-width: 50%; min-width: 96px; }
 .ob-legend.right button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: block; }
 .ob-legend.right button i { margin-right: 4px; vertical-align: middle; }
-.ex-bar { flex-wrap: nowrap; overflow-x: auto; }
+.ex-bar { flex-wrap: wrap; }
 .ex-bar .btn { flex: none; height: 32px; min-height: 32px; padding: 0 16px; }
 .ex-split .ex-bar { flex-wrap: wrap; }
 .db-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 0 1 auto; }
 .db-titles h1, .db-titles .fb-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pe-src { max-width: 280px; margin-bottom: 8px; }
+.ex-srcp .dd { min-width: 200px; } .ex-srcp .dd-btn { height: 32px; }
+.ob-heat { display: flex; flex-direction: column; gap: 4px; }
+.ob-hgrid { display: grid; gap: 2px; align-items: stretch; }
+.ob-hgrid i { display: block; min-height: 18px; }
+.ob-hn { font-size: 12px; padding-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; align-self: center; }
+.ob-hx { display: flex; justify-content: space-between; padding-left: 88px; }
+.ob-hv { min-height: 16px; }

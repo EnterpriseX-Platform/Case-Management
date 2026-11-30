@@ -42,14 +42,14 @@ type Series struct {
 }
 
 type Result struct {
-	Kind      string    `json:"kind"` // logs | matrix
-	Rows      []Row     `json:"rows,omitempty"`
-	Series    []Series  `json:"series,omitempty"`
-	Volume    []Series  `json:"volume,omitempty"`
-	Scanned   int       `json:"scanned"`
-	Matched   int       `json:"matched"`
-	Truncated bool      `json:"truncated,omitempty"`
-	Step      int64     `json:"stepMs"`
+	Kind      string   `json:"kind"` // logs | matrix
+	Rows      []Row    `json:"rows,omitempty"`
+	Series    []Series `json:"series,omitempty"`
+	Volume    []Series `json:"volume,omitempty"`
+	Scanned   int      `json:"scanned"`
+	Matched   int      `json:"matched"`
+	Truncated bool     `json:"truncated,omitempty"`
+	Step      int64    `json:"stepMs"`
 }
 
 type Params struct {

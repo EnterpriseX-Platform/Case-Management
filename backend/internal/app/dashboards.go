@@ -86,6 +86,9 @@ func (s *Service) SaveDashboard(ctx context.Context, by Actor, d *store.Dashboar
 			}
 		}
 	}
+	if err := validReport(d.Report); err != nil {
+		return nil, err
+	}
 	if d.ID == "" {
 		d.ID, d.Owner = id.New(), by.ID
 	} else {

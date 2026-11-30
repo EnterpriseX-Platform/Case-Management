@@ -631,6 +631,9 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/dashboards/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]bool{"ok": true}, s.S.DeleteDashboard(r.Context(), actor(r), r.PathValue("id"))
 	})
+	h("POST /api/dashboards/{id}/report", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]bool{"ok": true}, s.S.SendReportNow(r.Context(), actor(r), r.PathValue("id"))
+	})
 	h("POST /api/dashboards/query", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
 			Widget store.Widget
@@ -661,7 +664,7 @@ func (s *Server) Handler() http.Handler {
 		return app.ParseLogQuery(in.Query)
 	})
 	h("GET /api/logs/labels", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		return s.S.LogLabelValues(r.Context(), actor(r), tq(r, "from"), tq(r, "to"), r.URL.Query().Get("selector"))
+		return s.S.LabelsFor(r.Context(), actor(r), r.URL.Query().Get("source"), tq(r, "from"), tq(r, "to"), r.URL.Query().Get("selector"))
 	})
 	h("GET /api/logs/variable", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.VariableValues(r.Context(), actor(r), r.URL.Query().Get("query"), tq(r, "from"), tq(r, "to"))
@@ -671,7 +674,9 @@ func (s *Server) Handler() http.Handler {
 		n, _ := strconv.Atoi(q.Get("n"))
 		return s.S.LogContext(r.Context(), actor(r), tq(r, "at"), q.Get("key"), q.Get("value"), n, n)
 	})
-	h("GET /api/observability", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Observability(r.Context(), actor(r)) })
+	h("GET /api/observability", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Observability(r.Context(), actor(r))
+	})
 	h("PUT /api/observability", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in store.Observability
 		if err := decode(r, &in); err != nil {
@@ -679,7 +684,26 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.S.SaveObservability(r.Context(), actor(r), &in)
 	})
-	h("GET /api/alerts", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.AlertRules(r.Context(), actor(r)) })
+	h("GET /api/logs/sources", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.SourceList(r.Context(), actor(r)), nil
+	})
+	h("PUT /api/logs/sources", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in []store.LogSource
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveSources(r.Context(), actor(r), in)
+	})
+	h("POST /api/logs/sources/test", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in store.LogSource
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.TestSource(r.Context(), actor(r), in)
+	})
+	h("GET /api/alerts", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.AlertRules(r.Context(), actor(r))
+	})
 	h("PUT /api/alerts/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in store.AlertRule
 		if err := decode(r, &in); err != nil {

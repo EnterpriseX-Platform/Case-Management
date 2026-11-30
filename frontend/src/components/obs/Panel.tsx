@@ -6,13 +6,13 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { fillLink, interpolate, LabelInfo, LogResult, Row, Series, seriesName, UNITS, VarValues, resolved, TimeRange } from "@/lib/logql";
+import { fillLink, interpolate, interpolateText, LabelInfo, LogResult, Row, Series, seriesName, UNITS, VarValues, resolved, TimeRange } from "@/lib/logql";
 import Dropdown from "@/components/Dropdown";
 import QueryEditor from "./QueryEditor";
 import LogsView, { LogOpts } from "./logs";
 import { BarGauge, colorize, Gauge, Heatmap, Histogram, Mark, Named, Pie, reduceSeries, SeriesTable, Stat, TimeChart, VizOptions } from "./viz";
 
-export type PanelQuery = { ref: string; expr: string; legend?: string; hide?: boolean };
+export type PanelQuery = { ref: string; expr: string; legend?: string; hide?: boolean; source?: string };
 export type Transform = { type: string; [k: string]: any };
 export type PanelLink = { title: string; url: string };
 export type QueryPanel = {
@@ -80,13 +80,13 @@ export function PanelView({ p, range, vars, marks = [], tick, onZoom, onTitle }:
     if (p.viz === "text") return;
     let dead = false;
     const qs = (p.queries ?? []).filter((q) => q.expr && !q.hide);
-    Promise.all(qs.map((q) => api.post<LogResult>("/api/logs/query", { query: interpolate(q.expr, vars), from, to, limit: p.viz === "logs" ? 500 : 100 }).then((r) => [q.ref, r] as const)))
+    Promise.all(qs.map((q) => api.post<LogResult>("/api/logs/query", { source: q.source || undefined, query: interpolate(q.expr, vars), from, to, limit: p.viz === "logs" ? 500 : 100 }).then((r) => [q.ref, r] as const)))
       .then((all) => { if (!dead) { setRes(Object.fromEntries(all)); setErr(undefined); } })
       .catch((e) => !dead && setErr(e.message));
     return () => { dead = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  useEffect(() => { onTitle?.(interpolate(p.title, vars)); }, [p.title, vars]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onTitle?.(interpolateText(p.title, vars)); }, [p.title, vars]); // eslint-disable-line react-hooks/exhaustive-deps
   const o = p.options ?? {};
   if (p.viz === "text") return <div className="db-text">{interpolate(p.text ?? o.text ?? "", vars)}</div>;
   if (err) return <div className="small late-t">{err}</div>;
@@ -99,7 +99,7 @@ export function PanelView({ p, range, vars, marks = [], tick, onZoom, onTitle }:
   const raw: { s: Series; name: string }[] = qs.flatMap((q) => {
     const r = res[q.ref];
     if (r.kind === "logs") return (r.volume ?? []).map((s) => ({ s, name: s.labels.level ?? q.ref }));
-    return (r.series ?? []).map((s) => ({ s, name: seriesName(s, q.legend ? interpolate(q.legend, vars) : undefined, qs.length > 1 ? q.ref : undefined) }));
+    return (r.series ?? []).map((s) => ({ s, name: seriesName(s, q.legend ? interpolateText(q.legend, vars) : undefined, qs.length > 1 ? q.ref : undefined) }));
   });
   const series = applyTransforms(colorize(raw.map((x) => x.s), raw.map((x) => x.name), o), p.transform);
   const step = res[qs[0].ref]?.stepMs ?? 60000;
@@ -128,6 +128,12 @@ export function PanelEditor({ p, onChange, onClose, range, vars, varNames, label
   p: QueryPanel; onChange: (p: Partial<QueryPanel>) => void; onClose: () => void; range: TimeRange; vars: VarValues; varNames: string[];
   labels: LabelInfo[]; children?: React.ReactNode;
 }) {
+  const sources = useSources();
+  const [extLabels, setExtLabels] = useState<Record<string, LabelInfo[]>>({});
+  useEffect(() => {
+    const { from, to } = resolved(range);
+    for (const q of p.queries ?? []) if (q.source && !extLabels[q.source]) api.get<LabelInfo[]>(`/api/logs/labels?source=${q.source}&from=${from.toISOString()}&to=${to.toISOString()}`).then((x) => setExtLabels((m) => ({ ...m, [q.source!]: x ?? [] }))).catch(() => {});
+  }, [p.queries, range]); // eslint-disable-line react-hooks/exhaustive-deps
   const [tick, setTick] = useState(0);
   const [tab, setTab] = useState<"queries" | "transform">("queries");
   const o = p.options ?? {};
@@ -148,7 +154,8 @@ export function PanelEditor({ p, onChange, onClose, range, vars, varNames, label
           {tab === "queries" && <>
             {qs.map((q, i) => (
               <div key={q.ref} className="card pe-q">
-                <QueryEditor refId={q.ref} value={q.expr} labels={labels} onChange={(v) => setQ(i, { expr: v })} onRun={() => setTick(tick + 1)} logsAllowed={p.viz === "logs" || p.viz === "timeseries" || !p.viz}
+                {sources.length > 0 && <div className="pe-src"><SourcePick sources={sources} value={q.source ?? ""} onChange={(v) => setQ(i, { source: v || undefined })} /></div>}
+                <QueryEditor refId={q.ref} value={q.expr} labels={q.source ? extLabels[q.source] ?? [] : labels} onChange={(v) => setQ(i, { expr: v })} onRun={() => setTick(tick + 1)} logsAllowed={p.viz === "logs" || p.viz === "timeseries" || !p.viz}
                   legend={q.legend} onLegend={(v) => setQ(i, { legend: v })} hidden={q.hide} onHide={() => setQ(i, { hide: !q.hide })}
                   onRemove={qs.length > 1 ? () => onChange({ queries: qs.filter((_, j) => j !== i) }) : undefined}
                   onDuplicate={() => onChange({ queries: [...qs, { ...q, ref: "ABCDEFGHIJ"[qs.length] ?? "Z" }] })} />
@@ -232,6 +239,16 @@ export function PanelEditor({ p, onChange, onClose, range, vars, varNames, label
 const SWATCHES = ["#24a148", "#f1c21b", "#ff832b", "#da1e28", "#0f62fe", "#1192e8", "#6929c4", "#005d5d", "#9f1853", "#8d8d8d"];
 function Swatches({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   return <span className="pe-sw">{SWATCHES.map((c) => <button key={c} aria-label={c} className={value === c ? "on" : ""} style={{ background: c }} onClick={() => onChange(c)} />)}</span>;
+}
+
+export type Source = { id: string; name: string; kind: string };
+export function useSources() {
+  const [s, setS] = useState<Source[]>([]);
+  useEffect(() => { api.get<Source[]>("/api/logs/sources").then((x) => setS(x ?? [])).catch(() => {}); }, []);
+  return s;
+}
+export function SourcePick({ sources, value, onChange }: { sources: Source[]; value: string; onChange: (v: string) => void }) {
+  return <Dropdown options={[{ value: "_events", label: "Case events", hint: "built in" }, ...sources.map((x) => ({ value: x.id, label: x.name, hint: x.kind }))]} value={value || "_events"} onChange={(v: string) => onChange(v === "_events" ? "" : v)} />;
 }
 
 function AddColor({ onAdd }: { onAdd: (n: string) => void }) {

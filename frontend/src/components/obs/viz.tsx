@@ -265,23 +265,23 @@ export function Pie({ series, opts = {}, onPick }: { series: Named[]; opts?: Viz
 /** Series × time buckets, colour by value. */
 export function Heatmap({ series, from, to, step, opts = {} }: { series: Named[]; from: number; to: number; step: number; opts?: VizOptions }) {
   const [hv, setHv] = useState<{ s: string; t: number; v: number } | null>(null);
-  const times: number[] = [];
-  for (let t = Math.floor(from / step) * step + step; t <= to + step - 1; t += step) times.push(t);
-  const max = Math.max(1e-9, ...series.flatMap((s) => s.points.map((p) => p.v)));
-  const W = 800, rowH = 22, padL = 120, H = series.length * rowH + 20;
-  const cw = (W - padL) / Math.max(1, times.length);
+  let st = step, times: number[] = [];
+  const build = () => { times = []; for (let t = Math.floor(from / st) * st + st; t <= to + st - 1; t += st) times.push(t); };
+  build();
+  while (times.length > 60) { st *= 2; build(); } // keep cells readable
+  const max = Math.max(1e-9, ...series.map((s) => Math.max(0, ...times.map((t) => s.points.filter((p) => p.t > t - st && p.t <= t).reduce((a, p) => a + p.v, 0)))));
+  const cell = (s: Named, t: number) => s.points.filter((p) => p.t > t - st && p.t <= t).reduce((a, p) => a + p.v, 0);
   return (
-    <div className="ob-plot">
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" onMouseLeave={() => setHv(null)}>
-        {series.map((s, i) => {
-          const m = new Map(s.points.map((p) => [p.t, p.v]));
-          return <g key={s.name}><text x={padL - 6} y={i * rowH + 15} textAnchor="end" className="tick">{s.name.length > 18 ? s.name.slice(0, 17) + "…" : s.name}</text>
-            {times.map((t, j) => { const v = m.get(t) ?? 0; return <rect key={t} x={padL + j * cw} y={i * rowH + 2} width={Math.max(1, cw - 1)} height={rowH - 3}
-              fill={thresholdColor(v, opts.thresholds) ?? "var(--series-2)"} opacity={v ? 0.15 + 0.85 * (v / max) : 0.05} onMouseEnter={() => setHv({ s: s.name, t, v })} />; })}</g>;
-        })}
-        {niceTimeTicks(from, to).map((t) => <text key={t} x={padL + ((t - from) / (to - from)) * (W - padL)} y={H - 4} textAnchor="middle" className="tick">{fmtTime(t, to - from)}</text>)}
-      </svg>
-      {hv && <div className="tip ob-tip" style={{ left: "50%" }}><b>{hv.s}</b><div>{new Date(hv.t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}: {fmtValue(hv.v, opts.unit)}</div></div>}
+    <div className="ob-heat" onMouseLeave={() => setHv(null)}>
+      <div className="ob-hgrid" style={{ gridTemplateColumns: `minmax(80px, max-content) repeat(${times.length}, minmax(3px, 1fr))` }}>
+        {series.map((s) => [
+          <span key={s.name} className="ob-hn" title={s.name}>{s.name}</span>,
+          ...times.map((t) => { const v = cell(s, t); return <i key={s.name + t} onMouseEnter={() => setHv({ s: s.name, t, v })}
+            style={{ background: thresholdColor(v, opts.thresholds) ?? "var(--series-2)", opacity: v ? 0.2 + 0.8 * (v / max) : 0.06 }} />; }),
+        ])}
+      </div>
+      <div className="ob-hx small muted"><span>{fmtTime(from, to - from)}</span><span>{fmtTime(to, to - from)}</span></div>
+      {hv && <div className="small ob-hv"><b>{hv.s}</b> · {new Date(hv.t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}: {fmtValue(hv.v, opts.unit)}</div>}
     </div>
   );
 }

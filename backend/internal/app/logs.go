@@ -183,12 +183,13 @@ func (s *Service) canExplore(ctx context.Context, by Actor) bool {
 }
 
 type LogRequest struct {
-	Query string    `json:"query"`
-	From  time.Time `json:"from"`
-	To    time.Time `json:"to"`
-	Step  string    `json:"step,omitempty"` // duration, default auto
-	Limit int       `json:"limit,omitempty"`
-	Asc   bool      `json:"asc,omitempty"`
+	Source string    `json:"source,omitempty"` // external source id ("" = event log)
+	Query  string    `json:"query"`
+	From   time.Time `json:"from"`
+	To     time.Time `json:"to"`
+	Step   string    `json:"step,omitempty"` // duration, default auto
+	Limit  int       `json:"limit,omitempty"`
+	Asc    bool      `json:"asc,omitempty"`
 }
 
 type LogResult struct {
@@ -201,6 +202,9 @@ type LogResult struct {
 func (s *Service) QueryLogs(ctx context.Context, by Actor, r LogRequest) (*LogResult, error) {
 	if !s.canExplore(ctx, by) {
 		return nil, ErrForbidden
+	}
+	if r.Source != "" {
+		return s.queryExternal(ctx, by, r)
 	}
 	q, err := logql.Parse(r.Query)
 	if err != nil {
@@ -232,6 +236,69 @@ func (s *Service) QueryLogs(ctx context.Context, by Actor, r LogRequest) (*LogRe
 	}
 	out.TookMs = time.Since(start).Milliseconds()
 	return out, nil
+}
+
+func (s *Service) queryExternal(ctx context.Context, by Actor, r LogRequest) (*LogResult, error) {
+	src, err := s.source(ctx, by, r.Source)
+	if err != nil {
+		return nil, err
+	}
+	if r.To.IsZero() {
+		r.To = s.Now()
+	}
+	if r.From.IsZero() {
+		r.From = r.To.Add(-time.Hour)
+	}
+	var step time.Duration
+	if r.Step != "" {
+		step, _ = time.ParseDuration(r.Step)
+	}
+	start := time.Now()
+	res, err := s.queryLoki(ctx, src, r, step)
+	if err != nil {
+		return nil, invalid("%v", err)
+	}
+	out := &LogResult{Result: res, TookMs: time.Since(start).Milliseconds()}
+	if res.Kind == "logs" {
+		out.Patterns = patterns(res.Rows, 20)
+	}
+	return out, nil
+}
+
+// LabelsFor lists labels of the event log or an external source.
+func (s *Service) LabelsFor(ctx context.Context, by Actor, source string, from, to time.Time, selector string) ([]LabelInfo, error) {
+	if source == "" {
+		return s.LogLabelValues(ctx, by, from, to, selector)
+	}
+	if !s.canExplore(ctx, by) {
+		return nil, ErrForbidden
+	}
+	src, err := s.source(ctx, by, source)
+	if err != nil {
+		return nil, err
+	}
+	if to.IsZero() {
+		to = s.Now()
+	}
+	if from.IsZero() {
+		from = to.Add(-time.Hour)
+	}
+	ls, err := s.lokiLabels(ctx, src, from, to)
+	if err != nil {
+		return nil, invalid("%v", err)
+	}
+	return ls, nil
+}
+
+// SourceList names the sources a viewer may query.
+func (s *Service) SourceList(ctx context.Context, by Actor) []map[string]string {
+	out := []map[string]string{}
+	for _, x := range s.observability(ctx).Sources {
+		if superuser(by) || by.Has(RoleSupervisor) || anyOf(by, x.Roles) {
+			out = append(out, map[string]string{"id": x.ID, "name": x.Name, "kind": x.Kind})
+		}
+	}
+	return out
 }
 
 // ParseLogQuery returns the query tree, for the visual builder.
@@ -435,6 +502,9 @@ func (s *Service) Observability(ctx context.Context, by Actor) (*store.Observabi
 		return nil, ErrForbidden
 	}
 	o := *s.observability(ctx)
+	if !by.Has(RoleAdmin) {
+		o.Sources = nil
+	}
 	if len(o.Labels) == 0 {
 		o.Labels = DefaultLogLabels
 	}

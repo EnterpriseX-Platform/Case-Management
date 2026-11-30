@@ -61,3 +61,43 @@ which follows it into background jobs and outgoing calls. Responses include
 Organisations: one deployment serves one tenant (`TENANT`). Several
 organisations can share a database and a NATS server, with one set of
 services each.
+
+## Observability: event log, Explore, alert rules, reports
+
+Every case event (started, stage changed, work created/completed,
+incidents), delivery outcome, SLA escalation, alert and report becomes a
+line in `cm_log`. Administrators pick which keys are **labels** (Admin →
+Data sources); everything else stays in the JSON line and is reached with
+`| json`. Lines are kept for the retention period (default 30 days).
+
+Queries use a LogQL-compatible language:
+
+- selectors `{case_type="claim", level=~"warn|error"}`
+- line filters `|= "text"`, `!= "text"`, `|~ "regex"`, `!~ "regex"`
+- parsers `| json`, `| logfmt`, `| pattern "<_> <field>"`, `| regexp "(?P<x>...)"`, `| unpack`
+- field filters `| duration_ms > 500 and step != "pay"`
+- formatting `| line_format "{{.case}} {{.msg}}"`, `| label_format`, `| drop`, `| keep`
+- range functions `count_over_time`, `rate`, `bytes_over_time`, `sum/avg/min/max/stddev/quantile/first/last_over_time` (with `| unwrap field`), `absent_over_time`
+- aggregations `sum/avg/min/max/count/stddev/topk/bottomk by (...)`, arithmetic and comparisons
+- `[$__auto]` (panel step), `[$__range]` (whole time range)
+
+Viewers only see lines from case types their access policy allows.
+
+External Loki-compatible sources are added under Data sources (URL,
+tenant, and a secret **name** whose value is `CM_SECRET_<NAME>`; hosts are
+limited by `CM_CONNECTOR_ALLOW`). Queries are passed to the source as-is.
+
+Alert rules run in the scheduler (every 10 s check, each rule at its own
+interval), go pending, fire after their period, notify contact points
+(e-mail, webhook) and write `alert.firing` / `alert.resolved` lines.
+Silences mute matching rules.
+
+Dashboards can e-mail a text summary daily, weekly or monthly
+(`CM_PUBLIC_URL` adds a link to the live dashboard). Reports are worked out
+with the owner's access.
+
+API: `POST /api/logs/query`, `POST /api/logs/parse`, `GET /api/logs/labels`,
+`GET /api/logs/variable`, `GET /api/logs/context`, `GET|PUT /api/logs/sources`,
+`GET|PUT /api/observability`, `GET /api/alerts`, `PUT|DELETE /api/alerts/{id}`,
+`POST /api/alerts/preview`, `PUT /api/alerts-contacts`, `PUT /api/alerts-silences`,
+`POST /api/dashboards/{id}/report`.

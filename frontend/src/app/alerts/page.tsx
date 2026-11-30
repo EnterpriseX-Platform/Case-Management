@@ -8,8 +8,9 @@ import { useLoad } from "@/lib/useLoad";
 import QueryEditor from "@/components/obs/QueryEditor";
 import Dropdown from "@/components/Dropdown";
 import { Err } from "@/components/ui";
+import { SourcePick, useSources } from "@/components/obs/Panel";
 
-type Rule = { id?: string; name: string; query: string; reduce?: string; op: string; threshold: number; every?: string; for?: string; noData?: string; labels?: Record<string, string>; message?: string; contacts?: string[]; paused?: boolean };
+type Rule = { id?: string; source?: string; name: string; query: string; reduce?: string; op: string; threshold: number; every?: string; for?: string; noData?: string; labels?: Record<string, string>; message?: string; contacts?: string[]; paused?: boolean };
 type View = Rule & { status: { state: string; since: string; value: number; labels?: Record<string, string>; lastEval: string; error?: string } };
 type Contact = { id?: string; name: string; emails?: string[]; webhook?: string };
 type Silence = { id?: string; matchers: Record<string, string>; until: string; comment?: string };
@@ -68,13 +69,15 @@ function RuleEditor({ r: init, contacts, onClose, onSaved }: { r: Rule; contacts
   const [prev, setPrev] = useState<{ firing: boolean; value: number; noData: boolean; labels?: Record<string, string> }>();
   const [e, setE] = useState<string>();
   const [lk, setLk] = useState(""); const [lv, setLv] = useState("");
-  useEffect(() => { const { from, to } = resolved({ from: "now-24h", to: "now" }); api.get<LabelInfo[]>(`/api/logs/labels?from=${from.toISOString()}&to=${to.toISOString()}`).then((x) => setLabels(x ?? [])).catch(() => {}); }, []);
+  const sources = useSources();
+  useEffect(() => { const { from, to } = resolved({ from: "now-24h", to: "now" }); api.get<LabelInfo[]>(`/api/logs/labels?source=${r.source ?? ""}&from=${from.toISOString()}&to=${to.toISOString()}`).then((x) => setLabels(x ?? [])).catch(() => setLabels([])); }, [r.source]);
   const u = (p: Partial<Rule>) => setR({ ...r, ...p });
   const preview = () => api.post<typeof prev>("/api/alerts/preview", r).then((x) => { setPrev(x); setE(undefined); }).catch((x) => setE(x.message));
   const save = () => api.put(`/api/alerts/${r.id ?? "new"}`, r).then(onSaved).catch((x) => setE(x.message));
   return (
     <div className="al-ed">
       <section className="card"><h3>1 · Query</h3>
+        {sources.length > 0 && <div className="pe-src"><SourcePick sources={sources} value={r.source ?? ""} onChange={(v) => u({ source: v || undefined })} /></div>}
         <QueryEditor value={r.query} onChange={(q) => u({ query: q })} labels={labels} metricOnly onRun={preview} />
       </section>
       <section className="card"><h3>2 · Condition</h3>

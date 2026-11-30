@@ -1,0 +1,335 @@
+package app
+
+// Scheduled dashboard reports: on the chosen day and time the scheduler
+// works out every panel as the dashboard's owner would see it and e-mails a
+// plain summary with a link to the live dashboard.
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net/mail"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/logql"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+)
+
+var reRel = regexp.MustCompile(`^now(?:-(\d+)([smhdwMy]))?(?:/[smhdwMy])?$`)
+
+// resolveRel turns "now-7d" (or an RFC 3339 time) into a time.
+func resolveRel(s string, now time.Time) time.Time {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t
+	}
+	m := reRel.FindStringSubmatch(s)
+	if m == nil {
+		return now
+	}
+	if m[1] == "" {
+		return now
+	}
+	n, _ := strconv.Atoi(m[1])
+	switch m[2] {
+	case "s":
+		return now.Add(-time.Duration(n) * time.Second)
+	case "m":
+		return now.Add(-time.Duration(n) * time.Minute)
+	case "h":
+		return now.Add(-time.Duration(n) * time.Hour)
+	case "d":
+		return now.AddDate(0, 0, -n)
+	case "w":
+		return now.AddDate(0, 0, -7*n)
+	case "M":
+		return now.AddDate(0, -n, 0)
+	case "y":
+		return now.AddDate(-n, 0, 0)
+	}
+	return now
+}
+
+// lastSlot is the most recent scheduled moment at or before now.
+func lastSlot(r *store.Report, now time.Time) time.Time {
+	hh, mm := 8, 0
+	if p := strings.Split(r.At, ":"); len(p) == 2 {
+		hh, _ = strconv.Atoi(p[0])
+		mm, _ = strconv.Atoi(p[1])
+	}
+	at := func(d time.Time) time.Time {
+		return time.Date(d.Year(), d.Month(), d.Day(), hh, mm, 0, 0, now.Location())
+	}
+	switch r.Every {
+	case "weekly":
+		d := at(now)
+		for d.After(now) || int(d.Weekday()) != r.Weekday {
+			d = at(d.AddDate(0, 0, -1))
+		}
+		return d
+	case "monthly":
+		day := r.Day
+		if day < 1 || day > 28 {
+			day = 1
+		}
+		d := time.Date(now.Year(), now.Month(), day, hh, mm, 0, 0, now.Location())
+		if d.After(now) {
+			d = d.AddDate(0, -1, 0)
+		}
+		return d
+	}
+	d := at(now)
+	if d.After(now) {
+		d = d.AddDate(0, 0, -1)
+	}
+	return d
+}
+
+func validReport(r *store.Report) error {
+	if r == nil || !r.Enabled {
+		return nil
+	}
+	if r.Every != "daily" && r.Every != "weekly" && r.Every != "monthly" {
+		return invalid("report: choose daily, weekly or monthly")
+	}
+	if r.At != "" && !regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`).MatchString(r.At) {
+		return invalid("report: time must be HH:MM")
+	}
+	if len(r.Emails) == 0 {
+		return invalid("report: add at least one e-mail address")
+	}
+	for _, e := range r.Emails {
+		if _, err := mail.ParseAddress(e); err != nil {
+			return invalid("report: %q is not an e-mail address", e)
+		}
+	}
+	return nil
+}
+
+func (s *Service) ownerActor(ctx context.Context, uid string) Actor {
+	a := Actor{ID: uid}
+	if u, err := s.S.GetUser(ctx, uid); err == nil && u != nil {
+		a.Roles = u.Roles
+		a.Name = u.Name
+	}
+	return s.ExpandActor(ctx, a)
+}
+
+// RunReports sends reports whose time has come. The scheduler calls it every minute.
+func (s *Service) RunReports(ctx context.Context) (int, error) {
+	ds, err := s.S.ListDashboards(ctx)
+	if err != nil {
+		return 0, err
+	}
+	now := s.Now()
+	n := 0
+	for _, d := range ds {
+		r := d.Report
+		if r == nil || !r.Enabled || len(r.Emails) == 0 {
+			continue
+		}
+		slot := lastSlot(r, now)
+		if r.LastSent != nil && !r.LastSent.Before(slot) {
+			continue
+		}
+		if r.LastSent == nil && now.Sub(slot) > time.Hour {
+			// first run after enabling: wait for the next slot instead of sending late
+			t := now
+			r.LastSent = &t
+			_ = s.S.PutDashboard(ctx, d)
+			continue
+		}
+		if err := s.sendReport(ctx, d); err != nil {
+			s.writeLog(ctx, "report.failed", fmt.Sprintf("Report %s failed: %v", d.Name, err), map[string]any{"dashboard": d.Name})
+			continue
+		}
+		t := now
+		r.LastSent = &t
+		_ = s.S.PutDashboard(ctx, d)
+		n++
+	}
+	return n, nil
+}
+
+// SendReportNow e-mails a dashboard's report immediately.
+func (s *Service) SendReportNow(ctx context.Context, by Actor, dashID string) error {
+	d, err := s.Dashboard(ctx, by, dashID)
+	if err != nil {
+		return err
+	}
+	if d.Owner != by.ID && !by.Has(RoleAdmin) {
+		return ErrForbidden
+	}
+	if d.Report == nil || len(d.Report.Emails) == 0 {
+		return invalid("add e-mail addresses to the report first")
+	}
+	return s.sendReport(ctx, d)
+}
+
+func fmtNum(v float64) string {
+	if math.IsNaN(v) {
+		return "-"
+	}
+	if v == math.Trunc(v) && math.Abs(v) < 1e15 {
+		return strconv.FormatInt(int64(v), 10)
+	}
+	return strconv.FormatFloat(v, 'f', 2, 64)
+}
+
+func (s *Service) sendReport(ctx context.Context, d *store.Dashboard) error {
+	body, err := s.ReportText(ctx, d)
+	if err != nil {
+		return err
+	}
+	subject := d.Report.Subject
+	if subject == "" {
+		subject = "Dashboard report: " + d.Name
+	}
+	now := s.Now()
+	for _, to := range d.Report.Emails {
+		if err := s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: to, Subject: subject, Body: body, Status: "pending", NextRunAt: now, CreatedAt: now}); err != nil {
+			return err
+		}
+	}
+	s.writeLog(ctx, "report.sent", fmt.Sprintf("Report %s sent to %d recipients", d.Name, len(d.Report.Emails)), map[string]any{"dashboard": d.Name})
+	return nil
+}
+
+// ReportText renders the dashboard as text, as its owner sees it.
+func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, error) {
+	by := s.ownerActor(ctx, d.Owner)
+	now := s.Now()
+	from := resolveRel(d.From, now)
+	if d.From == "" {
+		days := d.Days
+		if days <= 0 {
+			days = 30
+		}
+		from = now.AddDate(0, 0, -days)
+	}
+	to := resolveRel(d.To, now)
+	if d.To == "" {
+		to = now
+	}
+	vars := map[string]string{}
+	for _, v := range d.Variables {
+		switch {
+		case len(v.Default) > 0:
+			vars[v.Name] = strings.Join(v.Default, "|")
+		case v.IncludeAll || v.Type == "query":
+			vars[v.Name] = ".*"
+		case len(v.Options) > 0:
+			vars[v.Name] = v.Options[0]
+		default:
+			vars[v.Name] = ""
+		}
+	}
+	sub := func(q string) string {
+		for k, v := range vars {
+			q = strings.ReplaceAll(q, "${"+k+"}", v)
+			q = regexp.MustCompile(`\$`+regexp.QuoteMeta(k)+`\b`).ReplaceAllString(q, v)
+		}
+		return q
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n%s to %s\n", d.Name, from.Format("2 Jan 2006 15:04"), to.Format("2 Jan 2006 15:04"))
+	if base := strings.TrimRight(os.Getenv("CM_PUBLIC_URL"), "/"); base != "" {
+		fmt.Fprintf(&b, "%s/dashboards/%s\n", base, d.ID)
+	}
+	ws := append([]store.Widget(nil), d.Widgets...)
+	sort.SliceStable(ws, func(i, j int) bool {
+		pi, pj := ws[i].Pos, ws[j].Pos
+		if pi == nil || pj == nil {
+			return false
+		}
+		return pi.Y < pj.Y || (pi.Y == pj.Y && pi.X < pj.X)
+	})
+	for _, w := range ws {
+		title := sub(w.Title)
+		if w.Row {
+			fmt.Fprintf(&b, "\n== %s ==\n", title)
+			continue
+		}
+		fmt.Fprintf(&b, "\n%s\n%s\n", title, strings.Repeat("-", len([]rune(title))))
+		switch w.Type {
+		case "text":
+			b.WriteString(w.Text + "\n")
+		case "query":
+			reduce := "last"
+			if r, ok := w.Options["reduce"].(string); ok && r != "" {
+				reduce = r
+			}
+			for _, q := range w.Queries {
+				if q.Hide || q.Expr == "" {
+					continue
+				}
+				res, err := s.QueryLogs(ctx, by, LogRequest{Source: q.Source, Query: sub(q.Expr), From: from, To: to, Limit: 5})
+				if err != nil {
+					fmt.Fprintf(&b, "  (could not run: %v)\n", err)
+					continue
+				}
+				if res.Kind == "logs" {
+					fmt.Fprintf(&b, "  %d lines\n", res.Matched)
+					for _, r := range res.Rows {
+						fmt.Fprintf(&b, "  %s  %s\n", r.At.Format("02 Jan 15:04"), r.Line)
+					}
+					continue
+				}
+				for _, se := range res.Series {
+					name := seriesLabel(se.Labels, q.Legend)
+					fmt.Fprintf(&b, "  %-40s %s\n", name, fmtNum(reducePoints(reduce, se.Points)))
+				}
+				if len(res.Series) == 0 {
+					b.WriteString("  no data\n")
+				}
+			}
+		default:
+			res, err := s.Query(ctx, by, w, DashFilter{Days: int(math.Ceil(to.Sub(from).Hours() / 24)), Process: d.Process, Where: d.Where})
+			if err != nil {
+				fmt.Fprintf(&b, "  (could not run: %v)\n", err)
+				continue
+			}
+			b.WriteString("  " + strings.Join(res.Columns, " | ") + "\n")
+			for i, row := range res.Rows {
+				if i >= 10 {
+					fmt.Fprintf(&b, "  … %d more rows\n", len(res.Rows)-10)
+					break
+				}
+				cells := make([]string, len(row))
+				for j, c := range row {
+					cells[j] = fmt.Sprint(c)
+				}
+				b.WriteString("  " + strings.Join(cells, " | ") + "\n")
+			}
+		}
+	}
+	return b.String(), nil
+}
+
+func reducePoints(fn string, pts []logql.Point) float64 { return reduce(fn, pts) }
+
+func seriesLabel(ls map[string]string, legend string) string {
+	if legend != "" {
+		return regexp.MustCompile(`\{\{\s*(\w+)\s*\}\}`).ReplaceAllStringFunc(legend, func(m string) string {
+			return ls[strings.Trim(m, "{} ")]
+		})
+	}
+	if len(ls) == 0 {
+		return "value"
+	}
+	ks := make([]string, 0, len(ls))
+	for k := range ls {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	parts := make([]string, len(ks))
+	for i, k := range ks {
+		parts[i] = k + "=" + ls[k]
+	}
+	return strings.Join(parts, ", ")
+}
