@@ -24,6 +24,7 @@ pipeline {
         string(name: 'DOCKER_CREDENTIAL_ID', defaultValue: 'docker-credential', description: 'Jenkins credential for the registry')
         string(name: 'KUBECONFIG_CREDENTIAL_ID', defaultValue: '', description: 'Jenkins secret-file credential with the kubeconfig')
         string(name: 'ADMIN_CREDENTIAL_ID', defaultValue: '', description: 'Optional Jenkins username/password credential of the first administrator')
+        booleanParam(name: 'RESET_ADMIN_PASSWORD', defaultValue: false, description: 'Set the first administrator password again from ADMIN_CREDENTIAL_ID')
         string(name: 'REMOVE_FROM_NAMESPACE', defaultValue: '', description: 'Optional: delete an earlier Case Management install from this namespace first (moving namespaces)')
     }
     environment { DOCKER_BUILDKIT = '1' }
@@ -112,6 +113,9 @@ pipeline {
                     sed -e "s|__HOST__|$PUBLIC_HOST|g" -e "s|__NAMESPACE__|$NS|g" -e "s|__STORAGE_CLASS__|$STORAGE_CLASS|g" deploy/qa/k8s.yaml | kubectl apply -f -
                     [ -n "$API_IMG" ] && kubectl -n "$NS" set image deployment/cm-api api="$API_IMG" >/dev/null || true
                     [ -n "$WEB_IMG" ] && kubectl -n "$NS" set image deployment/cm-web web="$WEB_IMG" >/dev/null || true
+                    if [ "$RESET_ADMIN_PASSWORD" = "true" ]; then
+                        kubectl -n "$NS" set env deployment/cm-api ADMIN_PASSWORD_RESET="$BUILD_TAG"
+                    fi
                     # sign-in is built in now: remove Keycloak from earlier installs
                     kubectl -n "$NS" delete deployment cm-keycloak --ignore-not-found
                     kubectl -n "$NS" delete service cm-keycloak --ignore-not-found

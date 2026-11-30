@@ -95,6 +95,7 @@ type Credential struct {
 	Failed      int        `json:"failed,omitempty"`
 	LockedUntil *time.Time `json:"lockedUntil,omitempty"`
 	ChangedAt   time.Time  `json:"changedAt"`
+	ResetID     string     `json:"resetId,omitempty"` // last ADMIN_PASSWORD_RESET applied
 }
 
 type Observability struct {

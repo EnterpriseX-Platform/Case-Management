@@ -113,3 +113,25 @@ func TestLocalSignIn(t *testing.T) {
 		t.Fatalf("forged token: %d", c)
 	}
 }
+
+func TestAdminPasswordReset(t *testing.T) {
+	t.Setenv("ADMIN_EMAIL", "boss@example.test")
+	t.Setenv("ADMIN_PASSWORD", "first-pass-1")
+	svc := app.New(store.NewMemory(), nil, []byte("secret"))
+	svc.EnsureFirstAdmin(t.Context())
+	t.Setenv("ADMIN_PASSWORD", "second-pass-2")
+	svc.EnsureFirstAdmin(t.Context())
+	if _, err := svc.SignIn(t.Context(), "boss@example.test", "first-pass-1"); err != nil {
+		t.Fatal("password changed without a reset id")
+	}
+	t.Setenv("ADMIN_PASSWORD_RESET", "r1")
+	svc.EnsureFirstAdmin(t.Context())
+	if _, err := svc.SignIn(t.Context(), "boss@example.test", "second-pass-2"); err != nil {
+		t.Fatal("reset not applied")
+	}
+	t.Setenv("ADMIN_PASSWORD", "third-pass-3")
+	svc.EnsureFirstAdmin(t.Context()) // same id: not again
+	if _, err := svc.SignIn(t.Context(), "boss@example.test", "second-pass-2"); err != nil {
+		t.Fatal("reset applied twice")
+	}
+}
