@@ -572,6 +572,35 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// events
+	h("GET /api/dashboards", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Dashboards(r.Context(), actor(r))
+	})
+	h("GET /api/dashboards/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Dashboard(r.Context(), actor(r), r.PathValue("id"))
+	})
+	h("PUT /api/dashboards/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var d store.Dashboard
+		if err := decode(r, &d); err != nil {
+			return nil, err
+		}
+		if id := r.PathValue("id"); id != "new" {
+			d.ID = id
+		}
+		return s.S.SaveDashboard(r.Context(), actor(r), &d)
+	})
+	h("DELETE /api/dashboards/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]bool{"ok": true}, s.S.DeleteDashboard(r.Context(), actor(r), r.PathValue("id"))
+	})
+	h("POST /api/dashboards/query", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct {
+			Widget store.Widget
+			Filter app.DashFilter
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.Query(r.Context(), actor(r), in.Widget, in.Filter)
+	})
 	h("GET /api/me/access", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.MyAccess(r.Context(), actor(r)) })
 	h("PUT /api/versions/{id}/field-access", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]app.FieldAccess

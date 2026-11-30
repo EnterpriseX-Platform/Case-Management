@@ -161,6 +161,45 @@ type Webhook struct {
 	UpdatedAt   time.Time  `json:"updatedAt"`
 }
 
+// Dashboard is a page of widgets built without code, shared with roles.
+type Dashboard struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Owner     string     `json:"owner"`
+	Roles     []string   `json:"roles,omitempty"` // shared with (empty = only the owner)
+	Days      int        `json:"days,omitempty"`  // default period
+	Process   string     `json:"process,omitempty"`
+	Where     []ViewRule `json:"where,omitempty"` // dashboard-wide filter
+	Widgets   []Widget   `json:"widgets"`
+	Refresh   int        `json:"refresh,omitempty"` // seconds
+	UpdatedAt time.Time  `json:"updatedAt"`
+}
+
+// Widget is one block of a dashboard.
+type Widget struct {
+	ID       string     `json:"id"`
+	Type     string     `json:"type"` // chart | figures | pivot | cases | work | sla | text
+	Title    string     `json:"title"`
+	W        int        `json:"w"`                // width in twelfths
+	Source   string     `json:"source,omitempty"` // cases | work
+	Measures []Measure  `json:"measures,omitempty"`
+	GroupBy  string     `json:"groupBy,omitempty"`
+	SplitBy  string     `json:"splitBy,omitempty"`
+	Where    []ViewRule `json:"where,omitempty"`
+	Chart    string     `json:"chart,omitempty"` // bars | lines | table
+	Limit    int        `json:"limit,omitempty"`
+	Text     string     `json:"text,omitempty"`
+	Compare  bool       `json:"compare,omitempty"` // figures: against the previous period
+}
+
+// Measure is a figure: an aggregate over a field, optionally filtered.
+type Measure struct {
+	Label string     `json:"label"`
+	Agg   string     `json:"agg"`             // count | sum | avg | median | p90 | min | max
+	Field string     `json:"field,omitempty"` // data.<x> | cycleHours | ageHours
+	Where []ViewRule `json:"where,omitempty"`
+}
+
 // AccessPolicy says what one role may do. Entries target a case type
 // ("case:<key>") or an area ("area:operations", "area:studio",
 // "area:dashboards").
@@ -238,6 +277,10 @@ type WorkOps interface {
 	AddNotification(ctx context.Context, n *Notification) error
 	ListNotifications(ctx context.Context, user string, limit int) ([]*Notification, error)
 	MarkNotificationsRead(ctx context.Context, user string, ids []string) error
+
+	PutDashboard(ctx context.Context, d *Dashboard) error
+	ListDashboards(ctx context.Context) ([]*Dashboard, error)
+	DeleteDashboard(ctx context.Context, id string) error
 
 	PutAccess(ctx context.Context, p *AccessPolicy) error
 	ListAccess(ctx context.Context) ([]*AccessPolicy, error)

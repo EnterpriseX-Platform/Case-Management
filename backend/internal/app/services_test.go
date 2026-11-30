@@ -470,3 +470,54 @@ func TestFieldAccess(t *testing.T) {
 		t.Fatalf("masked value overwrote the real one: %v", got.Instance.Vars["account"])
 	}
 }
+
+// Dashboard widgets aggregate what the viewer may see.
+func TestDashboardQueries(t *testing.T) {
+	s, ctx, _ := opsSetup(t, &flaky{})
+	boss := app.Actor{ID: "boss", Roles: []string{app.RoleSupervisor}}
+	for _, a := range []float64{100, 300, 500} {
+		if _, err := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "ops", FiscalYear: 2027, Vars: map[string]any{"amount": a, "dept": map[float64]string{100: "IT", 300: "IT", 500: "Legal"}[a]}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := app.DashFilter{Days: 30}
+	r, err := s.Query(ctx, boss, store.Widget{Type: "chart", GroupBy: "data.dept",
+		Measures: []store.Measure{{Label: "Cases", Agg: "count"}, {Label: "Total", Agg: "sum", Field: "data.amount"}, {Label: "Median", Agg: "median", Field: "data.amount"}}}, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(r.Rows)
+	if got != "[[IT 2 400 300] [Legal 1 500 500]]" {
+		t.Fatalf("grouped measures: %s", got)
+	}
+	fig, _ := s.Query(ctx, boss, store.Widget{Type: "figures", Measures: []store.Measure{{Label: "Big", Agg: "count", Where: []store.ViewRule{{Field: "data.amount", Op: "gte", Value: "300"}}}}}, f)
+	if fmt.Sprint(fig.Rows) != "[[Big 2]]" {
+		t.Fatalf("figures: %v", fig.Rows)
+	}
+	sla, _ := s.Query(ctx, boss, store.Widget{Type: "sla"}, f)
+	if len(sla.Rows) != 4 {
+		t.Fatalf("sla rows: %v", sla.Rows)
+	}
+	// a role that may only see the IT cases counts only those
+	admin := app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}
+	if _, err := s.SaveAccessPolicy(ctx, admin, &store.AccessPolicy{Role: "viewer", Entries: []store.AccessEntry{
+		{Target: "case:ops", Level: "view", Scope: []store.ViewRule{{Field: "data.dept", Op: "eq", Value: "IT"}}},
+		{Target: "area:dashboards", Level: "view"}}}); err != nil {
+		t.Fatal(err)
+	}
+	v := app.Actor{ID: "v1", Roles: []string{"viewer"}}
+	rv, err := s.Query(ctx, v, store.Widget{Type: "chart", Measures: []store.Measure{{Label: "Cases", Agg: "count"}}}, f)
+	if err != nil || fmt.Sprint(rv.Rows) != "[[All 2]]" {
+		t.Fatalf("scoped count: %v %v", rv.Rows, err)
+	}
+	if _, err := s.SaveDashboard(ctx, v, &store.Dashboard{Name: "Mine"}); err == nil {
+		t.Fatal("view-only role built a dashboard")
+	}
+	d, err := s.SaveDashboard(ctx, boss, &store.Dashboard{Name: "Ops", Roles: []string{"viewer"}, Widgets: []store.Widget{{Type: "sla", Title: "SLA"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds, _ := s.Dashboards(ctx, v); len(ds) != 1 || ds[0].ID != d.ID {
+		t.Fatalf("shared dashboard not visible: %v", ds)
+	}
+}

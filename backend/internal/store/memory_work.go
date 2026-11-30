@@ -16,6 +16,7 @@ type memWork struct {
 	hooks    map[string]*Webhook
 	rules    map[string]*AssignRule
 	access   map[string]*AccessPolicy
+	dash     map[string]*Dashboard
 }
 
 func (m *Memory) wk() *memWork {
@@ -309,5 +310,31 @@ func (m *Memory) DeleteAccess(_ context.Context, role string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().access, role)
+	return nil
+}
+
+func (m *Memory) PutDashboard(_ context.Context, d *Dashboard) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.wk().dash == nil {
+		m.wk().dash = map[string]*Dashboard{}
+	}
+	m.wk().dash[d.ID] = cp(d)
+	return nil
+}
+func (m *Memory) ListDashboards(context.Context) ([]*Dashboard, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*Dashboard
+	for _, d := range m.wk().dash {
+		out = append(out, cp(d))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+func (m *Memory) DeleteDashboard(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.wk().dash, id)
 	return nil
 }

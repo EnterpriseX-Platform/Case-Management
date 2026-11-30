@@ -148,3 +148,22 @@ func (p *Postgres) ListAccess(ctx context.Context) ([]*AccessPolicy, error) {
 func (p *Postgres) DeleteAccess(ctx context.Context, role string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='access' AND key=$2`, p.Tenant, role)
 }
+
+func (p *Postgres) PutDashboard(ctx context.Context, d *Dashboard) error {
+	return p.putDoc(ctx, "dashboard", d.ID, d)
+}
+func (p *Postgres) ListDashboards(ctx context.Context) ([]*Dashboard, error) {
+	return many[Dashboard](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='dashboard' ORDER BY data->>'name'`, p.Tenant)
+}
+func (p *Postgres) DeleteDashboard(ctx context.Context, id string) error {
+	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='dashboard' AND key=$2`, p.Tenant, id)
+}
+
+// CasesSince lists cases created on or after since (newest first), for reports.
+func (p *Postgres) CasesSince(ctx context.Context, processKeys []string, since time.Time, limit int) ([]*Case, error) {
+	if processKeys == nil {
+		processKeys = []string{}
+	}
+	return many[Case](ctx, p.q(ctx), `SELECT data FROM cm_case WHERE tenant_id=$1 AND (cardinality($2::text[])=0 OR process_key=ANY($2::text[]))
+		AND (created_at >= $3 OR status='running') ORDER BY created_at DESC LIMIT $4`, p.Tenant, processKeys, since, limit)
+}
