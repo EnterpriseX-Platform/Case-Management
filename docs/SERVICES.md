@@ -109,3 +109,17 @@ API: `POST /api/logs/query`, `POST /api/logs/parse`, `GET /api/logs/labels`,
 `GET|PUT /api/observability`, `GET /api/alerts`, `PUT|DELETE /api/alerts/{id}`,
 `POST /api/alerts/preview`, `PUT /api/alerts-contacts`, `PUT /api/alerts-silences`,
 `POST /api/dashboards/{id}/report`.
+
+## Sign-in
+
+Three modes, chosen at start:
+
+- `AUTH=local`: built-in e-mail and password accounts (bcrypt hashes, signed
+  12-hour sessions, 15-minute lock after 5 wrong passwords). The first
+  administrator is created from `ADMIN_EMAIL` / `ADMIN_PASSWORD` on the first
+  start and gets the first sign-in role mapped to administrator rights
+  (`CM_ADMIN_ROLES`). Administrators add accounts with temporary passwords
+  (changed at the first sign-in) under Users & queues → Sign-in, and can open
+  self sign-up with the roles new accounts get.
+- `OIDC_ISSUER=...`: any OpenID Connect provider.
+- neither: development headers, with account picking on the sign-in page.

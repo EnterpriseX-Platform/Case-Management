@@ -102,6 +102,7 @@ export async function signOut() {
   let idToken: string | undefined;
   try { idToken = JSON.parse(sessionStorage.getItem(TOKEN) ?? "{}").idToken; } catch {}
   sessionStorage.removeItem(TOKEN);
+  try { localStorage.removeItem("cm.ltoken"); } catch { /* storage blocked */ }
   setSession(null);
   if (oidcEnabled()) {
     const d = await discovery();

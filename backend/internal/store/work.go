@@ -76,6 +76,25 @@ type Settings struct {
 	// Observability configures the event log: which keys become labels,
 	// how long lines are kept, links derived from line text, alert rules.
 	Observability *Observability `json:"observability,omitempty"`
+	// SignUp lets people create their own account on the sign-in page
+	// (built-in sign-in only) and says which roles they get.
+	SignUp *SignUp `json:"signUp,omitempty"`
+}
+
+type SignUp struct {
+	Open  bool     `json:"open"`
+	Roles []string `json:"roles,omitempty"`
+}
+
+// Credential is a built-in sign-in account (key: lower-case e-mail).
+type Credential struct {
+	Email       string     `json:"email"`
+	UserID      string     `json:"userId"`
+	Hash        string     `json:"hash"`
+	MustChange  bool       `json:"mustChange,omitempty"`
+	Failed      int        `json:"failed,omitempty"`
+	LockedUntil *time.Time `json:"lockedUntil,omitempty"`
+	ChangedAt   time.Time  `json:"changedAt"`
 }
 
 type Observability struct {
@@ -423,6 +442,10 @@ type WorkOps interface {
 	GetQueue(ctx context.Context, key string) (*Queue, error)
 	ListQueues(ctx context.Context) ([]*Queue, error)
 	DeleteQueue(ctx context.Context, key string) error
+
+	PutCredential(ctx context.Context, c *Credential) error
+	GetCredential(ctx context.Context, email string) (*Credential, error)
+	CountCredentials(ctx context.Context) (int, error)
 
 	GetSettings(ctx context.Context) (*Settings, error)
 	PutSettings(ctx context.Context, s *Settings) error

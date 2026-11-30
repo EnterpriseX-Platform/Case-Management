@@ -1010,3 +1010,14 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .ob-hv { min-height: 16px; }
 .ex-body:not(:has(.ex-lb)) { grid-template-columns: minmax(0, 1fr); }
 .db-vared .pe-row .dd { min-width: 140px; flex: none; }
+.login-brand { display: flex; align-items: center; font-size: 28px; font-weight: 400; margin-bottom: 4px; }
+.login-card { max-width: 400px; background: var(--cds-layer-01); padding: 24px 24px 20px; margin-top: 32px; display: flex; flex-direction: column; gap: 0; }
+.login-card h2 { font-size: 20px; font-weight: 400; margin: 0 0 20px; }
+.login-card .fld { margin-bottom: 16px; }
+.login-card input { background: var(--cds-field-02); }
+.login-go { width: 100%; justify-content: flex-start; margin-top: 8px; }
+.login-alt { margin-top: 16px; color: var(--cds-text-secondary); }
+.pw-set { display: inline-flex; gap: 4px; margin-left: 6px; }
+.pw-set input { height: 32px; width: 170px; background: var(--cds-field-02); }
+.pw-card .login-card { margin: 0; padding: 0; max-width: none; }
+.pw-card .login-card h2 { display: none; }

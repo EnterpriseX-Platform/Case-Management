@@ -1,15 +1,8 @@
-# Case Management QA: one namespace with PostgreSQL, Keycloak (sign-in at
-# /auth), the API (all services in one process) and the web app, behind
+# Case Management QA: one namespace with PostgreSQL, the API (all services in
+# one process, built-in e-mail and password sign-in) and the web app, behind
 # nginx ingress with a cert-manager certificate.
 # __HOST__, __NAMESPACE__ and __STORAGE_CLASS__ are filled in by deploy/qa/Jenkinsfile.
 # Secret cm-secret is created by the pipeline and never committed.
-apiVersion: v1
-kind: ConfigMap
-metadata: { name: cm-postgres-init, namespace: __NAMESPACE__ }
-data:
-  10-keycloak.sql: |
-    CREATE DATABASE keycloak OWNER cm;
----
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata: { name: cm-postgres-pvc, namespace: __NAMESPACE__ }
@@ -42,54 +35,13 @@ spec:
           resources: { requests: { cpu: 200m, memory: 512Mi }, limits: { cpu: "1", memory: 2Gi } }
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
-            - { name: init, mountPath: /docker-entrypoint-initdb.d }
       volumes:
         - { name: data, persistentVolumeClaim: { claimName: cm-postgres-pvc } }
-        - { name: init, configMap: { name: cm-postgres-init } }
 ---
 apiVersion: v1
 kind: Service
 metadata: { name: cm-postgres, namespace: __NAMESPACE__ }
 spec: { selector: { app: cm-postgres }, ports: [{ port: 5432, targetPort: 5432 }] }
----
-apiVersion: apps/v1
-kind: Deployment
-metadata: { name: cm-keycloak, namespace: __NAMESPACE__, labels: { app: cm-keycloak } }
-spec:
-  replicas: 1
-  selector: { matchLabels: { app: cm-keycloak } }
-  template:
-    metadata: { labels: { app: cm-keycloak } }
-    spec:
-      containers:
-        - name: keycloak
-          image: quay.io/keycloak/keycloak:26.0
-          args: [start, --import-realm]
-          ports: [{ containerPort: 8080 }]
-          env:
-            - { name: KC_DB, value: postgres }
-            - { name: KC_DB_URL, value: "jdbc:postgresql://cm-postgres:5432/keycloak" }
-            - { name: KC_DB_USERNAME, value: cm }
-            - { name: KC_DB_PASSWORD, valueFrom: { secretKeyRef: { name: cm-secret, key: POSTGRES_PASSWORD } } }
-            - { name: KC_HOSTNAME, value: "https://__HOST__/auth" }
-            - { name: KC_HTTP_RELATIVE_PATH, value: /auth }
-            - { name: KC_HTTP_ENABLED, value: "true" }
-            - { name: KC_PROXY_HEADERS, value: xforwarded }
-            - { name: KC_HEALTH_ENABLED, value: "true" }
-            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: kcadmin }
-            - { name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: cm-secret, key: KEYCLOAK_ADMIN_PASSWORD } } }
-            - { name: CM_HOST, value: __HOST__ }
-            - { name: CM_ADMIN_USER, valueFrom: { secretKeyRef: { name: cm-admin, key: ADMIN_USER } } }
-            - { name: CM_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: cm-admin, key: ADMIN_PASSWORD } } }
-          readinessProbe: { httpGet: { path: /auth/health/ready, port: 9000 }, initialDelaySeconds: 30, periodSeconds: 10 }
-          resources: { requests: { cpu: 200m, memory: 768Mi }, limits: { cpu: "1", memory: 1536Mi } }
-          volumeMounts: [{ name: realm, mountPath: /opt/keycloak/data/import }]
-      volumes: [{ name: realm, configMap: { name: cm-realm } }]
----
-apiVersion: v1
-kind: Service
-metadata: { name: cm-keycloak, namespace: __NAMESPACE__ }
-spec: { selector: { app: cm-keycloak }, ports: [{ port: 8080, targetPort: 8080 }] }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -111,10 +63,10 @@ spec:
             - { name: TENANT, value: qa }
             - { name: PUBLIC_URL, value: "https://__HOST__" }
             - { name: CM_PUBLIC_URL, value: "https://__HOST__" }
-            - { name: OIDC_ISSUER, value: "https://__HOST__/auth/realms/case" }
-            - { name: OIDC_AUDIENCE, value: case-web }
-            - { name: OIDC_ROLES_CLAIM, value: realm_access.roles }
+            - { name: AUTH, value: local }
             - { name: CM_ADMIN_ROLES, value: admin }
+            - { name: ADMIN_EMAIL, valueFrom: { secretKeyRef: { name: cm-admin, key: ADMIN_USER } } }
+            - { name: ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: cm-admin, key: ADMIN_PASSWORD } } }
             - { name: TZ, value: Asia/Bangkok }
           readinessProbe: { httpGet: { path: /healthz, port: 8080 }, initialDelaySeconds: 5, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /healthz, port: 8080 }, initialDelaySeconds: 30, periodSeconds: 20 }
@@ -163,5 +115,4 @@ spec:
     - host: __HOST__
       http:
         paths:
-          - { path: /auth, pathType: Prefix, backend: { service: { name: cm-keycloak, port: { number: 8080 } } } }
           - { path: /, pathType: Prefix, backend: { service: { name: cm-web, port: { number: 3000 } } } }

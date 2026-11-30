@@ -10,11 +10,16 @@ import { useLoad } from "@/lib/useLoad";
 import Dropdown from "@/components/Dropdown";
 import { Err, Field } from "@/components/ui";
 import { Page } from "@/components/ui";
+import { authConfig } from "@/lib/localAuth";
 
 export default function UsersQueues() {
   const { data: users, reload: reloadU } = useLoad(() => api.get<UserProfile[]>("/api/users"));
   const { data: queues, reload: reloadQ } = useLoad(() => api.get<Queue[]>("/api/queues"));
-  const [tab, setTab] = useState<"users" | "queues" | "attributes">("users");
+  const [tab, setTab] = useState<"users" | "queues" | "attributes" | "signin">("users");
+  const [local, setLocal] = useState(false);
+  const [pwFor, setPwFor] = useState<string | null>(null);
+  const [pw, setPw] = useState("");
+  useEffect(() => { authConfig().then((c) => setLocal(c.mode === "local")); }, []);
   const dlg = useDialog();
   const [edit, setEdit] = useState<Record<string, UserProfile>>({});
   const [q, setQ] = useState<Queue | null>(null);
@@ -36,6 +41,7 @@ export default function UsersQueues() {
         <button className={tab === "users" ? "on" : ""} onClick={() => setTab("users")}>{t("Users")} ({users?.length ?? 0})</button>
         <button className={tab === "queues" ? "on" : ""} onClick={() => setTab("queues")}>{t("Queues")} ({queues?.length ?? 0})</button>
         <button className={tab === "attributes" ? "on" : ""} onClick={() => setTab("attributes")}>{t("Attributes")} ({attrs?.length ?? 0})</button>
+        {local && <button className={tab === "signin" ? "on" : ""} onClick={() => setTab("signin")}>{t("Sign-in")}</button>}
       </div>
       <Err e={e} />{msg && <div className="ok">{msg}</div>}
       {tab === "users" && (
@@ -55,12 +61,16 @@ export default function UsersQueues() {
                 <td><button className={"check" + (u.active ? " on" : "")} onClick={() => setEdit({ ...edit, [u.id]: { ...u, active: !u.active } })}>{u.active ? "✓" : ""}</button></td>
                 <td className="small">{u.ooo?.delegate ? `→ ${u.ooo.delegate}${u.ooo.to ? ` (${dt(u.ooo.to)})` : ""}` : "-"}</td>
                 <td className="small nw">{dt(u.lastSeen)}</td>
-                <td><button className="btn-s" onClick={() => saveUser(u)}>{t("Save")}</button></td>
+                <td className="nw"><button className="btn-s" onClick={() => saveUser(u)}>{t("Save")}</button>
+                  {local && <button className="btn-s" onClick={() => { setPwFor(pwFor === u.id ? null : u.id); setPw(""); }}>{t("Password")}</button>}
+                  {pwFor === u.id && <span className="pw-set"><input type="password" autoComplete="new-password" placeholder={t("Temporary password")} value={pw} onChange={(x) => setPw(x.target.value)} />
+                    <button className="btn-s" disabled={pw.length < 8} onClick={() => api.put(`/api/users/${encodeURIComponent(u.id)}/password`, { password: pw, temporary: true }).then(() => { ok(`${u.id}: ${t("password set; it must be changed at the next sign-in")}`); setPwFor(null); setPw(""); }).catch((x) => setE(x.message))}>{t("Set")}</button></span>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {tab === "signin" && <SignInSettings roles={roles.map((r) => r.value)} onSaved={(m) => { ok(m); reloadU(); }} onError={setE} />}
       {tab === "attributes" && <AttributesEditor attrs={attrs ?? []} onSaved={() => { ok(t("Saved")); reloadA(); }} onError={setE} />}
       {tab === "queues" && (
         <>
@@ -98,6 +108,40 @@ export default function UsersQueues() {
 
 // Person attributes this organisation keeps (department, region, grade ...).
 // They appear as columns above and can be used in access rules.
+function SignInSettings({ roles, onSaved, onError }: { roles: string[]; onSaved: (m: string) => void; onError: (e: string) => void }) {
+  const { data } = useLoad(() => api.get<{ open: boolean; roles?: string[] }>("/api/auth/signup-settings"));
+  const [su, setSu] = useState<{ open: boolean; roles?: string[] }>({ open: false });
+  const [nu, setNu] = useState({ email: "", name: "", roles: [] as string[], password: "" });
+  useEffect(() => { if (data) setSu(data); }, [data]);
+  const addUser = async () => {
+    try {
+      const email = nu.email.trim().toLowerCase();
+      await api.put(`/api/users/${encodeURIComponent(email)}`, { id: email, name: nu.name || email, email, roles: nu.roles, active: true });
+      await api.put(`/api/users/${encodeURIComponent(email)}/password`, { password: nu.password, temporary: true });
+      setNu({ email: "", name: "", roles: [], password: "" });
+      onSaved(`${email}: ${t("account created; the password must be changed at the first sign-in")}`);
+    } catch (x) { onError((x as Error).message); }
+  };
+  return (
+    <div className="row2">
+      <section className="card">
+        <h3>{t("New account")}</h3>
+        <Field label={t("E-mail")}><input type="email" value={nu.email} onChange={(x) => setNu({ ...nu, email: x.target.value })} /></Field>
+        <Field label={t("Name")}><input value={nu.name} onChange={(x) => setNu({ ...nu, name: x.target.value })} /></Field>
+        <Field label={t("Roles")}><Dropdown multiple allowCustom options={roles.map((r) => ({ value: r, label: r }))} value={nu.roles} onChange={(v) => setNu({ ...nu, roles: v })} /></Field>
+        <Field label={t("Temporary password")}><input type="password" autoComplete="new-password" value={nu.password} onChange={(x) => setNu({ ...nu, password: x.target.value })} /></Field>
+        <button className="btn" disabled={!nu.email || !nu.roles.length || nu.password.length < 8} onClick={addUser}>{t("Create account")}</button>
+      </section>
+      <section className="card">
+        <h3>{t("Self sign-up")}</h3>
+        <button type="button" className="fb-toggle" onClick={() => setSu({ ...su, open: !su.open })}><span>{t("Anyone can create an account on the sign-in page")}</span><i className={su.open ? "on" : ""} /></button>
+        {su.open && <Field label={t("Roles given to new accounts")}><Dropdown multiple allowCustom options={roles.map((r) => ({ value: r, label: r }))} value={su.roles ?? []} onChange={(v) => setSu({ ...su, roles: v })} /></Field>}
+        <button className="btn mt" onClick={() => api.put("/api/auth/signup-settings", su).then(() => onSaved(t("Saved"))).catch((x) => onError(x.message))}>{t("Save")}</button>
+      </section>
+    </div>
+  );
+}
+
 function AttributesEditor({ attrs, onSaved, onError }: { attrs: UserAttribute[]; onSaved: () => void; onError: (e: string) => void }) {
   const [rows, setRows] = useState<UserAttribute[]>(attrs);
   useEffect(() => setRows(attrs), [attrs]);

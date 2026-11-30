@@ -6,6 +6,8 @@ import { t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import Dropdown from "@/components/Dropdown";
 import { Err, Field, Page } from "@/components/ui";
+import { authConfig } from "@/lib/localAuth";
+import ChangePassword from "@/components/ChangePassword";
 
 const toLocal = (s?: string) => (s ? s.slice(0, 16) : "");
 const fromLocal = (s: string) => (s ? new Date(s).toISOString() : undefined);
@@ -16,7 +18,10 @@ export default function Profile() {
   const [u, setU] = useState<UserProfile>();
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
+  const [local, setLocal] = useState(false);
+  const [pwOk, setPwOk] = useState(false);
   useEffect(() => { if (data) setU(data); }, [data]);
+  useEffect(() => { authConfig().then((c) => setLocal(c.mode === "local")); }, []);
   if (!u) return null;
   const away = !!u.ooo?.delegate;
   const save = () => api.put<UserProfile>("/api/me/profile", u).then((x) => { setU(x); setMsg(t("Saved")); setE(undefined); }).catch((x) => setE(x.message));
@@ -28,6 +33,10 @@ export default function Profile() {
         <Field label={t("Roles")}><div className="display small">{u.roles.join(", ")}</div></Field>
         <Field label={t("E-mail for notifications")}><input type="email" value={u.email ?? ""} onChange={(x) => setU({ ...u, email: x.target.value })} /></Field>
       </section>
+      {local && <section className="card narrow mt pw-card">
+        <h3>{t("Password")}</h3>
+        {pwOk ? <div className="ok">{t("Password changed")}</div> : <ChangePassword onDone={() => setPwOk(true)} />}
+      </section>}
       <section className="card narrow mt">
         <h3>{t("Out of office")}</h3>
         <div className="fld">

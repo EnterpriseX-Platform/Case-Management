@@ -15,6 +15,7 @@
 //	               "worker" = engine,integration,scheduler,notify; "all" (default) = everything.
 //	               Every service can run any number of replicas.
 //	WORKER_ID      worker name used for job leases (default: hostname-pid)
+//	AUTH=local     built-in e-mail/password sign-in (first admin: ADMIN_EMAIL, ADMIN_PASSWORD)
 //	OIDC_ISSUER    enable OIDC bearer auth (e.g. https://sso.example/realms/main)
 //	OIDC_AUDIENCE  expected audience / client id (optional)
 //	OIDC_ROLES_CLAIM  claim holding roles, dotted (default "roles"; Keycloak: realm_access.roles)
@@ -168,7 +169,12 @@ func main() {
 // set (production), otherwise trusted X-User / X-Roles headers (development).
 func apiServer(svc *app.Service) *api.Server {
 	srv := &api.Server{S: svc, PublicURL: os.Getenv("PUBLIC_URL")}
-	if iss := os.Getenv("OIDC_ISSUER"); iss != "" {
+	if strings.EqualFold(os.Getenv("AUTH"), "local") {
+		srv.Local = true
+		srv.Auth = srv.LocalAuth
+		svc.EnsureFirstAdmin(context.Background())
+		slog.Info("auth: built-in e-mail and password sign-in")
+	} else if iss := os.Getenv("OIDC_ISSUER"); iss != "" {
 		o := api.NewOIDC(iss, os.Getenv("OIDC_AUDIENCE"), os.Getenv("OIDC_ROLES_CLAIM"))
 		o.RolePrefix = os.Getenv("OIDC_ROLE_PREFIX")
 		srv.Auth = o.Auth

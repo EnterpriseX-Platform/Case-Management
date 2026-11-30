@@ -86,7 +86,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (s === null && path !== "/login" && !path.startsWith("/auth/")) router.replace("/login");
+    if (s === null && path !== "/login" && path !== "/signup" && !path.startsWith("/auth/")) router.replace("/login");
   }, [s, path, router]);
   useEffect(() => {
     const h = (e: MouseEvent) => menuRef.current && !menuRef.current.contains(e.target as Node) && setOpen(false);
@@ -97,7 +97,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const ws = WORKSPACES.find((w) => w.match(path)) ?? WORKSPACES[0];
   const counts = useCounts(ws.key);
 
-  if (path === "/login" || path.startsWith("/auth/")) return <>{children}</>;
+  if (path === "/login" || path === "/signup" || path.startsWith("/auth/")) return <>{children}</>;
   if (!s) return null;
   // workspaces follow access policies once loaded (roles as a fallback)
   const areaOf: Record<string, string> = { operations: "operations", studio: "studio" };

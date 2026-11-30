@@ -38,6 +38,8 @@ type Server struct {
 	// DevLogin lists existing accounts on the sign-in page (development
 	// header authentication only, never with OIDC).
 	DevLogin bool
+	// Local turns on the built-in e-mail and password sign-in.
+	Local bool
 
 	limOnce sync.Once
 	lim     *limiter
@@ -176,6 +178,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		return map[string]any{"ok": true}, s.S.S.DeleteQueue(r.Context(), r.PathValue("key"))
 	})
+	s.localRoutes(m, h)
 	h("GET /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Theme(r.Context()), nil })
 	h("PUT /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var t store.Theme
@@ -1050,6 +1053,7 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 		// the theme is public so the sign-in page can show the organisation's look
 		// inbound calls from other systems are signed instead (HMAC)
 		public := r.URL.Path == "/api/openapi.yaml" || (r.URL.Path == "/api/theme" && r.Method == http.MethodGet) ||
+			r.URL.Path == "/api/auth/config" || r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/signup" ||
 			(strings.HasPrefix(r.URL.Path, "/api/inbound/") && r.Method == http.MethodPost) ||
 			(r.URL.Path == "/api/dev/accounts" && r.Method == http.MethodGet)
 		if strings.HasPrefix(r.URL.Path, "/api/") && !public {

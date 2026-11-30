@@ -3,9 +3,7 @@
 // Credentials (in Jenkins only, never in this repo):
 //   DOCKER_CREDENTIAL_ID      registry login with push access to IMAGE_REPO
 //   KUBECONFIG_CREDENTIAL_ID  secret file: kubeconfig of the QA cluster (this job only touches KUBE_NAMESPACE)
-//   ADMIN_CREDENTIAL_ID       optional username/password of the first administrator. When empty, the first run
-//                             makes Secret cm-admin with user "admin" and a random password that must be changed
-//                             at first sign-in (read it with: kubectl -n <ns> get secret cm-admin -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d)
+//   ADMIN_CREDENTIAL_ID       username (e-mail) and password of the first administrator, created on the API's first start
 // First run: creates Secret cm-secret with random passwords, applies deploy/qa/k8s.yaml.
 // Every run: build -> push -> set image -> rollout (undone if it fails) -> check the public URL.
 pipeline {
@@ -26,7 +24,6 @@ pipeline {
         string(name: 'DOCKER_CREDENTIAL_ID', defaultValue: 'docker-credential', description: 'Jenkins credential for the registry')
         string(name: 'KUBECONFIG_CREDENTIAL_ID', defaultValue: '', description: 'Jenkins secret-file credential with the kubeconfig')
         string(name: 'ADMIN_CREDENTIAL_ID', defaultValue: '', description: 'Optional Jenkins username/password credential of the first administrator')
-        string(name: 'REMOVE_ADMIN_USER', defaultValue: '', description: 'Optional: sign-in user to delete (e.g. after switching ADMIN_CREDENTIAL_ID)')
         string(name: 'REMOVE_FROM_NAMESPACE', defaultValue: '', description: 'Optional: delete an earlier Case Management install from this namespace first (moving namespaces)')
     }
     environment { DOCKER_BUILDKIT = '1' }
@@ -62,9 +59,6 @@ pipeline {
                             } else {
                                 sh """docker build --pull --platform=linux/amd64 \
                                   --build-arg API_URL=http://cm-api:8080 \
-                                  --build-arg NEXT_PUBLIC_OIDC_ISSUER=https://${params.PUBLIC_HOST}/auth/realms/case \
-                                  --build-arg NEXT_PUBLIC_OIDC_CLIENT_ID=case-web \
-                                  --build-arg NEXT_PUBLIC_OIDC_ROLES_CLAIM=realm_access.roles \
                                   -t ${img} frontend"""
                             }
                             sh "docker push ${img}"
@@ -109,16 +103,19 @@ pipeline {
                     if [ -n "${ADMIN_USER:-}" ]; then
                         kubectl -n "$NS" create secret generic cm-admin --from-literal=ADMIN_USER="$ADMIN_USER" --from-literal=ADMIN_PASSWORD="$ADMIN_PASSWORD" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
                     elif ! kubectl -n "$NS" get secret cm-admin >/dev/null 2>&1; then
-                        kubectl -n "$NS" create secret generic cm-admin --from-literal=ADMIN_USER=admin \
-                          --from-literal=ADMIN_PASSWORD="$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \\n')" >/dev/null
-                        echo "Secret cm-admin created (user admin, password changed at first sign-in)"
+                        echo "Set ADMIN_CREDENTIAL_ID: the first administrator comes from it" >&2; exit 1
                     fi
                     set -x
-                    kubectl -n "$NS" create configmap cm-realm --from-file=case-realm.json=deploy/qa/realm.json --dry-run=client -o yaml | kubectl apply -f -
-                    if ! kubectl -n "$NS" get deployment cm-api >/dev/null 2>&1 || ! kubectl -n "$NS" get ingress cm >/dev/null 2>&1; then
-                        echo "First install into $NS"
-                        sed -e "s|__HOST__|$PUBLIC_HOST|g" -e "s|__NAMESPACE__|$NS|g" -e "s|__STORAGE_CLASS__|$STORAGE_CLASS|g" deploy/qa/k8s.yaml | kubectl apply -f -
-                    fi
+                    # apply the manifest every time, keeping the images of parts not rebuilt now
+                    API_IMG=$(kubectl -n "$NS" get deployment cm-api -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+                    WEB_IMG=$(kubectl -n "$NS" get deployment cm-web -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+                    sed -e "s|__HOST__|$PUBLIC_HOST|g" -e "s|__NAMESPACE__|$NS|g" -e "s|__STORAGE_CLASS__|$STORAGE_CLASS|g" deploy/qa/k8s.yaml | kubectl apply -f -
+                    [ -n "$API_IMG" ] && kubectl -n "$NS" set image deployment/cm-api api="$API_IMG" >/dev/null || true
+                    [ -n "$WEB_IMG" ] && kubectl -n "$NS" set image deployment/cm-web web="$WEB_IMG" >/dev/null || true
+                    # sign-in is built in now: remove Keycloak from earlier installs
+                    kubectl -n "$NS" delete deployment cm-keycloak --ignore-not-found
+                    kubectl -n "$NS" delete service cm-keycloak --ignore-not-found
+                    kubectl -n "$NS" delete configmap cm-realm cm-postgres-init --ignore-not-found
                     for p in $PARTS; do
                         kubectl -n "$NS" set image deployment/cm-$p "$( [ $p = api ] && echo api || echo web )=docker.io/$IMAGE_REPO/case-$p:$TAG"
                     done
@@ -129,30 +126,7 @@ pipeline {
                             exit 1
                         fi
                     done
-                    # keep the first administrator in step with the credential (the realm file is read only once)
-                    if [ -n "${ADMIN_USER:-}" ]; then
-                        kubectl -n "$NS" rollout status deployment/cm-keycloak --timeout=8m
-                        KC=$(kubectl -n "$NS" get pod -l app=cm-keycloak -o jsonpath='{.items[0].metadata.name}')
-                        set +x
-                        KP=$(kubectl -n "$NS" get secret cm-secret -o jsonpath='{.data.KEYCLOAK_ADMIN_PASSWORD}' | base64 -d)
-                        kubectl -n "$NS" exec "$KC" -- sh -c '
-                          set -e
-                          k=/opt/keycloak/bin/kcadm.sh
-                          $k config credentials --server http://localhost:8080/auth --realm master --user kcadmin --password "$1" >/dev/null
-                          id=$($k get users -r case -q exact=true -q username="$2" --fields id --format csv --noquotes)
-                          [ -n "$id" ] || id=$($k create users -r case -s username="$2" -s enabled=true -s emailVerified=true -i)
-                          $k set-password -r case --userid "$id" --new-password "$3" >/dev/null
-                          $k update users/$id -r case -s "requiredActions=[]" >/dev/null
-                          $k add-roles -r case --uid "$id" --rolename admin --rolename supervisor --rolename designer --rolename approver >/dev/null
-                          echo "Administrator $2 is ready"
-                          if [ -n "$4" ] && [ "$4" != "$2" ]; then
-                            old=$($k get users -r case -q exact=true -q username="$4" --fields id --format csv --noquotes)
-                            [ -z "$old" ] || { $k delete users/$old -r case; echo "Removed user $4"; }
-                          fi
-                        ' sh "$KP" "$ADMIN_USER" "$ADMIN_PASSWORD" "$REMOVE_ADMIN_USER"
-                        set -x
-                    fi
-                    kubectl -n "$NS" get pods -o wide -l 'app in (cm-api,cm-web,cm-keycloak,cm-postgres)'
+                    kubectl -n "$NS" get pods -o wide -l 'app in (cm-api,cm-web,cm-postgres)'
                     '''
                     }
                 }
@@ -165,9 +139,9 @@ pipeline {
                 for i in $(seq 1 18); do
                     w=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/login" || true)
                     a=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/api/theme" || true)
-                    k=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/auth/realms/case/.well-known/openid-configuration" || true)
-                    echo "web $w · api $a · sign-in $k"
-                    [ "$w" = "200" ] && [ "$a" = "200" ] && [ "$k" = "200" ] && exit 0
+                    k=$(curl -s "https://$PUBLIC_HOST/api/auth/config" | grep -c '"mode":"local"' || true)
+                    echo "web $w · api $a · built-in sign-in $k"
+                    [ "$w" = "200" ] && [ "$a" = "200" ] && [ "$k" = "1" ] && exit 0
                     sleep 10
                 done
                 exit 1

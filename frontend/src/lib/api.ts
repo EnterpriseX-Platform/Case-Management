@@ -23,8 +23,16 @@ export function setSession(s: Session | null) {
   window.dispatchEvent(new Event("cm-session"));
 }
 
-// Access token from the OIDC sign-in (sessionStorage), if any.
+// Access token from the built-in sign-in (localStorage) or the OIDC
+// sign-in (sessionStorage), if any.
 function bearer(): string | null {
+  try {
+    const local = localStorage.getItem("cm.ltoken");
+    if (local) {
+      const t = JSON.parse(local) as { access: string; exp: number };
+      if (t.exp * 1000 > Date.now()) return t.access;
+    }
+  } catch { /* storage blocked */ }
   try {
     const raw = sessionStorage.getItem("cm.token");
     if (!raw) return null;
@@ -70,8 +78,10 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
   if ((r.status === 401 || (r.status === 403 && token === null && sessionStorage.getItem("cm.token"))) && s) {
     // expired or rejected session: sign in again (once, not from the login page)
     setSession(null);
-    if (!location.pathname.startsWith("/login") && !location.pathname.startsWith("/auth/")) location.assign("/login");
+    try { localStorage.removeItem("cm.ltoken"); } catch { /* storage blocked */ }
+    if (!location.pathname.startsWith("/login") && !location.pathname.startsWith("/signup") && !location.pathname.startsWith("/auth/")) location.assign("/login");
   }
+  if (r.status === 403 && String(data?.error ?? "").includes("change your password") && !location.pathname.startsWith("/login")) location.assign("/login?change=1");
   if (!r.ok) throw new ApiError(r.status, data?.error ?? r.statusText);
   return data as T;
 }
