@@ -44,7 +44,7 @@ pipeline {
         stage('Test') {
             when { expression { env.PARTS.contains('api') } }
             steps {
-                sh 'docker run --rm -v "$PWD/backend":/src -w /src golang:1.26-alpine sh -c "go vet ./... && go test ./... -count=1"'
+                sh 'docker run --rm -v "$PWD":/src -w /src/backend golang:1.26-alpine sh -c "go vet ./... && go test ./... -count=1"'
             }
         }
         stage('Build & push') {
