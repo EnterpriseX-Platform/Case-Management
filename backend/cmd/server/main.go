@@ -20,6 +20,10 @@
 //	OIDC_AUDIENCE  expected audience / client id (optional)
 //	OIDC_ROLES_CLAIM  claim holding roles, dotted (default "roles"; Keycloak: realm_access.roles)
 //	OIDC_ROLE_PREFIX  only use roles with this prefix (prefix removed)
+//	MODE=identity  run the identity service (OpenID provider) instead:
+//	               IDP_ISSUER (public address, e.g. https://host/idp),
+//	               IDP_CLIENTS (JSON list of applications), IDP_CLIENT_SECRETS
+//	               (JSON {client_id: secret}), IDP_PRODUCT, ADDR (default :8090)
 //	SSO_ISSUER     with AUTH=local: also offer "sign in with <SSO_NAME>" through
 //	               this OpenID provider (code flow by the server). SSO_CLIENT_ID,
 //	               SSO_CLIENT_SECRET, SSO_INTERNAL_URL (origin for the token call,
@@ -38,6 +42,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/idp"
 	"log/slog"
 	"net/http"
 	"os"
@@ -145,6 +150,10 @@ func main() {
 		go loop(ctx, 5*time.Second, "outbox", func() (int, error) { return svc.RunOutbox(ctx, 50) })
 	}
 	slog.Info("services", "mode", keys(roles), "worker", worker)
+	if roles["identity"] {
+		serveIdentity(ctx, svc, st, []byte(secret))
+		return
+	}
 	if !roles["api"] {
 		// background services still expose health and metrics
 		srv := &http.Server{Addr: envOr("ADDR", ":8081"), Handler: api.OpsHandler(), ReadHeaderTimeout: 10 * time.Second}
@@ -224,7 +233,7 @@ func parseMode(m string) (map[string]bool, error) {
 			for _, x := range allRoles[1:] {
 				out[x] = true
 			}
-		case "api", "engine", "integration", "scheduler", "notify":
+		case "api", "engine", "integration", "scheduler", "notify", "identity":
 			out[r] = true
 		default:
 			return nil, fmt.Errorf("unknown service %q (use %s, worker or all)", r, strings.Join(allRoles, ", "))
@@ -361,4 +370,31 @@ func seed(ctx context.Context, svc *app.Service, path string) error {
 		}
 	}
 	return nil
+}
+
+// serveIdentity runs the identity service on its own (MODE=identity).
+func serveIdentity(ctx context.Context, svc *app.Service, st store.Store, secret []byte) {
+	docs, ok := st.(store.IdPDocs)
+	if !ok {
+		slog.Error("identity: the store cannot keep its records")
+		os.Exit(1)
+	}
+	clients, err := idp.ParseClients([]byte(envOr("IDP_CLIENTS", "[]")), []byte(os.Getenv("IDP_CLIENT_SECRETS")))
+	if err != nil {
+		slog.Error("identity", "err", err)
+		os.Exit(1)
+	}
+	key := sha256.Sum256(append([]byte("cm-idp-form:"), secret...))
+	p, err := idp.New(ctx, idp.Config{Issuer: os.Getenv("IDP_ISSUER"), Clients: clients, Docs: docs, Svc: svc, FormKey: key[:],
+		Product: envOr("IDP_PRODUCT", "Case Management"), TrustedProxies: svc.TrustedProxies})
+	if err != nil {
+		slog.Error("identity", "err", err)
+		os.Exit(1)
+	}
+	srv := &http.Server{Addr: envOr("ADDR", ":8090"), Handler: p.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() { <-ctx.Done(); _ = srv.Shutdown(context.Background()) }()
+	slog.Info("identity service", "issuer", os.Getenv("IDP_ISSUER"), "clients", len(clients))
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Error("identity", "err", err)
+	}
 }

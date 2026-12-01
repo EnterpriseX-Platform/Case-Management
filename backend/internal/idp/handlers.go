@@ -1,0 +1,506 @@
+package idp
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/subtle"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+)
+
+const (
+	reqTTL  = 10 * time.Minute
+	codeTTL = 60 * time.Second
+	idTTL   = 10 * time.Minute
+	atTTL   = 10 * time.Minute
+)
+
+// authRequest is an authorization request waiting for the person to sign in.
+type authRequest struct {
+	ClientID    string   `json:"client"`
+	RedirectURI string   `json:"redirect"`
+	Scope       []string `json:"scope"`
+	State       string   `json:"state,omitempty"`
+	Nonce       string   `json:"nonce,omitempty"`
+	Challenge   string   `json:"challenge"`
+	LoginHint   string   `json:"hint,omitempty"`
+	Exp         int64    `json:"exp"`
+	Ticket      string   `json:"ticket,omitempty"` // second-factor step in progress
+	Methods     []string `json:"methods,omitempty"`
+	Email       string   `json:"email,omitempty"`
+}
+
+// session is the provider's own sign-in in a browser (single sign-on).
+type session struct {
+	Sid      string   `json:"sid"`
+	User     string   `json:"user"`
+	AuthTime int64    `json:"auth"`
+	Clients  []string `json:"clients"`
+	Exp      int64    `json:"exp"`
+}
+
+type authCode struct {
+	ClientID    string   `json:"client"`
+	RedirectURI string   `json:"redirect"`
+	User        string   `json:"user"`
+	Scope       []string `json:"scope"`
+	Nonce       string   `json:"nonce,omitempty"`
+	Challenge   string   `json:"challenge"`
+	AuthTime    int64    `json:"auth"`
+	Sid         string   `json:"sid"`
+	Exp         int64    `json:"exp"`
+}
+
+func (p *Provider) secure() bool { return strings.HasPrefix(p.cfg.Issuer, "https:") }
+
+func (p *Provider) cookieName() string {
+	if p.secure() {
+		return "__Host-cmidp"
+	}
+	return "cmidp"
+}
+
+// Handler serves everything under the issuer's path.
+func (p *Provider) Handler() http.Handler {
+	m := http.NewServeMux()
+	b := p.base
+	m.HandleFunc("GET "+b+"/.well-known/openid-configuration", p.discovery)
+	m.HandleFunc("GET "+b+"/jwks", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, p.jwks()) })
+	m.HandleFunc("GET "+b+"/auth", p.authorize)
+	m.HandleFunc("GET "+b+"/signin/{rid}", p.signinPage)
+	m.HandleFunc("POST "+b+"/signin/{rid}", p.signinPost)
+	m.HandleFunc("POST "+b+"/token", p.token)
+	m.HandleFunc("GET "+b+"/userinfo", p.userinfo)
+	m.HandleFunc("POST "+b+"/userinfo", p.userinfo)
+	m.HandleFunc("GET "+b+"/logout", p.logout)
+	m.HandleFunc("GET "+b+"/healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	return headers(m)
+}
+
+func headers(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:*; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Cache-Control", "no-store")
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
+	i := p.cfg.Issuer
+	writeJSON(w, 200, map[string]any{
+		"issuer": i, "authorization_endpoint": i + "/auth", "token_endpoint": i + "/token", "jwks_uri": i + "/jwks",
+		"userinfo_endpoint": i + "/userinfo", "end_session_endpoint": i + "/logout",
+		"response_types_supported": []string{"code"}, "response_modes_supported": []string{"query"},
+		"grant_types_supported": []string{"authorization_code"}, "subject_types_supported": []string{"public"},
+		"id_token_signing_alg_values_supported": []string{"RS256"}, "code_challenge_methods_supported": []string{"S256"},
+		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
+		"scopes_supported":                      []string{"openid", "profile", "email", "roles"},
+		"claims_supported":                      []string{"sub", "name", "email", "email_verified", "roles", "organization", "auth_time", "sid", "nonce"},
+		"backchannel_logout_supported":          true, "backchannel_logout_session_supported": true,
+	})
+}
+
+// ---- authorization
+
+func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	c, ok := p.clients[q.Get("client_id")]
+	ru := q.Get("redirect_uri")
+	if !ok || !contains(c.RedirectURIs, ru) {
+		p.page(w, http.StatusBadRequest, pageData{Title: "Sign-in request not valid", Problem: "The application that sent you here is not set up for this sign-in."})
+		return
+	}
+	fail := func(e, desc string) { redirectErr(w, r, ru, q.Get("state"), e, desc) }
+	if q.Get("response_type") != "code" {
+		fail("unsupported_response_type", "only the code flow")
+		return
+	}
+	scope := strings.Fields(q.Get("scope"))
+	if !contains(scope, "openid") {
+		fail("invalid_scope", "openid is required")
+		return
+	}
+	for _, s := range scope {
+		if !contains(c.Scopes, s) {
+			fail("invalid_scope", "scope "+s+" is not allowed for this application")
+			return
+		}
+	}
+	if q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256" {
+		fail("invalid_request", "PKCE with S256 is required")
+		return
+	}
+	ar := authRequest{ClientID: c.ID, RedirectURI: ru, Scope: scope, State: q.Get("state"), Nonce: q.Get("nonce"),
+		Challenge: q.Get("code_challenge"), LoginHint: q.Get("login_hint"), Exp: p.cfg.Now().Add(reqTTL).Unix()}
+	prompt := strings.Fields(q.Get("prompt"))
+	maxAge, _ := strconv.Atoi(q.Get("max_age"))
+	if ss := p.currentSession(r); ss != nil && !contains(prompt, "login") && (q.Get("max_age") == "" || p.cfg.Now().Unix()-ss.AuthTime <= int64(maxAge)) {
+		if u, err := p.cfg.Svc.S.GetUser(r.Context(), ss.User); err == nil && u != nil && u.Active {
+			p.finish(w, r, ar, ss) // already signed in here: single sign-on
+			return
+		}
+	}
+	if contains(prompt, "none") {
+		fail("login_required", "")
+		return
+	}
+	rid := rnd()
+	if err := p.cfg.Docs.PutIdP(r.Context(), "req", hash(rid), ar); err != nil {
+		fail("server_error", "")
+		return
+	}
+	http.Redirect(w, r, p.base+"/signin/"+rid, http.StatusSeeOther)
+}
+
+func redirectErr(w http.ResponseWriter, r *http.Request, ru, state, e, desc string) {
+	v := url.Values{"error": {e}}
+	if desc != "" {
+		v.Set("error_description", desc)
+	}
+	if state != "" {
+		v.Set("state", state)
+	}
+	http.Redirect(w, r, addQuery(ru, v), http.StatusSeeOther)
+}
+
+func addQuery(u string, v url.Values) string {
+	if strings.Contains(u, "?") {
+		return u + "&" + v.Encode()
+	}
+	return u + "?" + v.Encode()
+}
+
+func (p *Provider) currentSession(r *http.Request) *session {
+	c, err := r.Cookie(p.cookieName())
+	if err != nil || c.Value == "" {
+		return nil
+	}
+	var ss session
+	if p.cfg.Docs.GetIdP(r.Context(), "session", hash(c.Value), &ss) != nil || p.cfg.Now().Unix() > ss.Exp {
+		return nil
+	}
+	return &ss
+}
+
+func (p *Provider) loadReq(ctx context.Context, rid string) (*authRequest, bool) {
+	var ar authRequest
+	if rid == "" || p.cfg.Docs.GetIdP(ctx, "req", hash(rid), &ar) != nil || p.cfg.Now().Unix() > ar.Exp {
+		return nil, false
+	}
+	return &ar, true
+}
+
+// finish gives the application its code, recording the application in the session.
+func (p *Provider) finish(w http.ResponseWriter, r *http.Request, ar authRequest, ss *session) {
+	ctx := r.Context()
+	if !contains(ss.Clients, ar.ClientID) {
+		ss.Clients = append(ss.Clients, ar.ClientID)
+		if c, err := r.Cookie(p.cookieName()); err == nil {
+			_ = p.cfg.Docs.PutIdP(ctx, "session", hash(c.Value), ss)
+		}
+	}
+	code := rnd()
+	ac := authCode{ClientID: ar.ClientID, RedirectURI: ar.RedirectURI, User: ss.User, Scope: ar.Scope, Nonce: ar.Nonce,
+		Challenge: ar.Challenge, AuthTime: ss.AuthTime, Sid: ss.Sid, Exp: p.cfg.Now().Add(codeTTL).Unix()}
+	if err := p.cfg.Docs.PutIdP(ctx, "code", hash(code), ac); err != nil {
+		redirectErr(w, r, ar.RedirectURI, ar.State, "server_error", "")
+		return
+	}
+	v := url.Values{"code": {code}, "iss": {p.cfg.Issuer}}
+	if ar.State != "" {
+		v.Set("state", ar.State)
+	}
+	http.Redirect(w, r, addQuery(ar.RedirectURI, v), http.StatusSeeOther)
+}
+
+// ---- sign-in page
+
+func (p *Provider) clientIP(r *http.Request) string {
+	fwd := r.Header.Get("X-Forwarded-For")
+	if c := r.Header.Get("X-Client-IP"); c != "" {
+		if fwd != "" {
+			fwd += ", "
+		}
+		fwd += c
+	}
+	return app.ClientIP(r.RemoteAddr, fwd, p.cfg.TrustedProxies(r.Context()))
+}
+
+func (p *Provider) signinPage(w http.ResponseWriter, r *http.Request) {
+	rid := r.PathValue("rid")
+	ar, ok := p.loadReq(r.Context(), rid)
+	if !ok {
+		p.page(w, http.StatusBadRequest, pageData{Title: "Sign-in expired", Problem: "This sign-in took too long or was already used. Go back to the application and start again."})
+		return
+	}
+	p.form(w, http.StatusOK, rid, ar, "")
+}
+
+func (p *Provider) form(w http.ResponseWriter, code int, rid string, ar *authRequest, problem string) {
+	c := p.clients[ar.ClientID]
+	d := pageData{Title: "Sign in", App: c.Name, Action: p.base + "/signin/" + rid, Token: p.mac("form", rid), Email: ar.LoginHint, Problem: problem}
+	if ar.Ticket != "" {
+		d.Title, d.Code, d.Email, d.Methods = "Confirm it's you", true, ar.Email, ar.Methods
+	}
+	p.page(w, code, d)
+}
+
+func sameOrigin(r *http.Request, issuer string) bool {
+	if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" {
+		return false
+	}
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(issuer)
+		return err == nil && o == u.Scheme+"://"+u.Host
+	}
+	return true
+}
+
+func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rid := r.PathValue("rid")
+	ar, ok := p.loadReq(ctx, rid)
+	if !ok {
+		p.page(w, http.StatusBadRequest, pageData{Title: "Sign-in expired", Problem: "This sign-in took too long or was already used. Go back to the application and start again."})
+		return
+	}
+	if err := r.ParseForm(); err != nil || !sameOrigin(r, p.cfg.Issuer) || !hmac.Equal([]byte(r.PostForm.Get("t")), []byte(p.mac("form", rid))) {
+		p.form(w, http.StatusForbidden, rid, ar, "The form expired. Try again.")
+		return
+	}
+	ci := app.ClientInfo{IP: p.clientIP(r), Agent: r.UserAgent()}
+	var res *app.SignInResult
+	var err error
+	if ar.Ticket != "" {
+		method := r.PostForm.Get("method")
+		if method == "" {
+			method = ar.Methods[0]
+		}
+		res, err = p.cfg.Svc.SignInMFA(ctx, ar.Ticket, method, strings.TrimSpace(r.PostForm.Get("code")), ci)
+		if err != nil {
+			p.form(w, http.StatusUnauthorized, rid, ar, "That code is not right. Try again.")
+			return
+		}
+	} else {
+		email := strings.TrimSpace(r.PostForm.Get("email"))
+		ar.LoginHint = email
+		res, err = p.cfg.Svc.SignIn(ctx, email, r.PostForm.Get("password"), ci)
+		if err != nil {
+			msg := "The e-mail or password is not right."
+			if errors.Is(err, app.ErrForbidden) {
+				msg = strings.TrimPrefix(err.Error(), app.ErrForbidden.Error()+": ")
+			}
+			p.form(w, http.StatusUnauthorized, rid, ar, msg)
+			return
+		}
+		if res.MFA != nil { // second factor next
+			ar.Ticket, ar.Methods, ar.Email = res.MFA.Ticket, res.MFA.Methods, email
+			_ = p.cfg.Docs.PutIdP(ctx, "req", hash(rid), ar)
+			p.form(w, http.StatusOK, rid, ar, "")
+			return
+		}
+	}
+	// the account checks passed: this sign-in is the provider's, not a session of the system itself
+	p.cfg.Svc.SignOut(ctx, res.Token)
+	if res.MustChange {
+		p.page(w, http.StatusForbidden, pageData{Title: "Change your password", Problem: "Your password must be changed before you sign in. Sign in to Case Management with it once to set a new one."})
+		return
+	}
+	_ = p.cfg.Docs.DeleteIdP(ctx, "req", hash(rid))
+	if old := p.currentSession(r); old != nil && old.User != res.User.ID {
+		p.endSession(ctx, r, old) // another person in this browser: end theirs first
+	}
+	cookie := rnd()
+	hours := p.cfg.Svc.SecuritySettings(ctx).SessionHours
+	if hours <= 0 {
+		hours = 12
+	}
+	now := p.cfg.Now()
+	ss := &session{Sid: rnd(), User: res.User.ID, AuthTime: now.Unix(), Exp: now.Add(time.Duration(hours) * time.Hour).Unix()}
+	if err := p.cfg.Docs.PutIdP(ctx, "session", hash(cookie), ss); err != nil {
+		p.page(w, http.StatusInternalServerError, pageData{Title: "Sign-in failed", Problem: "Something went wrong. Try again."})
+		return
+	}
+	_ = p.cfg.Docs.PutIdP(ctx, "sid", ss.Sid, map[string]string{"cookie": hash(cookie)})
+	http.SetCookie(w, &http.Cookie{Name: p.cookieName(), Value: cookie, Path: "/", HttpOnly: true, Secure: p.secure(),
+		SameSite: http.SameSiteLaxMode, Expires: time.Unix(ss.Exp, 0)})
+	p.finish(w, r, *ar, ss)
+}
+
+// ---- token
+
+func (p *Provider) clientAuth(r *http.Request) (Client, bool) {
+	id, sec, ok := r.BasicAuth()
+	if ok {
+		id, _ = url.QueryUnescape(id)
+		sec, _ = url.QueryUnescape(sec)
+	} else {
+		id, sec = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+	}
+	c, found := p.clients[id]
+	if !found || subtle.ConstantTimeCompare([]byte(sec), []byte(c.Secret)) != 1 {
+		return Client{}, false
+	}
+	return c, true
+}
+
+func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if err := r.ParseForm(); err != nil {
+		oauthErr(w, 400, "invalid_request", "")
+		return
+	}
+	c, ok := p.clientAuth(r)
+	if !ok {
+		w.Header().Set("WWW-Authenticate", `Basic realm="token"`)
+		oauthErr(w, 401, "invalid_client", "")
+		return
+	}
+	if r.PostForm.Get("grant_type") != "authorization_code" {
+		oauthErr(w, 400, "unsupported_grant_type", "")
+		return
+	}
+	code := r.PostForm.Get("code")
+	var ac authCode
+	if code == "" || p.cfg.Docs.GetIdP(ctx, "code", hash(code), &ac) != nil {
+		oauthErr(w, 400, "invalid_grant", "unknown or used code")
+		return
+	}
+	_ = p.cfg.Docs.DeleteIdP(ctx, "code", hash(code)) // one use only
+	ver := r.PostForm.Get("code_verifier")
+	if p.cfg.Now().Unix() > ac.Exp || ac.ClientID != c.ID || ac.RedirectURI != r.PostForm.Get("redirect_uri") || ver == "" || hash(ver) != ac.Challenge {
+		oauthErr(w, 400, "invalid_grant", "")
+		return
+	}
+	u, err := p.cfg.Svc.S.GetUser(ctx, ac.User)
+	if err != nil || u == nil || !u.Active {
+		oauthErr(w, 400, "invalid_grant", "account not active")
+		return
+	}
+	now := p.cfg.Now()
+	id := map[string]any{"iss": p.cfg.Issuer, "sub": u.ID, "aud": c.ID, "azp": c.ID, "iat": now.Unix(), "exp": now.Add(idTTL).Unix(),
+		"auth_time": ac.AuthTime, "sid": ac.Sid}
+	if ac.Nonce != "" {
+		id["nonce"] = ac.Nonce
+	}
+	for k, v := range p.claims(u, ac.Scope) {
+		id[k] = v
+	}
+	at := p.sign("at+jwt", map[string]any{"iss": p.cfg.Issuer, "sub": u.ID, "aud": p.cfg.Issuer + "/userinfo", "client_id": c.ID,
+		"scope": strings.Join(ac.Scope, " "), "iat": now.Unix(), "exp": now.Add(atTTL).Unix(), "jti": rnd(), "sid": ac.Sid})
+	writeJSON(w, 200, map[string]any{"access_token": at, "token_type": "Bearer", "expires_in": int(atTTL.Seconds()),
+		"id_token": p.sign("JWT", id), "scope": strings.Join(ac.Scope, " ")})
+}
+
+func (p *Provider) claims(u *store.UserProfile, scope []string) map[string]any {
+	out := map[string]any{}
+	if contains(scope, "profile") {
+		out["name"] = u.Name
+	}
+	if contains(scope, "email") && u.Email != "" {
+		out["email"], out["email_verified"] = u.Email, true
+	}
+	if contains(scope, "roles") {
+		out["roles"] = u.Roles
+		if u.Organization != "" {
+			out["organization"] = u.Organization
+		}
+	}
+	return out
+}
+
+func (p *Provider) userinfo(w http.ResponseWriter, r *http.Request) {
+	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	c, err := p.verify(tok, "at+jwt")
+	if err != nil || c["aud"] != p.cfg.Issuer+"/userinfo" {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		writeJSON(w, 401, map[string]string{"error": "invalid_token"})
+		return
+	}
+	sub, _ := c["sub"].(string)
+	u, err := p.cfg.Svc.S.GetUser(r.Context(), sub)
+	if err != nil || u == nil || !u.Active {
+		writeJSON(w, 401, map[string]string{"error": "invalid_token"})
+		return
+	}
+	scope, _ := c["scope"].(string)
+	out := p.claims(u, strings.Fields(scope))
+	out["sub"] = u.ID
+	writeJSON(w, 200, out)
+}
+
+// ---- sign-out
+
+func (p *Provider) logout(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	target := ""
+	if hint := q.Get("id_token_hint"); hint != "" {
+		if c, err := p.verifyHint(hint); err == nil {
+			if cl, ok := p.clients[str(c["aud"])]; ok && contains(cl.PostLogoutURIs, q.Get("post_logout_redirect_uri")) {
+				target = q.Get("post_logout_redirect_uri")
+			}
+		}
+	} else if cl, ok := p.clients[q.Get("client_id")]; ok && contains(cl.PostLogoutURIs, q.Get("post_logout_redirect_uri")) {
+		target = q.Get("post_logout_redirect_uri")
+	}
+	if ss := p.currentSession(r); ss != nil {
+		p.endSession(r.Context(), r, ss)
+	}
+	http.SetCookie(w, &http.Cookie{Name: p.cookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: p.secure(), SameSite: http.SameSiteLaxMode})
+	if target != "" {
+		if s := q.Get("state"); s != "" {
+			target = addQuery(target, url.Values{"state": {s}})
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
+		return
+	}
+	p.page(w, http.StatusOK, pageData{Title: "Signed out", Done: "You are signed out of every application in this browser."})
+}
+
+// verifyHint accepts an ID token of ours even when it has expired.
+func (p *Provider) verifyHint(tok string) (map[string]any, error) {
+	saved := p.cfg.Now
+	p.cfg.Now = func() time.Time { return time.Unix(0, 0) }
+	defer func() { p.cfg.Now = saved }()
+	return p.verify(tok, "JWT")
+}
+
+func str(v any) string { s, _ := v.(string); return s }
+
+// endSession removes the session and tells each application that has a
+// back-channel address (a logout token with sub and sid; one try).
+func (p *Provider) endSession(ctx context.Context, r *http.Request, ss *session) {
+	if c, err := r.Cookie(p.cookieName()); err == nil {
+		_ = p.cfg.Docs.DeleteIdP(ctx, "session", hash(c.Value))
+	}
+	_ = p.cfg.Docs.DeleteIdP(ctx, "sid", ss.Sid)
+	now := p.cfg.Now()
+	for _, id := range ss.Clients {
+		c, ok := p.clients[id]
+		if !ok || c.BackchannelURI == "" {
+			continue
+		}
+		lt := p.sign("logout+jwt", map[string]any{"iss": p.cfg.Issuer, "aud": c.ID, "iat": now.Unix(), "exp": now.Add(2 * time.Minute).Unix(),
+			"jti": rnd(), "sub": ss.User, "sid": ss.Sid, "events": map[string]any{"http://schemas.openid.net/event/backchannel-logout": map[string]any{}}})
+		go func(u, tok string) {
+			req, err := http.NewRequest(http.MethodPost, u, bytes.NewBufferString(url.Values{"logout_token": {tok}}.Encode()))
+			if err != nil {
+				return
+			}
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if res, err := p.cfg.HTTP.Do(req); err == nil {
+				res.Body.Close()
+			}
+		}(c.BackchannelURI, lt)
+	}
+}

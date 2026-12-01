@@ -1,0 +1,67 @@
+package idp
+
+import (
+	"html/template"
+	"net/http"
+)
+
+type pageData struct {
+	Product string
+	Title   string
+	App     string
+	Action  string
+	Token   string
+	Email   string
+	Problem string
+	Done    string
+	Code    bool
+	Methods []string
+}
+
+// The provider's pages: server-rendered, no script, the system's sign-in look.
+var pageTpl = template.Must(template.New("p").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}} · {{.Product}}</title>
+<style>
+:root{--bg:#f4f4f4;--layer:#fff;--text:#161616;--muted:#525252;--field:#f4f4f4;--line:#8d8d8d;--blue:#0f62fe;--blue-h:#0050e6;--err:#da1e28;--ok:#24a148}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--layer:#262626;--text:#f4f4f4;--muted:#c6c6c6;--field:#393939;--line:#6f6f6f;--blue:#4589ff;--blue-h:#78a9ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:400 14px/20px "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:400px;margin:0 auto;padding:12vh 16px 48px}
+.brand{font-size:20px;line-height:28px;margin:0 0 4px}.app{color:var(--muted);margin:0 0 24px}
+.card{background:var(--layer);padding:24px 24px 28px}
+h1{font-size:20px;font-weight:400;line-height:28px;margin:0 0 20px}
+label{display:block;font-size:12px;letter-spacing:.32px;color:var(--muted);margin:0 0 6px}
+input{width:100%;height:40px;border:0;border-bottom:1px solid var(--line);background:var(--field);color:var(--text);padding:0 12px;font:inherit;margin:0 0 20px;border-radius:0}
+input:focus{outline:2px solid var(--blue);outline-offset:-2px}
+button{width:100%;height:48px;border:0;background:var(--blue);color:#fff;font:inherit;text-align:left;padding:0 16px;cursor:pointer}
+button:hover{background:var(--blue-h)}
+.err{color:var(--err);margin:0 0 16px}.done{margin:0}
+.alt{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 20px}.alt label{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--text);letter-spacing:0;margin:0}
+.alt input{width:auto;height:auto;margin:0}
+</style></head><body><main>
+<p class="brand">{{.Product}}</p>
+{{if .App}}<p class="app">After you sign in you go back to {{.App}}</p>{{end}}
+<div class="card">
+<h1>{{.Title}}</h1>
+{{if .Problem}}<p class="err">{{.Problem}}</p>{{end}}
+{{if .Done}}<p class="done">{{.Done}}</p>{{end}}
+{{if .Action}}<form method="post" action="{{.Action}}">
+<input type="hidden" name="t" value="{{.Token}}">
+{{if .Code}}
+<p class="app">{{.Email}}</p>
+{{if gt (len .Methods) 1}}<div class="alt">{{range $i, $m := .Methods}}<label><input type="radio" name="method" value="{{$m}}"{{if eq $i 0}} checked{{end}}>{{if eq $m "totp"}}Authenticator app{{else if eq $m "email"}}Code by e-mail{{else}}Recovery code{{end}}</label>{{end}}</div>{{end}}
+<label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
+{{else}}
+<label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="username" value="{{.Email}}" required{{if not .Email}} autofocus{{end}}>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required{{if .Email}} autofocus{{end}}>
+{{end}}
+<button type="submit">{{if .Code}}Confirm{{else}}Sign in{{end}}</button>
+</form>{{end}}
+</div></main></body></html>`))
+
+func (p *Provider) page(w http.ResponseWriter, code int, d pageData) {
+	d.Product = p.cfg.Product
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	_ = pageTpl.Execute(w, d)
+}

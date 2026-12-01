@@ -112,6 +112,7 @@ pipeline {
                     WEB_IMG=$(kubectl -n "$NS" get deployment cm-web -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
                     sed -e "s|__HOST__|$PUBLIC_HOST|g" -e "s|__NAMESPACE__|$NS|g" -e "s|__STORAGE_CLASS__|$STORAGE_CLASS|g" deploy/qa/k8s.yaml | kubectl apply -f -
                     [ -n "$API_IMG" ] && kubectl -n "$NS" set image deployment/cm-api api="$API_IMG" >/dev/null || true
+                    [ -n "$API_IMG" ] && kubectl -n "$NS" set image deployment/cm-identity identity="$API_IMG" >/dev/null || true
                     [ -n "$WEB_IMG" ] && kubectl -n "$NS" set image deployment/cm-web web="$WEB_IMG" >/dev/null || true
                     if [ "$RESET_ADMIN_PASSWORD" = "true" ]; then
                         kubectl -n "$NS" set env deployment/cm-api ADMIN_PASSWORD_RESET="$BUILD_TAG"
@@ -122,15 +123,18 @@ pipeline {
                     kubectl -n "$NS" delete configmap cm-realm cm-postgres-init --ignore-not-found
                     for p in $PARTS; do
                         kubectl -n "$NS" set image deployment/cm-$p "$( [ $p = api ] && echo api || echo web )=docker.io/$IMAGE_REPO/case-$p:$TAG"
+                        # the identity service runs the API image (MODE=identity)
+                        if [ "$p" = api ]; then kubectl -n "$NS" set image deployment/cm-identity identity="docker.io/$IMAGE_REPO/case-api:$TAG"; fi
                     done
-                    for p in $PARTS; do
+                    ROLL="$PARTS"; case " $PARTS " in *" api "*) ROLL="$PARTS identity";; esac
+                    for p in $ROLL; do
                         if ! kubectl -n "$NS" rollout status deployment/cm-$p --timeout=8m; then
                             echo "Rollout of cm-$p failed - rolling back"
                             kubectl -n "$NS" rollout undo deployment/cm-$p || true
                             exit 1
                         fi
                     done
-                    kubectl -n "$NS" get pods -o wide -l 'app in (cm-api,cm-web,cm-postgres)'
+                    kubectl -n "$NS" get pods -o wide -l 'app in (cm-api,cm-identity,cm-web,cm-postgres)'
                     '''
                     }
                 }
