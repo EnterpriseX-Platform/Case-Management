@@ -27,7 +27,8 @@ func ExtractText(name string, data []byte) string {
 	case "docx":
 		out = zipXMLText(data, "word/document.xml", "p")
 	case "xlsx":
-		out = zipXMLText(data, "xl/sharedStrings.xml", "si")
+		// shared strings, plus strings written inline in the sheets
+		out = zipXMLText(data, "xl/sharedStrings.xml", "si") + "\n" + xlsxInline(data)
 	case "pdf":
 		out = pdfText(data)
 	}
@@ -86,6 +87,50 @@ func zipXMLText(data []byte, part, para string) string {
 		return b.String()
 	}
 	return ""
+}
+
+// xlsxInline returns inline cell strings (<is><t>) of every worksheet, as
+// written by tools that skip the shared string table.
+func xlsxInline(data []byte) string {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range zr.File {
+		if !strings.HasPrefix(f.Name, "xl/worksheets/") || !strings.HasSuffix(f.Name, ".xml") {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			continue
+		}
+		dec := xml.NewDecoder(io.LimitReader(rc, 64<<20))
+		inT := 0
+		for b.Len() < maxIndexText {
+			tok, err := dec.Token()
+			if err != nil {
+				break
+			}
+			switch t := tok.(type) {
+			case xml.StartElement:
+				if t.Name.Local == "t" {
+					inT++
+				}
+			case xml.EndElement:
+				if t.Name.Local == "t" && inT > 0 {
+					inT--
+					b.WriteByte('\n')
+				}
+			case xml.CharData:
+				if inT > 0 {
+					b.Write(t)
+				}
+			}
+		}
+		rc.Close()
+	}
+	return b.String()
 }
 
 var (
