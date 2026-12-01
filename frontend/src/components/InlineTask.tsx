@@ -25,7 +25,7 @@ export default function InlineTask({ work, me, onDone }: { work: Work; me: strin
   if (work.ui === "external") {
     return <section className="card task"><h3>{work.name}</h3><Link className="btn-o" href={`/work/${work.id}`}>{t("Open external screen")}</Link></section>;
   }
-  const submit = async () => {
+  const submit = async (approve?: boolean) => {
     const v = validate(form?.schema.fields ?? [], d, form?.schema.pages);
     setErrs(v);
     if (Object.keys(v).length) return;
@@ -34,6 +34,7 @@ export default function InlineTask({ work, me, onDone }: { work: Work; me: strin
       if (work.assignee !== me) await api.post(`/api/work/${work.id}/claim`);
       const out = { ...d };
       for (const f of form?.schema.fields ?? []) if (f.type === "display" || f.type === "section") delete out[f.key];
+      if (work.decision && approve !== undefined) out[work.decision] = approve;
       await api.post(`/api/work/${work.id}/complete`, out);
       onDone();
     } catch (x: any) { setE(x.message); } finally { setBusy(false); }
@@ -46,7 +47,8 @@ export default function InlineTask({ work, me, onDone }: { work: Work; me: strin
       </div>
       {form ? <FormRenderer fields={form.schema.fields} pages={form.schema.pages} data={d} onChange={setD} errors={errs} /> : null}
       {e && <div className="err">{e}</div>}
-      <div className="bar"><button className="btn" disabled={busy} onClick={submit}>{form ? t("Submit") : t("Mark as done")}</button></div>
+      <div className="bar">{work.decision ? <><button className="btn" disabled={busy} onClick={() => submit(true)}>{t("Approve")}</button><button className="btn-o danger" disabled={busy} onClick={() => submit(false)}>{t("Reject")}</button></>
+        : <button className="btn" disabled={busy} onClick={() => submit()}>{form ? t("Submit") : t("Mark as done")}</button>}</div>
     </section>
   );
 }

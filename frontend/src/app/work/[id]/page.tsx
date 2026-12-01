@@ -38,7 +38,7 @@ export default function TaskPage() {
   const mine = w.assignee === s?.id;
   const fields = data.form?.schema.fields ?? [];
 
-  const submit = async () => {
+  const submit = async (approve?: boolean) => {
     const v = validate(fields, d, data.form?.schema.pages);
     setErrs(v);
     if (Object.keys(v).length) return;
@@ -47,6 +47,7 @@ export default function TaskPage() {
       if (!mine) await api.post(`/api/work/${w.id}/claim`);
       const out = { ...d };
       for (const f of fields) if (f.type === "display" || f.type === "section") delete out[f.key];
+      if (w.decision && approve !== undefined) out[w.decision] = approve;
       await api.post(`/api/work/${w.id}/complete`, out);
       r.push("/work");
     } catch (x: any) {
@@ -77,7 +78,8 @@ export default function TaskPage() {
         <Err e={e} />
         {!done && (
           <div className="bar">
-            <button className="btn" disabled={busy} onClick={submit}>{t(w.ui === "none" ? "Mark as done" : "Submit")}</button>
+            {w.decision ? <><button className="btn" disabled={busy} onClick={() => submit(true)}>{t("Approve")}</button><button className="btn-o danger" disabled={busy} onClick={() => submit(false)}>{t("Reject")}</button></>
+              : <button className="btn" disabled={busy} onClick={() => submit()}>{t(w.ui === "none" ? "Mark as done" : "Submit")}</button>}
             {!mine && !w.assignee && <button className="btn-o" onClick={() => api.post(`/api/work/${w.id}/claim`).then(reload).catch((x) => setE(x.message))}>{t("Claim")}</button>}
           </div>
         )}

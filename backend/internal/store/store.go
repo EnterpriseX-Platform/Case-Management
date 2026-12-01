@@ -144,6 +144,7 @@ type Work struct {
 	CaseNumber    string     `json:"caseNumber"`
 	CaseTitle     string     `json:"caseTitle"`
 	ScreenKey     string     `json:"screenKey,omitempty"`
+	Decision      string     `json:"decision,omitempty"` // yes/no field this approval step sets (Approve = true)
 	Test          bool       `json:"test,omitempty"`
 	Embed         bool       `json:"embed,omitempty"`
 	Status        WorkStatus `json:"status"`

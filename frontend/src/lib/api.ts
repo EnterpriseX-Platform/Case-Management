@@ -102,7 +102,7 @@ export type Version = {
   model?: CaseModel | null;
 };
 export type Binding = {
-  versionId?: string; nodeId: string; ui: "form" | "external" | "none"; formKey?: string; screenKey?: string;
+  versionId?: string; nodeId: string; ui: "form" | "external" | "none"; decision?: string; formKey?: string; screenKey?: string;
   url?: string; embed?: boolean; role?: string; sla?: string; enabled?: boolean; condition?: string;
   route?: Routing; goal?: string; urgency?: number; escalate?: Escalation[];
 };

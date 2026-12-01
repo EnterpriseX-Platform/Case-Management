@@ -308,6 +308,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 	var skipped *engine.Effects
 	for _, wi := range fx.NewWork {
 		w := &store.Work{WorkItem: wi, CaseID: c.ID, CaseNumber: c.Number, CaseTitle: c.Title, Status: store.WorkOpen, CreatedAt: now, Test: c.Test}
+		w.Decision = decisionField(p, wi.Node)
 		if b, ok := bmap[wi.Node]; ok {
 			if b.UI != "" {
 				w.UI = b.UI
@@ -612,6 +613,14 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		}
 		if err := s.checkWritable(ctx, by, c, w.FormKey, data); err != nil {
 			return err
+		}
+		// an approval must say approve or reject; without it the case silently took the "no" path
+		if f := firstNonEmpty(w.Decision, decisionField(p, w.Node)); f != "" {
+			if v, ok := data[f].(bool); !ok {
+				return invalid("choose Approve or Reject")
+			} else {
+				data[f] = v
+			}
 		}
 		if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil {
 			if err := applyData(v.Model, c.Instance.Vars, data); err != nil {
