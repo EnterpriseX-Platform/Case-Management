@@ -137,7 +137,7 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 			if fy == 0 {
 				fy = v.FiscalYear
 			}
-			if n, _, err := s.caseNumber(ctx, v.ProcessKey, s.numberYear(fy), in.Test); err == nil {
+			if n, _, err := s.caseNumber(ctx, v.ProcessKey, s.numberYear(ctx, fy), in.Test); err == nil {
 				in.number = n
 			}
 		}
@@ -175,7 +175,7 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	n := in.number
 	if n == "" {
 		var err error
-		if n, _, err = s.caseNumber(ctx, v.ProcessKey, s.numberYear(fy), in.Test); err != nil {
+		if n, _, err = s.caseNumber(ctx, v.ProcessKey, s.numberYear(ctx, fy), in.Test); err != nil {
 			return nil, err
 		}
 	}
@@ -837,11 +837,15 @@ func firstNonEmpty(v ...string) string {
 
 // numberYear is the year shown in case numbers: the fiscal year for case
 // types versioned by year, otherwise the calendar year.
-func (s *Service) numberYear(fy int) int {
+func (s *Service) numberYear(ctx context.Context, fy int) int {
 	if fy != 0 {
 		return fy
 	}
-	return s.Now().Year()
+	y := s.Now().Year()
+	if st, err := s.S.GetSettings(ctx); err == nil && st != nil {
+		y += st.Calendar.YearOffset
+	}
+	return y
 }
 
 // mustManage allows supervisors, and people with manage access to the case.

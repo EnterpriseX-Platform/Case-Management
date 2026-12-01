@@ -4,7 +4,7 @@
 import { t } from "@/lib/i18n";
 import Dropdown from "./Dropdown";
 import { FileField } from "./Files";
-import { Field as F, FormPage } from "@/lib/api";
+import { Field as F, FormPage, Organization, api } from "@/lib/api";
 import { money, visible } from "@/lib/format";
 import { evalCond } from "@/lib/cond";
 import { useEffect, useState } from "react";
@@ -100,9 +100,10 @@ export function Input({ f, v, set, ro }: { f: F; v: any; set: (v: any) => void; 
         }} />;
     case "date":
       return <input type="date" disabled={ro} value={v ?? ""} onChange={(e) => set(e.target.value)} />;
+    case "org":
+      return <OrgInput v={v} set={set} ro={ro} />;
     case "select":
     case "user":
-    case "org":
       return <Dropdown options={opts} value={v} onChange={set} disabled={ro} allowCustom={f.type !== "select"} />;
     case "multiselect":
       return <Dropdown multiple options={opts} value={v ?? []} onChange={set} disabled={ro} allowCustom />;
@@ -175,4 +176,18 @@ export function validate(fields: F[], data: Record<string, any>, pages?: FormPag
     }
   }
   return e;
+}
+
+// Organisations come from the organisation registry (in effect only); the
+// value stored is the organisation code.
+let orgCache: Promise<{ value: string; label: string }[]> | undefined;
+function OrgInput({ v, set, ro }: { v: any; set: (v: any) => void; ro?: boolean }) {
+  const [opts, setOpts] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    orgCache ??= api.get<Organization[]>("/api/organizations")
+      .then((os) => (os ?? []).map((o) => ({ value: o.code, label: o.name })))
+      .catch(() => { orgCache = undefined; return []; });
+    orgCache.then(setOpts);
+  }, []);
+  return <Dropdown options={opts} value={v} onChange={set} disabled={ro} />;
 }

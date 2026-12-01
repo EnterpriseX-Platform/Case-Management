@@ -29,6 +29,7 @@ export default function CalendarPage() {
         <div className="row3">
           <Field label={t("Opens")}><input type="time" value={c.start} onChange={(x) => setC({ ...c, start: x.target.value })} /></Field>
           <Field label={t("Closes")}><input type="time" value={c.end} onChange={(x) => setC({ ...c, end: x.target.value })} /></Field>
+          <Field label={t("Year offset in case numbers")}><input inputMode="numeric" className="num" value={c.yearOffset ?? 0} onChange={(x) => setC({ ...c, yearOffset: Number(x.target.value.replace(/\D/g, "")) || 0 })} /></Field>
           <Field label={t("Time zone")}><input className="mono" value={c.tz ?? ""} onChange={(x) => setC({ ...c, tz: x.target.value })} /></Field>
         </div>
       </section>

@@ -66,6 +66,9 @@ type Calendar struct {
 	End      string   `json:"end"`                // "16:30"
 	Holidays []string `json:"holidays,omitempty"` // "2026-12-05"
 	TZ       string   `json:"tz,omitempty"`       // IANA name, default server local
+	// YearOffset is added to the calendar year in case numbers when no
+	// fiscal year is given (e.g. 543 for the Buddhist era).
+	YearOffset int `json:"yearOffset,omitempty"`
 }
 
 type Settings struct {
