@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { orgNames } from "./orgs";
 export const statusLabel: Record<string, string> = {
   draft: "Draft", in_review: "In review", approved: "Approved", published: "Published", deprecated: "Deprecated",
   archived: "Archived", running: "In progress", completed: "Completed", failed: "Failed", cancelled: "Cancelled",
@@ -51,6 +52,8 @@ export function fieldValue(v: unknown, f?: { type?: string; options?: { value: s
   if (Array.isArray(v)) return v.map(name).join(", ");
   if (v && typeof v === "object" && "name" in v) return name(v);
   if (f?.options?.length) return opt(v);
+  if (f?.type === "org") return orgNames[String(v)] ?? String(v);
+  if (f?.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(v + "T00:00:00").toLocaleDateString("en-GB", { dateStyle: "medium" });
   if (f?.type === "money" || f?.type === "number" || typeof v === "number") return money(v);
   if (f?.type === "boolean" || typeof v === "boolean") return v ? t("Yes") : t("No");
   return String(v);

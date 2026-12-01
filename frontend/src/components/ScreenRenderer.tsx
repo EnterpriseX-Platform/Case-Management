@@ -1,6 +1,7 @@
 "use client";
 // Renders a low-code screen layout (rows of widgets) for a task or case.
 import { t } from "@/lib/i18n";
+import { useOrgNames } from "@/lib/orgs";
 import Link from "next/link";
 import { Case, DataFieldDef, Screen, Widget, Audit, Version } from "@/lib/api";
 import CaseData from "./CaseData";
@@ -35,6 +36,7 @@ export const WIDGETS: { value: string; label: string }[] = [
 ];
 
 export default function ScreenRenderer({ screen, ctx }: { screen?: Screen; ctx: Ctx }) {
+  useOrgNames();
   const sc = screen ?? DEFAULT_TASK;
   return (
     <div className="screen">

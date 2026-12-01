@@ -2,6 +2,7 @@
 // Read-only case data with the labels of the case model (or of the step forms
 // when the case type has no data model). Platform values are left out.
 import { DataFieldDef } from "@/lib/api";
+import { useOrgNames } from "@/lib/orgs";
 import { fieldValue } from "@/lib/format";
 import { t } from "@/lib/i18n";
 
@@ -11,6 +12,7 @@ const filled = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Ar
 export default function CaseData({ fields, vars, skip, title, all }: {
   fields?: DataFieldDef[] | null; vars?: Record<string, unknown> | null; skip?: string[]; title?: string; all?: boolean;
 }) {
+  useOrgNames();
   const v = vars ?? {};
   const rows = (fields ?? []).filter((f) => !SYSTEM.has(f.key) && !(skip ?? []).includes(f.key) && (all || filled(v[f.key])));
   if (!rows.length) return null;

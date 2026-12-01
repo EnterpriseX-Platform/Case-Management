@@ -3,6 +3,7 @@
 // group, sort, density and highlight rules. Views are personal, or shared by
 // a supervisor with roles (optionally as their default).
 import { t } from "@/lib/i18n";
+import { useOrgNames } from "@/lib/orgs";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -43,6 +44,7 @@ const OPS = [
 const COLORS = [{ value: "red", label: "Red" }, { value: "amber", label: "Amber" }, { value: "blue", label: "Blue" }, { value: "green", label: "Green" }];
 
 export default function Inbox() {
+  useOrgNames();
   const s = useSession();
   const r = useRouter();
   const dlg = useDialog();

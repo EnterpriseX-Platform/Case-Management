@@ -25,6 +25,27 @@ const KINDS: Kind[] = [
   { value: "section", label: "Section heading", group: "layout" },
   { value: "display", label: "Case value (read-only)", group: "show" },
 ];
+
+/** Line icons for the component palette (24px grid, drawn with currentColor). */
+const IC: Record<string, string> = {
+  text: "M4 7h16M4 12h10M4 17h6",
+  textarea: "M4 5h16v14H4zM7 9h10M7 13h10M7 17h5",
+  number: "M9 4 7 20M17 4l-2 16M4 9h16M3 15h16",
+  money: "M12 3v18M16.5 7.5C16 6 14.3 5 12 5c-2.8 0-4.5 1.3-4.5 3.2 0 4.3 9 2.5 9 7 0 2-1.8 3.3-4.5 3.3-2.4 0-4.2-1-4.7-2.7",
+  date: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
+  select: "M4 6h16v12H4zM14 11l2 2 2-2",
+  multiselect: "M4 5h4v4H4zM4 15h4v4H4zM11 7h9M11 17h9M5 7l1 1 2-2",
+  radio: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  checkbox: "M4 4h16v16H4zM8 12l3 3 5-6",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6",
+  org: "M4 21V7l8-4 8 4v14M9 21v-5h6v5M8 10h2M14 10h2",
+  file: "M14 3H6v18h12V7zM14 3v4h4M12 11v6M9 14l3-3 3 3",
+  table: "M3 5h18v14H3zM3 10h18M3 15h18M9 5v14",
+  section: "M4 6h16M4 11h10M4 16h16",
+  display: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  page: "M6 3h9l4 4v14H6zM15 3v4h4",
+};
+const Ic = ({ k }: { k: string }) => <svg className="fb-ic" viewBox="0 0 24 24" aria-hidden><path d={IC[k] ?? IC.text} /></svg>;
 const kindLabel = (k: string) => t(KINDS.find((x) => x.value === k)?.label ?? k);
 const FROM_DATA: Record<string, string> = { text: "text", longtext: "textarea", number: "number", money: "money", date: "date",
   boolean: "checkbox", enum: "select", list: "multiselect", user: "user", org: "org", reference: "text" };
@@ -165,10 +186,10 @@ export default function FormBuilder() {
                 {KINDS.filter((k) => k.group === g).map((k) => (
                   <button key={k.value} draggable onDragStart={() => setDrag({ kind: k.value })} onDragEnd={() => { setDrag(null); setOver(null); }}
                     onClick={() => insert(newField(k.value), absAt(visible.length))}>
-                    <span className={"fb-ic fb-ic-" + k.value} aria-hidden />{kindLabel(k.value)}
+                    <Ic k={k.value} /><span>{kindLabel(k.value)}</span>
                   </button>
                 ))}
-                {g === "layout" && <button onClick={addPage}><span className="fb-ic fb-ic-page" aria-hidden />{t("Page")}</button>}
+                {g === "layout" && <button onClick={addPage}><Ic k="page" /><span>{t("Page")}</span></button>}
               </div>
             </div>
           ))}

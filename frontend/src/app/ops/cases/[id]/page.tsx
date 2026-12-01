@@ -3,6 +3,7 @@
 // (work, jobs, timers, incidents), with operator actions: fix data, skip,
 // move, retry and cancel. Every action asks for a reason and is audited.
 import Link from "next/link";
+import { useOrgNames } from "@/lib/orgs";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { api, Case, Version, Work } from "@/lib/api";
@@ -29,6 +30,7 @@ const show = (v: unknown) =>
   Array.isArray(v) ? v.join(", ") : typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v);
 
 export default function Inspector() {
+  useOrgNames();
   const { id } = useParams<{ id: string }>();
   const { data: d, error, reload } = useLoad(() => api.get<Insp>(`/api/cases/${id}/inspect`), [id]);
   const dlg = useDialog();

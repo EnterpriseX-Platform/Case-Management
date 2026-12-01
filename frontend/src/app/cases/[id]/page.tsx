@@ -2,6 +2,7 @@
 // Case view: stage bar, summary, actions, and tabs for work, data, related
 // cases, timeline and flow. Supervisors can move steps and cancel.
 import Link from "next/link";
+import { useOrgNames } from "@/lib/orgs";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ActionView, Audit, Case, CaseModel, DataFieldDef, EventRec, Form, StageView, Version, Work } from "@/lib/api";
@@ -32,6 +33,7 @@ type Tab = "work" | "data" | "files" | "related" | "timeline" | "flow";
 const fmt = (v: unknown, f?: Parameters<typeof fieldValue>[1] | string) => fieldValue(v, typeof f === "string" ? { type: f } : f);
 
 export default function CasePage() {
+  useOrgNames();
   const { id } = useParams<{ id: string }>();
   const s = useSession();
   // Go encodes empty slices as null: normalise once here
