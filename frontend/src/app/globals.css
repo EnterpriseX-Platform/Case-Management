@@ -1021,3 +1021,60 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .pw-set input { height: 32px; width: 170px; background: var(--cds-field-02); }
 .pw-card .login-card { margin: 0; padding: 0; max-width: none; }
 .pw-card .login-card h2 { display: none; }
+
+/* Flow diagram (components/FlowDiagram.tsx) — the flow look of the product's editors:
+   light dotted floor, white cards with an icon tile, kind / name / detail, curved connectors. */
+.fd-wrap { position: relative; }
+.fd { position: relative; overflow: auto; border: 1px solid var(--cds-border-subtle, #e0e0e0); background-color: #f4f6f5;
+  background-image: radial-gradient(#b9c2c0 1px, transparent 1.2px); background-size: 20px 20px; }
+.fd-stage { position: relative; transform-origin: 0 0; }
+.fd-empty { padding: 24px; color: var(--cds-text-secondary); }
+.fd-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.fd-e { fill: none; stroke: #3b4752; stroke-opacity: .6; stroke-width: 1.6; }
+.fd-e.run { stroke: #24a148; stroke-opacity: 1; stroke-width: 2.4; }
+.fd-e.dim { stroke-opacity: .28; }
+.fd-e.back { stroke-dasharray: 5 4; }
+.fd-arh { fill: #3b4752; fill-opacity: .7; } .fd-arh.run { fill: #24a148; fill-opacity: 1; }
+.fd-elab { position: absolute; color: #3b4752; font-size: 11.5px; line-height: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.fd-lane { position: absolute; border: 1px solid #d3dad8; border-bottom: 0; background: rgba(255,255,255,.45); }
+.fd-lane.alt { background: rgba(255,255,255,.15); }
+.fd-lane:last-of-type { border-bottom: 1px solid #d3dad8; }
+.fd-lname { position: absolute; left: 0; top: 0; bottom: 0; width: 28px; display: grid; place-items: center; border-right: 1px solid #d3dad8; background: #fff;
+  color: #56636d; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; writing-mode: vertical-rl; transform: rotate(180deg); }
+.fd-card { position: absolute; display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 10px; width: 186px; height: 62px; padding: 0 10px 0 10px;
+  border-radius: 4px; background: #fff; border: 1px solid #c6cdcb; box-shadow: 0 1px 2px rgba(22,32,42,.06); cursor: default; }
+.fd-card[title] { cursor: pointer; }
+.fd-card.sel { border: 2px solid #16202a; padding: 0 9px; }
+.fd-card.ran { border-color: #24a148; }
+.fd-card.cur { border: 2px solid #f1c21b; padding: 0 9px; }
+.fd-card.dim { opacity: .55; }
+.fd-card.heat-1 { background: #fffbeb; } .fd-card.heat-2 { background: #fff1db; } .fd-card.heat-3 { border-color: #da1e28; background: #fff1f1; }
+.fd-tile { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 4px; background: #e7ecea; color: #16202a; }
+.fd-tile svg, .fd-ev svg, .fd-gw svg, .fd-ok svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.fd-tile svg { width: 19px; height: 19px; }
+.fd-card.t-people .fd-tile { background: #16202a; color: #fff; }
+.fd-card.t-msg .fd-tile { background: #e8e1fb; color: #5a3fb0; }
+.fd-card.t-time .fd-tile { background: #fbe9dc; color: #9a4a1d; }
+.fd-t { display: grid; min-width: 0; }
+.fd-t small { color: #56636d; font-size: 10.5px; line-height: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.fd-t b { font-size: 14px; line-height: 18px; font-weight: 600; color: #16202a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fd-t i { font-style: normal; font-size: 12px; line-height: 15px; color: #56636d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fd-ok { position: absolute; top: -7px; left: -7px; width: 16px; height: 16px; border-radius: 50%; background: #24a148; color: #fff; display: grid; place-items: center; box-shadow: 0 0 0 2px #fff; }
+.fd-ok svg { width: 10px; height: 10px; stroke-width: 3; }
+.fd-fig { position: absolute; left: 0; top: calc(100% + 4px); font-size: 11px; line-height: 14px; color: #3b4752; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fd-fig.hot { color: #da1e28; font-weight: 600; }
+.fd-evbox, .fd-gwbox { position: absolute; }
+.fd-ev { display: grid; place-items: center; border-radius: 50%; background: #fff; border: 1.6px solid #3b4752; color: #3b4752; }
+.fd-ev svg { width: 12px; height: 12px; stroke-width: 2.2; }
+.fd-ev.start { background: #16202a; border-color: #16202a; color: #fff; }
+.fd-ev.end { border-width: 3px; background: #e7ecea; }
+.fd-ev.mid { box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.4px currentColor; }
+.fd-ev.t-err { border-color: #da1e28; color: #da1e28; } .fd-ev.t-time { color: #9a4a1d; border-color: #9a4a1d; } .fd-ev.t-msg { color: #5a3fb0; border-color: #5a3fb0; }
+.fd-ev.ran { border-color: #24a148; } .fd-ev.cur { border-color: #f1c21b; } .fd-ev.dim { opacity: .5; }
+.fd-gw { width: 20px; height: 20px; margin: 4px; transform: rotate(45deg); border-radius: 3px; background: #fff; border: 1.6px solid #3b4752; display: grid; place-items: center; }
+.fd-gw svg { transform: rotate(-45deg); width: 10px; height: 10px; stroke-width: 2.6; color: #3b4752; }
+.fd-gw.ran { border-color: #24a148; } .fd-gw.dim { opacity: .5; }
+.fd-cap { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); color: #3b4752; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.fd-zoom { position: absolute; left: 10px; bottom: 10px; display: inline-flex; align-items: center; background: #fff; border: 1px solid #c6cdcb; border-radius: 4px; }
+.fd-zoom button { width: 30px; height: 30px; border: 0; background: none; color: #16202a; font-size: 16px; cursor: pointer; }
+.fd-zoom span { min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
