@@ -23,7 +23,9 @@ const SLA = durOpts(["PT4H", "PT8H", "P1D", "P3D", "P5D", "P7D", "P14D", "P30D"]
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "step";
 
 export default function LifecyclePage() {
-  const { vid } = useParams<{ key: string; vid: string }>();
+  const { key, vid } = useParams<{ key: string; vid: string }>();
+  const { data: proc, reload: reloadProc } = useLoad(() => api.get<ProcessDef>(`/api/processes/${key}`), [key]);
+  const simple = proc?.flowType === "simple";
   const { data: v, reload: reloadV } = useLoad(() => api.get<Version>(`/api/versions/${vid}`), [vid]);
   const { data: loaded } = useLoad(() => api.get<Lifecycle>(`/api/versions/${vid}/lifecycle`), [vid]);
   const { data: model } = useLoad(() => api.get<CaseModel>(`/api/versions/${vid}/model`), [vid]);
@@ -136,10 +138,11 @@ export default function LifecyclePage() {
   return (
     <div>
       <div className="page-head">
-        <h1>{t("Lifecycle")}</h1>
+        <h1>{t(simple ? "Steps" : "Lifecycle")}</h1>
         <div className="actions">
-          {draft && <><button className="btn-o" onClick={() => addStage("primary")}>{t("Add stage")}</button>
-            <button className="btn-o" onClick={() => addStage("alternate")}>{t("Add alternate stage")}</button>
+          {simple && <button className="btn-o" onClick={() => api.put(`/api/processes/${key}`, { flowType: "stages" }).then(reloadProc).catch((x) => setE(x.message))}>{t("Turn into stages")}</button>}
+          {draft && <>{!simple && <><button className="btn-o" onClick={() => addStage("primary")}>{t("Add stage")}</button>
+            <button className="btn-o" onClick={() => addStage("alternate")}>{t("Add alternate stage")}</button></>}
             <button className="btn" disabled={!dirty} onClick={save}>{t("Save")}</button></>}
         </div>
       </div>
@@ -148,8 +151,8 @@ export default function LifecyclePage() {
       {v && v.status !== "draft" && <div className="warn">{t("This version cannot be edited. Copy it to a new version.")}</div>}
 
       <div className="studio-split">
-        <div className="board">
-          {l.stages.map((st, si) => (
+        <div className={"board" + (simple ? " board-simple" : "")}>
+          {l.stages.map((st, si) => simple && st.kind !== "primary" ? null : (
             <div key={st.key} className={`lane lane-${st.kind}`}>
               <div className="lane-head">
                 <input value={st.name} disabled={!draft} onChange={(x) => setStage(si, { name: x.target.value })} aria-label={t("Stage name")} />

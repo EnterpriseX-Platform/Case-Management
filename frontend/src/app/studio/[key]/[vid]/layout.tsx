@@ -17,6 +17,13 @@ const SECTIONS: { k: string; label: string; dev?: boolean }[] = [
   { k: "decisions", label: "Rules" }, { k: "connectors", label: "Integrations" }, { k: "actions", label: "Actions" },
   { k: "test", label: "Test run" }, { k: "flow", label: "BPMN flow", dev: true },
 ];
+/** The tabs for the app's flow type: a diagram app is designed in the BPMN
+ * editor (no stages tab); a simple app lists its steps. */
+function sectionsFor(type: string | undefined, dev: boolean) {
+  if (type === "diagram") return [{ k: "flow", label: "Flow" }, ...SECTIONS.filter((x) => x.k !== "lifecycle" && x.k !== "flow")];
+  return SECTIONS.filter((x) => !x.dev || dev).map((x) => (x.k === "lifecycle" && type === "simple" ? { ...x, label: "Steps" } : x));
+}
+
 const NEXT: Record<string, { a: string; label: string; role: string }[]> = {
   draft: [{ a: "submit", label: "Submit for review", role: "cm:designer" }],
   in_review: [{ a: "approve", label: "Approve", role: "cm:approver" }, { a: "reject", label: "Reject", role: "cm:approver" }],
@@ -65,7 +72,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
       <div className="studio-head">
         <div>
           <div className="small muted"><Link href="/studio">{t("Apps")}</Link>{dev && <> / <span className="mono">{key}</span></>}</div>
-          <h1>{p?.name ?? key} <span className="muted">v{v?.no}</span></h1>
+          <h1>{p?.name ?? key} <span className="muted">v{v?.no}</span>{p && <span className="flow-kind">{t(({ diagram: "Diagram flow", simple: "Simple steps" } as Record<string, string>)[p.flowType ?? ""] ?? "Stages flow")}</span>}</h1>
         </div>
         <div className="actions">
           {v && <Status s={v.status} />}
@@ -86,7 +93,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
       </div>
       <Err e={e} />
       <nav className="studio-tabs">
-        {SECTIONS.filter((x) => !x.dev || dev).map((x) => (
+        {sectionsFor(p?.flowType, dev).map((x) => (
           <Link key={x.k} href={`/studio/${key}/${vid}/${x.k}`} className={section === x.k ? "on" : ""}>{t(x.label)}</Link>
         ))}
         <span className="hdr-sp" />

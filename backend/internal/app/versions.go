@@ -33,6 +33,9 @@ func (s *Service) CreateProcess(ctx context.Context, by Actor, p store.ProcessDe
 		return nil, err
 	}
 	p.NumberPrefix = pre
+	if !flowTypes[p.FlowType] {
+		return nil, invalid("flow type must be stages, diagram or simple")
+	}
 	p.ID, p.CreatedAt = id.New(), s.Now()
 	s.audit(ctx, by, "process.create", "process", p.Key, nil)
 	return &p, s.S.PutProcess(ctx, &p)
@@ -54,6 +57,12 @@ func (s *Service) UpdateProcess(ctx context.Context, by Actor, key string, in st
 	if in.Description != "" {
 		p.Description = in.Description
 	}
+	if in.FlowType != "" {
+		if !flowTypes[in.FlowType] {
+			return nil, invalid("flow type must be stages, diagram or simple")
+		}
+		p.FlowType = in.FlowType
+	}
 	if in.NumberPrefix != "" {
 		pre, err := cleanNumberPrefix(in.NumberPrefix)
 		if err != nil {
@@ -64,6 +73,8 @@ func (s *Service) UpdateProcess(ctx context.Context, by Actor, key string, in st
 	s.audit(ctx, by, "process.update", "process", p.Key, nil)
 	return p, s.S.PutProcess(ctx, p)
 }
+
+var flowTypes = map[string]bool{"": true, "stages": true, "diagram": true, "simple": true}
 
 var prefixRe = regexp.MustCompile(`^[A-Z0-9]{1,12}$`)
 

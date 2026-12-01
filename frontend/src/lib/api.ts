@@ -161,7 +161,7 @@ export type SearchHit = {
   id: string; number: string; title: string; processKey: string; caseTypeName: string; status: string; stage?: string;
   createdAt: string; updatedAt: string; snippet: { text: string; hit?: boolean }[];
 };
-export type ProcessDef = { id: string; key: string; name: string; description?: string; category?: string; parentKey?: string; numberPrefix?: string };
+export type ProcessDef = { id: string; key: string; name: string; description?: string; category?: string; parentKey?: string; numberPrefix?: string; flowType?: "stages" | "diagram" | "simple" };
 export type Version = {
   id: string; processKey: string; no: number; status: string; fiscalYear?: number; bpmn: string; note?: string;
   createdBy: string; approvedBy?: string; publishedAt?: string; createdAt: string; clonedFrom?: string;

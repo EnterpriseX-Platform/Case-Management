@@ -5,7 +5,10 @@
 import BaseRenderer from "diagram-js/lib/draw/BaseRenderer";
 import { append as svgAppend, attr as svgAttr, create as svgCreate, classes as svgClasses } from "tiny-svg";
 
-const INK = "#16202a", LINE = "#3b4752", BORDER = "#c6cdcb", MUTED = "#56636d";
+const INK = "var(--cds-text-primary)", LINE = "var(--cds-text-secondary)", BORDER = "var(--cds-border-subtle)", MUTED = "var(--cds-text-secondary)";
+const CARD = "var(--cds-layer-01)", TILE = "var(--cds-layer-02)", ACCENT = "var(--cds-interactive)", ON = "var(--cds-text-on-color, #fff)";
+const FONT = "var(--font, IBM Plex Sans, IBM Plex Sans Thai, sans-serif)";
+const R = "var(--cm-radius, 0px)";
 
 const ICONS: Record<string, string> = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
@@ -19,21 +22,27 @@ const ICONS: Record<string, string> = {
 };
 
 const TASKS: Record<string, [string, string, string, string]> = { // type → label, icon, tile fill, icon colour
-  "bpmn:UserTask": ["Task", "user", INK, "#fff"],
-  "bpmn:ManualTask": ["Manual", "hand", INK, "#fff"],
-  "bpmn:Task": ["Step", "step", "#e7ecea", INK],
-  "bpmn:ServiceTask": ["API call", "api", "#e7ecea", INK],
-  "bpmn:BusinessRuleTask": ["Decision", "rule", "#e7ecea", INK],
-  "bpmn:ScriptTask": ["Script", "script", "#e7ecea", INK],
-  "bpmn:SendTask": ["Send", "mail", "#e8e1fb", "#5a3fb0"],
-  "bpmn:ReceiveTask": ["Receive", "inbox", "#e8e1fb", "#5a3fb0"],
-  "bpmn:CallActivity": ["Sub-process", "call", "#e7ecea", INK],
-  "bpmn:SubProcess": ["Sub-process", "call", "#e7ecea", INK],
+  "bpmn:UserTask": ["Task", "user", ACCENT, ON],
+  "bpmn:ManualTask": ["Manual", "hand", ACCENT, ON],
+  "bpmn:Task": ["Step", "step", TILE, INK],
+  "bpmn:ServiceTask": ["API call", "api", TILE, INK],
+  "bpmn:BusinessRuleTask": ["Decision", "rule", TILE, INK],
+  "bpmn:ScriptTask": ["Script", "script", TILE, INK],
+  "bpmn:SendTask": ["Send", "mail", TILE, INK],
+  "bpmn:ReceiveTask": ["Receive", "inbox", TILE, INK],
+  "bpmn:CallActivity": ["Sub-process", "call", TILE, INK],
+  "bpmn:SubProcess": ["Sub-process", "call", TILE, INK],
 };
+
+/** Sets presentation values as style, so theme variables (var(--…)) resolve. */
+function paint(el: SVGElement, st: Record<string, string | number>) {
+  el.setAttribute("style", Object.entries(st).map(([k, v]) => `${k}:${v}`).join(";"));
+}
 
 function icon(parent: SVGElement, k: string, x: number, y: number, size: number, color: string) {
   const g = svgCreate("g");
-  svgAttr(g, { transform: `translate(${x},${y}) scale(${size / 24})`, fill: "none", stroke: color, "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  svgAttr(g, { transform: `translate(${x},${y}) scale(${size / 24})` });
+  paint(g, { fill: "none", stroke: color, "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" });
   g.innerHTML = ICONS[k] ?? ICONS.step;
   svgAppend(parent, g);
   return g;
@@ -41,7 +50,8 @@ function icon(parent: SVGElement, k: string, x: number, y: number, size: number,
 
 function text(parent: SVGElement, s: string, x: number, y: number, a: Record<string, string | number>) {
   const t = svgCreate("text");
-  svgAttr(t, { x, y, ...a });
+  svgAttr(t, { x, y });
+  paint(t, a);
   t.textContent = s;
   svgAppend(parent, t);
   return t;
@@ -107,7 +117,8 @@ export default class RfRenderer extends BaseRenderer {
     const m = svgCreate("marker");
     svgAttr(m, { id: this.marker, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto" });
     const p = svgCreate("path");
-    svgAttr(p, { d: "M0,0L10,5L0,10z", fill: LINE, "fill-opacity": 0.75 });
+    svgAttr(p, { d: "M0,0L10,5L0,10z" });
+    paint(p, { fill: LINE, "fill-opacity": 0.75 });
     svgAppend(m, p);
     svgAppend(defs, m);
     svgAppend(canvas._svg, defs);
@@ -124,20 +135,21 @@ export default class RfRenderer extends BaseRenderer {
     if (TASKS[t]) {
       const [label, ic, fill, col] = TASKS[t];
       const card = svgCreate("rect");
-      svgAttr(card, { x: 0, y: 0, width: w, height: h, rx: 4, ry: 4, fill: "#fff", stroke: BORDER, "stroke-width": 1 });
+      svgAttr(card, { x: 0, y: 0, width: w, height: h });
+      paint(card, { fill: CARD, stroke: BORDER, "stroke-width": 1, rx: R, ry: R });
       svgAppend(parent, card);
       const ts = Math.min(30, h - 16), ty = (h - ts) / 2;
       const tile = svgCreate("rect");
-      svgAttr(tile, { x: 8, y: ty, width: ts, height: ts, rx: 4, ry: 4, fill });
+      svgAttr(tile, { x: 8, y: ty, width: ts, height: ts });
+      paint(tile, { fill, rx: R, ry: R });
       svgAppend(parent, tile);
       icon(parent, ic, 8 + ts * 0.2, ty + ts * 0.2, ts * 0.6, col);
       const tx = 8 + ts + 8, room = w - tx - 6;
       const multi = bo.loopCharacteristics ? (bo.loopCharacteristics.isSequential ? " ≡" : " ⦀") : "";
-      const font = "IBM Plex Sans, IBM Plex Sans Thai, sans-serif";
-      const lines = wrap(bo.name || "", room, 12, 2);
+            const lines = wrap(bo.name || "", room, 12, 2);
       const top = h / 2 - (lines.length > 1 ? 15 : 6);
-      text(parent, (label + multi).toUpperCase(), tx, top, { fill: MUTED, "font-size": 9.5, "font-weight": 600, "letter-spacing": "0.04em", "font-family": font });
-      lines.forEach((l, i) => text(parent, l, tx, top + 15 + i * 15, { fill: INK, "font-size": 12, "font-weight": 600, "font-family": font }));
+      text(parent, (label + multi).toUpperCase(), tx, top, { fill: MUTED, "font-size": 9.5, "font-weight": 600, "letter-spacing": "0.04em", "font-family": FONT });
+      lines.forEach((l, i) => text(parent, l, tx, top + 15 + i * 15, { fill: INK, "font-size": 12, "font-weight": 600, "font-family": FONT }));
       return card;
     }
     if (t.endsWith("Event")) {
@@ -145,18 +157,22 @@ export default class RfRenderer extends BaseRenderer {
       const c = svgCreate("circle");
       const k = eventKind(bo);
       if (t === "bpmn:StartEvent") {
-        svgAttr(c, { cx, cy, r, fill: INK, stroke: INK });
+        svgAttr(c, { cx, cy, r });
+        paint(c, { fill: ACCENT, stroke: ACCENT });
         svgAppend(parent, c);
-        icon(parent, k || "play", cx - r * 0.5, cy - r * 0.5, r, "#fff");
+        icon(parent, k || "play", cx - r * 0.5, cy - r * 0.5, r, ON);
       } else if (t === "bpmn:EndEvent") {
-        svgAttr(c, { cx, cy, r: r - 1.5, fill: "#fff", stroke: INK, "stroke-width": 3 });
+        svgAttr(c, { cx, cy, r: r - 1.5 });
+        paint(c, { fill: CARD, stroke: INK, "stroke-width": 3 });
         svgAppend(parent, c);
         icon(parent, "stop", cx - r * 0.45, cy - r * 0.45, r * 0.9, INK);
       } else {
-        svgAttr(c, { cx, cy, r, fill: "#fff", stroke: LINE, "stroke-width": 1.5, ...(bo.cancelActivity === false ? { "stroke-dasharray": "3 2" } : {}) });
+        svgAttr(c, { cx, cy, r });
+        paint(c, { fill: CARD, stroke: LINE, "stroke-width": 1.5, ...(bo.cancelActivity === false ? { "stroke-dasharray": "3 2" } : {}) });
         svgAppend(parent, c);
         const inner = svgCreate("circle");
-        svgAttr(inner, { cx, cy, r: r - 3.5, fill: "none", stroke: LINE, "stroke-width": 1 });
+        svgAttr(inner, { cx, cy, r: r - 3.5 });
+        paint(inner, { fill: "none", stroke: LINE, "stroke-width": 1 });
         svgAppend(parent, inner);
         if (k) icon(parent, k, cx - r * 0.5, cy - r * 0.5, r, LINE);
       }
@@ -165,7 +181,8 @@ export default class RfRenderer extends BaseRenderer {
     if (t.endsWith("Gateway")) {
       const s = Math.min(w, h), cx = w / 2, cy = h / 2, d = s * 0.42;
       const g = svgCreate("path");
-      svgAttr(g, { d: `M${cx},${cy - d} L${cx + d},${cy} L${cx},${cy + d} L${cx - d},${cy} Z`, fill: "#fff", stroke: LINE, "stroke-width": 1.5, "stroke-linejoin": "round" });
+      svgAttr(g, { d: `M${cx},${cy - d} L${cx + d},${cy} L${cx},${cy + d} L${cx - d},${cy} Z` });
+      paint(g, { fill: CARD, stroke: LINE, "stroke-width": 1.5, "stroke-linejoin": "round" });
       svgAppend(parent, g);
       const k = t.includes("Parallel") ? "and" : t.includes("Inclusive") ? "or" : t.includes("EventBased") ? "evg" : "xor";
       icon(parent, k, cx - d * 0.5, cy - d * 0.5, d, INK);
@@ -177,8 +194,8 @@ export default class RfRenderer extends BaseRenderer {
   drawConnection(parent: SVGElement, el: any) {
     const p = svgCreate("path");
     const back = el.waypoints.length > 1 && el.waypoints[el.waypoints.length - 1].x < el.waypoints[0].x - 20;
-    svgAttr(p, { d: roundedPath(el.waypoints), fill: "none", stroke: LINE, "stroke-opacity": 0.65, "stroke-width": 1.6,
-      "marker-end": `url(#${this.marker})`, ...(back ? { "stroke-dasharray": "5 4" } : {}) });
+    svgAttr(p, { d: roundedPath(el.waypoints), "marker-end": `url(#${this.marker})` });
+    paint(p, { fill: "none", stroke: LINE, "stroke-opacity": 0.65, "stroke-width": 1.6, ...(back ? { "stroke-dasharray": "5 4" } : {}) });
     svgClasses(p).add("rf-flow");
     svgAppend(parent, p);
     return p;

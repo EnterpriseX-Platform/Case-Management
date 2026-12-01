@@ -37,8 +37,11 @@ type ProcessDef struct {
 	ParentKey   string `json:"parentKey,omitempty"` // case type inheritance
 	// NumberPrefix starts every case number of this type (LEAVE-2026-00001);
 	// empty means the upper-cased key.
-	NumberPrefix string    `json:"numberPrefix,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
+	NumberPrefix string `json:"numberPrefix,omitempty"`
+	// FlowType is how the flow is designed: stages (lifecycle columns),
+	// diagram (BPMN editor) or simple (a list of steps). Empty: stages.
+	FlowType  string    `json:"flowType,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 type Version struct {
