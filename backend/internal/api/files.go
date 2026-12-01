@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,16 +14,6 @@ import (
 )
 
 type route func(pattern string, fn func(w http.ResponseWriter, r *http.Request) (any, error))
-
-func clientIP(r *http.Request) string {
-	if f := r.Header.Get("X-Forwarded-For"); f != "" {
-		return strings.TrimSpace(strings.Split(f, ",")[0])
-	}
-	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return h
-	}
-	return r.RemoteAddr
-}
 
 // fileRoutes: attachments and full-text search.
 func (s *Server) fileRoutes(m *http.ServeMux, h route) {
@@ -98,7 +87,7 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 		if r.URL.Query().Get("preview") == "1" {
 			mode = "preview"
 		}
-		f, data, err := s.S.OpenFile(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("case"), mode, clientIP(r))
+		f, data, err := s.S.OpenFile(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("case"), mode, app.ClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"), s.S.TrustedProxies(r.Context())))
 		if err != nil {
 			writeErr(w, err)
 			return

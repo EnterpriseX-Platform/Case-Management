@@ -10,8 +10,6 @@ import (
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
-type route func(pattern string, fn func(w http.ResponseWriter, r *http.Request) (any, error))
-
 func writeFile(w http.ResponseWriter, f *app.File) {
 	w.Header().Set("Content-Type", f.Type)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
