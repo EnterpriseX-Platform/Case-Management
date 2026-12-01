@@ -185,3 +185,7 @@ export type Incident = { id: string; caseId: string; caseNumber: string; process
 export type CaseAccess = { level: "none" | "view" | "work" | "manage"; actions?: Record<string, boolean> | null };
 export type MyAccess = { caseTypes: Record<string, CaseAccess>; areas: Record<string, string> };
 export type UserAttribute = { key: string; label: string; options?: string[] };
+
+// Fired after work is claimed or completed, so counts elsewhere on the page refresh.
+export const WORK_CHANGED = "cm:work-changed";
+export const workChanged = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(WORK_CHANGED)); };

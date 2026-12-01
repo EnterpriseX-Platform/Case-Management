@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, ActionView, Audit, Case, CaseModel, EventRec, Form, StageView, Version, Work } from "@/lib/api";
+import { api, ActionView, Audit, Case, CaseModel, DataFieldDef, EventRec, Form, StageView, Version, Work } from "@/lib/api";
 import { dt, fieldValue, loopLabel, money, overdue } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useDialog } from "@/components/useDialog";
@@ -16,13 +16,15 @@ import Modal from "@/components/Modal";
 import StageBar from "@/components/StageBar";
 import InlineTask from "@/components/InlineTask";
 import { Viewer } from "@/components/Bpmn";
-import { auditText } from "@/components/ScreenRenderer";
+import { auditComment, auditText } from "@/components/ScreenRenderer";
+import CaseData from "@/components/CaseData";
 import { Err, Page, Status } from "@/components/ui";
 
 type Incident = { id: string; nodeName: string; message: string; status: string };
 type CaseView = {
   case: Case; work: Work[]; audit: Audit[]; version: Version & { model?: CaseModel }; children: Case[]; incidents?: Incident[];
   stages?: StageView[]; actions?: ActionView[]; mine?: string[]; missing?: string[]; related?: Case[]; parent?: Case; events?: EventRec[];
+  fields?: DataFieldDef[] | null; people?: Record<string, string> | null;
 };
 type Tab = "work" | "data" | "related" | "timeline" | "flow";
 
@@ -66,6 +68,7 @@ export default function CasePage() {
   const mineNow = open.filter((w) => (data.mine ?? []).includes(w.id));
   const stageName = (k?: string) => model?.stages?.find((x) => x.key === k)?.name ?? k;
   const summary = (model?.data ?? []).filter((f) => f.summary);
+  const who = (u?: string) => (u ? data.people?.[u] ?? u : "");
 
   const runAction = async () => {
     if (!action) return;
@@ -85,7 +88,7 @@ export default function CasePage() {
   // timeline: stage changes + audit entries, newest first
   const timeline = [
     ...(data.events ?? []).filter((x) => x.type === "stage").map((x) => ({ at: x.at, by: x.by ?? "", text: `${t("Entered stage")} ${stageName(x.node)}`, stage: true })),
-    ...data.audit.map((a) => ({ at: a.at, by: a.actor, text: auditText(a), stage: false })),
+    ...data.audit.map((a) => ({ at: a.at, by: a.actor, text: auditText(a, data.version.bpmn), note: auditComment(a, data.fields), stage: false })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   return (
@@ -106,12 +109,12 @@ export default function CasePage() {
       <div className="case-head">
         <div className="kv1"><span>{t("Stage")}</span><span>{stageName(c.stage) ?? "-"}</span></div>
         {summary.map((f) => <div key={f.key} className="kv1"><span>{f.label}</span><span>{fmt(c.instance.vars[f.key], f)}</span></div>)}
-        <div className="kv1"><span>{t("Initiator")}</span><span>{c.createdBy}</span></div>
+        <div className="kv1"><span>{t("Initiator")}</span><span>{who(c.createdBy)}</span></div>
         <div className="kv1"><span>{t("Created")}</span><span>{dt(c.createdAt)}</span></div>
         {data.parent && <div className="kv1"><span>{t("Parent case")}</span><Link href={`/cases/${data.parent.id}`}>{data.parent.number}</Link></div>}
       </div>
 
-      {running && mineNow.map((w) => <InlineTask key={w.id} work={w} me={s?.id ?? ""} onDone={() => { setMsg(`${w.name}: ${t("done")}`); reload(); }} />)}
+      {running && mineNow.map((w) => <InlineTask key={w.id} work={w} me={s?.id ?? ""} fields={data.fields} vars={c.instance.vars} onDone={(m) => { setMsg(m); reload(); }} />)}
 
       <div className="tabs">
         {([["work", `${t("Open work")} (${open.length})`], ["data", t("Data")], ["related", `${t("Related")} (${data.children.length + (data.related?.length ?? 0)})`],
@@ -130,13 +133,13 @@ export default function CasePage() {
                   <tr key={w.id} className={overdue(w.dueAt) ? "late" : ""}>
                     <td><Link href={`/work/${w.id}`}>{w.name}</Link>{loopLabel(w.input)}</td>
                     <td>{stageName(model?.stages?.find((x) => x.steps?.includes(w.node))?.key) ?? "-"}</td>
-                    <td>{w.queue ? `${t("Queue")} ${w.queue}` : w.role}</td><td>{w.assignee || "-"}</td><td className="nw">{dt(w.dueAt)}</td>
+                    <td>{w.queue ? `${t("Queue")} ${w.queue}` : w.role}</td><td>{who(w.assignee) || "-"}</td><td className="nw">{dt(w.dueAt)}</td>
                     <td className="nw">{sup && <button className="link" onClick={() => { setMoveTok(w.tokenId); setMoveTo(""); }}>{t("Move step")}</button>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          ) : <div className="muted">-</div>}
+          ) : <div className="muted small">{t("No open work")}</div>}
           {sup && moveTok && (
             <div className="row3 mt">
               <Dropdown placeholder={t("Target step")} value={moveTo} onChange={setMoveTo} options={nodes} />
@@ -158,11 +161,8 @@ export default function CasePage() {
 
       {tab === "data" && (
         <section className="card">
-          <dl className="kv">
-            {(model?.data?.length ? model.data.map((f) => [f.label + (f.calc ? " ƒ" : ""), fmt(c.instance.vars[f.key], f)] as const)
-              : Object.entries(c.instance.vars).filter(([, v]) => typeof v !== "object" || Array.isArray(v)).map(([k, v]) => [k, fmt(v)] as const))
-              .map(([k, v]) => <span key={k} style={{ display: "contents" }}><dt>{k}</dt><dd>{v}</dd></span>)}
-          </dl>
+          <CaseData all fields={data.fields ?? model?.data} vars={c.instance.vars} />
+          {!(data.fields ?? model?.data ?? []).length && <div className="muted small">{t("No case data")}</div>}
         </section>
       )}
 
@@ -191,7 +191,7 @@ export default function CasePage() {
         <section className="card">
           <ol className="timeline">
             {timeline.map((x, i) => (
-              <li key={i}><span className="small muted">{dt(x.at)}<br />{x.by}</span><span className={x.stage ? "tl-stage" : ""}>{x.text}</span></li>
+              <li key={i}><span className="small muted">{dt(x.at)}<br />{who(x.by)}</span><span className={x.stage ? "tl-stage" : ""}>{x.text}{"note" in x && x.note ? <div className="small muted">{String(x.note)}</div> : null}</span></li>
             ))}
           </ol>
         </section>
