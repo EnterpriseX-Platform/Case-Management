@@ -82,7 +82,7 @@ func (s *Service) SignInExternal(ctx context.Context, x ExternalIdentity, o Exte
 	s.logSignIn(ctx, email, u.ID, "success", info)
 	s.writeLog(ctx, "signin", "Signed in through the outside provider: "+email, map[string]any{"user": email})
 	return &SignInResult{
-		Token:   s.signToken(tokenClaims{Sub: u.ID, Exp: ss.Expires.Unix(), Sid: ss.ID, X: true}),
+		Token:   s.signToken(tokenClaims{Sub: u.ID, Exp: ss.Expires.Unix(), Sid: ss.ID, X: true, T: s.tenantOf(ctx)}),
 		Expires: ss.Expires,
 		User:    Actor{ID: u.ID, Name: u.Name, Roles: u.Roles},
 	}, nil

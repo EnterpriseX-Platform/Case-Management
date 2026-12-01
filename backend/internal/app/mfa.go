@@ -327,7 +327,7 @@ type MFAChallenge struct {
 }
 
 func (s *Service) challenge(ctx context.Context, u *store.UserProfile, cr *store.Credential) *MFAChallenge {
-	c := &MFAChallenge{Ticket: s.signToken(tokenClaims{Sub: u.ID, Exp: s.Now().Add(mfaTicketTTL).Unix(), V: cr.ChangedAt.UnixNano(), St: "mfa"})}
+	c := &MFAChallenge{Ticket: s.signToken(tokenClaims{Sub: u.ID, Exp: s.Now().Add(mfaTicketTTL).Unix(), V: cr.ChangedAt.UnixNano(), St: "mfa", T: s.tenantOf(ctx)})}
 	if cr.MFA.Confirmed && cr.MFA.Secret != "" {
 		c.Methods = append(c.Methods, "totp", "recovery")
 	}

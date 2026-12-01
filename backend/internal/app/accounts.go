@@ -64,6 +64,15 @@ type tokenClaims struct {
 	St  string `json:"st,omitempty"`  // "mfa": half-finished sign-in, not a session
 	MS  bool   `json:"ms,omitempty"`  // must set up a second factor
 	X   bool   `json:"x,omitempty"`   // signed in through an outside OpenID provider (no password here)
+	T   string `json:"t,omitempty"`   // tenant the session belongs to
+}
+
+// tenantOf is the request's tenant (the home tenant when none is named).
+func (s *Service) tenantOf(ctx context.Context) string {
+	if t := store.TenantOf(ctx); t != "" && t != s.HomeTenant() {
+		return t
+	}
+	return ""
 }
 
 func (s *Service) tokenKey() []byte {
@@ -111,7 +120,7 @@ func (s *Service) VerifyToken(ctx context.Context, tok string) (Actor, bool, err
 // lifetime, and returns the person behind it.
 func (s *Service) VerifySession(ctx context.Context, tok string) (Actor, TokenState, error) {
 	c, ok := s.parseToken(tok)
-	if !ok || c.St != "" || c.Sid == "" || s.Now().Unix() > c.Exp {
+	if !ok || c.St != "" || c.Sid == "" || s.Now().Unix() > c.Exp || c.T != s.tenantOf(ctx) {
 		return Actor{}, TokenState{}, ErrForbidden
 	}
 	u, err := s.S.GetUser(ctx, c.Sub)
@@ -167,7 +176,7 @@ func (s *Service) issue(ctx context.Context, u *store.UserProfile, cr *store.Cre
 		return nil, err
 	}
 	return &SignInResult{
-		Token:      s.signToken(tokenClaims{Sub: u.ID, Exp: ss.Expires.Unix(), V: cr.ChangedAt.UnixNano(), MC: cr.MustChange, Sid: ss.ID, MS: mfaSetup}),
+		Token:      s.signToken(tokenClaims{Sub: u.ID, Exp: ss.Expires.Unix(), V: cr.ChangedAt.UnixNano(), MC: cr.MustChange, Sid: ss.ID, MS: mfaSetup, T: s.tenantOf(ctx)}),
 		Expires:    ss.Expires,
 		User:       Actor{ID: u.ID, Name: u.Name, Roles: u.Roles},
 		MustChange: cr.MustChange,

@@ -91,6 +91,8 @@ func main() {
 	}
 
 	svc := app.New(st, connector.New(os.Getenv("RULES_URL"), os.Getenv("RULES_TOKEN")), []byte(secret))
+	svc.PlatformAdmins = strings.Split(envOr("PLATFORM_ADMINS", os.Getenv("ADMIN_EMAIL")), ",")
+	tenantKeys = svc.TenantKeys
 	svc.EnsureDefaultDashboard(context.Background())
 	if nu := os.Getenv("EVENTS_NATS_URL"); nu != "" {
 		b, err := broker.NewNATS(nu, envOr("TENANT", "default"), "case-management")
@@ -141,13 +143,13 @@ func main() {
 		queues = append(queues, store.QueueIntegration)
 	}
 	if len(queues) > 0 {
-		go loop(ctx, time.Second, "jobs", func() (int, error) { return svc.RunQueues(ctx, worker, queues, 50) })
+		go loop(ctx, time.Second, "jobs", func(ctx context.Context) (int, error) { return svc.RunQueues(ctx, worker, queues, 50) })
 	}
 	if roles["scheduler"] {
 		go schedule(ctx, st, svc)
 	}
 	if roles["notify"] {
-		go loop(ctx, 5*time.Second, "outbox", func() (int, error) { return svc.RunOutbox(ctx, 50) })
+		go loop(ctx, 5*time.Second, "outbox", func(ctx context.Context) (int, error) { return svc.RunOutbox(ctx, 50) })
 	}
 	slog.Info("services", "mode", keys(roles), "worker", worker)
 	if roles["identity"] {
@@ -259,11 +261,11 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 		slog.Info("scheduler: active")
 		done := make(chan struct{}, 7)
 		go func() {
-			loop(ctx, 5*time.Second, "timers", func() (int, error) { return svc.RunTimers(ctx) })
+			loop(ctx, 5*time.Second, "timers", func(ctx context.Context) (int, error) { return svc.RunTimers(ctx) })
 			done <- struct{}{}
 		}()
 		go func() {
-			loop(ctx, 30*time.Second, "sla", func() (int, error) { return svc.RunSLA(ctx) })
+			loop(ctx, 30*time.Second, "sla", func(ctx context.Context) (int, error) { return svc.RunSLA(ctx) })
 			done <- struct{}{}
 		}()
 		go func() {
@@ -272,23 +274,23 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 					_ = svc.RebuildRollup(ctx) // first start after an upgrade
 				}
 			}
-			loop(ctx, 10*time.Minute, "rollup", func() (int, error) { return svc.RunRollup(ctx) })
+			loop(ctx, 10*time.Minute, "rollup", func(ctx context.Context) (int, error) { return svc.RunRollup(ctx) })
 			done <- struct{}{}
 		}()
 		go func() {
-			loop(ctx, 15*time.Minute, "archive", func() (int, error) { return svc.RunArchive(ctx) })
+			loop(ctx, 15*time.Minute, "archive", func(ctx context.Context) (int, error) { return svc.RunArchive(ctx) })
 			done <- struct{}{}
 		}()
 		go func() {
-			loop(ctx, 10*time.Second, "alerts", func() (int, error) { return svc.RunAlerts(ctx) })
+			loop(ctx, 10*time.Second, "alerts", func(ctx context.Context) (int, error) { return svc.RunAlerts(ctx) })
 			done <- struct{}{}
 		}()
 		go func() {
-			loop(ctx, time.Hour, "log retention", func() (int, error) { return svc.RunLogRetention(ctx) })
+			loop(ctx, time.Hour, "log retention", func(ctx context.Context) (int, error) { return svc.RunLogRetention(ctx) })
 			done <- struct{}{}
 		}()
 		go func() {
-			loop(ctx, time.Minute, "reports", func() (int, error) { return svc.RunReports(ctx) })
+			loop(ctx, time.Minute, "reports", func(ctx context.Context) (int, error) { return svc.RunReports(ctx) })
 			done <- struct{}{}
 		}()
 		for i := 0; i < 7; i++ {
@@ -312,11 +314,26 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 }
 
 // loop polls fn; when it found work it runs again immediately.
-func loop(ctx context.Context, every time.Duration, name string, fn func() (int, error)) {
+// tenantKeys lists the tenants background work runs for (set in main).
+var tenantKeys = func(ctx context.Context) []string { return []string{""} }
+
+// loop runs fn every period for each tenant, at once again while there was work.
+func loop(ctx context.Context, every time.Duration, name string, fn func(ctx context.Context) (int, error)) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		n, err := fn()
+		n, err := 0, error(nil)
+		for _, tk := range tenantKeys(ctx) {
+			c := ctx
+			if tk != "" {
+				c = store.WithTenant(ctx, tk)
+			}
+			k, e := fn(c)
+			n += k
+			if e != nil {
+				err = e
+			}
+		}
 		if err != nil {
 			slog.Error(name, "err", err)
 		}

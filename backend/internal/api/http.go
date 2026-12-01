@@ -209,6 +209,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.localRoutes(m, h)
 	s.oidcRoutes(m)
+	s.platformRoutes(m, h)
 	s.identityRoutes(m, h)
 	h("GET /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Theme(r.Context()), nil })
 	h("PUT /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -1122,6 +1123,19 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 		if o := r.Header.Get("X-HTTP-Method-Override"); o != "" && r.Method == http.MethodPost {
 			r.Method = strings.ToUpper(o)
 		}
+		// the tenant: /{tenant}/api/... in the address, or the X-Tenant header
+		if seg, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/"); ok && seg != "api" && strings.HasPrefix(rest, "api/") {
+			r.Header.Set("X-Tenant", seg)
+			r.URL.Path = "/" + rest
+			r.URL.RawPath = ""
+		}
+		if t := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Tenant"))); t != "" {
+			if !s.S.TenantActive(r.Context(), t) {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown tenant"})
+				return
+			}
+			r = r.WithContext(store.WithTenant(r.Context(), t))
+		}
 		// stable versioned prefix: /api/v1/... is the same API as /api/...
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
 			r.URL.Path = "/api/" + strings.TrimPrefix(r.URL.Path, "/api/v1/")
@@ -1137,7 +1151,7 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 		public := r.URL.Path == "/api/openapi.yaml" || (r.URL.Path == "/api/theme" && r.Method == http.MethodGet) ||
 			r.URL.Path == "/api/auth/config" || r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/signup" ||
 			r.URL.Path == "/api/auth/mfa" || r.URL.Path == "/api/auth/mfa-code" || r.URL.Path == "/api/auth/logout" ||
-			r.URL.Path == "/api/auth/verify" || r.URL.Path == "/api/auth/organizations" || r.URL.Path == "/api/auth/signup-options" ||
+			r.URL.Path == "/api/auth/verify" || r.URL.Path == "/api/platform/tenant-of" || r.URL.Path == "/api/auth/organizations" || r.URL.Path == "/api/auth/signup-options" ||
 			(strings.HasPrefix(r.URL.Path, "/api/inbound/") && r.Method == http.MethodPost) ||
 			(s.OIDCSignIn != nil && (r.URL.Path == "/api/auth/oidc/start" || r.URL.Path == "/api/auth/oidc/callback" || r.URL.Path == "/api/auth/oidc/backchannel")) ||
 			(r.URL.Path == "/api/dev/accounts" && r.Method == http.MethodGet)

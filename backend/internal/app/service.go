@@ -59,6 +59,8 @@ type Service struct {
 	S      store.Store
 	E      *engine.Engine
 	Secret []byte // signs external-screen callback tokens
+	// PlatformAdmins are home-tenant administrators (by e-mail) who manage tenants.
+	PlatformAdmins []string
 	Now    func() time.Time
 
 	Broker Broker      // optional message broker for events

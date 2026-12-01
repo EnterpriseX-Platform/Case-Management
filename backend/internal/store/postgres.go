@@ -333,3 +333,25 @@ func (p *Postgres) ListImports(ctx context.Context) ([]*ImportJob, error) {
 var _ Store = (*Postgres)(nil)
 var _ Store = (*Memory)(nil)
 var _ = fmt.Sprintf
+
+type tenantKey struct{}
+
+// WithTenant scopes a request to a tenant: every query the store runs with
+// this context reads and writes that tenant's rows only.
+func WithTenant(ctx context.Context, tenant string) context.Context {
+	return context.WithValue(ctx, tenantKey{}, tenant)
+}
+
+// TenantOf is the tenant a context is scoped to ("" when none).
+func TenantOf(ctx context.Context) string {
+	t, _ := ctx.Value(tenantKey{}).(string)
+	return t
+}
+
+// tenant is the request's tenant, or the store's default one.
+func (p *Postgres) tenant(ctx context.Context) string {
+	if t := TenantOf(ctx); t != "" {
+		return t
+	}
+	return p.Tenant
+}
