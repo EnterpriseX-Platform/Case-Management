@@ -628,8 +628,13 @@ func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfil
 	// granted only through the system role mapping.
 	if u.Roles != nil && by.Has(RoleAdmin) { // others' saves keep the roles as they are
 		roles := []string{}
+		for _, r := range cur.Roles { // internal keys already held are kept
+			if strings.HasPrefix(r, "cm:") {
+				roles = append(roles, r)
+			}
+		}
 		for _, r := range u.Roles {
-			if r = strings.TrimSpace(r); r == "" {
+			if r = strings.TrimSpace(r); r == "" || contains(roles, r) {
 				continue
 			}
 			if strings.HasPrefix(r, "cm:") {

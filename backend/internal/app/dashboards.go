@@ -32,8 +32,52 @@ func (s *Service) canBuildDashboards(ctx context.Context, by Actor) bool {
 	return s.AreaAllowed(ctx, by, "dashboards", "work")
 }
 
+// EveryoneRole shares a dashboard with every signed-in person.
+const EveryoneRole = "*"
+
 func dashVisible(d *store.Dashboard, by Actor) bool {
-	return d.Owner == by.ID || by.Has(RoleAdmin) || anyOf(by, d.Roles)
+	return d.Owner == by.ID || by.Has(RoleAdmin) || anyOf(by, d.Roles) || contains(d.Roles, EveryoneRole)
+}
+
+// DefaultDashboard is created on first start: generic figures any case
+// type has (opened and closed cases, open work against SLA, work by step).
+func DefaultDashboard() *store.Dashboard {
+	count := []store.Measure{{Label: "Cases", Agg: "count"}}
+	return &store.Dashboard{
+		Name: "Overview", Owner: "system", Roles: []string{EveryoneRole}, Days: 30,
+		Widgets: []store.Widget{
+			{Type: "chart", Title: "Cases opened", W: 6, GroupBy: "created.day", Measures: count, Chart: "bars"},
+			{Type: "chart", Title: "Cases closed", W: 6, GroupBy: "closed.day", Measures: count, Chart: "bars"},
+			{Type: "sla", Title: "Open work vs SLA", W: 6},
+			{Type: "chart", Title: "Open work by step", W: 6, Source: "work", GroupBy: "step", Measures: []store.Measure{{Label: "Items", Agg: "count"}}, Chart: "bars"},
+		},
+	}
+}
+
+// EnsureDefaultDashboard creates the default dashboard once, on an
+// installation that has none.
+func (s *Service) EnsureDefaultDashboard(ctx context.Context) {
+	st, err := s.S.GetSettings(ctx)
+	if err != nil || st == nil {
+		st = &store.Settings{}
+	}
+	if st.DashboardsSeeded {
+		return
+	}
+	if ds, err := s.S.ListDashboards(ctx); err != nil {
+		return
+	} else if len(ds) == 0 {
+		d := DefaultDashboard()
+		d.ID, d.UpdatedAt = id.New(), s.Now()
+		for i := range d.Widgets {
+			d.Widgets[i].ID = id.New()
+		}
+		if err := s.S.PutDashboard(ctx, d); err != nil {
+			return
+		}
+	}
+	st.DashboardsSeeded = true
+	_ = s.S.PutSettings(ctx, st)
 }
 
 func (s *Service) Dashboards(ctx context.Context, by Actor) ([]*store.Dashboard, error) {

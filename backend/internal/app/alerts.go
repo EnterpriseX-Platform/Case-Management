@@ -81,7 +81,7 @@ func parseDur(s, def string) (time.Duration, error) {
 }
 
 func (s *Service) SaveAlertRule(ctx context.Context, by Actor, r store.AlertRule) (*store.AlertRule, error) {
-	if !s.canBuildDashboards(ctx, by) {
+	if !s.canBuildDashboards(ctx, by) || !s.canExplore(ctx, by) {
 		return nil, ErrForbidden
 	}
 	if strings.TrimSpace(r.Name) == "" {
@@ -142,7 +142,7 @@ func (s *Service) SaveAlertRule(ctx context.Context, by Actor, r store.AlertRule
 }
 
 func (s *Service) DeleteAlertRule(ctx context.Context, by Actor, ruleID string) error {
-	if !s.canBuildDashboards(ctx, by) {
+	if !s.canBuildDashboards(ctx, by) || !s.canExplore(ctx, by) {
 		return ErrForbidden
 	}
 	return s.updateObservability(ctx, func(o *store.Observability) {
@@ -157,7 +157,7 @@ func (s *Service) DeleteAlertRule(ctx context.Context, by Actor, ruleID string) 
 }
 
 func (s *Service) SaveContacts(ctx context.Context, by Actor, cs []store.Contact) ([]store.Contact, error) {
-	if !s.canBuildDashboards(ctx, by) {
+	if !s.canBuildDashboards(ctx, by) || !s.canExplore(ctx, by) {
 		return nil, ErrForbidden
 	}
 	for i := range cs {
@@ -172,7 +172,7 @@ func (s *Service) SaveContacts(ctx context.Context, by Actor, cs []store.Contact
 }
 
 func (s *Service) SaveSilences(ctx context.Context, by Actor, ss []store.Silence) ([]store.Silence, error) {
-	if !s.canBuildDashboards(ctx, by) {
+	if !s.canBuildDashboards(ctx, by) || !s.canExplore(ctx, by) {
 		return nil, ErrForbidden
 	}
 	keep := []store.Silence{}

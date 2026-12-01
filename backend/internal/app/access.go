@@ -215,6 +215,8 @@ func (s *Service) AreaAllowed(ctx context.Context, by Actor, area, level string)
 		return true
 	case (area == "operations" || area == "dashboards") && by.Has(RoleSupervisor):
 		return true
+	case area == "dashboards" && by.Has(RoleDesigner): // app designers build dashboards
+		return true
 	}
 	es, mentioned := s.entriesFor(ctx, by, "area:"+area)
 	if !mentioned {
@@ -227,6 +229,7 @@ func (s *Service) AreaAllowed(ctx context.Context, by Actor, area, level string)
 type MyAccess struct {
 	CaseTypes map[string]CaseAccess `json:"caseTypes"`
 	Areas     map[string]string     `json:"areas"`
+	Explore   bool                  `json:"explore"` // Explore, event log and alert rules
 }
 
 func (s *Service) MyAccess(ctx context.Context, by Actor) (*MyAccess, error) {
@@ -247,6 +250,7 @@ func (s *Service) MyAccess(ctx context.Context, by Actor) (*MyAccess, error) {
 			}
 		}
 	}
+	out.Explore = s.canExplore(ctx, by)
 	return out, nil
 }
 

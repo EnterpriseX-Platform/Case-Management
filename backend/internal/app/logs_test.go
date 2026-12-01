@@ -57,6 +57,12 @@ func TestEventLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	aud := app.Actor{ID: "aud", Roles: []string{"auditor"}}
+	if _, err := s.QueryLogs(ctx, aud, app.LogRequest{Query: `{case_type="ops"}`, From: from, To: to}); err != app.ErrForbidden {
+		t.Fatalf("Explore must be closed to roles not named in the setting: %v", err)
+	}
+	if _, err := s.SaveObservability(ctx, admin, &store.Observability{ExploreRoles: []string{"auditor"}}); err != nil {
+		t.Fatal(err)
+	}
 	ra, err := s.QueryLogs(ctx, aud, app.LogRequest{Query: `{case_type="ops"}`, From: from, To: to})
 	if err != nil || ra.Matched != 0 {
 		t.Fatalf("auditor saw %d lines (%v)", ra.Matched, err)

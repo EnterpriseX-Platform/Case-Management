@@ -179,8 +179,11 @@ func (s *Service) logAllow(ctx context.Context, by Actor) func(*store.LogLine) b
 }
 
 func (s *Service) canExplore(ctx context.Context, by Actor) bool {
-	return s.AreaAllowed(ctx, by, "dashboards", "view")
+	return superuser(by) || anyOf(by, s.observability(ctx).ExploreRoles)
 }
+
+// CanExplore reports whether a person may use Explore and the event log.
+func (s *Service) CanExplore(ctx context.Context, by Actor) bool { return s.canExplore(ctx, by) }
 
 type LogRequest struct {
 	Source string    `json:"source,omitempty"` // external source id ("" = event log)
@@ -546,12 +549,12 @@ func (s *Service) SaveObservability(ctx context.Context, by Actor, in *store.Obs
 		return nil, invalid("retention must be between 1 and 3650 days")
 	}
 	err := s.updateObservability(ctx, func(o *store.Observability) {
-		o.Labels, o.RetentionDays, o.DerivedFields = in.Labels, in.RetentionDays, in.DerivedFields
+		o.Labels, o.RetentionDays, o.DerivedFields, o.ExploreRoles = in.Labels, in.RetentionDays, in.DerivedFields, in.ExploreRoles
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "observability.save", "settings", "observability", map[string]any{"labels": in.Labels})
+	s.audit(ctx, by, "observability.save", "settings", "observability", map[string]any{"labels": in.Labels, "exploreRoles": in.ExploreRoles})
 	return s.Observability(ctx, by)
 }
 

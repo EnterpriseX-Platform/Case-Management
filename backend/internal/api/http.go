@@ -144,7 +144,34 @@ func (s *Server) Handler() http.Handler {
 		if us == nil {
 			us = []*store.UserProfile{}
 		}
+		if a := actor(r); !a.Has(app.RoleAdmin) && !a.Has(app.RoleSupervisor) {
+			// people pickers only: no roles, attributes or sign-in times
+			out := make([]map[string]any, 0, len(us))
+			for _, u := range us {
+				out = append(out, map[string]any{"id": u.ID, "name": u.Name, "active": u.Active})
+			}
+			return out, err
+		}
 		return us, err
+	})
+	h("GET /api/role-names", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		// role names in use, for sharing and assignment settings
+		a := actor(r)
+		if !a.Has(app.RoleAdmin) && !a.Has(app.RoleSupervisor) && !a.Has(app.RoleDesigner) && !s.S.AreaAllowed(r.Context(), a, "dashboards", "work") {
+			return nil, app.ErrForbidden
+		}
+		us, err := s.S.S.ListUsers(r.Context())
+		seen, out := map[string]bool{}, []string{}
+		for _, u := range us {
+			for _, x := range u.Roles {
+				if !seen[x] && !strings.HasPrefix(x, "cm:") && !strings.HasPrefix(x, "queue:") {
+					seen[x] = true
+					out = append(out, x)
+				}
+			}
+		}
+		sort.Strings(out)
+		return out, err
 	})
 	h("PUT /api/users/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var u store.UserProfile

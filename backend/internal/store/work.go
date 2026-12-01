@@ -79,6 +79,9 @@ type Settings struct {
 	// SignUp lets people create their own account on the sign-in page
 	// (built-in sign-in only) and says which roles they get.
 	SignUp *SignUp `json:"signUp,omitempty"`
+	// DashboardsSeeded is set once the default dashboard was created, so a
+	// deleted default is not created again.
+	DashboardsSeeded bool `json:"dashboardsSeeded,omitempty"`
 }
 
 type SignUp struct {
@@ -106,6 +109,9 @@ type Observability struct {
 	Contacts      []Contact      `json:"contacts,omitempty"`
 	Silences      []Silence      `json:"silences,omitempty"`
 	Sources       []LogSource    `json:"sources,omitempty"`
+	// ExploreRoles may use Explore, the event log API and alert rules
+	// (empty = administrators and supervisors only).
+	ExploreRoles []string `json:"exploreRoles,omitempty"`
 }
 
 // LogSource is an external Loki-compatible endpoint queried like the
