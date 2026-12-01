@@ -2,7 +2,9 @@ package app
 
 // Scheduled dashboard reports: on the chosen day and time the scheduler
 // works out every panel as the dashboard's owner would see it and e-mails a
-// plain summary with a link to the live dashboard.
+// plain summary with a link to the live dashboard, with the dashboard as PDF
+// and its tables as Excel attached when the report asks for them. Report
+// templates (exports.go) are scheduled the same way.
 
 import (
 	"context"
@@ -16,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/logql"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
@@ -103,6 +104,11 @@ func validReport(r *store.Report) error {
 	if len(r.Emails) == 0 {
 		return invalid("report: add at least one e-mail address")
 	}
+	for _, f := range r.Formats {
+		if f != "pdf" && f != "xlsx" {
+			return invalid("report: attachments are pdf or xlsx")
+		}
+	}
 	for _, e := range r.Emails {
 		if _, err := mail.ParseAddress(e); err != nil {
 			return invalid("report: %q is not an e-mail address", e)
@@ -153,7 +159,7 @@ func (s *Service) RunReports(ctx context.Context) (int, error) {
 		_ = s.S.PutDashboard(ctx, d)
 		n++
 	}
-	return n, nil
+	return n + s.runTemplateSchedules(ctx), nil
 }
 
 // SendReportNow e-mails a dashboard's report immediately.
@@ -190,11 +196,12 @@ func (s *Service) sendReport(ctx context.Context, d *store.Dashboard) error {
 	if subject == "" {
 		subject = "Dashboard report: " + d.Name
 	}
-	now := s.Now()
-	for _, to := range d.Report.Emails {
-		if err := s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: to, Subject: subject, Body: body, Status: "pending", NextRunAt: now, CreatedAt: now}); err != nil {
-			return err
-		}
+	files, err := s.reportFiles(ctx, d)
+	if err != nil {
+		return err
+	}
+	if err := s.queueMail(ctx, d.Report.Emails, subject, body, files); err != nil {
+		return err
 	}
 	s.writeLog(ctx, "report.sent", fmt.Sprintf("Report %s sent to %d recipients", d.Name, len(d.Report.Emails)), map[string]any{"dashboard": d.Name})
 	return nil

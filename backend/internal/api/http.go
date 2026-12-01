@@ -698,6 +698,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/dashboards/{id}/report", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]bool{"ok": true}, s.S.SendReportNow(r.Context(), actor(r), r.PathValue("id"))
 	})
+	s.exportRoutes(h)
 	h("POST /api/dashboards/query", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
 			Widget store.Widget

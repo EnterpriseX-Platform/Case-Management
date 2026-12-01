@@ -17,6 +17,7 @@ type memWork struct {
 	rules    map[string]*AssignRule
 	access   map[string]*AccessPolicy
 	dash     map[string]*Dashboard
+	rtpl     map[string]*ReportTemplate
 }
 
 func (m *Memory) wk() *memWork {
