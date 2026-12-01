@@ -1,6 +1,9 @@
 package store
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // CaseModel is the case-management layer of a version: stages, typed data
 // and user actions (see app/model.go).
@@ -186,4 +189,28 @@ func (m *CaseModel) Normalized() *CaseModel {
 		}
 	}
 	return &c
+}
+
+// MarshalJSON writes empty lists as [] rather than null: the web client
+// reads their length directly.
+func (m CaseModel) MarshalJSON() ([]byte, error) {
+	type plain CaseModel
+	if m.Stages == nil {
+		m.Stages = []Stage{}
+	}
+	if m.Data == nil {
+		m.Data = []DataField{}
+	}
+	if m.Actions == nil {
+		m.Actions = []CaseAction{}
+	}
+	return json.Marshal(plain(m))
+}
+
+func (s Stage) MarshalJSON() ([]byte, error) {
+	type plain Stage
+	if s.Steps == nil {
+		s.Steps = []string{}
+	}
+	return json.Marshal(plain(s))
 }

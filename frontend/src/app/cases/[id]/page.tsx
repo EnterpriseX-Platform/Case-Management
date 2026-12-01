@@ -64,7 +64,7 @@ export default function CasePage() {
   const open = data.work.filter((w) => w.status === "open" || w.status === "claimed");
   // what the viewer can do right here: assigned to them, or open in one of their queues
   const mineNow = open.filter((w) => (data.mine ?? []).includes(w.id));
-  const stageName = (k?: string) => model?.stages.find((x) => x.key === k)?.name ?? k;
+  const stageName = (k?: string) => model?.stages?.find((x) => x.key === k)?.name ?? k;
   const summary = (model?.data ?? []).filter((f) => f.summary);
 
   const runAction = async () => {
@@ -129,7 +129,7 @@ export default function CasePage() {
                 {open.map((w) => (
                   <tr key={w.id} className={overdue(w.dueAt) ? "late" : ""}>
                     <td><Link href={`/work/${w.id}`}>{w.name}</Link>{loopLabel(w.input)}</td>
-                    <td>{stageName(model?.stages.find((x) => x.steps.includes(w.node))?.key) ?? "-"}</td>
+                    <td>{stageName(model?.stages?.find((x) => x.steps?.includes(w.node))?.key) ?? "-"}</td>
                     <td>{w.queue ? `${t("Queue")} ${w.queue}` : w.role}</td><td>{w.assignee || "-"}</td><td className="nw">{dt(w.dueAt)}</td>
                     <td className="nw">{sup && <button className="link" onClick={() => { setMoveTok(w.tokenId); setMoveTo(""); }}>{t("Move step")}</button>}</td>
                   </tr>
@@ -159,7 +159,7 @@ export default function CasePage() {
       {tab === "data" && (
         <section className="card">
           <dl className="kv">
-            {(model?.data.length ? model.data.map((f) => [f.label + (f.calc ? " ƒ" : ""), fmt(c.instance.vars[f.key], f)] as const)
+            {(model?.data?.length ? model.data.map((f) => [f.label + (f.calc ? " ƒ" : ""), fmt(c.instance.vars[f.key], f)] as const)
               : Object.entries(c.instance.vars).filter(([, v]) => typeof v !== "object" || Array.isArray(v)).map(([k, v]) => [k, fmt(v)] as const))
               .map(([k, v]) => <span key={k} style={{ display: "contents" }}><dt>{k}</dt><dd>{v}</dd></span>)}
           </dl>

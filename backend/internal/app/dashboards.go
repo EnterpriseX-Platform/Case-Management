@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -141,6 +142,19 @@ type Result struct {
 	Columns []string `json:"columns"`
 	Rows    [][]any  `json:"rows"`
 	Note    string   `json:"note,omitempty"`
+}
+
+// MarshalJSON writes an empty result as [] rather than null: the web
+// client reads rows.length directly.
+func (r Result) MarshalJSON() ([]byte, error) {
+	type plain Result
+	if r.Columns == nil {
+		r.Columns = []string{}
+	}
+	if r.Rows == nil {
+		r.Rows = [][]any{}
+	}
+	return json.Marshal(plain(r))
 }
 
 type caseRow struct {

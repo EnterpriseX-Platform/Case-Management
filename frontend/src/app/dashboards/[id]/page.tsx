@@ -449,7 +449,7 @@ function WidgetView({ w, filter, tick }: { w: Widget; filter: { days: number; pr
   if (w.type === "text") return <div className="db-text">{w.text}</div>;
   if (err) return <div className="small late-t">{err}</div>;
   if (!res) return <div className="db-wait" />;
-  if (!res.rows.length) return <div className="small muted">{t("No data for this period")}</div>;
+  if (!res.rows?.length) return <div className="small muted">{t("No data for this period")}</div>;
   const fmt = (v: unknown): string => (typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : v == null || v === "" ? "—" : String(v));
   if (w.type === "sla") {
     const color: Record<string, string> = { "On time": "var(--status-good)", "Past goal": "var(--status-warn)", Overdue: "var(--status-bad)", "No SLA": "var(--status-none)" };
