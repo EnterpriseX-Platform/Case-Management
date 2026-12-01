@@ -134,7 +134,7 @@ export type Case = {
 };
 export type Work = {
   id: string; instanceId: string; tokenId: string; node: string; name: string; role?: string; assignee?: string;
-  ui: "form" | "external" | "none"; formKey?: string; url?: string; embed?: boolean; screenKey?: string;
+  ui: "form" | "external" | "none"; decision?: string; formKey?: string; url?: string; embed?: boolean; screenKey?: string;
   input?: Record<string, unknown>; sla?: string; dueAt?: string; caseId: string; caseNumber: string; caseTitle: string;
   status: string; createdAt: string; completedBy?: string; completedAt?: string;
   queue?: string; urgency?: number; goalAt?: string; delegatedFrom?: string;
