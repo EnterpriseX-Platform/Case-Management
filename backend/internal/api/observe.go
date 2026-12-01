@@ -145,3 +145,19 @@ func clientKey(r *http.Request, user string) string {
 	h, _, _ := net.SplitHostPort(r.RemoteAddr)
 	return "ip:" + h
 }
+
+// securityHeaders are set on every response. The API serves JSON, CSV and
+// files only, so its content policy forbids everything active.
+func securityHeaders(h http.Header, r *http.Request) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	} else {
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+	}
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	}
+}

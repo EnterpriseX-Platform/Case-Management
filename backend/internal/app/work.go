@@ -627,6 +627,19 @@ func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfil
 	if by.Has(RoleAdmin) && u.Attributes != nil { // attributes drive access rules: admins only
 		cur.Attributes = u.Attributes
 	}
+	if by.Has(RoleAdmin) { // organisation and contact details (one organisation per person)
+		if u.Organization != cur.Organization {
+			if u.Organization != "" {
+				o, err := s.S.GetOrg(ctx, u.Organization)
+				if err != nil {
+					return nil, invalid("unknown organisation %q", u.Organization)
+				}
+				u.Organization = o.Code
+			}
+			cur.Organization = u.Organization
+		}
+		cur.Phone, cur.Position, cur.UserType = u.Phone, u.Position, u.UserType
+	}
 	// roles: administrators set them for built-in accounts (with SSO the sign-in
 	// provider's roles replace them on the next request). Internal cm: keys are
 	// granted only through the system role mapping.

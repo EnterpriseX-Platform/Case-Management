@@ -13,7 +13,43 @@ import (
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
-var errMustChange = fmt.Errorf("%w: change your password before continuing", app.ErrForbidden)
+var (
+	errMustChange = fmt.Errorf("%w: change your password before continuing", app.ErrForbidden)
+	errMustEnrol  = fmt.Errorf("%w: set up a second factor before continuing", app.ErrForbidden)
+)
+
+// clientInfo is the caller's address (X-Forwarded-For only from trusted
+// proxies) and user agent, for the sign-in log.
+func (s *Server) clientInfo(r *http.Request) app.ClientInfo {
+	return app.ClientInfo{IP: app.ClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"), s.S.TrustedProxies(r.Context())), Agent: r.UserAgent()}
+}
+
+// webBase is the address of the web app for links in e-mails.
+func (s *Server) webBase(r *http.Request) string {
+	if s.PublicURL != "" {
+		return s.PublicURL
+	}
+	if o := r.Header.Get("Origin"); o != "" {
+		return o
+	}
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+func (s *Server) loginReply(w http.ResponseWriter, res *app.SignInResult, err error) {
+	if errors.Is(err, app.ErrBadLogin) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
 
 // LocalAuth checks the session token of the built-in sign-in.
 func (s *Server) LocalAuth(r *http.Request) (app.Actor, error) {
@@ -21,12 +57,15 @@ func (s *Server) LocalAuth(r *http.Request) (app.Actor, error) {
 	if !strings.HasPrefix(h, "Bearer ") {
 		return app.Actor{}, errUnauthorized
 	}
-	a, mustChange, err := s.S.VerifyToken(r.Context(), strings.TrimPrefix(h, "Bearer "))
+	a, st, err := s.S.VerifySession(r.Context(), strings.TrimPrefix(h, "Bearer "))
 	if err != nil {
 		return app.Actor{}, errUnauthorized
 	}
-	if mustChange && r.URL.Path != "/api/auth/password" && r.URL.Path != "/api/me" {
+	if st.MustChange && r.URL.Path != "/api/auth/password" && r.URL.Path != "/api/me" {
 		return app.Actor{}, errMustChange
+	}
+	if st.MFASetup && !st.MustChange && r.URL.Path != "/api/me" && !strings.HasPrefix(r.URL.Path, "/api/auth/mfa/") {
+		return app.Actor{}, errMustEnrol
 	}
 	return a, nil
 }
@@ -56,28 +95,73 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 			writeErr(w, err)
 			return
 		}
-		res, err := s.S.SignIn(r.Context(), in.Email, in.Password)
-		if errors.Is(err, app.ErrBadLogin) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		res, err := s.S.SignIn(r.Context(), in.Email, in.Password, s.clientInfo(r))
+		s.loginReply(w, res, err)
+	})
+	m.HandleFunc("POST /api/auth/mfa", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Ticket, Method, Code string }
+		if err := decode(r, &in); err != nil {
+			writeErr(w, err)
 			return
 		}
+		res, err := s.S.SignInMFA(r.Context(), in.Ticket, in.Method, in.Code, s.clientInfo(r))
+		s.loginReply(w, res, err)
+	})
+	m.HandleFunc("POST /api/auth/mfa-code", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Ticket string }
+		if err := decode(r, &in); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := s.S.SendSignInCode(r.Context(), in.Ticket); err != nil {
+			s.loginReply(w, nil, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"sent": true})
+	})
+	m.HandleFunc("POST /api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		s.S.SignOut(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	m.HandleFunc("GET /api/auth/signup-options", func(w http.ResponseWriter, r *http.Request) {
+		if !s.Local || !s.S.SignUpOpen(r.Context()) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "sign-up is closed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, s.S.SignUpOptions(r.Context()))
+	})
+	m.HandleFunc("GET /api/auth/organizations", func(w http.ResponseWriter, r *http.Request) {
+		os, err := s.S.PublicOrgs(r.Context(), r.URL.Query().Get("q"))
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		writeJSON(w, http.StatusOK, os)
+	})
+	m.HandleFunc("POST /api/auth/verify", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Token string }
+		if err := decode(r, &in); err != nil {
+			writeErr(w, err)
+			return
+		}
+		st, err := s.S.VerifyEmail(r.Context(), in.Token)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": st})
 	})
 	m.HandleFunc("POST /api/auth/signup", func(w http.ResponseWriter, r *http.Request) {
 		if !s.Local {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "built-in sign-in is off"})
 			return
 		}
-		var in struct{ Email, Name, Password string }
+		var in app.RegisterInput
 		if err := decode(r, &in); err != nil {
 			writeErr(w, err)
 			return
 		}
-		res, err := s.S.SignUp(r.Context(), in.Email, in.Name, in.Password)
+		res, err := s.S.Register(r.Context(), in, s.webBase(r))
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -101,6 +185,45 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 		}
 		temp := in.Temporary == nil || *in.Temporary
 		return map[string]bool{"ok": true}, s.S.SetUserPassword(r.Context(), actor(r), r.PathValue("id"), in.Password, temp)
+	})
+	h("GET /api/auth/mfa/status", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.MFAStatus(r.Context(), actor(r))
+	})
+	h("POST /api/auth/mfa/totp/start", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.StartTOTP(r.Context(), actor(r), s.S.Theme(r.Context()).Product)
+	})
+	h("POST /api/auth/mfa/totp/confirm", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Code string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		codes, err := s.S.ConfirmTOTP(r.Context(), actor(r), in.Code)
+		return map[string]any{"recoveryCodes": codes}, err
+	})
+	h("POST /api/auth/mfa/totp/remove", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Code string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.S.RemoveTOTP(r.Context(), actor(r), in.Code)
+	})
+	h("POST /api/auth/mfa/recovery", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Code string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		codes, err := s.S.NewRecoveryCodes(r.Context(), actor(r), in.Code)
+		return map[string]any{"recoveryCodes": codes}, err
+	})
+	h("POST /api/auth/mfa/email", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ On bool }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SetEmailCode(r.Context(), actor(r), in.On)
+	})
+	h("POST /api/users/{id}/mfa-reset", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]bool{"ok": true}, s.S.ResetMFA(r.Context(), actor(r), r.PathValue("id"))
 	})
 	h("GET /api/auth/signup-settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.SignUpSettings(r.Context(), actor(r))

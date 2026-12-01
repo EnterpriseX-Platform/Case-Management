@@ -183,6 +183,13 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	c := &store.Case{ID: id.New(), Number: n,
 		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID,
 		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now, Test: in.Test}
+	if !strings.HasPrefix(by.ID, "system") {
+		c.Organization = s.orgOf(ctx, by.ID) // the requester's organisation, for organisation access
+	} else if in.ParentID != "" {
+		if p, err := s.S.GetCase(ctx, in.ParentID); err == nil {
+			c.Organization = p.Organization
+		}
+	}
 	if !in.Test && in.ParentID == "" && !strings.HasPrefix(by.ID, "system:") {
 		if a := s.TypeAccess(ctx, by, v.ProcessKey); !a.Can("work") || !a.Allows("create") {
 			return nil, fmt.Errorf("%w: you cannot open %s cases", ErrForbidden, v.ProcessKey)

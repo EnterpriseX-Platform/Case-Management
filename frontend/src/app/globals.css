@@ -1128,3 +1128,10 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .rp-total td { font-weight: 600; border-top: 1px solid var(--cds-border-strong); }
 .rp-rules .pe-row { margin-bottom: 6px; }
 @media (max-width: 900px) { .rp-split { grid-template-columns: 1fr; } }
+
+/* second factor */
+.qr { display: block; max-width: 100%; height: auto; margin: 8px 0 16px; }
+.mfa-enrol { margin-top: 8px; }
+.recovery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; font-size: 15px; padding: 12px 0; }
+.code-in { letter-spacing: 4px; font-family: var(--mono); }
+.login-card .seg { margin-bottom: 12px; }

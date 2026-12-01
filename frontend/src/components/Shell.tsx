@@ -13,7 +13,7 @@ import { useTheme } from "@/lib/theme";
 import { setViewAs, useMyAccess, viewingAs } from "@/lib/access";
 import type { Session } from "@/lib/api";
 
-type Item = { href: string; label: string; count?: "work" | "incidents"; exact?: boolean; area?: string };
+type Item = { href: string; label: string; count?: "work" | "incidents"; exact?: boolean; area?: string; roles?: string[] };
 type WS = { key: string; name: string; who: string; home: string; roles?: string[]; match: (p: string) => boolean; items: Item[] };
 
 export const WORKSPACES: WS[] = [
@@ -43,11 +43,16 @@ export const WORKSPACES: WS[] = [
     ],
   },
   {
-    key: "admin", name: "Admin", who: "Users, settings and data", home: "/admin/users", roles: ["cm:admin", "cm:supervisor"],
+    key: "admin", name: "Admin", who: "Users, settings and data", home: "/admin/users", roles: ["cm:admin", "cm:supervisor", "cm:orgadmin"],
     match: (p) => /^\/admin(\/|$)/.test(p),
     items: [
       { href: "/admin/users", label: "Users & queues" }, { href: "/admin/access", label: "Access" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/files", label: "Files" }, { href: "/admin/integrations", label: "Integrations" }, { href: "/admin/observability", label: "Data sources" },
       { href: "/admin/import", label: "Import" }, { href: "/admin/migration", label: "Version migration" }, { href: "/admin/audit", label: "Audit log" },
+      { href: "/admin/organizations", label: "Organisations", roles: ["cm:admin"] },
+      { href: "/admin/org-users", label: "Organisation users", roles: ["cm:admin", "cm:orgadmin"] },
+      { href: "/admin/registrations", label: "Registrations", roles: ["cm:admin", "cm:orgadmin"] },
+      { href: "/admin/security", label: "Sign-in security", roles: ["cm:admin"] },
+      { href: "/admin/signins", label: "Sign-in log", roles: ["cm:admin"] },
     ],
   },
 ];
@@ -92,7 +97,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (s === null && path !== "/login" && path !== "/signup" && !path.startsWith("/auth/")) router.replace("/login");
+    if (s === null && path !== "/login" && !path.startsWith("/signup") && !path.startsWith("/auth/")) router.replace("/login");
   }, [s, path, router]);
   useEffect(() => {
     const h = (e: MouseEvent) => menuRef.current && !menuRef.current.contains(e.target as Node) && setOpen(false);
@@ -103,7 +108,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const ws = WORKSPACES.find((w) => w.match(path)) ?? WORKSPACES[0];
   const counts = useCounts(ws.key, s?.id);
 
-  if (path === "/login" || path === "/signup" || path.startsWith("/auth/")) return <>{children}</>;
+  if (path === "/login" || path.startsWith("/signup") || path.startsWith("/auth/")) return <>{children}</>;
   if (!s) return null;
   // workspaces follow access policies once loaded (roles as a fallback)
   const areaOf: Record<string, string> = { operations: "operations", studio: "studio" };
@@ -154,6 +159,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <aside className="side">
           <div className="side-h">{t(ws.name)}</div>
           {ws.items.filter((i) => {
+            if (ws.key === "admin" && !has(s, "cm:admin") && !has(s, "cm:supervisor")) return !!i.roles?.includes("cm:orgadmin") && has(s, "cm:orgadmin");
+            if (i.roles && !i.roles.some((r) => has(s, r))) return false;
             if (i.area === "explore") return acc ? !!acc.explore : has(s, "cm:admin") || has(s, "cm:supervisor");
             return !i.area || !acc || (acc.areas[i.area] && acc.areas[i.area] !== "none");
           }).map((i) => (

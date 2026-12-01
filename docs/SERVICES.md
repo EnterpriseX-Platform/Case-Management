@@ -155,7 +155,7 @@ from the body, admins only), `POST /api/report-templates/{id}/send`.
 Three modes, chosen at start:
 
 - `AUTH=local`: built-in e-mail and password accounts (bcrypt hashes, signed
-  12-hour sessions, 15-minute lock after 5 wrong passwords). The first
+  server-side sessions, 15-minute lock after 5 wrong passwords or codes). The first
   administrator is created from `ADMIN_EMAIL` / `ADMIN_PASSWORD` on the first
   start and gets the first sign-in role mapped to administrator rights
   (`CM_ADMIN_ROLES`). Administrators add accounts with temporary passwords
@@ -205,3 +205,119 @@ inclusive) and the search box in the top bar.
 - The index catches up on its own: each search first re-indexes cases whose
   revision changed (up to 2000 per call). The in-memory store has a simple
   substring fallback.
+
+### Organisations
+
+Admin → Organisations keeps the organisations people belong to: code, name,
+type (categories set on the Types tab), active, effective from / to. Other
+records refer to an organisation by its **code**, never by an internal id, so
+a code keeps its meaning across effective periods. Import a CSV with the
+header `code,name,type,active,effectiveFrom,effectiveTo` (dates
+`YYYY-MM-DD`; only code and name are required); "Check" validates the file
+and nothing is written while any row has a problem.
+
+Each person belongs to exactly one organisation (`organization` on the
+profile, set by administrators under Users & queues or at registration).
+A new case records its requester's organisation (`organization` on the
+case; child cases started by the system inherit the parent's).
+
+Access by organisation is an access-policy option, not a fixed rule: in
+Admin → Access an entry can be limited to "Own organisation's cases"
+(`ownOrganization: true` on the entry, combinable with other conditions).
+Give external roles such an entry and internal staff roles an entry without
+it; external people then see only their organisation's cases (403 on
+others).
+
+The system right **Organisation administrator** (`orgadmin` in Access →
+System roles, mapped to your own role name) lets a person approve
+registrations and manage the people of their own organisation only (Admin →
+Organisation users: active, user type, contact details, second-factor
+reset). They cannot change people who hold another system right.
+
+API: `GET /api/organizations?q=`, `PUT|DELETE /api/organizations/{code}`,
+`POST /api/organizations/import` (`{csv, dryRun}`),
+`GET|PUT /api/organization-settings`, `GET /api/org/users`,
+`PUT /api/org/users/{id}`.
+
+### Self-registration
+
+Users & queues → Sign-in → Self sign-up:
+
+- **New accounts**: active at once (the earlier behaviour), active after
+  e-mail confirmation (`approval: "auto"`), or e-mail confirmation then
+  approval (`approval: "approval"`).
+- **User types**: the choices registrants see, each mapped to roles.
+- **Organisation required**: registrants pick their organisation (searched
+  by code or name; only organisations in effect are offered).
+
+Registrants give name, e-mail, phone, position, user type, organisation and
+a password. A confirmation link (valid 48 hours) is sent through the outbox.
+With approval, the organisation's administrators and the system
+administrators get a notification and decide under Admin → Registrations;
+the registrant is e-mailed the result. Accounts stay inactive until then.
+
+API (public): `GET /api/auth/signup-options`, `GET /api/auth/organizations?q=`,
+`POST /api/auth/signup`, `POST /api/auth/verify` (`{token}`).
+API: `GET /api/registrations?status=`, `POST /api/registrations/{email}/approve|reject`.
+
+### Second factor (built-in sign-in)
+
+Admin → Sign-in security → Second factor: off, optional, or required (for
+everyone or for chosen roles).
+
+- **Authenticator app** (RFC 6238 TOTP: SHA-1, 6 digits, 30 seconds, one
+  step of clock drift either side, each code accepted once). People set it
+  up on My profile by scanning the QR code (drawn in the browser, no
+  third-party service) and confirming a code; they get 8 single-use recovery
+  codes, stored only as hashes.
+- **Codes by e-mail** (when the setting is on): a 6-digit code valid for 10
+  minutes, sent through the outbox.
+
+Sign-in asks for the code after the password. Wrong codes count towards the
+same lock-out as wrong passwords (5 attempts, 15 minutes). When the second
+factor is required and not yet set up, the session reaches only the set-up
+routes until it is done. Administrators (and organisation administrators,
+for their own people) can reset someone's second factor; the reset is in
+the audit log.
+
+API (public, with the `ticket` from the login reply): `POST /api/auth/mfa`
+(`{ticket, method: totp|recovery|email, code}`), `POST /api/auth/mfa-code`.
+API: `GET /api/auth/mfa/status`, `POST /api/auth/mfa/totp/start|confirm|remove`,
+`POST /api/auth/mfa/recovery`, `POST /api/auth/mfa/email`,
+`POST /api/users/{id}/mfa-reset`.
+
+With `OIDC_ISSUER` the second factor is the identity provider's job:
+configure it there (most providers can require it per application or per
+group). A national digital identity service that speaks OpenID Connect is
+connected the same way as any other provider: register this system as a
+client, set `OIDC_ISSUER`, the client id and redirect URL, and map the
+provider's role or group claim to sign-in roles. Ask for the assurance
+level your services need (for example through `acr_values`) and keep the
+people's organisation on their profile, since the provider usually does
+not send it.
+
+### Sessions, password policy, sign-in log
+
+Admin → Sign-in security also sets:
+
+- **Sessions**: idle timeout (default 30 minutes) and absolute lifetime
+  (default 12 hours). Sessions are kept on the server, so signing out ends
+  them (`POST /api/auth/logout`).
+- **Password policy**: minimum length (default 8), required character
+  classes (of lower case, upper case, digits, symbols), number of earlier
+  passwords that may not be reused, expiry in days (an expired password must
+  be changed at the next sign-in).
+- **Trusted proxies**: addresses or CIDR ranges whose `X-Forwarded-For` is
+  believed for the client address; otherwise the direct peer address is used.
+
+Admin → Sign-in log lists every attempt (success, wrong password, locked,
+code requested, wrong code, inactive account) with time, e-mail, address and
+browser; filter by e-mail, address, result and dates, and export CSV
+(`GET /api/signins?email=&ip=&result=&from=&to=&format=csv`). Stored in
+table `cm_signin` (migration 020).
+
+Every response carries `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`
+and a content security policy (`default-src 'none'; frame-ancestors 'none'`
+for the API); `Strict-Transport-Security` is added when the request came
+over HTTPS (directly or `X-Forwarded-Proto: https`).

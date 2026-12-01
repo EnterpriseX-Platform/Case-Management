@@ -134,7 +134,7 @@ func (s *Service) Access(ctx context.Context, by Actor, c *store.Case) CaseAcces
 	}
 	var user *store.UserProfile
 	a := merge(es, func(e store.AccessEntry) bool {
-		if len(e.Scope) == 0 {
+		if !scoped(e) {
 			return true
 		}
 		if user == nil {
@@ -167,6 +167,12 @@ func (s *Service) participant(ctx context.Context, by Actor, caseID string) bool
 // scopeMatches evaluates an entry's scope against a case. Values may be
 // $me (the person) or $user.<attribute> (from their profile).
 func scopeMatches(e store.AccessEntry, c *store.Case, by Actor, u *store.UserProfile) bool {
+	if e.OwnOrganization && (u == nil || u.Organization == "" || !strings.EqualFold(u.Organization, c.Organization)) {
+		return false // only cases requested from the person's own organisation
+	}
+	if len(e.Scope) == 0 {
+		return true
+	}
 	f := ruleFacts{CaseType: c.ProcessKey, Stage: c.Stage, Data: map[string]any{}}
 	if c.Instance != nil {
 		f.Data = c.Instance.Vars
@@ -204,6 +210,9 @@ func scopeMatches(e store.AccessEntry, c *store.Case, by Actor, u *store.UserPro
 	}
 	return !e.Any
 }
+
+// scoped reports whether an entry limits which cases it covers.
+func scoped(e store.AccessEntry) bool { return len(e.Scope) > 0 || e.OwnOrganization }
 
 // AreaAllowed reports whether a person may use an area at a level.
 // Supervisors keep Operations and Dashboards, designers keep Studio.
