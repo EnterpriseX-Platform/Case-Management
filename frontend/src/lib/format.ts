@@ -47,7 +47,9 @@ export function loopLabel(input?: Record<string, unknown>) {
 export function fieldValue(v: unknown, f?: { type?: string; options?: { value: string; label: string }[] }) {
   if (v === undefined || v === null || v === "") return "-";
   const opt = (x: unknown) => f?.options?.find((o) => o.value === String(x))?.label ?? String(x);
-  if (Array.isArray(v)) return v.map(opt).join(", ");
+  const name = (x: unknown) => (x && typeof x === "object" && "name" in x ? String((x as { name: unknown }).name) : opt(x)); // file references
+  if (Array.isArray(v)) return v.map(name).join(", ");
+  if (v && typeof v === "object" && "name" in v) return name(v);
   if (f?.options?.length) return opt(v);
   if (f?.type === "money" || f?.type === "number" || typeof v === "number") return money(v);
   if (f?.type === "boolean" || typeof v === "boolean") return v ? t("Yes") : t("No");

@@ -123,3 +123,45 @@ Three modes, chosen at start:
   self sign-up with the roles new accounts get.
 - `OIDC_ISSUER=...`: any OpenID Connect provider.
 - neither: development headers, with account picking on the sign-in page.
+
+## Attachments
+
+Files are uploaded on a task form (a `file` field; one file when the field's
+`max` is 1, otherwise several) or on the case page (Files tab).
+
+- Storage: PostgreSQL `bytea` in `cm_file` by default; set `CM_FILES_DIR` to keep
+  content in a directory instead (metadata stays in the database).
+- Limits: Admin > Files sets the largest size (default 25 MB) and accepted
+  extensions (default office, PDF, image, text, CSV, zip). Empty files are refused.
+- Each file keeps a SHA-256 checksum, size, uploader and time. Delete is soft and
+  needs a reason.
+- Access follows the case: whoever may view the case may list, open and upload.
+  A file uploaded from a form before it belongs to a case is visible to the
+  uploader only until the case data references it.
+- Every preview and download is written to the audit log (person, time, IP).
+  Upload and delete are audited too.
+
+API: `POST /api/files` (multipart `file` parts, optional `caseId`),
+`GET /api/cases/{id}/files`, `GET /api/files/{id}` (`?preview=1` shows PDF and
+images inline, everything else is an attachment), `GET /api/files/{id}/info`,
+`POST /api/files/{id}/delete` `{reason}`, `GET /api/files/limits`.
+
+## Search
+
+`GET /api/search?q=&caseType=&status=&from=&to=` (dates `yyyy-mm-dd`, `to`
+inclusive) and the search box in the top bar.
+
+- Indexed per case in `cm_search`: number, title, every text value of the case
+  data, remarks recorded with steps, file names and extracted file text (plain
+  text, CSV, DOCX, XLSX shared strings; PDF text drawn with simple fonts only,
+  other PDFs are found by file name).
+- Matching is by substring on a `pg_trgm` trigram GIN index, so words in scripts
+  written without spaces match partially. Query syntax: words are ANDed,
+  `"quoted phrase"`, `a OR b`, `-exclude`.
+- Ranking: trigram word similarity plus recency. Results show a snippet with the
+  matches marked.
+- Only cases the person may view are returned; fields hidden from them are left
+  out of matching and snippets.
+- The index catches up on its own: each search first re-indexes cases whose
+  revision changed (up to 2000 per call). The in-memory store has a simple
+  substring fallback.

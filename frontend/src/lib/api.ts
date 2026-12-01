@@ -49,7 +49,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {
+function authHeaders(): Record<string, string> {
   const s = getSession();
   const headers: Record<string, string> = {};
   const token = bearer();
@@ -59,6 +59,23 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
     headers["X-User-Name"] = encodeURIComponent(s.name);
     headers["X-Roles"] = s.roles.join(",");
   }
+  return headers;
+}
+
+/** Fetches a file with the caller's identity (links cannot carry it). */
+export async function fetchBlob(path: string): Promise<Blob> {
+  const r = await fetch(path, { headers: authHeaders() });
+  if (!r.ok) {
+    const d = await r.json().catch(() => null);
+    throw new ApiError(r.status, d?.error ?? r.statusText);
+  }
+  return r.blob();
+}
+
+async function call<T>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {
+  const s = getSession();
+  const token = bearer();
+  const headers = authHeaders();
   // an admin previewing a role (read-only on the server)
   try { const va = sessionStorage.getItem("cm.viewAs"); if (va && method === "GET") headers["X-View-As"] = va; } catch { /* storage blocked */ }
   let init: RequestInit = { method, headers };
@@ -95,6 +112,17 @@ export const api = {
 };
 
 // ---- types mirrored from the Go API ----
+export type FileMeta = {
+  id: string; caseId?: string; name: string; contentType: string; size: number; sha256: string; storage: string;
+  uploadedBy: string; uploadedAt: string; deleted?: boolean; deletedBy?: string; deletedAt?: string; deleteReason?: string;
+};
+/** Value of a form "file" field: one entry per uploaded file. */
+export type FileRef = { id: string; name: string; size: number };
+export type FileLimits = { maxBytes: number; types: string[]; storage: string };
+export type SearchHit = {
+  id: string; number: string; title: string; processKey: string; caseTypeName: string; status: string; stage?: string;
+  createdAt: string; updatedAt: string; snippet: { text: string; hit?: boolean }[];
+};
 export type ProcessDef = { id: string; key: string; name: string; description?: string; category?: string; parentKey?: string; numberPrefix?: string };
 export type Version = {
   id: string; processKey: string; no: number; status: string; fiscalYear?: number; bpmn: string; note?: string;

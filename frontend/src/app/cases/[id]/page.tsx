@@ -18,6 +18,7 @@ import InlineTask from "@/components/InlineTask";
 import { Viewer } from "@/components/Bpmn";
 import { auditComment, auditText } from "@/components/ScreenRenderer";
 import CaseData from "@/components/CaseData";
+import { CaseFiles } from "@/components/Files";
 import { Err, Page, Status } from "@/components/ui";
 
 type Incident = { id: string; nodeName: string; message: string; status: string };
@@ -26,7 +27,7 @@ type CaseView = {
   stages?: StageView[]; actions?: ActionView[]; mine?: string[]; missing?: string[]; related?: Case[]; parent?: Case; events?: EventRec[];
   fields?: DataFieldDef[] | null; people?: Record<string, string> | null;
 };
-type Tab = "work" | "data" | "related" | "timeline" | "flow";
+type Tab = "work" | "data" | "files" | "related" | "timeline" | "flow";
 
 const fmt = (v: unknown, f?: Parameters<typeof fieldValue>[1] | string) => fieldValue(v, typeof f === "string" ? { type: f } : f);
 
@@ -117,7 +118,7 @@ export default function CasePage() {
       {running && mineNow.map((w) => <InlineTask key={w.id} work={w} me={s?.id ?? ""} fields={data.fields} vars={c.instance.vars} onDone={(m) => { setMsg(m); reload(); }} />)}
 
       <div className="tabs">
-        {([["work", `${t("Open work")} (${open.length})`], ["data", t("Data")], ["related", `${t("Related")} (${data.children.length + (data.related?.length ?? 0)})`],
+        {([["work", `${t("Open work")} (${open.length})`], ["data", t("Data")], ["files", t("Files")], ["related", `${t("Related")} (${data.children.length + (data.related?.length ?? 0)})`],
           ["timeline", t("Timeline")], ["flow", t("Flow diagram")]] as [Tab, string][]).map(([k, label]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}</button>
         ))}
@@ -165,6 +166,8 @@ export default function CasePage() {
           {!(data.fields ?? model?.data ?? []).length && <div className="muted small">{t("No case data")}</div>}
         </section>
       )}
+
+      {tab === "files" && <CaseFiles caseId={c.id} canUpload />}
 
       {tab === "related" && (
         <section className="card">

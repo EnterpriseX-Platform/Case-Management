@@ -46,7 +46,7 @@ export const WORKSPACES: WS[] = [
     key: "admin", name: "Admin", who: "Users, settings and data", home: "/admin/users", roles: ["cm:admin", "cm:supervisor"],
     match: (p) => /^\/admin(\/|$)/.test(p),
     items: [
-      { href: "/admin/users", label: "Users & queues" }, { href: "/admin/access", label: "Access" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/integrations", label: "Integrations" }, { href: "/admin/observability", label: "Data sources" },
+      { href: "/admin/users", label: "Users & queues" }, { href: "/admin/access", label: "Access" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/files", label: "Files" }, { href: "/admin/integrations", label: "Integrations" }, { href: "/admin/observability", label: "Data sources" },
       { href: "/admin/import", label: "Import" }, { href: "/admin/migration", label: "Version migration" }, { href: "/admin/audit", label: "Audit log" },
     ],
   },
@@ -137,6 +137,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           )}
         </div>
         <div className="hdr-sp" />
+        <form className="hdr-search" role="search" onSubmit={(e) => {
+          e.preventDefault();
+          const v = new FormData(e.currentTarget).get("q")?.toString().trim();
+          if (v) router.push(`/search?q=${encodeURIComponent(v)}`);
+        }}>
+          <input name="q" type="search" placeholder={t("Search cases")} aria-label={t("Search cases")} />
+        </form>
         <div className="hdr-user">
           <Bell />
           <Link href="/profile" className="hdr-link">{s.name}</Link>

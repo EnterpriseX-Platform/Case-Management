@@ -3,7 +3,7 @@
 // builder preview.
 import { t } from "@/lib/i18n";
 import Dropdown from "./Dropdown";
-import DropZone from "./DropZone";
+import { FileField } from "./Files";
 import { Field as F, FormPage } from "@/lib/api";
 import { money, visible } from "@/lib/format";
 import { evalCond } from "@/lib/cond";
@@ -122,8 +122,7 @@ export function Input({ f, v, set, ro }: { f: F; v: any; set: (v: any) => void; 
         </button>
       );
     case "file":
-      return ro ? <div className="display">{Array.isArray(v) ? v.join(", ") : v ?? "-"}</div>
-        : <DropZone multiple onFiles={(fs) => set(fs.map((x) => x.name))} />;
+      return <FileField value={v} onChange={set} readOnly={ro} multiple={f.max !== 1} />;
     case "table": {
       const rows: Record<string, any>[] = Array.isArray(v) ? v : [];
       const cols = f.columns ?? [];
