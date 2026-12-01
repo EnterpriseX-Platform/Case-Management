@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -24,9 +25,87 @@ func (s *Service) CreateProcess(ctx context.Context, by Actor, p store.ProcessDe
 	if _, err := s.S.GetProcess(ctx, p.Key); err == nil {
 		return nil, conflict("case type %q exists", p.Key)
 	}
+	if p.NumberPrefix == "" {
+		p.NumberPrefix = DefaultNumberPrefix(p.Name, p.Key)
+	}
+	pre, err := cleanNumberPrefix(p.NumberPrefix)
+	if err != nil {
+		return nil, err
+	}
+	p.NumberPrefix = pre
 	p.ID, p.CreatedAt = id.New(), s.Now()
 	s.audit(ctx, by, "process.create", "process", p.Key, nil)
 	return &p, s.S.PutProcess(ctx, &p)
+}
+
+// UpdateProcess changes the name, description and case-number prefix of a
+// case type. The key never changes.
+func (s *Service) UpdateProcess(ctx context.Context, by Actor, key string, in store.ProcessDef) (*store.ProcessDef, error) {
+	if !by.Has(RoleDesigner) {
+		return nil, ErrForbidden
+	}
+	p, err := s.S.GetProcess(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.Name) != "" {
+		p.Name = strings.TrimSpace(in.Name)
+	}
+	if in.Description != "" {
+		p.Description = in.Description
+	}
+	if in.NumberPrefix != "" {
+		pre, err := cleanNumberPrefix(in.NumberPrefix)
+		if err != nil {
+			return nil, err
+		}
+		p.NumberPrefix = pre
+	}
+	s.audit(ctx, by, "process.update", "process", p.Key, nil)
+	return p, s.S.PutProcess(ctx, p)
+}
+
+var prefixRe = regexp.MustCompile(`^[A-Z0-9]{1,12}$`)
+
+func cleanNumberPrefix(v string) (string, error) {
+	v = strings.ToUpper(strings.TrimSpace(v))
+	if !prefixRe.MatchString(v) {
+		return "", invalid("case number prefix must be 1-12 letters or digits")
+	}
+	return v, nil
+}
+
+// DefaultNumberPrefix is the first word of the name (or key), upper-cased:
+// "Leave request" gives LEAVE.
+func DefaultNumberPrefix(name, key string) string {
+	for _, src := range []string{name, key} {
+		w := strings.FieldsFunc(strings.ToUpper(src), func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') })
+		if len(w) > 0 {
+			if len(w[0]) > 12 {
+				return w[0][:12]
+			}
+			return w[0]
+		}
+	}
+	return "CASE"
+}
+
+// caseNumber allocates the next number of a case type. Test runs count on
+// their own sequence so they never use up real case numbers.
+func (s *Service) caseNumber(ctx context.Context, processKey string, year int, test bool) (string, int, error) {
+	prefix := strings.ToUpper(processKey)
+	if p, err := s.S.GetProcess(ctx, processKey); err == nil && p.NumberPrefix != "" {
+		prefix = p.NumberPrefix
+	}
+	seq := fmt.Sprintf("%s-%d", processKey, year)
+	if test {
+		seq, prefix = "test:"+seq, "TEST-"+prefix
+	}
+	n, err := s.S.NextCaseNumber(ctx, seq)
+	if err != nil {
+		return "", 0, err
+	}
+	return fmt.Sprintf("%s-%d-%05d", prefix, year, n), n, nil
 }
 
 // ValidateBPMN parses xml and returns the process plus non-blocking warnings.

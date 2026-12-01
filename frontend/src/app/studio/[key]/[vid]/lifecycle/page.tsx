@@ -4,7 +4,9 @@
 // are generated on save.
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, CaseModel, DataFieldDef, Form, Lifecycle, LCStage, LCStep, ProcessDef, Queue, UserProfile, Version } from "@/lib/api";
+import { api, CaseModel, DataFieldDef, Form, Lifecycle, LCStage, LCStep, ProcessDef, Queue, Step as FlowStep, UserProfile, Version } from "@/lib/api";
+import { dur, durOpts } from "@/lib/format";
+import { readiness as readiness_ } from "@/lib/readiness";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import Dropdown from "@/components/Dropdown";
@@ -17,7 +19,7 @@ const KINDS: { value: LCStep["kind"]; label: string }[] = [
   { value: "wait", label: "Wait for a message" }, { value: "timer", label: "Wait for a time" }, { value: "child", label: "Sub-case" },
 ];
 const kindLabel = (k: string) => t(KINDS.find((x) => x.value === k)?.label ?? k);
-const SLA = ["PT4H", "PT8H", "P1D", "P3D", "P5D", "P7D", "P14D", "P30D"].map((x) => ({ value: x, label: x }));
+const SLA = durOpts(["PT4H", "PT8H", "P1D", "P3D", "P5D", "P7D", "P14D", "P30D"]);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "step";
 
 export default function LifecyclePage() {
@@ -30,6 +32,7 @@ export default function LifecyclePage() {
   const { data: queues } = useLoad(() => api.get<Queue[]>("/api/queues").catch(() => [] as Queue[]));
   const [mkForm, setMkForm] = useState<string[] | null>(null);
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
+  const { data: routed, reload: reloadRouted } = useLoad(() => api.get<FlowStep[]>(`/api/versions/${vid}/steps`).catch(() => [] as FlowStep[]), [vid]);
   const [l, setL] = useState<Lifecycle>({ stages: [] });
   const [sel, setSel] = useState<{ s: number; i: number } | null>(null);
   const [drag, setDrag] = useState<{ s: number; i: number } | null>(null);
@@ -91,19 +94,12 @@ export default function LifecyclePage() {
     try {
       const r = await api.put<{ version: Version; warnings: string[] }>(`/api/versions/${vid}/lifecycle`, l);
       setMsg(t("Saved") + " · " + t("flow regenerated") + (r.warnings?.length ? ` · ${r.warnings.join("; ")}` : ""));
-      setE(undefined); setDirty(false); reloadV();
+      setE(undefined); setDirty(false); reloadV(); reloadRouted();
     } catch (x: any) { setE(x.message); }
   };
 
   const step = sel ? l.stages[sel.s]?.steps[sel.i] : undefined;
-  const allSteps = l.stages.flatMap((x) => x.steps);
-  const human = allSteps.filter((x) => x.kind === "task" || x.kind === "approval");
-  const readiness = [
-    { ok: l.stages.some((x) => x.kind === "primary" && x.steps.length > 0), text: t("The case has at least one stage with steps") },
-    { ok: human.every((x) => !!x.role), text: human.filter((x) => !x.role).length ? `${t("Steps without someone responsible")}: ${human.filter((x) => !x.role).map((x) => x.name).join(", ")}` : t("Every step has someone responsible") },
-    { ok: human.every((x) => !!x.form), text: human.filter((x) => !x.form).length ? `${t("Steps without a form")}: ${human.filter((x) => !x.form).map((x) => x.name).join(", ")}` : t("Every task has a form") },
-    { ok: allSteps.filter((x) => x.kind === "automation").every((x) => !!x.connector), text: t("Every automation calls an integration") },
-    { ok: allSteps.filter((x) => x.kind === "decision").every((x) => !!x.decision), text: t("Every decision uses a rule table") },
+  const readiness = [...readiness_(l, routed ?? undefined),
     { ok: !dirty, text: dirty ? t("There are unsaved changes") : t("All changes are saved") },
   ];
   const fieldOpts = (model?.data ?? []).map((f) => ({ value: f.key, label: f.label }));
@@ -121,6 +117,16 @@ export default function LifecyclePage() {
       await api.put(`/api/forms/${key}`, { key, name: step.name, schema: { fields } });
       setStep({ form: key });
       setMkForm(null);
+      reloadForms();
+    } catch (x: any) { setE(x.message); }
+  };
+  // a generic approval form: the decision comes from the Approve / Reject buttons
+  const createApprovalForm = async () => {
+    if (!step || !v) return;
+    const key = `${v.processKey}-${step.key}`;
+    try {
+      await api.put(`/api/forms/${key}`, { key, name: step.name, schema: { fields: [{ key: "comment", label: "Comment", type: "textarea" }] } });
+      setStep({ form: key });
       reloadForms();
     } catch (x: any) { setE(x.message); }
   };
@@ -148,10 +154,10 @@ export default function LifecyclePage() {
               <div className="lane-head">
                 <input value={st.name} disabled={!draft} onChange={(x) => setStage(si, { name: x.target.value })} aria-label={t("Stage name")} />
                 <div className="small muted">{t(st.kind === "primary" ? "Primary" : st.kind === "alternate" ? "Alternate" : "Resolution")}
-                  {st.sla ? ` · SLA ${st.sla}` : ""}</div>
+                  {st.sla ? ` · SLA ${dur(st.sla)}` : ""}</div>
                 {draft && st.kind !== "resolution" && (
                   <div className="row2">
-                    <Dropdown options={SLA} value={st.sla} allowCustom onChange={(x) => setStage(si, { sla: x })} placeholder={t("Stage SLA")} />
+                    <Dropdown options={SLA} fmt={dur} value={st.sla} allowCustom onChange={(x) => setStage(si, { sla: x })} placeholder={t("Stage SLA")} />
                     <button className="link danger" onClick={() => { upd({ ...l, stages: l.stages.filter((_, j) => j !== si) }); setSel(null); }}>{t("Remove")}</button>
                   </div>
                 )}
@@ -166,7 +172,7 @@ export default function LifecyclePage() {
                       onDrop={(x) => { x.stopPropagation(); dropOn(si, i); }} onClick={() => setSel({ s: si, i })}>
                       <span className="kind">{kindLabel(sp.kind)}</span>
                       <span>{sp.name}</span>
-                      <span className="small muted">{[sp.role, sp.sla && `SLA ${sp.sla}`, sp.when && t("conditional")].filter(Boolean).join(" · ")}</span>
+                      <span className="small muted">{[sp.role, sp.sla && `SLA ${dur(sp.sla)}`, sp.when && t("conditional")].filter(Boolean).join(" · ")}</span>
                     </div>
                   ))}
                   {draft && <button className="add-step" onClick={() => addStep(si)}>+ {t("Add step")}</button>}
@@ -186,6 +192,7 @@ export default function LifecyclePage() {
               {["task", "approval"].includes(step.kind) && <>
                 <Field label={t("Role")}><Dropdown options={roleOpts} value={step.role} allowCustom disabled={!draft} onChange={(x) => setStep({ role: x })} placeholder="—" /></Field>
                 <Field label={t("Form")}><Dropdown options={(forms ?? []).map((f) => ({ value: f.key, label: f.name, hint: f.key }))} value={step.form} disabled={!draft} onChange={(x) => setStep({ form: x })} placeholder="—" /></Field>
+                {draft && step.kind === "approval" && !step.form && mkForm === null && <button className="link" onClick={createApprovalForm}>{t("Create approval form")}</button>}
                 {draft && inputFields.length > 0 && (mkForm === null
                   ? <button className="link" onClick={() => setMkForm(step.kind === "approval" && step.decisionField ? [step.decisionField] : [])}>{t("Create form from case data")}</button>
                   : <div className="mk-form">
@@ -199,7 +206,7 @@ export default function LifecyclePage() {
                       ))}
                       <div className="bar"><button className="btn-s" disabled={!mkForm.length} onClick={createForm}>{t("Create form")}</button><button className="link" onClick={() => setMkForm(null)}>{t("Cancel")}</button></div>
                     </div>)}
-                <Field label="SLA"><Dropdown options={SLA} value={step.sla} allowCustom disabled={!draft} onChange={(x) => setStep({ sla: x })} placeholder="—" /></Field>
+                <Field label="SLA"><Dropdown options={SLA} fmt={dur} value={step.sla} allowCustom disabled={!draft} onChange={(x) => setStep({ sla: x })} placeholder="—" /></Field>
                 <Field label={t("One task per item of")}><Dropdown options={fieldOpts} value={step.multi} disabled={!draft} onChange={(x) => setStep({ multi: x })} placeholder="—" /></Field>
               </>}
               {step.kind === "approval" && <>
@@ -210,7 +217,7 @@ export default function LifecyclePage() {
               {step.kind === "automation" && <Field label={t("Integration")}><Dropdown options={(model?.connectors ?? []).map((c) => ({ value: c.key, label: c.name }))} value={step.connector} disabled={!draft} onChange={(x) => setStep({ connector: x })} /></Field>}
               {step.kind === "decision" && <Field label={t("Decision table")}><Dropdown options={(model?.decisions ?? []).map((d) => ({ value: d.key, label: d.name }))} value={step.decision} disabled={!draft} onChange={(x) => setStep({ decision: x })} /></Field>}
               {step.kind === "wait" && <Field label={t("Message name")}><input value={step.message ?? ""} disabled={!draft} onChange={(x) => setStep({ message: x.target.value })} /></Field>}
-              {step.kind === "timer" && <Field label={t("Wait")}><Dropdown options={SLA} value={step.sla} allowCustom disabled={!draft} onChange={(x) => setStep({ sla: x })} /></Field>}
+              {step.kind === "timer" && <Field label={t("Wait")}><Dropdown options={SLA} fmt={dur} value={step.sla} allowCustom disabled={!draft} onChange={(x) => setStep({ sla: x })} /></Field>}
               {step.kind === "child" && <Field label={t("Case type")}><Dropdown options={(procs ?? []).map((p) => ({ value: p.key, label: p.name }))} value={step.caseType} disabled={!draft} onChange={(x) => setStep({ caseType: x })} /></Field>}
               <Field label={t("Only when")} hint={t("e.g. ") + 'amount > 100000'}><input className="mono" value={step.when ?? ""} disabled={!draft} onChange={(x) => setStep({ when: x.target.value || undefined })} /></Field>
               <div className="dev-only"><Field label={t("Key")}><input className="mono" value={step.key} disabled={!draft} onChange={(x) => setStep({ key: slug(x.target.value) })} /></Field></div>

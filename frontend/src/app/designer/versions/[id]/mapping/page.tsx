@@ -6,7 +6,8 @@ import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
-import { api, Binding, Escalation, Queue, Form, Screen, Step, Version } from "@/lib/api";
+import { api, Binding, Escalation, Queue, Form, Screen, Step, UserProfile, Version } from "@/lib/api";
+import { dur, durOpts, nodeType } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import Dropdown from "@/components/Dropdown";
 import { Viewer } from "@/components/Bpmn";
@@ -31,7 +32,7 @@ const overdueRules = (v: string): Escalation[] | undefined => {
   const [d, target] = v.split(":");
   return [{ at: "deadline", do: d as Escalation["do"], target }, { at: "deadline", do: "notify", target: "supervisors" }];
 };
-const SLA = ["PT4H", "P1D", "P3D", "P7D", "P14D", "P30D", "P60D"].map((x) => ({ value: x, label: x }));
+const SLA = durOpts(["PT4H", "P1D", "P3D", "P7D", "P14D", "P30D", "P60D"]);
 
 export default function Mapping() {
   const prm = useParams<{ id?: string; vid?: string }>();
@@ -48,19 +49,25 @@ export default function Mapping() {
   const [focus, setFocus] = useState<string>();
   const [openRoute, setOpenRoute] = useState<string>();
   const { data: queues } = useLoad(() => api.get<Queue[]>("/api/queues"));
+  const { data: users } = useLoad(() => api.get<UserProfile[]>("/api/users").catch(() => [] as UserProfile[]));
   useEffect(() => { if (steps) setRows(steps); }, [steps]);
 
-  const set = (i: number, b: Partial<Binding>) => setRows(rows.map((r, j) => (j === i ? { ...r, binding: { ...r.binding, ...b } } : r)));
+  const set = (i: number, b: Partial<Binding>) => { setMsg(undefined); setRows(rows.map((r, j) => (j === i ? { ...r, binding: { ...r.binding, ...b } } : r))); };
   const save = () =>
     api.put<Step[]>(`/api/versions/${id}/bindings`, rows.map((r) => ({ ...r.binding, nodeId: r.nodeId })))
-      .then((s) => { setRows(s); setMsg("Saved"); setE(undefined); }).catch((x) => { setE(x.message); setMsg(undefined); });
+      .then((s) => { setRows(s); setMsg(`${t("Saved")} ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`); setE(undefined); })
+      .catch((x) => { setE(x.message); setMsg(undefined); });
+  // roles people already have, roles queues serve, and roles used on other steps; a new one can still be typed
+  const roleOpts = Array.from(new Set([
+    ...(users ?? []).flatMap((u) => u.roles ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? []),
+    ...rows.flatMap((r) => [r.binding.role ?? "", r.lane ?? ""]),
+  ].filter((x) => x && !x.startsWith("queue:")))).sort().map((x) => ({ value: x, label: x }));
   const fo = (forms ?? []).map((f) => ({ value: f.key, label: f.name, hint: f.key }));
   const so = (screens ?? []).filter((s) => s.kind === "task").map((s) => ({ value: s.key, label: s.name, hint: s.key }));
 
   return (
-    <Page title={t("Screens & routing")} actions={<button className="btn" onClick={save}>{t("Save")}</button>}>
+    <Page title={t("Screens & routing")} actions={<>{msg && <span className="ok-inline">{msg}</span>}<button className="btn" onClick={save}>{t("Save")}</button></>}>
       <Err e={error ?? e} />
-      {msg && <div className="ok">{msg}</div>}
       {v && v.status !== "draft" && <div className="warn">A published version only allows changes to role, SLA and step toggle</div>}
       {v && <Viewer xml={v.bpmn} active={focus ? [focus] : []} />}
       <table className="tbl map">
@@ -72,7 +79,7 @@ export default function Mapping() {
             return (
               <Fragment key={r.nodeId}>
               <tr onMouseEnter={() => setFocus(r.nodeId)} className={on ? "" : "off"}>
-                <td><div>{r.name || r.nodeId}</div><div className="muted small dev-only">{r.type} · {r.nodeId}</div></td>
+                <td><div>{r.name || r.nodeId}</div><div className="muted small">{nodeType(r.type)}<span className="dev-only"> · {r.nodeId}</span></div></td>
                 <td>{r.human ? <Dropdown options={UI} value={b.ui} onChange={(x) => set(i, { ui: x })} /> : <span className="muted">{t("Automatic")}</span>}</td>
                 <td>
                   {r.human && b.ui === "form" && <Dropdown options={fo} value={b.formKey} onChange={(x) => set(i, { formKey: x })} placeholder={t("Select form")} />}
@@ -85,8 +92,8 @@ export default function Mapping() {
                   )}
                 </td>
                 <td>{r.human && b.ui !== "none" && <Dropdown options={so} value={b.screenKey} onChange={(x) => set(i, { screenKey: x })} placeholder={t("Default")} />}</td>
-                <td>{r.human && <input value={b.role ?? ""} placeholder={r.lane} onChange={(x) => set(i, { role: x.target.value })} />}</td>
-                <td>{r.human && <Dropdown options={SLA} value={b.sla} allowCustom onChange={(x) => set(i, { sla: x })} placeholder="-" />}</td>
+                <td>{r.human && <Dropdown options={roleOpts} value={b.role} allowCustom placeholder={r.lane || "—"} onChange={(x) => set(i, { role: x })} />}</td>
+                <td>{r.human && <Dropdown options={SLA} fmt={dur} value={b.sla} allowCustom onChange={(x) => set(i, { sla: x })} placeholder="-" />}</td>
                 <td>{r.human && <button type="button" className={"check" + (on ? " on" : "")} onClick={() => set(i, { enabled: !on })}>{on ? "✓" : ""}</button>}</td>
                 <td>{r.human && <input placeholder="e.g. amount > 1000000" value={b.condition ?? ""} onChange={(x) => set(i, { condition: x.target.value })} />}</td>
                 <td>{r.human && <button className="link" onClick={() => setOpenRoute(openRoute === r.nodeId ? undefined : r.nodeId)}>{t("Routing & SLA")}</button>}</td>
@@ -103,7 +110,7 @@ export default function Mapping() {
                     {b.route?.mode === "expression" && <div className="fld"><span className="fld-l">{t("Expression")}</span><input className="mono" value={b.route?.expr ?? ""} onChange={(x) => set(i, { route: { ...b.route, expr: x.target.value } })} /></div>}
                   </div>
                   <div className="row3">
-                    <div className="fld"><span className="fld-l">{t("Goal")}</span><Dropdown options={SLA} value={b.goal} allowCustom onChange={(x) => set(i, { goal: x })} placeholder="—" /></div>
+                    <div className="fld"><span className="fld-l">{t("Goal")}</span><Dropdown options={SLA} fmt={dur} value={b.goal} allowCustom onChange={(x) => set(i, { goal: x })} placeholder="—" /></div>
                     <div className="fld"><span className="fld-l">{t("Urgency")}</span><input inputMode="numeric" value={b.urgency ?? ""} placeholder="10" onChange={(x) => set(i, { urgency: Number(x.target.value) || undefined })} /></div>
                     <div className="fld"><span className="fld-l">{t("When overdue")}</span>
                       <Dropdown options={[{ value: "", label: t("Notify assignee and supervisors") }, ...(queues ?? []).map((q) => ({ value: "queue:" + q.key, label: `${t("Move to queue")} ${q.name}` })), { value: "reassign:supervisors", label: t("Reassign to a supervisor") }]}

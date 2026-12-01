@@ -14,9 +14,11 @@ type Props = {
   placeholder?: string;
   disabled?: boolean;
   allowCustom?: boolean;
+  /** Shows values that are not in options (custom entries) in words. */
+  fmt?: (v: string) => string;
 };
 
-export default function Dropdown({ options, value, onChange, multiple, placeholder = "Select", disabled, allowCustom }: Props) {
+export default function Dropdown({ options, value, onChange, multiple, placeholder = "Select", disabled, allowCustom, fmt }: Props) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
@@ -30,7 +32,7 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
   }, []);
 
   const list = options.filter((o) => !q || (o.label + " " + o.value).toLowerCase().includes(q.toLowerCase()));
-  const label = (v: string) => options.find((o) => o.value === v)?.label ?? v;
+  const label = (v: string) => options.find((o) => o.value === v)?.label ?? (fmt ? fmt(v) : v);
 
   const pick = (v: string) => {
     if (multiple) onChange(sel.includes(v) ? sel.filter((x) => x !== v) : [...sel, v]);
@@ -71,7 +73,7 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
               <div key={o.value} className={"dd-opt" + (i === hi ? " hi" : "") + (sel.includes(o.value) ? " on" : "")}
                 onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(o.value); }}>
                 {multiple && <span className="dd-check">{sel.includes(o.value) ? "✓" : ""}</span>}
-                <span>{o.label}</span>
+                <span className="dd-lbl">{o.label}</span>
                 {o.hint && <span className="muted dd-hint">{o.hint}</span>}
               </div>
             ))}

@@ -31,6 +31,10 @@ const FROM_DATA: Record<string, string> = { text: "text", longtext: "textarea", 
 const WIDTHS = [{ v: 3, l: "¼" }, { v: 4, l: "⅓" }, { v: 6, l: "½" }, { v: 8, l: "⅔" }, { v: 12, l: "1" }];
 const DEVICES = [{ v: "desktop", l: "Desktop" }, { v: "tablet", l: "Tablet" }, { v: "mobile", l: "Mobile" }];
 const ident = (s: string) => s.replace(/[^\w]/g, "").replace(/^(\d)/, "_$1");
+/** Variable name from a label: "Start date" → startDate. */
+const camel = (s: string) => ident(s.trim().replace(/[^A-Za-z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^[A-Z]/, (c) => c.toLowerCase()));
+/** A key still follows its label when it is the label's name, maybe with a number added for uniqueness. */
+const follows = (key: string, label: string) => { const b = camel(label); return !!b && new RegExp(`^${b}\\d*$`).test(key); };
 
 export default function FormBuilder() {
   const { key } = useParams<{ key: string }>();
@@ -49,7 +53,9 @@ export default function FormBuilder() {
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   const [copied, setCopied] = useState(false);
-  useEffect(() => { api.get<Form>(`/api/forms/${key}`).then((x) => setF({ ...x, schema: { fields: x.schema?.fields ?? [], pages: x.schema?.pages } })).catch(() => {}); }, [key]);
+  // keys of fields already saved: stored data uses them, so renaming the label never renames them
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+  useEffect(() => { api.get<Form>(`/api/forms/${key}`).then((x) => { setF({ ...x, schema: { fields: x.schema?.fields ?? [], pages: x.schema?.pages } }); setSaved(new Set((x.schema?.fields ?? []).map((y) => y.key))); }).catch(() => {}); }, [key]);
 
   // case data of an app, to bind fields to
   const [apps, setApps] = useState<ProcessDef[]>([]);
@@ -70,12 +76,18 @@ export default function FormBuilder() {
   const setFields = (fs: F[]) => setSchema({ fields: fs });
   const cur = fields[sel];
   const upd = (p: Partial<F>) => setFields(fields.map((x, i) => (i === sel ? { ...x, ...p } : x)));
-  const uniqKey = (base: string) => { let k = ident(base) || "field", n = 2; const b = k; while (fields.some((x) => x.key === k)) k = `${b}${n++}`; return k; };
+  const uniqKey = (base: string, skip = -1) => { let k = ident(base) || "field", n = 2; const b = k; while (fields.some((x, i) => i !== skip && x.key === k)) k = `${b}${n++}`; return k; };
+  const relabel = (label: string) => {
+    if (!cur) return;
+    const p: Partial<F> = { label };
+    if (cur.type !== "section" && !saved.has(cur.key) && follows(cur.key, cur.label) && camel(label)) p.key = uniqKey(camel(label), sel);
+    upd(p);
+  };
   const fromData = (d: DataFieldDef): F => ({ key: d.key, label: d.label, type: d.calc ? "display" : FROM_DATA[d.type] ?? "text", width: 6,
     required: d.required && !d.requiredIn?.length ? true : undefined, options: d.options, help: d.help, readOnly: !!d.calc || undefined, page: curPage });
-  const newField = (kind: string): F => ({ key: uniqKey(kind), label: kindLabel(kind), type: kind,
+  const newField = (kind: string): F => ({ key: uniqKey(camel(kindLabel(kind)) || kind), label: kindLabel(kind), type: kind,
     width: kind === "section" || kind === "table" || kind === "textarea" ? 12 : 6, page: curPage,
-    ...(["select", "multiselect", "radio"].includes(kind) ? { options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] } : {}),
+    ...(["select", "multiselect", "radio"].includes(kind) ? { options: [{ value: "optionA", label: t("Option A") }, { value: "optionB", label: t("Option B") }] } : {}),
     ...(kind === "table" ? { columns: [{ key: "item", label: t("Item"), type: "text" }, { key: "qty", label: t("Qty"), type: "number" }] } : {}) });
   // index in the full list where an item dropped before visible position `at` goes
   const visible = fields.map((x, i) => ({ x, i })).filter(({ x }) => onCur(x));
@@ -91,7 +103,7 @@ export default function FormBuilder() {
     setDrag(null); setOver(null);
   };
   const remove = () => { setFields(fields.filter((_, i) => i !== sel)); setSel(-1); };
-  const duplicate = () => { if (!cur) return; const c = { ...cur, key: uniqKey(cur.key), label: cur.label + " (2)" }; insert(c, sel + 1); };
+  const duplicate = () => { if (!cur) return; const c = { ...cur, key: uniqKey(camel(cur.label + " 2") || cur.key), label: cur.label + " (2)" }; insert(c, sel + 1); };
 
   // pages
   const addPage = () => {
@@ -118,7 +130,7 @@ export default function FormBuilder() {
     },
   });
   const save = () => api.put<Form>(`/api/forms/${key}`, compiled())
-    .then((x) => { setF({ ...x, schema: { fields: x.schema.fields ?? [], pages: x.schema.pages } }); setMsg(`${t("Saved")} · ${t("revision")} ${x.version}`); setE(undefined); })
+    .then((x) => { setF({ ...x, schema: { fields: x.schema.fields ?? [], pages: x.schema.pages } }); setSaved(new Set((x.schema.fields ?? []).map((y) => y.key))); setMsg(`${t("Saved")} · ${t("revision")} ${x.version}`); setE(undefined); })
     .catch((x) => { setE(x.message); setMsg(undefined); });
   const code = useMemo(() => toTSX(compiled()), [f]); // eslint-disable-line react-hooks/exhaustive-deps
   const others = fields.filter((x, i) => i !== sel && x.type !== "section").map((x) => ({ value: x.key, label: x.label, hint: x.key }));
@@ -274,7 +286,7 @@ export default function FormBuilder() {
                   <button className="btn-s" onClick={duplicate}>{t("Duplicate")}</button>
                   <button className="btn-s danger" onClick={remove}>{t("Remove")}</button></div>
                 {right === "props" && <>
-                  <Prop label={t("Label")}><input value={cur.label} onChange={(x) => upd({ label: x.target.value })} /></Prop>
+                  <Prop label={t("Label")}><input value={cur.label} onChange={(x) => relabel(x.target.value)} /></Prop>
                   {cur.type !== "section" && <>
                     <Prop label={t("Case data")}>
                       <Dropdown options={data.map((d) => ({ value: d.key, label: d.label, hint: d.key }))} value={data.some((d) => d.key === cur.key) ? cur.key : undefined}
@@ -362,17 +374,26 @@ function Widths({ value, onChange }: { value: number; onChange: (w: number) => v
 }
 function OptionsEditor({ options, onChange }: { options: { value: string; label: string }[]; onChange: (o: { value: string; label: string }[]) => void }) {
   const set = (i: number, p: Partial<{ value: string; label: string }>) => onChange(options.map((o, j) => (j === i ? { ...o, ...p } : o)));
+  // the stored value follows the label until someone edits the value itself
+  const relabel = (i: number, label: string) => {
+    const o = options[i];
+    if (!follows(o.value, o.label) && !(o.value.length === 1 && o.value.toLowerCase() === o.label.toLowerCase())) return set(i, { label });
+    const b = camel(label) || `option${i + 1}`;
+    let v = b, n = 2;
+    while (options.some((x, j) => j !== i && x.value === v)) v = `${b}${n++}`;
+    set(i, { label, value: v });
+  };
   return (
     <div className="fb-prop"><span>{t("Options")}</span>
       <div className="fb-rows">
         {options.map((o, i) => (
           <div key={i} className="fb-orow">
-            <input value={o.label} placeholder={t("Label")} onChange={(x) => set(i, { label: x.target.value })} />
+            <input value={o.label} placeholder={t("Label")} onChange={(x) => relabel(i, x.target.value)} />
             <input className="mono dev-only-inline" value={o.value} placeholder="value" onChange={(x) => set(i, { value: x.target.value })} />
             <button type="button" className="fb-x" aria-label={t("Remove")} onClick={() => onChange(options.filter((_, j) => j !== i))}>×</button>
           </div>
         ))}
-        <button type="button" className="link" onClick={() => onChange([...options, { value: `opt${options.length + 1}`, label: `${t("Option")} ${options.length + 1}` }])}>+ {t("Add option")}</button>
+        <button type="button" className="link" onClick={() => { let n = options.length + 1; while (options.some((o) => o.value === `option${n}`)) n++; onChange([...options, { value: `option${n}`, label: `${t("Option")} ${n}` }]); }}>+ {t("Add option")}</button>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 {
   "key": "approval-form",
-  "name": "Decision",
+  "name": "Purchase approval",
   "schema": {
     "fields": [
       {

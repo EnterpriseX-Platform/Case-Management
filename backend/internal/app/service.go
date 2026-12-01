@@ -123,7 +123,7 @@ type StartInput struct {
 	Vars       map[string]any `json:"vars"`
 	ParentID   string         `json:"parentId,omitempty"`
 	Test       bool           `json:"test,omitempty"` // studio test run
-	number     int            // pre-allocated outside the transaction
+	number     string         // pre-allocated outside the transaction
 	RelatedIDs []string       `json:"relatedIds,omitempty"`
 }
 
@@ -137,7 +137,7 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 			if fy == 0 {
 				fy = v.FiscalYear
 			}
-			if n, err := s.S.NextCaseNumber(ctx, fmt.Sprintf("%s-%d", v.ProcessKey, s.numberYear(fy))); err == nil {
+			if n, _, err := s.caseNumber(ctx, v.ProcessKey, s.numberYear(fy), in.Test); err == nil {
 				in.number = n
 			}
 		}
@@ -173,14 +173,14 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 		fy = v.FiscalYear
 	}
 	n := in.number
-	if n == 0 {
+	if n == "" {
 		var err error
-		if n, err = s.S.NextCaseNumber(ctx, fmt.Sprintf("%s-%d", v.ProcessKey, s.numberYear(fy))); err != nil {
+		if n, _, err = s.caseNumber(ctx, v.ProcessKey, s.numberYear(fy), in.Test); err != nil {
 			return nil, err
 		}
 	}
 	now := s.Now()
-	c := &store.Case{ID: id.New(), Number: fmt.Sprintf("%s-%d-%05d", strings.ToUpper(v.ProcessKey), s.numberYear(fy), n),
+	c := &store.Case{ID: id.New(), Number: n,
 		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID,
 		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now, Test: in.Test}
 	if !in.Test && in.ParentID == "" && !strings.HasPrefix(by.ID, "system:") {
@@ -192,7 +192,6 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 		if !by.Has(RoleDesigner) {
 			return nil, ErrForbidden
 		}
-		c.Number = "TEST-" + c.Number
 	}
 	if c.Title == "" {
 		c.Title = c.Number

@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ActionDef, CaseModel, DataFieldDef, Form, ProcessDef, StageDef, Version } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
 import { t } from "@/lib/i18n";
+import { dur, durOpts, nodeType } from "@/lib/format";
 import Dropdown from "@/components/Dropdown";
 import { Viewer } from "@/components/Bpmn";
 import { Err, Page, Status } from "@/components/ui";
@@ -16,7 +17,7 @@ import { Err, Page, Status } from "@/components/ui";
 const KINDS = [{ value: "primary", label: "Primary" }, { value: "alternate", label: "Alternate" }, { value: "resolution", label: "Resolution" }];
 const TYPES = ["text", "longtext", "number", "money", "date", "boolean", "enum", "list", "user", "org", "reference"].map((x) => ({ value: x, label: x }));
 const ACTION_KINDS = [{ value: "update", label: "Update case data" }, { value: "stage", label: "Go to stage" }, { value: "child", label: "Open child case" }];
-const SLA = ["PT8H", "P1D", "P3D", "P5D", "P7D", "P14D", "P30D", "P60D"].map((x) => ({ value: x, label: x }));
+const SLA = durOpts(["PT8H", "P1D", "P3D", "P5D", "P7D", "P14D", "P30D", "P60D"]);
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "item";
 const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_, c) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z_]+/, "") || "field").replace(/^./, (c) => c.toLowerCase());
 
@@ -62,7 +63,7 @@ export default function ModelDesigner() {
   const draft = v?.status === "draft";
   const stageOpts = m.stages.map((s) => ({ value: s.key, label: s.name }));
   const fieldOpts = m.data.map((f) => ({ value: f.key, label: f.label }));
-  const stepOpts = steps.map((s) => ({ value: s.id, label: s.name, hint: s.type }));
+  const stepOpts = steps.map((s) => ({ value: s.id, label: s.name, hint: nodeType(s.type) }));
   const ownerOf = (step: string) => m.stages.find((s) => s.steps.includes(step))?.key ?? "";
 
   const setStage = (i: number, p: Partial<StageDef>) => setM({ ...m, stages: m.stages.map((s, j) => (j === i ? { ...s, ...p } : s)) });
@@ -114,7 +115,7 @@ export default function ModelDesigner() {
                     <td><Dropdown options={KINDS} value={s.kind} disabled={!draft} onChange={(k) => setStage(i, { kind: k })} /></td>
                     <td className="small">{s.steps.map((n) => <span key={n} className="chip">{steps.find((x) => x.id === n)?.name ?? n}</span>)}</td>
                     <td><Dropdown options={stepOpts} value={s.entry} disabled={!draft} onChange={(n) => setStage(i, { entry: n })} placeholder="—" /></td>
-                    <td><Dropdown options={SLA} value={s.sla} allowCustom disabled={!draft} onChange={(x) => setStage(i, { sla: x })} placeholder="—" /></td>
+                    <td><Dropdown options={SLA} fmt={dur} value={s.sla} allowCustom disabled={!draft} onChange={(x) => setStage(i, { sla: x })} placeholder="—" /></td>
                     <td className="nw">{draft && <>
                       <button className="link" onClick={() => setM({ ...m, stages: move(m.stages, i, -1) })}>{t("Up")}</button>
                       <button className="link danger" onClick={() => setM({ ...m, stages: m.stages.filter((_, j) => j !== i) })}>{t("Remove")}</button>
@@ -134,7 +135,7 @@ export default function ModelDesigner() {
                 {steps.map((s) => (
                   <tr key={s.id} onMouseEnter={() => setFocus(s.id)}>
                     <td>{s.name}<div className="muted small dev-only">{s.id}</div></td>
-                    <td className="small">{s.type}</td>
+                    <td className="small">{nodeType(s.type)}</td>
                     <td><Dropdown options={stageOpts} value={ownerOf(s.id)} disabled={!draft} onChange={(k) => assign(s.id, k)} placeholder="—" /></td>
                   </tr>
                 ))}

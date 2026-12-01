@@ -53,3 +53,25 @@ export function fieldValue(v: unknown, f?: { type?: string; options?: { value: s
   if (f?.type === "boolean" || typeof v === "boolean") return v ? t("Yes") : t("No");
   return String(v);
 }
+
+/** ISO-8601 duration (P5D, PT4H, P1DT12H, P2W) in words: "5 days", "4 hours". Anything else is returned as is. */
+export function dur(iso?: string) {
+  if (!iso) return "";
+  const m = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso.trim().toUpperCase());
+  if (!m || iso.trim().length < 3) return iso;
+  const units = ["year", "month", "week", "day", "hour", "minute", "second"];
+  const parts = units.map((u, i) => { const n = Number(m[i + 1] || 0); return n ? `${n} ${t(n === 1 ? u : u + "s")}` : ""; }).filter(Boolean);
+  return parts.length ? parts.join(" ") : iso;
+}
+
+/** Duration choices for Dropdown: value stays ISO-8601, label in words. */
+export const durOpts = (list: string[]) => list.map((x) => ({ value: x, label: dur(x) }));
+
+const NODE_TYPES: Record<string, string> = {
+  startEvent: "Start", endEvent: "End", userTask: "Task", manualTask: "Task", task: "Task", serviceTask: "Automation",
+  scriptTask: "Automation", sendTask: "Send message", receiveTask: "Wait for a message", businessRuleTask: "Rule",
+  exclusiveGateway: "Decision", inclusiveGateway: "Decision", parallelGateway: "Split / join", eventBasedGateway: "Wait for first event",
+  intermediateCatchEvent: "Wait", intermediateThrowEvent: "Event", boundaryEvent: "Event", callActivity: "Sub-case", subProcess: "Sub-process",
+};
+/** Plain name of a BPMN element type (userTask → Task). */
+export const nodeType = (type?: string) => t(NODE_TYPES[type ?? ""] ?? type ?? "");
