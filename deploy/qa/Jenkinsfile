@@ -145,7 +145,7 @@ pipeline {
             steps {
                 sh '''
                 for i in $(seq 1 18); do
-                    w=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/login" || true)
+                    w=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/" || true)
                     a=$(curl -s -o /dev/null -w "%{http_code}" "https://$PUBLIC_HOST/api/theme" || true)
                     k=$(curl -s "https://$PUBLIC_HOST/api/auth/config" | grep -c '"mode":"local"' || true)
                     echo "web $w · api $a · built-in sign-in $k"
