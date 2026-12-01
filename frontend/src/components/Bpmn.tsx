@@ -32,9 +32,11 @@ export const Modeler = forwardRef<ModelerHandle, { xml: string; readOnly?: boole
     useEffect(() => {
       let dead = false;
       (async () => {
-        const Mod = readOnly ? (await import("bpmn-js/lib/NavigatedViewer")).default : (await import("bpmn-js/lib/Modeler")).default;
+        if (readOnly) return; // read-only flows use the case flow diagram
+        const Mod = (await import("bpmn-js/lib/Modeler")).default;
+        const { rfRendererModule } = await import("./rfRenderer");
         if (dead || !el.current) return;
-        const m = new Mod({ container: el.current });
+        const m = new Mod({ container: el.current, additionalModules: [rfRendererModule] });
         inst.current = m;
         await m.importXML(xml || EMPTY);
         (m.get("canvas") as any).zoom("fit-viewport");
@@ -47,7 +49,8 @@ export const Modeler = forwardRef<ModelerHandle, { xml: string; readOnly?: boole
       return () => { dead = true; inst.current?.destroy(); };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [xml, readOnly]);
-    return <div className="bpmn" ref={el} />;
+    if (readOnly) return <div className="bpmn-ro"><FlowDiagram xml={xml || EMPTY} /></div>;
+    return <div className="bpmn bpmn-rf" ref={el} />;
   });
 
 

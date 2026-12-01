@@ -1134,3 +1134,13 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .login-card .seg { margin-bottom: 12px; }
 
 .acx-only { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 13px; }
+
+/* the flow editor in the case flow diagram's look */
+.bpmn-rf { background-color: #f4f6f5; background-image: radial-gradient(#c9d0ce 1px, transparent 1px); background-size: 16px 16px; border-color: #d3dad8; }
+.bpmn-rf .djs-label { font-family: "IBM Plex Sans", "IBM Plex Sans Thai", sans-serif !important; fill: #3b4752 !important; font-size: 11.5px !important; font-weight: 600; }
+.bpmn-rf .djs-element.selected .djs-outline { stroke: #16202a; stroke-width: 2px; rx: 5px; }
+.bpmn-rf .djs-element.hover .djs-outline { stroke: #0f62fe; stroke-width: 1px; rx: 5px; }
+.bpmn-rf .djs-palette { background: #fff; border: 1px solid #d3dad8; border-radius: 4px; box-shadow: none; }
+.bpmn-rf .djs-context-pad .entry, .bpmn-rf .djs-palette .entry { color: #16202a; }
+.bpmn-rf .djs-connection.hover .rf-flow, .bpmn-rf .djs-connection.selected .rf-flow { stroke: #0f62fe; stroke-opacity: 1; }
+.bpmn-ro { border: 1px solid #d3dad8; }

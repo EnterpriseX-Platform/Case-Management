@@ -135,7 +135,7 @@ export default function AccessPage() {
                     return [
                       <tr key={tg} className={isOpen ? "acx-open" : ""} onClick={() => setOpen(isOpen ? "" : tg)}>
                         <td>{p.name}</td>
-                        <td onClick={(x) => x.stopPropagation()}><Dropdown options={LEVELS.map((l) => ({ ...l, label: t(l.label) }))} value={lvl} onChange={(v) => v === "unset" ? clearEntry(tg) : setEntry(tg, { level: v, ...(v === "none" ? { scope: [], actions: [], allActions: false } : {}), ...(!en && v !== "none" ? { allActions: true } : {}) })} /></td>
+                        <td onClick={(x) => x.stopPropagation()}><Dropdown options={LEVELS.map((l) => ({ ...l, label: t(l.value === "unset" && pol.onlyListed ? "Not set (hidden)" : l.label) }))} value={lvl} onChange={(v) => v === "unset" ? clearEntry(tg) : setEntry(tg, { level: v, ...(v === "none" ? { scope: [], actions: [], allActions: false } : {}), ...(!en && v !== "none" ? { allActions: true } : {}) })} /></td>
                         <td onClick={(x) => x.stopPropagation()}>{lvl === "none" || lvl === "unset" ? <span className="muted">—</span>
                           : <Dropdown options={scopes} value={scopeKind(en)} onChange={(v) => { if (v === "custom") { setOpen(tg); if (scopeKind(en) === "all") setEntry(tg, { scope: [{ field: "createdBy", op: "eq", value: "$me" }] }); } else setEntry(tg, scopeFor(v)); }} />}</td>
                         <td className="muted">{lvl === "none" || lvl === "unset" ? "—" : `${allowedN} ${t("of")} ${acts.length}`}</td>
