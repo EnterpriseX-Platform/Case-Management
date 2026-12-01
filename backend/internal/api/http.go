@@ -519,7 +519,25 @@ func (s *Server) Handler() http.Handler {
 		if c.ParentID != "" {
 			parent, _ = s.S.S.GetCase(ctx, c.ParentID)
 		}
+		ids := []string{c.CreatedBy}
+		for _, a := range audit {
+			ids = append(ids, a.Actor)
+		}
+		for _, wk := range work {
+			ids = append(ids, wk.Assignee)
+		}
+		fields := s.S.CaseFields(ctx, v)
+		if len(fv.Hidden) > 0 {
+			kept := fields[:0:0]
+			for _, f := range fields {
+				if !fv.Hidden[f.Key] {
+					kept = append(kept, f)
+				}
+			}
+			fields = kept
+		}
 		return map[string]any{"case": c, "work": work, "audit": audit, "version": v, "children": kids, "incidents": inc,
+			"fields": fields, "people": s.S.People(ctx, ids...),
 			"stages": stages, "actions": actions, "missing": missing, "related": related, "parent": parent, "events": ev,
 			"mine": s.S.WorkableBy(ctx, actor(r), work)}, nil
 	})
@@ -587,6 +605,15 @@ func (s *Server) Handler() http.Handler {
 		if c, err := s.S.S.GetCase(ctx, wk.CaseID); err == nil {
 			vars, fv := s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, wk.FormKey)
 			out["vars"] = vars
+			if v, err := s.S.S.GetVersion(ctx, c.VersionID); err == nil {
+				var fields []store.DataField
+				for _, f := range s.S.CaseFields(ctx, v) {
+					if !fv.Hidden[f.Key] {
+						fields = append(fields, f)
+					}
+				}
+				out["fields"] = fields
+			}
 			if form != nil {
 				out["form"] = app.RedactForm(form, fv)
 			}
