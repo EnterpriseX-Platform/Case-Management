@@ -87,7 +87,7 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 		if r.URL.Query().Get("preview") == "1" {
 			mode = "preview"
 		}
-		f, data, err := s.S.OpenFile(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("case"), mode, app.ClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"), s.S.TrustedProxies(r.Context())))
+		f, data, err := s.S.OpenFile(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("case"), mode, s.clientIP(r))
 		if err != nil {
 			writeErr(w, err)
 			return

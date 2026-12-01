@@ -4,8 +4,10 @@ import { NextRequest, NextResponse } from "next/server";
 
 export function middleware(req: NextRequest) {
   const h = new Headers(req.headers);
-  const xff = h.get("x-forwarded-for") || h.get("x-real-ip") || h.get("cf-connecting-ip") || "";
-  if (xff) h.set("x-forwarded-for", xff);
+  // the rewrite proxy drops X-Forwarded-For, so pass the nearest client hop on
+  const ip = h.get("cf-connecting-ip") || h.get("x-real-ip") || (h.get("x-forwarded-for") ?? "").split(",")[0].trim();
+  h.delete("x-client-ip"); // never trust one sent by the browser
+  if (ip) h.set("x-client-ip", ip);
   return NextResponse.next({ request: { headers: h } });
 }
 

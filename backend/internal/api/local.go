@@ -21,7 +21,20 @@ var (
 // clientInfo is the caller's address (X-Forwarded-For only from trusted
 // proxies) and user agent, for the sign-in log.
 func (s *Server) clientInfo(r *http.Request) app.ClientInfo {
-	return app.ClientInfo{IP: app.ClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"), s.S.TrustedProxies(r.Context())), Agent: r.UserAgent()}
+	return app.ClientInfo{IP: s.clientIP(r), Agent: r.UserAgent()}
+}
+
+// clientIP is the caller's address. Forwarded addresses (X-Forwarded-For, or
+// X-Client-IP set by the web server's /api proxy) count only from trusted proxies.
+func (s *Server) clientIP(r *http.Request) string {
+	fwd := r.Header.Get("X-Forwarded-For")
+	if c := r.Header.Get("X-Client-IP"); c != "" {
+		if fwd != "" {
+			fwd += ", "
+		}
+		fwd += c
+	}
+	return app.ClientIP(r.RemoteAddr, fwd, s.S.TrustedProxies(r.Context()))
 }
 
 // webBase is the address of the web app for links in e-mails.
