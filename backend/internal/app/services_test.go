@@ -57,11 +57,12 @@ func TestOutboxRetries(t *testing.T) {
 // Reassigning work notifies the new assignee, in the app and by e-mail.
 func TestReassignNotifies(t *testing.T) {
 	s, ctx, _ := opsSetup(t, &flaky{})
-	if err := s.S.PutUser(ctx, &store.UserProfile{ID: "c2", Name: "Clerk Two", Email: "c2@example.test", Roles: []string{"clerk"}, Active: true}); err != nil {
-		t.Fatal(err)
-	}
 	c, err := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "ops", FiscalYear: 2027})
 	if err != nil {
+		t.Fatal(err)
+	}
+	// c2 joins after the work was created, so only the reassignment notifies them
+	if err := s.S.PutUser(ctx, &store.UserProfile{ID: "c2", Name: "Clerk Two", Email: "c2@example.test", Roles: []string{"clerk"}, Active: true}); err != nil {
 		t.Fatal(err)
 	}
 	w := inbox(t, s, ctx, clerk, c.ID)[0]

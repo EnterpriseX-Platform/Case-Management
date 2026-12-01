@@ -2,15 +2,17 @@
 import { t } from "@/lib/i18n";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, Audit, Case, Form, Screen, Version, Work } from "@/lib/api";
+import { api, Audit, Case, DataFieldDef, Form, Screen, Version, Work, workChanged } from "@/lib/api";
+import CaseData from "@/components/CaseData";
+import { doneText } from "@/components/InlineTask";
 import { useLoad } from "@/lib/useLoad";
 import { useSession } from "@/lib/useSession";
 import FormRenderer, { validate } from "@/components/FormRenderer";
 import ScreenRenderer from "@/components/ScreenRenderer";
 import { Err, Page, Status } from "@/components/ui";
 
-type WorkView = { work: Work; form?: Form; screen?: Screen; vars?: Record<string, any>; callback?: string };
-type CaseView = { case: Case; audit: Audit[]; version: Version; children: Case[] };
+type WorkView = { work: Work; form?: Form; screen?: Screen; vars?: Record<string, any>; callback?: string; fields?: DataFieldDef[] | null };
+type CaseView = { case: Case; audit: Audit[]; version: Version; children: Case[]; people?: Record<string, string> | null };
 
 export default function TaskPage() {
   const { id } = useParams<{ id: string }>();
@@ -37,6 +39,8 @@ export default function TaskPage() {
   const done = w.status === "done" || w.status === "cancelled";
   const mine = w.assignee === s?.id;
   const fields = data.form?.schema.fields ?? [];
+  // case data shows beside the form (caseInfo widget) or, on screens without it, above the form
+  const hasInfo = !data.screen || data.screen.layout.rows.some((row) => row.cols.some((c) => c.widget === "caseInfo"));
 
   const submit = async (approve?: boolean) => {
     const v = validate(fields, d, data.form?.schema.pages);
@@ -49,6 +53,8 @@ export default function TaskPage() {
       for (const f of fields) if (f.type === "display" || f.type === "section") delete out[f.key];
       if (w.decision && approve !== undefined) out[w.decision] = approve;
       await api.post(`/api/work/${w.id}/complete`, out);
+      workChanged();
+      try { sessionStorage.setItem("cm.flash", `${w.caseNumber} · ${doneText(w, w.decision ? approve : undefined)}`); } catch { /* storage blocked */ }
       r.push("/work");
     } catch (x: any) {
       setE(x.message);
@@ -73,6 +79,7 @@ export default function TaskPage() {
     body = (
       <div>
         <h3>{w.name}</h3>
+        {!hasInfo && <CaseData fields={data.fields} vars={data.vars} skip={fields.map((f) => f.key)} />}
         {data.form ? <FormRenderer fields={fields} pages={data.form.schema.pages} data={d} onChange={setD} readOnly={done} errors={errs} />
           : <div className="muted">{t("This step has no form")}</div>}
         <Err e={e} />
@@ -80,7 +87,7 @@ export default function TaskPage() {
           <div className="bar">
             {w.decision ? <><button className="btn" disabled={busy} onClick={() => submit(true)}>{t("Approve")}</button><button className="btn-o danger" disabled={busy} onClick={() => submit(false)}>{t("Reject")}</button></>
               : <button className="btn" disabled={busy} onClick={() => submit()}>{t(w.ui === "none" ? "Mark as done" : "Submit")}</button>}
-            {!mine && !w.assignee && <button className="btn-o" onClick={() => api.post(`/api/work/${w.id}/claim`).then(reload).catch((x) => setE(x.message))}>{t("Claim")}</button>}
+            {!mine && !w.assignee && <button className="btn-o" onClick={() => api.post(`/api/work/${w.id}/claim`).then(() => { reload(); workChanged(); }).catch((x) => setE(x.message))}>{t("Claim")}</button>}
           </div>
         )}
       </div>
@@ -90,7 +97,7 @@ export default function TaskPage() {
   return (
     <Page title={`${w.caseNumber} · ${w.name}`} actions={<Status s={w.status} />}>
       <ScreenRenderer screen={data.screen ?? undefined}
-        ctx={{ form: body, c: cv?.case, version: cv?.version, audit: cv?.audit, children: cv?.children, vars: data.vars }} />
+        ctx={{ form: body, c: cv?.case, version: cv?.version, audit: cv?.audit ?? [], children: cv?.children ?? [], vars: data.vars, fields: data.fields, people: cv?.people ?? {} }} />
     </Page>
   );
 }

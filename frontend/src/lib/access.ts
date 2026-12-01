@@ -21,3 +21,9 @@ export function setViewAs(roles: string) {
   try { if (roles) sessionStorage.setItem("cm.viewAs", roles); else sessionStorage.removeItem("cm.viewAs"); } catch { /* storage blocked */ }
   location.assign(roles ? "/home" : "/admin/access");
 }
+
+/** Whether the person may open new cases of a case type. */
+export function canCreate(acc: MyAccess | null, key: string) {
+  const a = acc?.caseTypes[key];
+  return !a || ((a.level === "work" || a.level === "manage") && (!a.actions || !!a.actions.create));
+}

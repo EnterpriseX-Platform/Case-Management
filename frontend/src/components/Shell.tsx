@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api, Incident, Notification, Work } from "@/lib/api";
+import { api, Incident, Notification, Work, WORK_CHANGED } from "@/lib/api";
 import { signOut } from "@/lib/oidc";
 import { has, useSession } from "@/lib/useSession";
 import { useTheme } from "@/lib/theme";
@@ -66,13 +66,19 @@ function Bell() {
   return <Link href="/notifications" className="hdr-link">{t("Notifications")}{n ? ` (${n})` : ""}</Link>;
 }
 
-function useCounts(ws: string) {
+function useCounts(ws: string, me?: string) {
   const [c, setC] = useState<{ work?: number; incidents?: number }>({});
   const path = usePathname();
   useEffect(() => {
-    if (ws === "workspace") api.get<Work[]>("/api/work").then((x) => setC({ work: (x ?? []).length })).catch(() => {});
-    if (ws === "operations") api.get<Incident[]>("/api/incidents?status=open").then((x) => setC({ incidents: (x ?? []).length })).catch(() => {});
-  }, [ws, path]);
+    // "My work" counts what the My work list shows: items assigned to me
+    const f = () => {
+      if (ws === "workspace") api.get<Work[]>("/api/work").then((x) => setC({ work: (x ?? []).filter((w) => w.assignee === me).length })).catch(() => {});
+      if (ws === "operations") api.get<Incident[]>("/api/incidents?status=open").then((x) => setC({ incidents: (x ?? []).length })).catch(() => {});
+    };
+    f();
+    window.addEventListener(WORK_CHANGED, f);
+    return () => window.removeEventListener(WORK_CHANGED, f);
+  }, [ws, path, me]);
   return c;
 }
 
@@ -95,7 +101,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }, []);
   useEffect(() => setOpen(false), [path]);
   const ws = WORKSPACES.find((w) => w.match(path)) ?? WORKSPACES[0];
-  const counts = useCounts(ws.key);
+  const counts = useCounts(ws.key, s?.id);
 
   if (path === "/login" || path === "/signup" || path.startsWith("/auth/")) return <>{children}</>;
   if (!s) return null;

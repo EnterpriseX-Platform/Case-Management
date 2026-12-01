@@ -2,7 +2,8 @@
 // Renders a low-code screen layout (rows of widgets) for a task or case.
 import { t } from "@/lib/i18n";
 import Link from "next/link";
-import { Case, Screen, Widget, Audit, Version } from "@/lib/api";
+import { Case, DataFieldDef, Screen, Widget, Audit, Version } from "@/lib/api";
+import CaseData from "./CaseData";
 import { dt, fieldValue, money, th } from "@/lib/format";
 import { Viewer } from "./Bpmn";
 import { Status } from "./ui";
@@ -15,6 +16,8 @@ export type Ctx = {
   audit?: Audit[];
   children?: Case[];
   vars?: Record<string, unknown>;
+  fields?: DataFieldDef[] | null;  // case data labels (model, or step forms without a model)
+  people?: Record<string, string>; // user id -> name
 };
 
 export const DEFAULT_TASK: Screen = { key: "_default", name: "", kind: "task", layout: { rows: [
@@ -63,10 +66,10 @@ function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
             {c.fiscalYear ? <><dt>{t("Fiscal year")}</dt><dd>{c.fiscalYear}</dd></> : null}
             <dt>{t("Status")}</dt><dd><Status s={c.status} /></dd>
             <dt className="dev-only">flow</dt><dd className="dev-only">{c.processKey} v{ctx.version?.no ?? "?"}</dd>
-            <dt>{t("Initiator")}</dt><dd>{c.createdBy}</dd>
+            <dt>{t("Initiator")}</dt><dd>{ctx.people?.[c.createdBy] ?? c.createdBy}</dd>
             <dt>{t("Created")}</dt><dd>{dt(c.createdAt)}</dd>
           </dl>
-          <Vars vars={ctx.vars ?? c.instance.vars} model={ctx.version?.model} />
+          <Vars vars={ctx.vars ?? c.instance.vars} model={ctx.version?.model} fields={ctx.fields} />
         </div>
       ) : null;
     case "history":
@@ -77,7 +80,7 @@ function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
             <thead><tr><th>{t("Time")}</th><th>{t("By")}</th><th>{t("Event")}</th></tr></thead>
             <tbody>
               {(ctx.audit ?? []).map((a, i) => (
-                <tr key={i}><td className="nw">{dt(a.at)}</td><td>{a.actor}</td><td>{auditText(a)}</td></tr>
+                <tr key={i}><td className="nw">{dt(a.at)}</td><td>{ctx.people?.[a.actor] ?? a.actor}</td><td>{auditText(a, ctx.version?.bpmn)}</td></tr>
               ))}
             </tbody>
           </table>
@@ -133,32 +136,50 @@ function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
 
 // Case data with the field labels of the case model; values the model does
 // not describe are technical and only shown in developer view.
-function Vars({ vars, model }: { vars: Record<string, unknown>; model?: Version["model"] }) {
-  const skip = new Set(["caseNumber", "initiator", "fiscalYear"]);
-  const fields = model?.data ?? [];
-  const known = new Set(fields.map((f) => f.key));
+function Vars({ vars, model, fields }: { vars: Record<string, unknown>; model?: Version["model"]; fields?: DataFieldDef[] | null }) {
+  const defs = fields ?? model?.data ?? [];
+  const known = new Set(defs.map((f) => f.key));
+  const skip = new Set(["caseNumber", "number", "initiator", "fiscalYear", "loopCounter"]);
   const extra = Object.entries(vars).filter(([k, v]) => !skip.has(k) && !known.has(k) && (typeof v !== "object" || Array.isArray(v)));
-  const rows = fields.filter((f) => vars[f.key] !== undefined && vars[f.key] !== null && vars[f.key] !== "");
-  if (!rows.length && !extra.length) return null;
   return (
-    <dl className="kv kv-vars">
-      {rows.map((f) => <span key={f.key} style={{ display: "contents" }}><dt>{f.label}</dt><dd>{fieldValue(vars[f.key], f)}</dd></span>)}
-      {extra.map(([k, v]) => <span key={k} className="dev-only" style={{ display: "contents" }}><dt className="mono">{k}</dt><dd>{fieldValue(v)}</dd></span>)}
-    </dl>
+    <>
+      <div className="kv-vars"><CaseData fields={defs} vars={vars} /></div>
+      {extra.length > 0 && <dl className="kv kv-vars">
+        {extra.map(([k, v]) => <span key={k} className="dev-only" style={{ display: "contents" }}><dt className="mono">{k}</dt><dd>{fieldValue(v)}</dd></span>)}
+      </dl>}
+    </>
   );
 }
 
-export function auditText(a: Audit) {
+/** Step names of a flow, by step id. */
+export function stepNames(bpmn?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of (bpmn ?? "").matchAll(/<(?:\w+:)?\w+\s[^>]*?\bid="([^"]+)"[^>]*?\bname="([^"]*)"/g)) if (m[2]) out[m[1]] = m[2];
+  for (const m of (bpmn ?? "").matchAll(/<(?:\w+:)?\w+\s[^>]*?\bname="([^"]*)"[^>]*?\bid="([^"]+)"/g)) if (m[1] && !out[m[2]]) out[m[2]] = m[1];
+  return out;
+}
+
+export function auditText(a: Audit, bpmn?: string) {
   const d = a.data ?? {};
+  const names = stepNames(bpmn);
+  const step = (n: unknown) => String(d.name ?? names[String(n ?? "")] ?? n ?? "");
   switch (a.action) {
     case "case.start": return `Opened case ${d.number ?? ""}`;
-    case "work.complete": return `Completed step ${d.node ?? ""} Done`;
-    case "work.claim": return "Claim";
+    case "work.complete": return d.approved === true ? `${step(d.node)}: Approved` : d.approved === false ? `${step(d.node)}: Rejected` : `Completed ${step(d.node)}`;
+    case "work.claim": return "Claimed";
     case "work.reassign": return `Assigned to ${d.to || d.role || "queue"}`;
-    case "case.move": return `Moved to step ${d.to}${d.reason ? " — " + d.reason : ""}`;
-    case "case.cancel": return `Cancel case${d.reason ? " — " + d.reason : ""}`;
+    case "case.move": return `Moved to ${names[String(d.to)] ?? d.to}${d.reason ? " — " + d.reason : ""}`;
+    case "case.cancel": return `Cancelled case${d.reason ? " — " + d.reason : ""}`;
     case "case.migrate": return "Migrated to a new flow version";
-    case "step.skip": return `Skipped step ${d.node} (disabled in this version)`;
+    case "step.skip": return `Skipped ${step(d.node)} (disabled in this version)`;
     default: return `${a.action} ${th(String(d.status ?? ""))}`.trim();
   }
+}
+
+/** Free-text remarks entered when a step was completed (e.g. an approver's comment). */
+export function auditComment(a: Audit, fields?: DataFieldDef[] | null): string {
+  if (a.action !== "work.complete") return "";
+  const data = (a.data?.data ?? {}) as Record<string, unknown>;
+  const long = new Set((fields ?? []).filter((f) => f.type === "longtext" || f.type === "textarea").map((f) => f.key));
+  return Object.entries(data).filter(([k, v]) => long.has(k) && typeof v === "string" && v.trim()).map(([, v]) => String(v)).join(" · ");
 }

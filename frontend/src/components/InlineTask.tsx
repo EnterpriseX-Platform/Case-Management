@@ -2,12 +2,19 @@
 // A work item done right on the case page: its form and the submit button.
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, Form, Work } from "@/lib/api";
+import { api, DataFieldDef, Form, Work, workChanged } from "@/lib/api";
+import CaseData from "./CaseData";
 import { dt, overdue } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import FormRenderer, { validate } from "./FormRenderer";
 
-export default function InlineTask({ work, me, onDone }: { work: Work; me: string; onDone: () => void }) {
+/** Confirmation shown after a step is done. */
+export const doneText = (w: Work, approve?: boolean) =>
+  `${w.name}: ${approve === true ? t("Approved") : approve === false ? t("Rejected") : t("Submitted")}`;
+
+export default function InlineTask({ work, me, onDone, fields, vars }: {
+  work: Work; me: string; onDone: (message: string) => void; fields?: DataFieldDef[] | null; vars?: Record<string, unknown>;
+}) {
   const [form, setForm] = useState<Form>();
   const [d, setD] = useState<Record<string, any>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -36,7 +43,8 @@ export default function InlineTask({ work, me, onDone }: { work: Work; me: strin
       for (const f of form?.schema.fields ?? []) if (f.type === "display" || f.type === "section") delete out[f.key];
       if (work.decision && approve !== undefined) out[work.decision] = approve;
       await api.post(`/api/work/${work.id}/complete`, out);
-      onDone();
+      workChanged();
+      onDone(doneText(work, work.decision ? approve : undefined));
     } catch (x: any) { setE(x.message); } finally { setBusy(false); }
   };
   return (
@@ -45,6 +53,7 @@ export default function InlineTask({ work, me, onDone }: { work: Work; me: strin
         <h3>{work.name} <span className="small muted">· {t("your task")}</span></h3>
         {work.dueAt && <span className={"small" + (overdue(work.dueAt) ? " late-t" : " muted")}>{t("Due")} {dt(work.dueAt)}</span>}
       </div>
+      <CaseData fields={fields} vars={vars} skip={(form?.schema.fields ?? []).map((f) => f.key)} />
       {form ? <FormRenderer fields={form.schema.fields} pages={form.schema.pages} data={d} onChange={setD} errors={errs} /> : null}
       {e && <div className="err">{e}</div>}
       <div className="bar">{work.decision ? <><button className="btn" disabled={busy} onClick={() => submit(true)}>{t("Approve")}</button><button className="btn-o danger" disabled={busy} onClick={() => submit(false)}>{t("Reject")}</button></>

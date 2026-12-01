@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, DataFieldDef, ProcessDef, Work } from "@/lib/api";
+import { api, DataFieldDef, ProcessDef, Work, workChanged } from "@/lib/api";
 import { dt, fieldValue, loopLabel, overdue } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import { has, useSession } from "@/lib/useSession";
@@ -23,11 +23,13 @@ type View = {
 type Row = { work: Work; data: Record<string, any> | null };
 
 const COLS: { key: string; label: string; num?: boolean }[] = [
-  { key: "urgency", label: "Urgency", num: true }, { key: "caseNumber", label: "Case no." }, { key: "caseTitle", label: "Case" },
+  { key: "urgency", label: "Urgency" }, { key: "caseNumber", label: "Case no." }, { key: "caseTitle", label: "Case" },
   { key: "step", label: "Step" }, { key: "caseType", label: "Case type" }, { key: "stage", label: "Stage" },
   { key: "role", label: "Role / queue" }, { key: "assignee", label: "Assignee" }, { key: "received", label: "Received" },
   { key: "due", label: "Due" }, { key: "status", label: "Status" },
 ];
+// urgency is a number for sorting; people read it as a band
+const urgencyLabel = (n: number) => t(n >= 60 ? "Urgent" : n >= 30 ? "High" : n >= 10 ? "Normal" : "Low");
 const DEFAULT_COLS = ["urgency", "caseNumber", "caseTitle", "step", "role", "received", "due", "status"];
 const BUILTIN: View[] = [
   { id: "builtin:mine", name: "My work", scope: "mine", columns: DEFAULT_COLS, builtin: true },
@@ -54,11 +56,14 @@ export default function Inbox() {
   const [q, setQ] = useState("");
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
+  // confirmation handed over by the task screen after submitting
+  useEffect(() => { try { const f = sessionStorage.getItem("cm.flash"); if (f) { setMsg(f); sessionStorage.removeItem("cm.flash"); } } catch { /* storage blocked */ } }, []);
 
   // first view: a shared default for my roles, else My work
   useEffect(() => {
     if (view || !saved) return;
-    setView(saved.find((v) => v.shared && v.default) ?? BUILTIN[0]);
+    const asked = new URLSearchParams(location.search).get("view");
+    setView(BUILTIN.find((b) => b.id === `builtin:${asked}`) ?? saved.find((v) => v.shared && v.default) ?? BUILTIN[0]);
   }, [saved, view]);
   const v = view ?? BUILTIN[0];
   const dataCols = v.columns.filter((c) => c.startsWith("data.")).map((c) => c.slice(5));
@@ -125,6 +130,7 @@ export default function Inbox() {
   function cell(c: string, row: Row) {
     const x = val(row, c);
     if (c === "received" || c === "due") return dt(x || undefined);
+    if (c === "urgency") return urgencyLabel(Number(x) || 0);
     if (c.startsWith("data.")) return fieldValue(x, fieldDef(c.slice(5)) as any);
     return x;
   }
@@ -261,7 +267,7 @@ export default function Inbox() {
           <div className={"wq-scroll" + (v.density === "compact" ? " compact" : "")}>
             <table className="tbl wq-tbl">
               <thead><tr>{v.columns.map((c) => (
-                <th key={c} className={COLS.find((x) => x.key === c)?.num || fieldDef(c.slice(5))?.type === "money" || fieldDef(c.slice(5))?.type === "number" ? "r" : ""}>
+                <th key={c} className={`wq-c-${c.replace(/\W/g, "_")} ` + (COLS.find((x) => x.key === c)?.num || fieldDef(c.slice(5))?.type === "money" || fieldDef(c.slice(5))?.type === "number" ? "r" : "")}>
                   <button className="wq-th" onClick={() => set(v.sortBy === c ? { sortDesc: !v.sortDesc } : { sortBy: c, sortDesc: false })}>{colLabel(c)}{v.sortBy === c ? (v.sortDesc ? " ↓" : " ↑") : ""}</button>
                 </th>))}<th /></tr></thead>
               <tbody>
@@ -272,7 +278,7 @@ export default function Inbox() {
                       {v.columns.map((c) => {
                         const num = COLS.find((x) => x.key === c)?.num || ["money", "number"].includes(fieldDef(c.slice(5))?.type ?? "");
                         return (
-                          <td key={c} className={(num ? "r " : "") + (c === "caseTitle" ? "" : "nw")}>
+                          <td key={c} className={`wq-c-${c.replace(/\W/g, "_")} ` + (num ? "r " : "") + (c === "caseTitle" || c === "step" ? "" : "nw")}>
                             {c === "step" ? <><Link href={`/work/${row.work.id}`}>{row.work.name}</Link><span className="muted">{loopLabel(row.work.input)}</span></>
                               : c === "status" ? <Status s={row.work.status} />
                               : c === "due" ? <>{cell(c, row)}{overdue(row.work.dueAt) && <span className="late-t"> {t("Overdue")}</span>}</>
@@ -281,7 +287,7 @@ export default function Inbox() {
                         );
                       })}
                       <td className="nw">{!row.work.assignee
-                        ? <button className="btn-s" onClick={() => api.post(`/api/work/${row.work.id}/claim`).then(reload).catch((x) => setE(x.message))}>{t("Claim")}</button>
+                        ? <button className="btn-s" onClick={() => api.post(`/api/work/${row.work.id}/claim`).then(() => { reload(); workChanged(); }).catch((x) => setE(x.message))}>{t("Claim")}</button>
                         : <Link className="btn-s" href={`/work/${row.work.id}`}>{t("Open")}</Link>}</td>
                     </tr>
                   )),

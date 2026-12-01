@@ -194,7 +194,7 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 		}
 	}
 	if c.Title == "" {
-		c.Title = c.Number
+		c.Title = defaultTitle(ctx, s, v.ProcessKey, now)
 	}
 	vars := map[string]any{"fiscalYear": fy, "caseNumber": c.Number, "initiator": by.ID}
 	for k, val := range in.Vars {
@@ -338,12 +338,17 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 		if err := s.prepareWork(ctx, w, &b, c, in.Vars, now); err != nil {
 			return nil, err
 		}
+		if w.DueAt == nil { // no step deadline: the step is due when its stage is
+			w.DueAt = s.stageDue(ctx, c, wi.Node, now)
+		}
 		if err := s.S.PutWork(ctx, w); err != nil {
 			return nil, err
 		}
 		s.emit(ctx, c, "work.created", map[string]any{"work": map[string]any{"id": w.ID, "step": w.Node, "name": w.Name, "role": w.Role, "queue": w.Queue, "assignee": w.Assignee}})
 		if w.Assignee != "" && !w.Test {
 			s.notify(ctx, w.Assignee, "assigned", w.CaseNumber+" · "+w.Name, "/work/"+w.ID)
+		} else if !w.Test {
+			s.notifyQueue(ctx, w)
 		}
 	}
 
@@ -639,7 +644,11 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if err := s.S.PutWork(ctx, w); err != nil {
 			return err
 		}
-		s.audit(ctx, by, "work.complete", "case", c.ID, map[string]any{"work": w.ID, "node": w.Node, "data": data})
+		ad := map[string]any{"work": w.ID, "node": w.Node, "name": w.Name, "data": data}
+		if f := firstNonEmpty(w.Decision, decisionField(p, w.Node)); f != "" {
+			ad["approved"] = data[f]
+		}
+		s.audit(ctx, by, "work.complete", "case", c.ID, ad)
 		s.emit(ctx, c, "work.completed", map[string]any{"work": map[string]any{"id": w.ID, "step": w.Node, "name": w.Name}, "by": by.ID})
 		out = c
 		return s.apply(ctx, by, c, p, fx)
