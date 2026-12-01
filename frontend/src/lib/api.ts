@@ -95,7 +95,7 @@ export const api = {
 };
 
 // ---- types mirrored from the Go API ----
-export type ProcessDef = { id: string; key: string; name: string; description?: string; category?: string; parentKey?: string };
+export type ProcessDef = { id: string; key: string; name: string; description?: string; category?: string; parentKey?: string; numberPrefix?: string };
 export type Version = {
   id: string; processKey: string; no: number; status: string; fiscalYear?: number; bpmn: string; note?: string;
   createdBy: string; approvedBy?: string; publishedAt?: string; createdAt: string; clonedFrom?: string;

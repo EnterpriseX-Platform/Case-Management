@@ -23,38 +23,44 @@ export default function Studio() {
     const ps = await api.get<ProcessDef[]>("/api/processes");
     return Promise.all((ps ?? []).map(async (p) => ({ p, v: ((await api.get<Version[]>(`/api/processes/${p.key}/versions`)) ?? [])[0] })));
   });
-  const [n, setN] = useState<{ key: string; name: string } | null>(null);
+  // key and prefix follow the name until the designer edits them
+  const [n, setN] = useState<{ key: string; name: string; prefix: string; keySet?: boolean; prefixSet?: boolean } | null>(null);
+  const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const prefixOf = (x: string) => (x.toUpperCase().split(/[^A-Z0-9]+/).find(Boolean) ?? "").slice(0, 12);
   const [e, setE] = useState<string>();
   const create = async () => {
     if (!n) return;
     try {
-      await api.post("/api/processes", { key: n.key, name: n.name });
+      await api.post("/api/processes", { key: n.key, name: n.name, numberPrefix: n.prefix || undefined });
       const res = await api.post<{ version: Version }>(`/api/processes/${n.key}/versions`, { bpmn: BLANK });
       await api.put(`/api/versions/${res.version.id}/lifecycle`, STARTER);
       r.push(`/studio/${n.key}/${res.version.id}/lifecycle`);
     } catch (x: any) { setE(x.message); }
   };
   return (
-    <Page title={t("App Studio")} actions={<button className="btn" onClick={() => setN({ key: "", name: "" })}>{t("New app")}</button>}>
+    <Page title={t("App Studio")} actions={<button className="btn" onClick={() => setN({ key: "", name: "", prefix: "" })}>{t("New app")}</button>}>
       <Err e={error ?? e} />
       {n && (
         <div className="card">
-          <div className="row3">
-            <Field label={t("Name")}><input autoFocus value={n.name} onChange={(x) => setN({ name: x.target.value, key: n.key || x.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") })} /></Field>
-            <Field label={t("Key (lowercase)")}><input className="mono" value={n.key} onChange={(x) => setN({ ...n, key: x.target.value.toLowerCase() })} /></Field>
+          <div className="new-app">
+            <Field label={t("Name")}><input autoFocus value={n.name} onChange={(x) => setN({ ...n, name: x.target.value,
+              key: n.keySet ? n.key : slug(x.target.value), prefix: n.prefixSet ? n.prefix : prefixOf(x.target.value) })} /></Field>
+            <Field label={t("Key (lowercase)")}><input className="mono" value={n.key} onChange={(x) => setN({ ...n, key: x.target.value.toLowerCase(), keySet: true })} /></Field>
+            <Field label={t("Case number prefix")}><input className="mono" maxLength={12} value={n.prefix}
+              onChange={(x) => setN({ ...n, prefix: x.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""), prefixSet: true })} /></Field>
           </div>
           <div className="bar"><button className="btn" disabled={!n.key || !n.name} onClick={create}>{t("Create")}</button><button className="link" onClick={() => setN(null)}>{t("Cancel")}</button></div>
         </div>
       )}
-      <table className="tbl">
-        <thead><tr><th>{t("App")}</th><th>{t("Key")}</th><th>{t("Latest version")}</th><th>{t("Status")}</th><th>{t("Fiscal year")}</th></tr></thead>
+      <div className="tbl-wrap"><table className="tbl tbl-apps">
+        <thead><tr><th>{t("App")}</th><th>{t("Key")}</th><th>{t("Case number prefix")}</th><th>{t("Latest version")}</th><th>{t("Status")}</th><th>{t("Fiscal year")}</th></tr></thead>
         <tbody>{(data ?? []).map(({ p, v }) => (
           <tr key={p.key}>
             <td>{v ? <Link href={`/studio/${p.key}/${v.id}/lifecycle`}>{p.name}</Link> : p.name}</td>
-            <td className="mono small">{p.key}</td><td>{v ? `v${v.no}` : "-"}</td><td>{v && <Status s={v.status} />}</td><td>{v?.fiscalYear ?? "-"}</td>
+            <td className="mono small">{p.key}</td><td className="mono small">{p.numberPrefix || p.key.toUpperCase()}</td><td>{v ? `v${v.no}` : "-"}</td><td>{v && <Status s={v.status} />}</td><td>{v?.fiscalYear ?? "-"}</td>
           </tr>
         ))}</tbody>
-      </table>
+      </table></div>
     </Page>
   );
 }

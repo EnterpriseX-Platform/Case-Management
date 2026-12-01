@@ -4,7 +4,7 @@
 // Test cases never appear in real work lists or reports.
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { api, Case, Form, StageView, Version, Work } from "@/lib/api";
+import { api, Case, Form, Lifecycle, StageView, Step, Version, Work } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
@@ -25,6 +25,20 @@ export default function TestRun() {
   const [data, setData] = useState<Record<string, Record<string, any>>>({});
   const [errs, setErrs] = useState<Record<string, Record<string, string>>>({});
   const [vars, setVars] = useState("{}");
+  const [startData, setStartData] = useState<Record<string, any>>({});
+  const [startErrs, setStartErrs] = useState<Record<string, string>>();
+  const [asJson, setAsJson] = useState(false);
+  // the start form is the form of the first step people fill in
+  const { data: startForm } = useLoad(async () => {
+    const [l, steps] = await Promise.all([
+      api.get<Lifecycle>(`/api/versions/${vid}/lifecycle`).catch(() => undefined),
+      api.get<Step[]>(`/api/versions/${vid}/steps`).catch(() => [] as Step[]),
+    ]);
+    const first = (l?.stages ?? []).filter((x) => x.kind === "primary").flatMap((x) => x.steps ?? []).find((x) => x.kind === "task" || x.kind === "approval");
+    const node = first?.key.replace(/-/g, "_");
+    const key = first?.form || (steps ?? []).find((x) => x.nodeId === node)?.binding.formKey || (steps ?? []).find((x) => x.human && x.binding.formKey)?.binding.formKey;
+    return key ? await api.get<Form>(`/api/forms/${key}`).catch(() => null) : null;
+  }, [vid]);
   const [msgName, setMsgName] = useState("");
   const [e, setE] = useState<string>();
 
@@ -45,7 +59,13 @@ export default function TestRun() {
   const after = () => { load(); setTimeout(() => { load(); reloadRuns(); }, 1500); };
   const start = async () => {
     try {
-      const c = await api.post<Case>("/api/cases", { processKey: key, versionId: vid, test: true, title: `Test ${new Date().toLocaleTimeString()}`, vars: JSON.parse(vars || "{}") });
+      let extra: Record<string, any> = {};
+      if (startForm && !asJson) {
+        const v = validate(startForm.schema.fields, startData, startForm.schema.pages);
+        setStartErrs(v);
+        if (Object.keys(v).length) return;
+      } else extra = JSON.parse(vars || "{}");
+      const c = await api.post<Case>("/api/cases", { processKey: key, versionId: vid, test: true, title: `Test ${new Date().toLocaleTimeString()}`, vars: { ...(startForm && !asJson ? startData : {}), ...extra } });
       setCaseId(c.id); setE(undefined); reloadRuns(); setTimeout(() => load(c.id), 1500);
     } catch (x: any) { setE(x.message); }
   };
@@ -104,7 +124,10 @@ export default function TestRun() {
         </div>
         <aside className="panel">
           <h3>{t("New test case")}</h3>
-          <Field label={t("Start data (JSON)")}><textarea className="mono" rows={4} value={vars} onChange={(x) => setVars(x.target.value)} /></Field>
+          {startForm && !asJson
+            ? <FormRenderer fields={startForm.schema.fields} pages={startForm.schema.pages} data={startData} onChange={setStartData} errors={startErrs} />
+            : <Field label={t("Start data (JSON)")}><textarea className="mono" rows={4} value={vars} onChange={(x) => setVars(x.target.value)} /></Field>}
+          {startForm && <div><button className="link" onClick={() => setAsJson(!asJson)}>{asJson ? t("Start form") : t("Start data as JSON")}</button></div>}
           <button className="btn" onClick={start}>{t("Start test")}</button>
           {c && <>
             <div className="fld-l mt">{t("Case data")}</div>

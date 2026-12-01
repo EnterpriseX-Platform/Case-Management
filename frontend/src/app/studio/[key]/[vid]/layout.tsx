@@ -5,7 +5,9 @@
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, ProcessDef, Version } from "@/lib/api";
+import { api, Lifecycle, ProcessDef, Step, Version } from "@/lib/api";
+import { readiness } from "@/lib/readiness";
+import { useDialog } from "@/components/useDialog";
 import { t } from "@/lib/i18n";
 import { has, useSession } from "@/lib/useSession";
 import { Err, Status } from "@/components/ui";
@@ -40,7 +42,22 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
   useEffect(load, [key, vid, path]);
   const toggle = () => { const d = !dev; setDev(d); try { localStorage.setItem("cm.studio.dev", d ? "1" : "0"); } catch {} };
   const section = path.split("/")[4];
-  const transition = (a: string) => api.post<Version>(`/api/versions/${vid}/${a}`).then((x) => { setV(x); setE(undefined); }).catch((x) => setE(x.message));
+  const dlg = useDialog();
+  const transition = async (a: string, label: string) => {
+    if (a !== "reject") {
+      const [l, steps] = await Promise.all([
+        api.get<Lifecycle>(`/api/versions/${vid}/lifecycle`).catch(() => undefined),
+        api.get<Step[]>(`/api/versions/${vid}/steps`).catch(() => undefined),
+      ]);
+      // apps built in developer mode have no lifecycle to check
+      const warn = l && !l.detached && (l.stages ?? []).length ? readiness(l, steps).filter((x) => !x.ok) : [];
+      if (warn.length && !(await dlg.confirm(`${t(label)}: ${t("open warnings")}`, {
+        ok: t(label), body: <ul className="checklist">{warn.map((w, i) => <li key={i} className="todo">{w.text}</li>)}</ul>,
+      }))) return;
+    }
+    return doTransition(a);
+  };
+  const doTransition = (a: string) => api.post<Version>(`/api/versions/${vid}/${a}`).then((x) => { setV(x); setE(undefined); }).catch((x) => setE(x.message));
   const copy = () => api.post<Version>(`/api/versions/${vid}/clone`, { fiscalYear: v?.fiscalYear }).then((x) => r.push(`/studio/${key}/${x.id}/${section}`)).catch((x) => setE(x.message));
 
   return (
@@ -56,7 +73,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
             <span className="toggle-track"><span className="toggle-knob" /></span>{dev ? t("Developer") : t("Business")}
           </button>
           {(NEXT[v?.status ?? ""] ?? []).filter((x) => has(s, x.role)).map((x) => (
-            <button key={x.a} className={x.a === "publish" ? "btn" : "btn-o"} onClick={() => transition(x.a)}>{t(x.label)}</button>
+            <button key={x.a} className={x.a === "publish" ? "btn" : "btn-o"} onClick={() => transition(x.a, x.label)}>{t(x.label)}</button>
           ))}
           {v && v.status !== "draft" && has(s, "cm:designer") && <button className="btn-o" onClick={copy}>{t("New version")}</button>}
           {dev && <a className="btn-o" href={`/api/processes/${key}/export?version=${vid}`} onClick={async (ev) => {
@@ -76,6 +93,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
         <Link href={`/studio/${key}/${vid}/versions`} className={section === "versions" ? "on" : ""}>{t("Versions")}</Link>
       </nav>
       <div className="studio-main">{children}</div>
+      {dlg.node}
     </div>
   );
 }
