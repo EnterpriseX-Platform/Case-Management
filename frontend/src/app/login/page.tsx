@@ -9,7 +9,8 @@ import { setSession } from "@/lib/api";
 import Dropdown from "@/components/Dropdown";
 import { Err, Field } from "@/components/ui";
 import { oidc, oidcEnabled, signIn } from "@/lib/oidc";
-import { AuthConfig, authConfig, lastEmail, localSignIn, localToken } from "@/lib/localAuth";
+import { AuthConfig, authConfig, Challenge, lastEmail, localSignIn, localSignInCode, localToken, sendSignInCode } from "@/lib/localAuth";
+import MfaSetup from "@/components/MfaSetup";
 import ChangePassword from "@/components/ChangePassword";
 import { useTheme } from "@/lib/theme";
 
@@ -39,16 +40,27 @@ function LocalSignIn({ signUpOpen }: { signUpOpen: boolean }) {
   const [e, setE] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [change, setChange] = useState(false);
+  const [setup, setSetup] = useState(false);
+  const [ch, setCh] = useState<Challenge>();
   useEffect(() => {
     setEmail(lastEmail());
-    if (new URLSearchParams(location.search).get("change") === "1" && localToken()) setChange(true);
+    const q = new URLSearchParams(location.search);
+    if (q.get("change") === "1" && localToken()) setChange(true);
+    if (q.get("mfa") === "1" && localToken()) setSetup(true);
   }, []);
   const next = () => new URLSearchParams(location.search).get("next") || "/";
-  if (change) return <ChangePassword current={password} onDone={() => r.replace(next())} />;
+  const after = (res: { mustChange?: boolean; mfaSetup?: boolean }) => {
+    if (res.mustChange) setChange(true);
+    else if (res.mfaSetup) setSetup(true);
+    else r.replace(next());
+  };
+  if (change) return <ChangePassword current={password} onDone={() => { setChange(false); if (localToken()) after({ mfaSetup: setup }); }} />;
+  if (setup) return <div className="login-card"><h2>{t("Second factor")}</h2><MfaSetup onDone={() => r.replace(next())} /></div>;
+  if (ch) return <CodeStep ch={ch} onDone={after} onRestart={() => { setCh(undefined); setPassword(""); }} />;
   return (
     <form className="login-card" onSubmit={async (ev) => {
       ev.preventDefault(); setBusy(true); setE(undefined);
-      try { const res = await localSignIn(email, password); if (res.mustChange) setChange(true); else r.replace(next()); }
+      try { const res = await localSignIn(email, password); if (res.mfa) setCh(res.mfa); else after(res); }
       catch (x) { setE((x as Error).message); } finally { setBusy(false); }
     }}>
       <h2>{t("Sign in")}</h2>
@@ -57,6 +69,33 @@ function LocalSignIn({ signUpOpen }: { signUpOpen: boolean }) {
       <Err e={e} />
       <button className="btn login-go" disabled={busy || !email || !password}>{t("Sign in")}</button>
       {signUpOpen && <div className="small login-alt">{t("No account?")} <Link href="/signup">{t("Create one")}</Link></div>}
+    </form>
+  );
+}
+
+function CodeStep({ ch, onDone, onRestart }: { ch: Challenge; onDone: (r: { mustChange?: boolean; mfaSetup?: boolean }) => void; onRestart: () => void }) {
+  const [method, setMethod] = useState(ch.methods[0] ?? "totp");
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(!!ch.sent);
+  const [e, setE] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const labels: Record<string, string> = { totp: t("Authenticator"), recovery: t("Recovery code"), email: t("E-mail code") };
+  return (
+    <form className="login-card" onSubmit={async (ev) => {
+      ev.preventDefault(); setBusy(true); setE(undefined);
+      try { onDone(await localSignInCode(ch.ticket, method, code)); } catch (x) { setE((x as Error).message); setCode(""); } finally { setBusy(false); }
+    }}>
+      <h2>{t("Verification code")}</h2>
+      {ch.methods.length > 1 && <div className="seg">{ch.methods.map((m) => (
+        <button type="button" key={m} className={m === method ? "on" : ""} onClick={() => { setMethod(m); setCode(""); setE(undefined); }}>{labels[m] ?? m}</button>
+      ))}</div>}
+      <Field label={labels[method] ?? t("Code")}>
+        <input className="code-in" autoComplete="one-time-code" inputMode={method === "recovery" ? "text" : "numeric"} maxLength={method === "recovery" ? 11 : 6} required autoFocus value={code} onChange={(x) => setCode(x.target.value)} />
+      </Field>
+      {method === "email" && <button type="button" className="btn-s" onClick={async () => { try { await sendSignInCode(ch.ticket); setSent(true); } catch (x) { setE((x as Error).message); } }}>{sent ? t("Send again") : t("Send code")}</button>}
+      <Err e={e} />
+      <button className="btn login-go" disabled={busy || !code}>{t("Verify")}</button>
+      <div className="small login-alt"><button type="button" className="link" onClick={onRestart}>{t("Back to sign in")}</button></div>
     </form>
   );
 }

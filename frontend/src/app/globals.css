@@ -1091,3 +1091,10 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .tbl-fit .tbl td { vertical-align: top; }
 .tbl-fit .pw-set { display: flex; gap: 8px; margin-top: 8px; }
 .chart .zero { stroke: var(--cds-border-strong); stroke-width: 2; opacity: .5; }
+
+/* second factor */
+.qr { display: block; max-width: 100%; height: auto; margin: 8px 0 16px; }
+.mfa-enrol { margin-top: 8px; }
+.recovery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; font-size: 15px; padding: 12px 0; }
+.code-in { letter-spacing: 4px; font-family: var(--mono); }
+.login-card .seg { margin-bottom: 12px; }

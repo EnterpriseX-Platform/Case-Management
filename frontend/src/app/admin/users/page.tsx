@@ -2,7 +2,7 @@
 // Users (registered on first sign-in), their skills, capacity and absence,
 // and work queues with members and supervisors.
 import { useEffect, useState } from "react";
-import { api, Queue, UserAttribute, UserProfile } from "@/lib/api";
+import { api, Organization, Queue, SignUpSettings, UserAttribute, UserProfile, UserType } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useDialog } from "@/components/useDialog";
@@ -12,7 +12,7 @@ import { Err, Field } from "@/components/ui";
 import { Page } from "@/components/ui";
 import { authConfig } from "@/lib/localAuth";
 
-const RIGHTS: Record<string, string> = { "cm:admin": "Administrator", "cm:supervisor": "Supervisor", "cm:designer": "App designer", "cm:approver": "Version approver" };
+const RIGHTS: Record<string, string> = { "cm:admin": "Administrator", "cm:supervisor": "Supervisor", "cm:designer": "App designer", "cm:approver": "Version approver", "cm:orgadmin": "Organisation administrator" };
 // System rights held directly (shown read-only; kept when the row is saved).
 const rightsOf = (u: UserProfile) => (u.roles ?? []).filter((r) => RIGHTS[r]).map((r) => t(RIGHTS[r])).join(", ");
 
@@ -41,6 +41,8 @@ export default function UsersQueues() {
   const allSkills = Array.from(new Set((users ?? []).flatMap((u) => u.skills ?? []))).map((r) => ({ value: r, label: r }));
   const { data: attrs, reload: reloadA } = useLoad(() => api.get<UserAttribute[]>("/api/user-attributes").catch(() => [] as UserAttribute[]));
   const valuesOf = (a: UserAttribute) => (a.options?.length ? a.options : Array.from(new Set((users ?? []).map((u) => u.attributes?.[a.key] ?? "").filter(Boolean))).sort()).map((r) => ({ value: r, label: r }));
+  const { data: orgs } = useLoad(() => api.get<Organization[]>("/api/organizations").catch(() => [] as Organization[]));
+  const orgOpts = (orgs ?? []).map((o) => ({ value: o.code, label: o.name, hint: o.code }));
   const ok = (m: string) => { setMsg(m); setE(undefined); };
   const saveUsers = async () => {
     try {
@@ -62,15 +64,17 @@ export default function UsersQueues() {
       {tab === "users" && (<>
         <div className="bar" style={{ marginTop: 0, marginBottom: 16 }}><button className="btn" disabled={!dirty.size} onClick={saveUsers}>{dirty.size ? `${t("Save changes")} (${dirty.size})` : t("Save changes")}</button></div>
         <div className="tbl-fit"><table className="tbl map">
-          <thead><tr><th>{t("User")}</th><th>{t("Roles")}</th>{(attrs ?? []).map((a) => <th key={a.key}>{a.label}</th>)}<th>{t("Skills")}</th><th>{t("Capacity")}</th><th>{t("Active")}</th><th>{t("Away / delegate")}</th><th>{t("Last seen")}</th></tr></thead>
+          <thead><tr><th>{t("User")}</th><th>{t("Roles")}</th>{orgOpts.length > 0 && <th>{t("Organisation")}</th>}{(attrs ?? []).map((a) => <th key={a.key}>{a.label}</th>)}<th>{t("Skills")}</th><th>{t("Capacity")}</th><th>{t("Active")}</th><th>{t("Away / delegate")}</th><th>{t("Last seen")}</th></tr></thead>
           <tbody>
             {Object.values(edit).map((u) => (
               <tr key={u.id}>
                 <td>{u.name}<div className="small muted mono">{u.id}</div>
                   {local && <button className="link small" onClick={() => { setPwFor(pwFor === u.id ? null : u.id); setPw(""); }}>{t("Set password")}</button>}
+                  {local && <button className="link small" onClick={async () => (await dlg.confirm(`${t("Reset the second factor of")} ${u.name || u.id}?`, { ok: t("Reset"), danger: true })) && api.post(`/api/users/${encodeURIComponent(u.id)}/mfa-reset`).then(() => ok(`${u.id}: ${t("second factor reset")}`)).catch((x) => setE(x.message))}>{t("Reset second factor")}</button>}
                   {pwFor === u.id && <span className="pw-set"><input type="password" autoComplete="new-password" placeholder={t("Temporary password")} value={pw} onChange={(x) => setPw(x.target.value)} />
                     <button className="btn-s" disabled={pw.length < 8} onClick={() => api.put(`/api/users/${encodeURIComponent(u.id)}/password`, { password: pw, temporary: true }).then(() => { ok(`${u.id}: ${t("password set; it must be changed at the next sign-in")}`); setPwFor(null); setPw(""); }).catch((x) => setE(x.message))}>{t("Set")}</button></span>}</td>
                 <td>{rightsOf(u) && <div className="small muted">{rightsOf(u)}</div>}{local ? <Dropdown multiple allowCustom options={roles} value={(u.roles ?? []).filter((r) => !r.startsWith("cm:"))} onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, roles: v } })} placeholder="—" /> : <span className="small">{(u.roles ?? []).filter((r) => !r.startsWith("cm:")).join(", ")}</span>}</td>
+                {orgOpts.length > 0 && <td><Dropdown options={orgOpts} value={u.organization ?? ""} placeholder="—" onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, organization: v } })} /></td>}
                 {(attrs ?? []).map((a) => (
                   <td key={a.key}><Dropdown allowCustom={!a.options?.length} options={valuesOf(a)} value={u.attributes?.[a.key] ?? ""} placeholder="—"
                     onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, attributes: { ...(u.attributes ?? {}), [a.key]: v } } })} /></td>
@@ -124,8 +128,11 @@ export default function UsersQueues() {
 // Person attributes this organisation keeps (department, region, grade ...).
 // They appear as columns above and can be used in access rules.
 function SignInSettings({ roles, onSaved, onError }: { roles: string[]; onSaved: (m: string) => void; onError: (e: string) => void }) {
-  const { data } = useLoad(() => api.get<{ open: boolean; roles?: string[] }>("/api/auth/signup-settings"));
-  const [su, setSu] = useState<{ open: boolean; roles?: string[] }>({ open: false });
+  const { data } = useLoad(() => api.get<SignUpSettings>("/api/auth/signup-settings"));
+  const [su, setSu] = useState<SignUpSettings>({ open: false });
+  const types = su.userTypes ?? [];
+  const setType = (i: number, p: Partial<UserType>) => setSu({ ...su, userTypes: types.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const approvals = [{ value: "", label: t("Active at once") }, { value: "auto", label: t("Active after e-mail confirmation") }, { value: "approval", label: t("E-mail confirmation, then approval") }];
   const [nu, setNu] = useState({ email: "", name: "", roles: [] as string[], password: "" });
   useEffect(() => { if (data) setSu(data); }, [data]);
   const addUser = async () => {
@@ -150,7 +157,24 @@ function SignInSettings({ roles, onSaved, onError }: { roles: string[]; onSaved:
       <section className="card">
         <h3>{t("Self sign-up")}</h3>
         <button type="button" className="fb-toggle" onClick={() => setSu({ ...su, open: !su.open })}><span>{t("Anyone can create an account on the sign-in page")}</span><i className={su.open ? "on" : ""} /></button>
-        {su.open && <Field label={t("Roles given to new accounts")}><Dropdown multiple allowCustom options={roles.map((r) => ({ value: r, label: r }))} value={su.roles ?? []} onChange={(v) => setSu({ ...su, roles: v })} /></Field>}
+        {su.open && <>
+          <Field label={t("New accounts")}><Dropdown options={approvals} value={su.approval ?? ""} onChange={(v) => setSu({ ...su, approval: v })} /></Field>
+          <button type="button" className="fb-toggle" onClick={() => setSu({ ...su, requireOrganization: !su.requireOrganization })}><span>{t("Organisation required")}</span><i className={su.requireOrganization ? "on" : ""} /></button>
+          {!types.length && <Field label={t("Roles given to new accounts")}><Dropdown multiple allowCustom options={roles.map((r) => ({ value: r, label: r }))} value={su.roles ?? []} onChange={(v) => setSu({ ...su, roles: v })} /></Field>}
+          <h3 className="mt">{t("User types")}</h3>
+          {types.length > 0 && <table className="tbl">
+            <thead><tr><th>{t("Label")}</th><th>{t("Key")}</th><th>{t("Roles")}</th><th /></tr></thead>
+            <tbody>{types.map((x, i) => (
+              <tr key={i}>
+                <td><input value={x.label} onChange={(v) => setType(i, { label: v.target.value, key: x.key || v.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") })} /></td>
+                <td><input className="mono" value={x.key} onChange={(v) => setType(i, { key: v.target.value.replace(/[^A-Za-z0-9_]/g, "") })} /></td>
+                <td><Dropdown multiple allowCustom options={roles.map((r) => ({ value: r, label: r }))} value={x.roles ?? []} onChange={(v: any) => setType(i, { roles: v })} placeholder="—" /></td>
+                <td><button className="fb-x" aria-label={t("Remove")} onClick={() => setSu({ ...su, userTypes: types.filter((_, j) => j !== i) })}>×</button></td>
+              </tr>
+            ))}</tbody>
+          </table>}
+          <button className="link" onClick={() => setSu({ ...su, userTypes: [...types, { key: "", label: "", roles: [] }] })}>+ {t("User type")}</button>
+        </>}
         <button className="btn mt" onClick={() => api.put("/api/auth/signup-settings", su).then(() => onSaved(t("Saved"))).catch((x) => onError(x.message))}>{t("Save")}</button>
       </section>
     </div>

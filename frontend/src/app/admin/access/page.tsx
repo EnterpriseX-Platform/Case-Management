@@ -11,7 +11,7 @@ import Dropdown from "@/components/Dropdown";
 import { Err, Page } from "@/components/ui";
 
 type Rule = { field: string; op: string; value?: string };
-type Entry = { target: string; level: string; scope?: Rule[]; any?: boolean; actions?: string[]; allActions?: boolean };
+type Entry = { target: string; level: string; scope?: Rule[]; any?: boolean; actions?: string[]; allActions?: boolean; ownOrganization?: boolean };
 type Policy = { role: string; entries: Entry[] };
 type SysRoles = { rights: { Key: string; Internal: string; Label: string }[]; roles: Record<string, string[]>; envAdmin?: string };
 type Field = { key: string; label: string; type: string; hiddenFor?: string[]; readOnlyFor?: string[]; mask?: boolean; unmaskFor?: string[]; logView?: boolean };
@@ -27,15 +27,16 @@ const OPS = [{ value: "eq", label: "is" }, { value: "ne", label: "is not" }, { v
 
 const scopeKind = (e?: Entry) => {
   const s = e?.scope ?? [];
-  if (!s.length) return "all";
+  if (!s.length) return e?.ownOrganization ? "org" : "all";
+  if (e?.ownOrganization) return "custom";
   if (s.length === 1 && s[0].field === "createdBy" && s[0].value === "$me") return "own";
   if (s.length === 2 && e?.any && s[0].value === "$me" && s[1].value?.startsWith("$user.") && s[1].field === "data." + s[1].value.slice(6)) return "same:" + s[1].value.slice(6);
   return "custom";
 };
-const scopeFor = (k: string): Pick<Entry, "scope" | "any"> =>
-  k === "own" ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }], any: false }
-    : k.startsWith("same:") ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }, { field: "data." + k.slice(5), op: "eq", value: "$user." + k.slice(5) }], any: true }
-    : { scope: [], any: false };
+const scopeFor = (k: string): Pick<Entry, "scope" | "any" | "ownOrganization"> =>
+  k === "own" ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }], any: false, ownOrganization: false }
+    : k.startsWith("same:") ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }, { field: "data." + k.slice(5), op: "eq", value: "$user." + k.slice(5) }], any: true, ownOrganization: false }
+    : { scope: [], any: false, ownOrganization: k === "org" };
 
 export default function AccessPage() {
   const [tab, setTab] = useState<"roles" | "fields" | "system">("roles");
@@ -67,7 +68,7 @@ export default function AccessPage() {
   const attrs = useMemo(() => (attrDefs ?? []).map((a) => a.key), [attrDefs]);
   const attrLabel = (k: string) => attrDefs?.find((a) => a.key === k)?.label ?? k;
   // presets: all, own, and "own or same <attribute>" for every attribute the organisation keeps
-  const scopes = [{ value: "all", label: t("All cases") }, { value: "own", label: t("Own cases") },
+  const scopes = [{ value: "all", label: t("All cases") }, { value: "own", label: t("Own cases") }, { value: "org", label: t("Own organisation's cases") },
     ...(attrDefs ?? []).map((a) => ({ value: "same:" + a.key, label: `${t("Own or same")} ${a.label.toLowerCase()}` })), { value: "custom", label: t("Custom") }];
 
   const pol = pols.find((p) => p.role === role) ?? { role, entries: [] };
@@ -142,7 +143,8 @@ export default function AccessPage() {
                           <div className="acx-ed">
                             <div>
                               <div className="small muted">{t("Which cases")}</div>
-                              {(en?.scope ?? []).length === 0 && <div className="small">{t("All cases of this type")}</div>}
+                              <label className="ig-ev"><input type="checkbox" checked={!!en?.ownOrganization} onChange={(x) => setEntry(tg, { ownOrganization: x.target.checked })} />{t("Only cases requested by my organisation")}</label>
+                              {(en?.scope ?? []).length === 0 && !en?.ownOrganization && <div className="small">{t("All cases of this type")}</div>}
                               {(en?.scope ?? []).map((r, i) => (
                                 <div key={i}>
                                   {i > 0 && <button className="fb-join" onClick={() => setEntry(tg, { any: !en?.any })}>{en?.any ? t("or") : t("and")}</button>}
@@ -257,6 +259,7 @@ function SystemTab({ sys, roles, onSaved }: { sys: SysRoles | null | undefined; 
     supervisor: "Operations, work queues and rules, reassign and fix cases, build dashboards",
     designer: "Build apps: case types, flows, forms and screens",
     approver: "Approve and publish app versions",
+    orgadmin: "Approve registrations and manage the people of their own organisation",
   };
   const save = () => api.put("/api/system-roles", m).then(() => { setMsg(t("Saved")); setE(undefined); onSaved(); }).catch((x) => setE(x.message));
   return (

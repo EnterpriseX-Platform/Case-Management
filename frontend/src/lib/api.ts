@@ -82,6 +82,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
     if (!location.pathname.startsWith("/login") && !location.pathname.startsWith("/signup") && !location.pathname.startsWith("/auth/")) location.assign("/login");
   }
   if (r.status === 403 && String(data?.error ?? "").includes("change your password") && !location.pathname.startsWith("/login")) location.assign("/login?change=1");
+  if (r.status === 403 && String(data?.error ?? "").includes("set up a second factor") && !location.pathname.startsWith("/login")) location.assign("/login?mfa=1");
   if (!r.ok) throw new ApiError(r.status, data?.error ?? r.statusText);
   return data as T;
 }
@@ -131,6 +132,7 @@ export type Instance = { id: string; status: string; vars: Record<string, unknow
 export type Case = {
   id: string; number: string; processKey: string; versionId: string; title: string; fiscalYear?: number;
   parentId?: string; status: string; instance: Instance; stage?: string; relatedIds?: string[]; createdBy: string; createdAt: string; updatedAt: string;
+  organization?: string;
 };
 export type Work = {
   id: string; instanceId: string; tokenId: string; node: string; name: string; role?: string; assignee?: string;
@@ -174,7 +176,15 @@ export type Connector = {
 
 // ---- work management ----
 export type OutOfOffice = { from?: string; to?: string; delegate?: string };
-export type UserProfile = { id: string; name: string; email?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string };
+export type UserProfile = { id: string; name: string; email?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string; organization?: string; phone?: string; position?: string; userType?: string };
+export type Organization = { code: string; name: string; type?: string; active: boolean; effectiveFrom?: string; effectiveTo?: string; updatedAt?: string };
+export type PasswordPolicy = { minLength?: number; classes?: number; history?: number; expiryDays?: number };
+export type Security = { mfa?: "off" | "optional" | "required"; mfaRoles?: string[]; emailCode?: boolean; idleMinutes?: number; sessionHours?: number; trustedProxies?: string[]; password: PasswordPolicy };
+export type UserType = { key: string; label: string; roles?: string[] };
+export type SignUpSettings = { open: boolean; roles?: string[]; userTypes?: UserType[]; approval?: "" | "auto" | "approval"; requireOrganization?: boolean };
+export type RegistrationRec = { email: string; name: string; phone?: string; position?: string; userType?: string; organization?: string; status: string; createdAt: string; decidedBy?: string; decidedAt?: string };
+export type SignInEvent = { id: number; at: string; email: string; user?: string; result: string; ip?: string; agent?: string };
+export type MFAStatus = { policy: string; required: boolean; totp: boolean; email: boolean; emailOffered: boolean; recoveryLeft: number };
 export type Queue = { key: string; name: string; roles?: string[]; members?: string[]; supervisors?: string[] };
 export type Calendar = { enabled: boolean; days: number[]; start: string; end: string; holidays?: string[]; tz?: string };
 export type Notification = { id: string; at: string; kind: string; title: string; link?: string; read: boolean };

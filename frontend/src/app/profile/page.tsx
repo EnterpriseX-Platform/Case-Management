@@ -8,6 +8,7 @@ import Dropdown from "@/components/Dropdown";
 import { Err, Field, Page } from "@/components/ui";
 import { authConfig } from "@/lib/localAuth";
 import ChangePassword from "@/components/ChangePassword";
+import MfaSetup from "@/components/MfaSetup";
 
 const toLocal = (s?: string) => (s ? s.slice(0, 16) : "");
 const fromLocal = (s: string) => (s ? new Date(s).toISOString() : undefined);
@@ -31,11 +32,16 @@ export default function Profile() {
       <section className="card narrow">
         <Field label={t("Name")}><div className="display">{u.name} <span className="muted small mono">{u.id}</span></div></Field>
         <Field label={t("Roles")}><div className="display small">{u.roles.join(", ")}</div></Field>
+        {u.organization && <Field label={t("Organisation")}><div className="display small">{u.organization}</div></Field>}
         <Field label={t("E-mail for notifications")}><input type="email" value={u.email ?? ""} onChange={(x) => setU({ ...u, email: x.target.value })} /></Field>
       </section>
       {local && <section className="card narrow mt pw-card">
         <h3>{t("Password")}</h3>
         {pwOk ? <div className="ok">{t("Password changed")}</div> : <ChangePassword onDone={() => setPwOk(true)} />}
+      </section>}
+      {local && <section className="card narrow mt">
+        <h3>{t("Second factor")}</h3>
+        <MfaSetup />
       </section>}
       <section className="card narrow mt">
         <h3>{t("Out of office")}</h3>

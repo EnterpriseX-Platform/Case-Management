@@ -88,7 +88,7 @@ func (s *Service) PublicOrgs(ctx context.Context, q string) ([]map[string]string
 	out := []map[string]string{}
 	for _, o := range filterOrgs(all, q, true, s.Now()) {
 		out = append(out, map[string]string{"code": o.Code, "name": o.Name})
-		if len(out) == 50 {
+		if len(out) == 2000 {
 			break
 		}
 	}

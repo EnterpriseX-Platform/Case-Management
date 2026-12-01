@@ -102,6 +102,11 @@ export async function signOut() {
   let idToken: string | undefined;
   try { idToken = JSON.parse(sessionStorage.getItem(TOKEN) ?? "{}").idToken; } catch {}
   sessionStorage.removeItem(TOKEN);
+  try {
+    // end the built-in sign-in session on the server too
+    const lt = JSON.parse(localStorage.getItem("cm.ltoken") ?? "null");
+    if (lt?.access) fetch("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${lt.access}` } }).catch(() => {});
+  } catch { /* storage blocked */ }
   try { localStorage.removeItem("cm.ltoken"); } catch { /* storage blocked */ }
   setSession(null);
   if (oidcEnabled()) {
