@@ -25,7 +25,7 @@ export default function Login() {
     <div className="login">
       <div className="login-brand">{theme.logo && <img className="login-logo" src={theme.logo} alt="" />}<span>{theme.product || "Case Management"}</span></div>
       {theme.org && <div className="muted">{theme.org}</div>}
-      {cfg.mode === "local" ? <LocalSignIn signUpOpen={cfg.signUpOpen} /> : <>
+      {cfg.mode === "local" ? <LocalSignIn signUpOpen={cfg.signUpOpen} provider={cfg.provider} /> : <>
         {oidcEnabled() && <div className="bar"><button className="btn" onClick={() => signIn("/")}>{t("Sign in with SSO")}</button></div>}
         {cfg.mode === "dev" && (!oidcEnabled() || oidc.devLogin) && <DevSignIn />}
       </>}
@@ -33,7 +33,7 @@ export default function Login() {
   );
 }
 
-function LocalSignIn({ signUpOpen }: { signUpOpen: boolean }) {
+function LocalSignIn({ signUpOpen, provider }: { signUpOpen: boolean; provider?: AuthConfig["provider"] }) {
   const r = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -68,6 +68,7 @@ function LocalSignIn({ signUpOpen }: { signUpOpen: boolean }) {
       <Field label={t("Password")}><input type="password" autoComplete="current-password" required value={password} onChange={(x) => setPassword(x.target.value)} autoFocus={!!email} /></Field>
       <Err e={e} />
       <button className="btn login-go" disabled={busy || !email || !password}>{t("Sign in")}</button>
+      {provider && <a className="btn-o login-go login-sso" href={provider.start + (email ? `?login_hint=${encodeURIComponent(email)}` : "")}>{t("Sign in with")} {provider.name}</a>}
       {signUpOpen && <div className="small login-alt">{t("No account?")} <Link href="/signup">{t("Create one")}</Link></div>}
     </form>
   );

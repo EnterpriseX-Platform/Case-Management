@@ -40,6 +40,8 @@ type Server struct {
 	DevLogin bool
 	// Local turns on the built-in e-mail and password sign-in.
 	Local bool
+	// OIDCSignIn adds "sign in with <provider>" beside the built-in sign-in.
+	OIDCSignIn *OIDCSignIn
 
 	limOnce sync.Once
 	lim     *limiter
@@ -206,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 		return map[string]any{"ok": true}, s.S.S.DeleteQueue(r.Context(), r.PathValue("key"))
 	})
 	s.localRoutes(m, h)
+	s.oidcRoutes(m)
 	s.identityRoutes(m, h)
 	h("GET /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Theme(r.Context()), nil })
 	h("PUT /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -1122,6 +1125,7 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 			r.URL.Path == "/api/auth/mfa" || r.URL.Path == "/api/auth/mfa-code" || r.URL.Path == "/api/auth/logout" ||
 			r.URL.Path == "/api/auth/verify" || r.URL.Path == "/api/auth/organizations" || r.URL.Path == "/api/auth/signup-options" ||
 			(strings.HasPrefix(r.URL.Path, "/api/inbound/") && r.Method == http.MethodPost) ||
+			(s.OIDCSignIn != nil && (r.URL.Path == "/api/auth/oidc/start" || r.URL.Path == "/api/auth/oidc/callback" || r.URL.Path == "/api/auth/oidc/backchannel")) ||
 			(r.URL.Path == "/api/dev/accounts" && r.Method == http.MethodGet)
 		if strings.HasPrefix(r.URL.Path, "/api/") && !public {
 			a, err := s.Auth(r)

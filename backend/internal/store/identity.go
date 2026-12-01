@@ -88,6 +88,9 @@ type Session struct {
 	Created    time.Time `json:"created"`
 	LastActive time.Time `json:"lastActive"`
 	Expires    time.Time `json:"expires"`
+	// Ext: the outside sign-in's session (an OpenID provider's sid), so that
+	// provider's sign-out can end this session too.
+	Ext string `json:"ext,omitempty"`
 }
 
 // Registration is a self-registered account waiting for e-mail
@@ -148,6 +151,8 @@ type IdentityStore interface {
 	PutSession(ctx context.Context, s *Session) error
 	GetSession(ctx context.Context, id string) (*Session, error)
 	DeleteSession(ctx context.Context, id string) error
+	// DeleteExtSessions ends every session of an outside sign-in session.
+	DeleteExtSessions(ctx context.Context, ext string) (int, error)
 
 	PutRegistration(ctx context.Context, r *Registration) error
 	GetRegistration(ctx context.Context, email string) (*Registration, error)
@@ -243,6 +248,16 @@ func (m *Memory) PutSession(_ context.Context, s *Session) error {
 func (m *Memory) GetSession(_ context.Context, id string) (*Session, error) {
 	return memGet[Session](m, "session", id)
 }
+func (m *Memory) DeleteExtSessions(_ context.Context, ext string) (int, error) {
+	n := 0
+	for _, ss := range memList[Session](m, "session") {
+		if ext != "" && ss.Ext == ext {
+			memDel(m, "session", ss.ID)
+			n++
+		}
+	}
+	return n, nil
+}
 func (m *Memory) DeleteSession(_ context.Context, id string) error {
 	memDel(m, "session", id)
 	return nil
@@ -303,6 +318,13 @@ func (p *Postgres) PutSession(ctx context.Context, s *Session) error {
 }
 func (p *Postgres) GetSession(ctx context.Context, id string) (*Session, error) {
 	return one[Session](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND key=$2`, p.Tenant, id)
+}
+func (p *Postgres) DeleteExtSessions(ctx context.Context, ext string) (int, error) {
+	if ext == "" {
+		return 0, nil
+	}
+	tag, err := p.q(ctx).Exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND data->>'ext'=$2`, p.Tenant, ext)
+	return int(tag.RowsAffected()), err
 }
 func (p *Postgres) DeleteSession(ctx context.Context, id string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND key=$2`, p.Tenant, id)

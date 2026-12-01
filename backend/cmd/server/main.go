@@ -20,6 +20,11 @@
 //	OIDC_AUDIENCE  expected audience / client id (optional)
 //	OIDC_ROLES_CLAIM  claim holding roles, dotted (default "roles"; Keycloak: realm_access.roles)
 //	OIDC_ROLE_PREFIX  only use roles with this prefix (prefix removed)
+//	SSO_ISSUER     with AUTH=local: also offer "sign in with <SSO_NAME>" through
+//	               this OpenID provider (code flow by the server). SSO_CLIENT_ID,
+//	               SSO_CLIENT_SECRET, SSO_INTERNAL_URL (origin for the token call,
+//	               optional), SSO_SCOPES, SSO_AUTO_CREATE=on with SSO_DEFAULT_ROLES,
+//	               SSO_SYNC_ROLES=on with SSO_ROLES_CLAIM
 //	CM_CONNECTOR_ALLOW  hosts studio connectors may call, e.g. "erp.example.com,.internal.example" (empty = any)
 //	CM_SECRET_<NAME>    secrets referenced by connectors as ${secret:NAME}
 //	LOG_FORMAT     json for one JSON object per line (default text); LOG_LEVEL=debug logs every request
@@ -31,6 +36,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -175,6 +181,19 @@ func apiServer(svc *app.Service) *api.Server {
 		srv.Auth = srv.LocalAuth
 		svc.EnsureFirstAdmin(context.Background())
 		slog.Info("auth: built-in e-mail and password sign-in")
+		if iss := os.Getenv("SSO_ISSUER"); iss != "" && os.Getenv("SSO_CLIENT_ID") != "" {
+			key := sha256.Sum256(append([]byte("cm-oidc-state:"), svc.Secret...))
+			srv.OIDCSignIn = &api.OIDCSignIn{
+				Issuer: iss, InternalURL: os.Getenv("SSO_INTERNAL_URL"),
+				ClientID: os.Getenv("SSO_CLIENT_ID"), ClientSecret: os.Getenv("SSO_CLIENT_SECRET"),
+				Name: envOr("SSO_NAME", "single sign-on"), Scopes: strings.Fields(os.Getenv("SSO_SCOPES")),
+				RolesClaim: os.Getenv("SSO_ROLES_CLAIM"), StateKey: key[:],
+				Options: app.ExternalOptions{AutoCreate: os.Getenv("SSO_AUTO_CREATE") == "on",
+					DefaultRoles: strings.Fields(strings.ReplaceAll(os.Getenv("SSO_DEFAULT_ROLES"), ",", " ")),
+					SyncRoles:    os.Getenv("SSO_SYNC_ROLES") == "on"},
+			}
+			slog.Info("auth: outside sign-in", "issuer", iss, "client", os.Getenv("SSO_CLIENT_ID"))
+		}
 	} else if iss := os.Getenv("OIDC_ISSUER"); iss != "" {
 		o := api.NewOIDC(iss, os.Getenv("OIDC_AUDIENCE"), os.Getenv("OIDC_ROLES_CLAIM"))
 		o.RolePrefix = os.Getenv("OIDC_ROLE_PREFIX")

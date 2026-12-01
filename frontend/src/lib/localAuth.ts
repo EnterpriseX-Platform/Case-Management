@@ -2,13 +2,18 @@
 import { Session, setSession } from "./api";
 
 export const LOCAL_TOKEN = "cm.ltoken";
-export type AuthConfig = { mode: "local" | "sso" | "dev"; signUpOpen: boolean };
+export type AuthConfig = { mode: "local" | "sso" | "dev"; signUpOpen: boolean; provider?: { name: string; start: string } };
 export type Challenge = { ticket: string; methods: string[]; sent?: boolean };
 export type Result = { token: string; expires: string; user: Session; mustChange?: boolean; mfaSetup?: boolean; mfa?: Challenge; status?: string; error?: string };
 
 export async function authConfig(): Promise<AuthConfig> {
   try { const r = await fetch("/api/auth/config"); if (r.ok) return await r.json(); } catch { /* offline */ }
   return { mode: "sso", signUpOpen: false };
+}
+
+/** Keeps the session handed back by the outside sign-in (/auth/sso#token=…). */
+export function keepProviderSession(token: string, exp: number, user: Session) {
+  keep({ token, expires: new Date(exp * 1000).toISOString(), user });
 }
 
 function keep(res: Result) {

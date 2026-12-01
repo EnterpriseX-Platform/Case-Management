@@ -63,6 +63,7 @@ type tokenClaims struct {
 	Sid string `json:"sid,omitempty"` // session (idle timeout, sign-out)
 	St  string `json:"st,omitempty"`  // "mfa": half-finished sign-in, not a session
 	MS  bool   `json:"ms,omitempty"`  // must set up a second factor
+	X   bool   `json:"x,omitempty"`   // signed in through an outside OpenID provider (no password here)
 }
 
 func (s *Service) tokenKey() []byte {
@@ -117,8 +118,10 @@ func (s *Service) VerifySession(ctx context.Context, tok string) (Actor, TokenSt
 	if err != nil || u == nil || !u.Active {
 		return Actor{}, TokenState{}, ErrForbidden
 	}
-	if cr, err := s.S.GetCredential(ctx, u.Email); err != nil || cr.ChangedAt.UnixNano() != c.V {
-		return Actor{}, TokenState{}, ErrForbidden // password changed or account removed
+	if !c.X {
+		if cr, err := s.S.GetCredential(ctx, u.Email); err != nil || cr.ChangedAt.UnixNano() != c.V {
+			return Actor{}, TokenState{}, ErrForbidden // password changed or account removed
+		}
 	}
 	if err := s.touchSession(ctx, c.Sid, u.ID); err != nil {
 		return Actor{}, TokenState{}, err

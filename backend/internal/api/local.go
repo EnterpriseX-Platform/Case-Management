@@ -96,7 +96,11 @@ func (s *Server) authMode() string {
 
 func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.ResponseWriter, *http.Request) (any, error))) {
 	m.HandleFunc("GET /api/auth/config", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"mode": s.authMode(), "signUpOpen": s.Local && s.S.SignUpOpen(r.Context())})
+		cfg := map[string]any{"mode": s.authMode(), "signUpOpen": s.Local && s.S.SignUpOpen(r.Context())}
+		if s.OIDCSignIn != nil {
+			cfg["provider"] = map[string]string{"name": s.OIDCSignIn.Name, "start": "/api/auth/oidc/start"}
+		}
+		writeJSON(w, http.StatusOK, cfg)
 	})
 	m.HandleFunc("POST /api/auth/login", func(w http.ResponseWriter, r *http.Request) {
 		if !s.Local {
