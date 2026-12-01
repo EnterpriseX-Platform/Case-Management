@@ -53,6 +53,22 @@ function fit(s: string, px: number, size: number) {
   return s.length > max ? s.slice(0, max - 1) + "…" : s;
 }
 
+/** Splits a name into lines that fit (at spaces when there are any; Thai has none). */
+function wrap(s: string, px: number, size: number, max: number) {
+  const per = Math.max(4, Math.floor(px / (size * 0.56)));
+  const out: string[] = [];
+  let rest = s.trim();
+  while (rest && out.length < max) {
+    if (rest.length <= per) { out.push(rest); rest = ""; break; }
+    let cut = rest.lastIndexOf(" ", per);
+    if (cut < per / 2) cut = per;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest && out.length) out[out.length - 1] = fit(out[out.length - 1] + rest, px, size);
+  return out;
+}
+
 function eventKind(bo: any): string {
   const d = bo.eventDefinitions?.[0]?.$type ?? "";
   if (d.includes("Timer")) return "timer";
@@ -117,8 +133,11 @@ export default class RfRenderer extends BaseRenderer {
       icon(parent, ic, 8 + ts * 0.2, ty + ts * 0.2, ts * 0.6, col);
       const tx = 8 + ts + 8, room = w - tx - 6;
       const multi = bo.loopCharacteristics ? (bo.loopCharacteristics.isSequential ? " ≡" : " ⦀") : "";
-      text(parent, (label + multi).toUpperCase(), tx, h / 2 - 5, { fill: MUTED, "font-size": 9.5, "font-weight": 600, "letter-spacing": "0.04em", "font-family": "IBM Plex Sans, IBM Plex Sans Thai, sans-serif" });
-      text(parent, fit(bo.name || "", room, 12.5), tx, h / 2 + 11, { fill: INK, "font-size": 12.5, "font-weight": 600, "font-family": "IBM Plex Sans, IBM Plex Sans Thai, sans-serif" });
+      const font = "IBM Plex Sans, IBM Plex Sans Thai, sans-serif";
+      const lines = wrap(bo.name || "", room, 12, 2);
+      const top = h / 2 - (lines.length > 1 ? 15 : 6);
+      text(parent, (label + multi).toUpperCase(), tx, top, { fill: MUTED, "font-size": 9.5, "font-weight": 600, "letter-spacing": "0.04em", "font-family": font });
+      lines.forEach((l, i) => text(parent, l, tx, top + 15 + i * 15, { fill: INK, "font-size": 12, "font-weight": 600, "font-family": font }));
       return card;
     }
     if (t.endsWith("Event")) {
