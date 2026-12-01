@@ -88,7 +88,7 @@ func (p *Provider) Handler() http.Handler {
 func headers(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:*; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("Cache-Control", "no-store")
 		h.ServeHTTP(w, r)
@@ -256,10 +256,12 @@ func (p *Provider) form(w http.ResponseWriter, code int, rid string, ar *authReq
 }
 
 func sameOrigin(r *http.Request, issuer string) bool {
-	if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "" && site != "same-origin" {
 		return false
 	}
-	if o := r.Header.Get("Origin"); o != "" {
+	// a browser may send "Origin: null" (privacy settings); the fetch metadata then decides
+	if o := r.Header.Get("Origin"); o != "" && !(o == "null" && site == "same-origin") {
 		u, err := url.Parse(issuer)
 		return err == nil && o == u.Scheme+"://"+u.Host
 	}
