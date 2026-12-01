@@ -1,6 +1,6 @@
 "use client";
 // A work item done right on the case page: its form and the submit button.
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useEffect, useState } from "react";
 import { api, DataFieldDef, Form, Work, workChanged } from "@/lib/api";
 import CaseData from "./CaseData";

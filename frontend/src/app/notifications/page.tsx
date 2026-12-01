@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { api, Notification } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { t } from "@/lib/i18n";

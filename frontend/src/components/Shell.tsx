@@ -3,8 +3,9 @@
 // Studio, Admin) and one short side navigation per workspace. People only
 // see the workspaces their roles open.
 import { t } from "@/lib/i18n";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { tenant } from "@/lib/tenant";
+import Link from "@/components/TLink";
+import { usePathname, useRouter } from "@/lib/nav";
 import { useEffect, useRef, useState } from "react";
 import { api, Incident, Notification, Work, WORK_CHANGED } from "@/lib/api";
 import { signOut } from "@/lib/oidc";
@@ -97,7 +98,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (s === null && path !== "/login" && !path.startsWith("/signup") && !path.startsWith("/auth/")) router.replace("/login");
+    if (tenant() && s === null && path !== "/login" && !path.startsWith("/signup") && !path.startsWith("/auth/")) router.replace("/login");
   }, [s, path, router]);
   useEffect(() => {
     const h = (e: MouseEvent) => menuRef.current && !menuRef.current.contains(e.target as Node) && setOpen(false);
@@ -108,7 +109,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const ws = WORKSPACES.find((w) => w.match(path)) ?? WORKSPACES[0];
   const counts = useCounts(ws.key, s?.id);
 
-  if (path === "/login" || path.startsWith("/signup") || path.startsWith("/auth/")) return <>{children}</>;
+  // pages outside a tenant (the sign-in entry, the platform page) and the sign-in pages have no shell
+  if (!tenant() || path === "/login" || path.startsWith("/signup") || path.startsWith("/auth/")) return <>{children}</>;
   if (!s) return null;
   // workspaces follow access policies once loaded (roles as a fallback)
   const areaOf: Record<string, string> = { operations: "operations", studio: "studio" };

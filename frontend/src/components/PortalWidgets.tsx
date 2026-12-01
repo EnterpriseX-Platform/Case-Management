@@ -1,6 +1,6 @@
 "use client";
 // Widgets for persona home pages (portal screens).
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useEffect } from "react";
 import { api, Case, ProcessDef, Work, WORK_CHANGED } from "@/lib/api";
 import { canCreate, useMyAccess } from "@/lib/access";

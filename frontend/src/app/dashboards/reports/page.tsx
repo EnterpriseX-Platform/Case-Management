@@ -1,7 +1,7 @@
 "use client";
 // Report templates: tabular reports over cases, run on screen, exported and scheduled.
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useRouter } from "@/lib/nav";
 import { api, ProcessDef } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { t } from "@/lib/i18n";

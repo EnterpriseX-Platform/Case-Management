@@ -1,14 +1,15 @@
+import { tenant, tkey } from "./tenant";
 // API client. In development the caller identity is sent as X-User / X-Roles
 // (chosen on the sign-in page). In production an identity gateway (OIDC /
 // IAM proxy) sets these headers and the stored dev session is ignored.
 export type Session = { id: string; name: string; roles: string[] };
 
-const KEY = "cm.session";
+const KEY = () => tkey("cm.session");
 
 export function getSession(): Session | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(KEY());
     return raw ? (JSON.parse(raw) as Session) : null;
   } catch {
     return null;
@@ -17,8 +18,8 @@ export function getSession(): Session | null {
 
 export function setSession(s: Session | null) {
   try {
-    if (s) localStorage.setItem(KEY, JSON.stringify(s));
-    else localStorage.removeItem(KEY);
+    if (s) localStorage.setItem(KEY(), JSON.stringify(s));
+    else localStorage.removeItem(KEY());
   } catch {}
   window.dispatchEvent(new Event("cm-session"));
 }
@@ -27,7 +28,7 @@ export function setSession(s: Session | null) {
 // sign-in (sessionStorage), if any.
 function bearer(): string | null {
   try {
-    const local = localStorage.getItem("cm.ltoken");
+    const local = localStorage.getItem(tkey("cm.ltoken"));
     if (local) {
       const t = JSON.parse(local) as { access: string; exp: number };
       if (t.exp * 1000 > Date.now()) return t.access;
@@ -95,7 +96,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
   if ((r.status === 401 || (r.status === 403 && token === null && sessionStorage.getItem("cm.token"))) && s) {
     // expired or rejected session: sign in again (once, not from the login page)
     setSession(null);
-    try { localStorage.removeItem("cm.ltoken"); } catch { /* storage blocked */ }
+    try { localStorage.removeItem(tkey("cm.ltoken")); } catch { /* storage blocked */ }
     if (!location.pathname.startsWith("/login") && !location.pathname.startsWith("/signup") && !location.pathname.startsWith("/auth/")) location.assign("/login");
   }
   if (r.status === 403 && String(data?.error ?? "").includes("change your password") && !location.pathname.startsWith("/login")) location.assign("/login?change=1");

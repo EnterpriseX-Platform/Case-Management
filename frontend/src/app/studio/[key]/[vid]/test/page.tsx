@@ -2,7 +2,7 @@
 // Test run: start a sandbox case of this version (drafts too), act as any
 // role, step through the flow and watch stage, data and tokens change.
 // Test cases never appear in real work lists or reports.
-import { useParams } from "next/navigation";
+import { useParams } from "@/lib/nav";
 import { useCallback, useEffect, useState } from "react";
 import { api, Case, Form, Lifecycle, StageView, Step, Version, Work } from "@/lib/api";
 import { dt } from "@/lib/format";

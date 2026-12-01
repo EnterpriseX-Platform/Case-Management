@@ -3,7 +3,7 @@
 // queries (several at once), log volume, lines with details and context,
 // detected fields, patterns, metric charts, live tail, split view, history.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/nav";
 import { api } from "@/lib/api";
 import {
   exprToString, interpolate, jsonLine, LabelInfo, LogQuery, LogResult, logToString, parseQuery, Query, resolved, seriesName, TimeRange, LEVEL_COLORS,

@@ -66,7 +66,7 @@ spec:
             - { name: AUTH, value: local }
             - { name: CM_ADMIN_ROLES, value: admin }
             # sign in through the identity service (cm-identity); the client secret is SSO_CLIENT_SECRET in cm-secret
-            - { name: SSO_ISSUER, value: "https://__HOST__/idp" }
+            - { name: SSO_ISSUER, value: "https://__HOST__/{tenant}/idp" }
             - { name: SSO_INTERNAL_URL, value: "http://cm-identity:8090" }
             - { name: SSO_CLIENT_ID, value: casemanagement }
             - { name: SSO_NAME, value: "Case Management ID" }
@@ -102,13 +102,13 @@ spec:
             - { name: MODE, value: identity }
             - { name: ADDR, value: ":8090" }
             - { name: TENANT, value: qa }
-            - { name: IDP_ISSUER, value: "https://__HOST__/idp" }
+            - { name: IDP_ISSUER, value: "https://__HOST__/{tenant}/idp" }
             - { name: IDP_PRODUCT, value: "Case Management" }
             - name: IDP_CLIENTS
-              value: '[{"client_id":"casemanagement","client_name":"Case Management","redirect_uris":["https://__HOST__/api/auth/oidc/callback"],"post_logout_redirect_uris":["https://__HOST__/login"],"backchannel_logout_uri":"http://cm-api:8080/api/auth/oidc/backchannel"}]'
+              value: '[{"client_id":"casemanagement","client_name":"Case Management","redirect_uris":["https://__HOST__/{tenant}/api/auth/oidc/callback"],"post_logout_redirect_uris":["https://__HOST__/{tenant}/login"],"backchannel_logout_uri":"http://cm-api:8080/{tenant}/api/auth/oidc/backchannel"}]'
             - { name: TZ, value: Asia/Bangkok }
-          readinessProbe: { httpGet: { path: /idp/healthz, port: 8090 }, initialDelaySeconds: 5, periodSeconds: 10 }
-          livenessProbe: { httpGet: { path: /idp/healthz, port: 8090 }, initialDelaySeconds: 30, periodSeconds: 20 }
+          readinessProbe: { httpGet: { path: /healthz, port: 8090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8090 }, initialDelaySeconds: 30, periodSeconds: 20 }
           resources: { requests: { cpu: 50m, memory: 96Mi }, limits: { cpu: 500m, memory: 384Mi } }
 ---
 apiVersion: v1
@@ -154,5 +154,4 @@ spec:
     - host: __HOST__
       http:
         paths:
-          - { path: /idp, pathType: Prefix, backend: { service: { name: cm-identity, port: { number: 8090 } } } }
           - { path: /, pathType: Prefix, backend: { service: { name: cm-web, port: { number: 3000 } } } }

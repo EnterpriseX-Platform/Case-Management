@@ -1,9 +1,9 @@
 "use client";
 // Case view: stage bar, summary, actions, and tabs for work, data, related
 // cases, timeline and flow. Supervisors can move steps and cancel.
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useOrgNames } from "@/lib/orgs";
-import { useParams } from "next/navigation";
+import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, ActionView, Audit, Case, CaseModel, DataFieldDef, EventRec, Form, StageView, Version, Work } from "@/lib/api";
 import { dt, fieldValue, loopLabel, money, overdue } from "@/lib/format";

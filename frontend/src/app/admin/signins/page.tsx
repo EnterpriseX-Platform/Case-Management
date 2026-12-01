@@ -1,6 +1,7 @@
 "use client";
 // Sign-in log: every attempt on the built-in sign-in.
 import { t } from "@/lib/i18n";
+import { tkey } from "@/lib/tenant";
 import { useState } from "react";
 import { api, SignInEvent } from "@/lib/api";
 import { dt } from "@/lib/format";
@@ -19,7 +20,7 @@ export default function SignIns() {
   const [e, setE] = useState<string>();
   const exportCsv = async () => {
     try {
-      const tok = JSON.parse(localStorage.getItem("cm.ltoken") ?? "null")?.access;
+      const tok = JSON.parse(localStorage.getItem(tkey("cm.ltoken")) ?? "null")?.access;
       const r = await fetch(`/api/signins?${qs}&format=csv`, { headers: tok ? { Authorization: `Bearer ${tok}` } : {} });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
       const a = document.createElement("a");

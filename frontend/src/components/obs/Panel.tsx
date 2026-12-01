@@ -4,7 +4,7 @@
 // sets queries, visualisation, options, thresholds, mappings, overrides,
 // transformations, links and repeat.
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { api } from "@/lib/api";
 import { fillLink, interpolate, interpolateText, LabelInfo, LogResult, Row, Series, seriesName, UNITS, VarValues, resolved, TimeRange } from "@/lib/logql";
 import Dropdown from "@/components/Dropdown";

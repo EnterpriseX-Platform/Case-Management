@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/nav";
 import { useEffect } from "react";
 import { has, useSession } from "@/lib/useSession";
 

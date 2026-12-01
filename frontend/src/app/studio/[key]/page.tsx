@@ -1,6 +1,6 @@
 "use client";
 // /studio/<app> opens the latest version.
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter } from "@/lib/nav";
 import { useEffect } from "react";
 import { api, Version } from "@/lib/api";
 

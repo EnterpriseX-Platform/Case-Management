@@ -1,7 +1,7 @@
 "use client";
 // Operations overview: what needs attention now, flow of cases over the
 // period, SLA health, where cases are, and who carries the work.
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useState } from "react";
 import { api, ProcessDef } from "@/lib/api";
 import { t } from "@/lib/i18n";

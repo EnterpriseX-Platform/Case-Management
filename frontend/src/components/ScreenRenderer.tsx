@@ -2,7 +2,7 @@
 // Renders a low-code screen layout (rows of widgets) for a task or case.
 import { t } from "@/lib/i18n";
 import { useOrgNames } from "@/lib/orgs";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { Case, DataFieldDef, Screen, Widget, Audit, Version } from "@/lib/api";
 import CaseData from "./CaseData";
 import { dt, fieldValue, money, th } from "@/lib/format";

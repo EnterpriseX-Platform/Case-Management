@@ -1,7 +1,7 @@
 "use client";
 // Integrations: REST connectors with request / response mapping and a live
 // test call. Credentials are referenced as ${secret:NAME} (server env), never stored.
-import { useParams } from "next/navigation";
+import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, CaseModel, Connector, Version } from "@/lib/api";
 import { t } from "@/lib/i18n";

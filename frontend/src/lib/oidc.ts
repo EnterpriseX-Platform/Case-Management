@@ -2,6 +2,7 @@
 // Enabled when NEXT_PUBLIC_OIDC_ISSUER and NEXT_PUBLIC_OIDC_CLIENT_ID are set
 // at build time; works with any standard provider.
 import { Session, setSession } from "./api";
+import { tkey, tp } from "./tenant";
 
 export const oidc = {
   issuer: (process.env.NEXT_PUBLIC_OIDC_ISSUER ?? "").replace(/\/$/, ""),
@@ -104,10 +105,10 @@ export async function signOut() {
   sessionStorage.removeItem(TOKEN);
   try {
     // end the built-in sign-in session on the server too
-    const lt = JSON.parse(localStorage.getItem("cm.ltoken") ?? "null");
+    const lt = JSON.parse(localStorage.getItem(tkey("cm.ltoken")) ?? "null");
     if (lt?.access) fetch("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${lt.access}` } }).catch(() => {});
   } catch { /* storage blocked */ }
-  try { localStorage.removeItem("cm.ltoken"); } catch { /* storage blocked */ }
+  try { localStorage.removeItem(tkey("cm.ltoken")); } catch { /* storage blocked */ }
   setSession(null);
   if (oidcEnabled()) {
     const d = await discovery();
@@ -118,5 +119,5 @@ export async function signOut() {
       return;
     }
   }
-  location.assign("/login");
+  location.assign(tp("/login"));
 }

@@ -3,8 +3,8 @@ import { useStudioRedirect } from "@/components/StudioRedirect";
 // Case model designer (business mode): stages and which flow steps they
 // contain, the case data model with calculated fields and rules, and the
 // actions users may run outside the flow.
-import Link from "next/link";
-import { usePathname, useSearchParams, useParams } from "next/navigation";
+import Link from "@/components/TLink";
+import { usePathname, useSearchParams, useParams } from "@/lib/nav";
 import { useEffect, useMemo, useState } from "react";
 import { api, ActionDef, CaseModel, DataFieldDef, Form, ProcessDef, StageDef, Version } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";

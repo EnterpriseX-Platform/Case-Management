@@ -1,8 +1,8 @@
 "use client";
 // Dashboards the person can see (their own and those shared with their roles).
 import { t } from "@/lib/i18n";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useRouter } from "@/lib/nav";
 import { api } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";

@@ -1,7 +1,7 @@
 "use client";
 // Screens library (Studio): layouts for task pages, case pages and role home pages.
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, Screen } from "@/lib/api";
 import { t } from "@/lib/i18n";

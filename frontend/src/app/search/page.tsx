@@ -1,8 +1,8 @@
 "use client";
 // Full-text search across the cases the person may view.
 import { t } from "@/lib/i18n";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import Link from "@/components/TLink";
+import { useRouter, useSearchParams } from "@/lib/nav";
 import { Suspense, useEffect, useState } from "react";
 import { api, ProcessDef, SearchHit } from "@/lib/api";
 import { dt } from "@/lib/format";

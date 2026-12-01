@@ -1,6 +1,7 @@
 "use client";
 // The signed-in person's access (case types and areas), loaded once per page.
 import { useEffect, useState } from "react";
+import { tp } from "./tenant";
 import { api, MyAccess } from "./api";
 
 let cache: MyAccess | null = null;
@@ -19,7 +20,7 @@ export function useMyAccess(): MyAccess | null {
 export const viewingAs = () => { try { return sessionStorage.getItem("cm.viewAs") || ""; } catch { return ""; } };
 export function setViewAs(roles: string) {
   try { if (roles) sessionStorage.setItem("cm.viewAs", roles); else sessionStorage.removeItem("cm.viewAs"); } catch { /* storage blocked */ }
-  location.assign(roles ? "/home" : "/admin/access");
+  location.assign(tp(roles ? "/home" : "/admin/access"));
 }
 
 /** Whether the person may open new cases of a case type. */

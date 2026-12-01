@@ -4,9 +4,9 @@
 // a supervisor with roles (optionally as their default).
 import { t } from "@/lib/i18n";
 import { useOrgNames } from "@/lib/orgs";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/nav";
 import { api, DataFieldDef, ProcessDef, Work, workChanged } from "@/lib/api";
 import { dt, fieldValue, loopLabel, overdue } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";

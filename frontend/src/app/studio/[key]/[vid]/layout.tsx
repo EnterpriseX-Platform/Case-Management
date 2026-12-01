@@ -2,8 +2,9 @@
 // App Studio frame: one place for everything of an app version. Business
 // mode shows the no-code designers; developer mode adds the BPMN editor,
 // raw model and export.
-import Link from "next/link";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { tkey } from "@/lib/tenant";
+import { useParams, usePathname, useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, Lifecycle, ProcessDef, Step, Version } from "@/lib/api";
 import { readiness } from "@/lib/readiness";
@@ -85,7 +86,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
           {v && v.status !== "draft" && has(s, "cm:designer") && <button className="btn-o" onClick={copy}>{t("New version")}</button>}
           {dev && <a className="btn-o" href={`/api/processes/${key}/export?version=${vid}`} onClick={async (ev) => {
             ev.preventDefault();
-            const sess = JSON.parse(localStorage.getItem("cm.session") ?? "{}");
+            const sess = JSON.parse(localStorage.getItem(tkey("cm.session")) ?? "{}");
             const res = await fetch(`/api/processes/${key}/export?version=${vid}`, { headers: { "X-User": sess.id ?? "", "X-Roles": (sess.roles ?? []).join(",") } });
             const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = `${key}-v${v?.no}.cmpack`; a.click();
           }}>{t("Export")}</a>}

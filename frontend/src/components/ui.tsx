@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { th } from "@/lib/format";
 
 export function Page({ title, actions, children, crumb }: { title: string; actions?: React.ReactNode; children: React.ReactNode; crumb?: { href: string; label: string } }) {

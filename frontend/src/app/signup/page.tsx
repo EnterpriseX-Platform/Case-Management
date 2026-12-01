@@ -1,8 +1,8 @@
 "use client";
 // Create an account (only when an administrator has opened sign-up).
 import { t } from "@/lib/i18n";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import Dropdown from "@/components/Dropdown";
 import { Err, Field } from "@/components/ui";

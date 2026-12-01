@@ -1,6 +1,6 @@
 "use client";
 // Persona home: the portal screen designed for the user's roles.
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/nav";
 import { api, ProcessDef, Screen, Work } from "@/lib/api";
 import { canCreate, useMyAccess } from "@/lib/access";
 import { overdue } from "@/lib/format";

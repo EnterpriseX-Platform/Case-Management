@@ -2,8 +2,8 @@
 // Sign-in. Built-in e-mail and password accounts (AUTH=local), SSO through
 // OIDC, or — in development only — picking an existing account.
 import { t } from "@/lib/i18n";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { setSession } from "@/lib/api";
 import Dropdown from "@/components/Dropdown";

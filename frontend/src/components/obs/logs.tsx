@@ -3,6 +3,7 @@
 // fields with filter-for / filter-out / show-as-column actions, derived
 // links and surrounding lines.
 import { Fragment, useMemo, useState } from "react";
+import { tp } from "@/lib/tenant";
 import { api } from "@/lib/api";
 import { jsonLine, LEVEL_COLORS, Row } from "@/lib/logql";
 
@@ -102,7 +103,7 @@ export default function LogsView({ rows, opts, setOpts, derived = [], onFilter, 
                   <div className="ob-dact">
                     <button className="link" onClick={() => loadCtx(i, r)}>Show context</button>
                     <button className="link" onClick={() => navigator.clipboard?.writeText(r.line)}>Copy line</button>
-                    {j?.case_id ? <a className="link" href={`/cases/${j.case_id}`}>Open case</a> : null}
+                    {j?.case_id ? <a className="link" href={tp(`/cases/${j.case_id}`)}>Open case</a> : null}
                   </div>
                   {ctx?.i === i && (
                     <div className="ob-ctx">

@@ -1,6 +1,6 @@
 "use client";
 // Old /designer/versions/<id>/... links open the same editor inside the Studio.
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/nav";
 import { useEffect } from "react";
 import { api, Version } from "@/lib/api";
 

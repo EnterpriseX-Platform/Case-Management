@@ -1,6 +1,6 @@
 "use client";
 import { t } from "@/lib/i18n";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useState } from "react";
 import { api, Case, ProcessDef } from "@/lib/api";
 import { dt } from "@/lib/format";

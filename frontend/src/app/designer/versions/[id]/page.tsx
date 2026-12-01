@@ -1,8 +1,8 @@
 "use client";
 import { useStudioRedirect } from "@/components/StudioRedirect";
 import { t } from "@/lib/i18n";
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import Link from "@/components/TLink";
+import { useParams } from "@/lib/nav";
 import { useRef, useState } from "react";
 import { api, Version } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";

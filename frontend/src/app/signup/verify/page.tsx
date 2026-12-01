@@ -1,7 +1,7 @@
 "use client";
 // Confirms the e-mail address of a registration (link from the e-mail).
 import { t } from "@/lib/i18n";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useEffect, useState } from "react";
 import { Err } from "@/components/ui";
 import { verifyEmail } from "@/lib/localAuth";

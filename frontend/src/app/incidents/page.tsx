@@ -3,7 +3,7 @@
 // script error, ...). Operators retry, fix data, move the case or cancel it.
 import { t } from "@/lib/i18n";
 import { useDialog } from "@/components/useDialog";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { Fragment, useState } from "react";
 import { api } from "@/lib/api";
 import { dt } from "@/lib/format";

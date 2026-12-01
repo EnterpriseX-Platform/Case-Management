@@ -2,7 +2,7 @@
 // Lifecycle designer (business mode): stages as columns, steps as cards.
 // Drag cards between stages; the BPMN flow, stage mapping and step screens
 // are generated on save.
-import { useParams } from "next/navigation";
+import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, CaseModel, DataFieldDef, Form, Lifecycle, LCStage, LCStep, ProcessDef, Queue, Step as FlowStep, UserProfile, Version } from "@/lib/api";
 import { dur, durOpts } from "@/lib/format";

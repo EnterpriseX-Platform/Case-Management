@@ -2,7 +2,7 @@
 // Flow monitor: live load on each step of a version, average time spent,
 // overdue work and incidents; the busiest steps are shaded. Click a step to
 // see its cases.
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useEffect, useMemo, useState } from "react";
 import { api, ProcessDef, Version } from "@/lib/api";
 import { t } from "@/lib/i18n";

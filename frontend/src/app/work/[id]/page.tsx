@@ -1,6 +1,6 @@
 "use client";
 import { t } from "@/lib/i18n";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, Audit, Case, DataFieldDef, Form, Screen, Version, Work, workChanged } from "@/lib/api";
 import CaseData from "@/components/CaseData";

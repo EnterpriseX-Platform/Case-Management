@@ -1,6 +1,6 @@
 "use client";
 import { t } from "@/lib/i18n";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, Case, ProcessDef, Version } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";

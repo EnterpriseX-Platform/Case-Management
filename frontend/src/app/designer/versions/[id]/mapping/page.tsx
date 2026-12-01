@@ -3,8 +3,8 @@ import { useStudioRedirect } from "@/components/StudioRedirect";
 // Screen mapping: choose, per flow step, a low-code form + screen, an
 // external screen, or no screen (API only); plus role, SLA and step toggle.
 import { t } from "@/lib/i18n";
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import Link from "@/components/TLink";
+import { useParams } from "@/lib/nav";
 import { Fragment, useEffect, useState } from "react";
 import { api, Binding, Escalation, Queue, Form, Screen, Step, UserProfile, Version } from "@/lib/api";
 import { dur, durOpts, nodeType } from "@/lib/format";

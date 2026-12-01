@@ -1,6 +1,6 @@
 "use client";
 import { t } from "@/lib/i18n";
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useState } from "react";
 import { api, ProcessDef, Queue, UserProfile, Work } from "@/lib/api";
 import { dt, loopLabel, overdue } from "@/lib/format";

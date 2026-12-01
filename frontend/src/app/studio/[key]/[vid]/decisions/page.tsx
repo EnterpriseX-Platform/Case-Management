@@ -1,7 +1,7 @@
 "use client";
 // Decision tables: spreadsheet editor (input columns × output columns) with
 // an inline tester that highlights the matching rows.
-import { useParams } from "next/navigation";
+import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, CaseModel, DecisionTable, Version } from "@/lib/api";
 import { t } from "@/lib/i18n";

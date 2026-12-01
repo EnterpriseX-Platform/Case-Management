@@ -1162,3 +1162,10 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 
 .fb-cond-note { margin-top: 6px; font-size: 12px; color: var(--cds-text-secondary); }
 .tbl-in td.num input { text-align: right; }
+
+/* platform page and root sign-in entry */
+.platform { min-height: 100vh; background: var(--cds-background); }
+.platform-head { display: flex; gap: 12px; align-items: center; height: 48px; padding: 0 16px; background: var(--cds-shell-bg, #161616); color: var(--cds-shell-text, #f4f4f4); }
+.platform-main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+.platform-main h1 { font-size: 28px; font-weight: 400; margin: 0 0 16px; }
+.tenant-pick { display: grid; gap: 8px; margin: 8px 0; }

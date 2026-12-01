@@ -1,7 +1,9 @@
 // Built-in e-mail and password sign-in (when the server runs with AUTH=local).
 import { Session, setSession } from "./api";
+import { tkey } from "./tenant";
 
-export const LOCAL_TOKEN = "cm.ltoken";
+export const LOCAL_TOKEN_BASE = "cm.ltoken";
+const LOCAL_TOKEN_KEY = () => tkey(LOCAL_TOKEN_BASE);
 export type AuthConfig = { mode: "local" | "sso" | "dev"; signUpOpen: boolean; provider?: { name: string; start: string } };
 export type Challenge = { ticket: string; methods: string[]; sent?: boolean };
 export type Result = { token: string; expires: string; user: Session; mustChange?: boolean; mfaSetup?: boolean; mfa?: Challenge; status?: string; error?: string };
@@ -17,7 +19,7 @@ export function keepProviderSession(token: string, exp: number, user: Session) {
 }
 
 function keep(res: Result) {
-  try { localStorage.setItem(LOCAL_TOKEN, JSON.stringify({ access: res.token, exp: Math.floor(new Date(res.expires).getTime() / 1000), mustChange: !!res.mustChange })); } catch { /* storage blocked */ }
+  try { localStorage.setItem(LOCAL_TOKEN_KEY(), JSON.stringify({ access: res.token, exp: Math.floor(new Date(res.expires).getTime() / 1000), mustChange: !!res.mustChange })); } catch { /* storage blocked */ }
   setSession({ id: res.user.id, name: res.user.name, roles: res.user.roles ?? [] });
 }
 
@@ -70,7 +72,7 @@ export async function verifyEmail(token: string): Promise<string> {
 
 export function localToken(): { access: string; exp: number; mustChange?: boolean } | null {
   try {
-    const raw = localStorage.getItem(LOCAL_TOKEN);
+    const raw = localStorage.getItem(LOCAL_TOKEN_KEY());
     if (!raw) return null;
     const t = JSON.parse(raw);
     return t.exp * 1000 > Date.now() ? t : null;
@@ -84,7 +86,7 @@ export async function changePassword(current: string, next: string) {
 }
 
 export function clearLocal() {
-  try { localStorage.removeItem(LOCAL_TOKEN); } catch { /* storage blocked */ }
+  try { localStorage.removeItem(LOCAL_TOKEN_KEY()); } catch { /* storage blocked */ }
 }
 
 export const lastEmail = () => { try { return localStorage.getItem("cm.lastEmail") ?? ""; } catch { return ""; } };

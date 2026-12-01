@@ -1,7 +1,7 @@
 "use client";
 // App Studio home: one tile row per case type (app); create a new app.
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, ProcessDef, Version } from "@/lib/api";
 import { t } from "@/lib/i18n";

@@ -1,7 +1,7 @@
 "use client";
 // Case explorer: find cases by type, step, stage, person or SLA and open the
 // inspector. Filters come from the URL so other views can link here.
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useEffect, useState } from "react";
 import { api, Case, ProcessDef } from "@/lib/api";
 import { dt } from "@/lib/format";

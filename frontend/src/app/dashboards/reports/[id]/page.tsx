@@ -1,8 +1,8 @@
 "use client";
 // One report template: run it for a period, export PDF / Excel, and (admins)
 // edit its case type, filters, columns, grouping, totals and schedule.
-import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useParams, useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, ProcessDef } from "@/lib/api";
 import { dt } from "@/lib/format";

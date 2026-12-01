@@ -1,6 +1,6 @@
 "use client";
 // Case types now live in the Studio.
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/nav";
 import { useEffect } from "react";
 
 export default function Designer() {

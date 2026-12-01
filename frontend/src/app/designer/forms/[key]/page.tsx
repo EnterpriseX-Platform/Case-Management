@@ -5,7 +5,7 @@
 // several pages; a page can be skipped by a condition, which is how pages
 // link and branch. The same schema renders task screens and exports to code.
 import { t } from "@/lib/i18n";
-import { useParams } from "next/navigation";
+import { useParams } from "@/lib/nav";
 import { useEffect, useMemo, useState } from "react";
 import { api, CaseModel, Cond, CondRule, DataFieldDef, Field as F, Form, FormPage, ProcessDef, Version } from "@/lib/api";
 import Dropdown from "@/components/Dropdown";

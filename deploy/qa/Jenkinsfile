@@ -59,7 +59,7 @@ pipeline {
                                 sh "docker build --pull --platform=linux/amd64 -t ${img} backend"
                             } else {
                                 sh """docker build --pull --platform=linux/amd64 \
-                                  --build-arg API_URL=http://cm-api:8080 \
+                                  --build-arg API_URL=http://cm-api:8080 --build-arg IDP_URL=http://cm-identity:8090 \
                                   -t ${img} frontend"""
                             }
                             sh "docker push ${img}"

@@ -1,7 +1,7 @@
 "use client";
 // Forms library (Studio): reusable forms for task screens and actions.
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, Form } from "@/lib/api";
 import { dt } from "@/lib/format";

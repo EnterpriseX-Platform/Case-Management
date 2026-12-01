@@ -2,8 +2,8 @@
 // Dashboard: view, or edit with a widget panel. Widgets are queried by the
 // server, which counts only what the viewer's access allows.
 import { t } from "@/lib/i18n";
-import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import Link from "@/components/TLink";
+import { useParams, useRouter } from "@/lib/nav";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, DataFieldDef, ProcessDef, Queue, UserProfile } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";

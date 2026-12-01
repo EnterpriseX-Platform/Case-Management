@@ -1,7 +1,7 @@
 "use client";
 // Low-code screen builder: rows of columns, each column holds one widget.
 import { t } from "@/lib/i18n";
-import { useParams } from "next/navigation";
+import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, Screen, Widget } from "@/lib/api";
 import Dropdown from "@/components/Dropdown";

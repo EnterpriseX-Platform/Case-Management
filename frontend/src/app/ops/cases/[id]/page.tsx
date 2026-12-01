@@ -2,9 +2,9 @@
 // Process inspector: where a case stands in its flow and what is pending
 // (work, jobs, timers, incidents), with operator actions: fix data, skip,
 // move, retry and cancel. Every action asks for a reason and is audited.
-import Link from "next/link";
+import Link from "@/components/TLink";
 import { useOrgNames } from "@/lib/orgs";
-import { useParams } from "next/navigation";
+import { useParams } from "@/lib/nav";
 import { useState } from "react";
 import { api, Case, Version, Work } from "@/lib/api";
 import { dt } from "@/lib/format";
