@@ -23,7 +23,7 @@ export const WORKSPACES: WS[] = [
     items: [
       { href: "/home", label: "Home" }, { href: "/work", label: "My work", count: "work" },
       { href: "/cases", label: "Cases", exact: true }, { href: "/cases/new", label: "New case" }, { href: "/dashboards", label: "Dashboards", area: "dashboards" },
-      { href: "/explore", label: "Explore", area: "dashboards" }, { href: "/alerts", label: "Alert rules", area: "dashboards" },
+      { href: "/explore", label: "Explore", area: "explore" }, { href: "/alerts", label: "Alert rules", area: "explore" },
     ],
   },
   {
@@ -47,7 +47,7 @@ export const WORKSPACES: WS[] = [
     match: (p) => /^\/admin(\/|$)/.test(p),
     items: [
       { href: "/admin/users", label: "Users & queues" }, { href: "/admin/access", label: "Access" }, { href: "/admin/calendar", label: "Business calendar" }, { href: "/admin/theme", label: "Theme" }, { href: "/admin/integrations", label: "Integrations" }, { href: "/admin/observability", label: "Data sources" },
-      { href: "/admin", label: "Import", exact: true }, { href: "/admin/migration", label: "Version migration" }, { href: "/admin/audit", label: "Audit log" },
+      { href: "/admin/import", label: "Import" }, { href: "/admin/migration", label: "Version migration" }, { href: "/admin/audit", label: "Audit log" },
     ],
   },
 ];
@@ -140,7 +140,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       {!inApp && (
         <aside className="side">
           <div className="side-h">{t(ws.name)}</div>
-          {ws.items.filter((i) => !i.area || !acc || (acc.areas[i.area] && acc.areas[i.area] !== "none")).map((i) => (
+          {ws.items.filter((i) => {
+            if (i.area === "explore") return acc ? !!acc.explore : has(s, "cm:admin") || has(s, "cm:supervisor");
+            return !i.area || !acc || (acc.areas[i.area] && acc.areas[i.area] !== "none");
+          }).map((i) => (
             <Link key={i.href} href={i.href} className={"side-a" + (active(i) ? " on" : "")}>
               <span>{t(i.label)}</span>
               {i.count && counts[i.count] ? <span className="side-n">{counts[i.count]}</span> : null}

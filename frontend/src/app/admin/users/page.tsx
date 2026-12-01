@@ -12,6 +12,10 @@ import { Err, Field } from "@/components/ui";
 import { Page } from "@/components/ui";
 import { authConfig } from "@/lib/localAuth";
 
+const RIGHTS: Record<string, string> = { "cm:admin": "Administrator", "cm:supervisor": "Supervisor", "cm:designer": "App designer", "cm:approver": "Version approver" };
+// System rights held directly (shown read-only; kept when the row is saved).
+const rightsOf = (u: UserProfile) => (u.roles ?? []).filter((r) => RIGHTS[r]).map((r) => t(RIGHTS[r])).join(", ");
+
 export default function UsersQueues() {
   const { data: users, reload: reloadU } = useLoad(() => api.get<UserProfile[]>("/api/users"));
   const { data: queues, reload: reloadQ } = useLoad(() => api.get<Queue[]>("/api/queues"));
@@ -21,18 +25,29 @@ export default function UsersQueues() {
   const [pw, setPw] = useState("");
   useEffect(() => { authConfig().then((c) => setLocal(c.mode === "local")); }, []);
   const dlg = useDialog();
-  const [edit, setEdit] = useState<Record<string, UserProfile>>({});
+  const [edit, setEditRaw] = useState<Record<string, UserProfile>>({});
+  const [dirty, setDirty] = useState<Set<string>>(new Set());
+  const setEdit = (next: Record<string, UserProfile>) => {
+    const changed = Object.keys(next).filter((k) => next[k] !== edit[k]);
+    setEditRaw(next);
+    if (changed.length) setDirty(new Set([...Array.from(dirty), ...changed]));
+  };
   const [q, setQ] = useState<Queue | null>(null);
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
-  useEffect(() => { if (users) setEdit(Object.fromEntries(users.map((u) => [u.id, u]))); }, [users]);
+  useEffect(() => { if (users) { setEditRaw(Object.fromEntries((users ?? []).map((u) => [u.id, u]))); setDirty(new Set()); } }, [users]);
   const uo = (users ?? []).map((u) => ({ value: u.id, label: u.name || u.id, hint: u.id }));
   const roles = Array.from(new Set((users ?? []).flatMap((u) => u.roles ?? []).filter((r) => !r.startsWith("cm:")))).map((r) => ({ value: r, label: r }));
   const allSkills = Array.from(new Set((users ?? []).flatMap((u) => u.skills ?? []))).map((r) => ({ value: r, label: r }));
   const { data: attrs, reload: reloadA } = useLoad(() => api.get<UserAttribute[]>("/api/user-attributes").catch(() => [] as UserAttribute[]));
   const valuesOf = (a: UserAttribute) => (a.options?.length ? a.options : Array.from(new Set((users ?? []).map((u) => u.attributes?.[a.key] ?? "").filter(Boolean))).sort()).map((r) => ({ value: r, label: r }));
   const ok = (m: string) => { setMsg(m); setE(undefined); };
-  const saveUser = (u: UserProfile) => api.put(`/api/users/${u.id}`, u).then(() => { ok(`${u.id}: ${t("Saved")}`); reloadU(); }).catch((x) => setE(x.message));
+  const saveUsers = async () => {
+    try {
+      for (const id of Array.from(dirty)) await api.put(`/api/users/${encodeURIComponent(id)}`, edit[id]);
+      ok(t("Saved")); reloadU();
+    } catch (x: any) { setE(x.message); }
+  };
   const saveQueue = () => q && api.put(`/api/queues/${q.key}`, q).then(() => { ok(t("Saved")); setQ(null); reloadQ(); }).catch((x) => setE(x.message));
   return (
     <Page title={t("Users & queues")}>
@@ -44,14 +59,18 @@ export default function UsersQueues() {
         {local && <button className={tab === "signin" ? "on" : ""} onClick={() => setTab("signin")}>{t("Sign-in")}</button>}
       </div>
       <Err e={e} />{msg && <div className="ok">{msg}</div>}
-      {tab === "users" && (
-        <table className="tbl map">
-          <thead><tr><th>{t("User")}</th><th>{t("Roles")}</th>{(attrs ?? []).map((a) => <th key={a.key}>{a.label}</th>)}<th>{t("Skills")}</th><th>{t("Capacity")}</th><th>{t("Active")}</th><th>{t("Away / delegate")}</th><th>{t("Last seen")}</th><th /></tr></thead>
+      {tab === "users" && (<>
+        <div className="bar" style={{ marginTop: 0, marginBottom: 16 }}><button className="btn" disabled={!dirty.size} onClick={saveUsers}>{dirty.size ? `${t("Save changes")} (${dirty.size})` : t("Save changes")}</button></div>
+        <div className="tbl-fit"><table className="tbl map">
+          <thead><tr><th>{t("User")}</th><th>{t("Roles")}</th>{(attrs ?? []).map((a) => <th key={a.key}>{a.label}</th>)}<th>{t("Skills")}</th><th>{t("Capacity")}</th><th>{t("Active")}</th><th>{t("Away / delegate")}</th><th>{t("Last seen")}</th></tr></thead>
           <tbody>
             {Object.values(edit).map((u) => (
               <tr key={u.id}>
-                <td>{u.name}<div className="small muted mono">{u.id}</div></td>
-                <td>{local ? <Dropdown multiple allowCustom options={roles} value={(u.roles ?? []).filter((r) => !r.startsWith("cm:"))} onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, roles: v } })} placeholder="—" /> : <span className="small">{(u.roles ?? []).join(", ")}</span>}</td>
+                <td>{u.name}<div className="small muted mono">{u.id}</div>
+                  {local && <button className="link small" onClick={() => { setPwFor(pwFor === u.id ? null : u.id); setPw(""); }}>{t("Set password")}</button>}
+                  {pwFor === u.id && <span className="pw-set"><input type="password" autoComplete="new-password" placeholder={t("Temporary password")} value={pw} onChange={(x) => setPw(x.target.value)} />
+                    <button className="btn-s" disabled={pw.length < 8} onClick={() => api.put(`/api/users/${encodeURIComponent(u.id)}/password`, { password: pw, temporary: true }).then(() => { ok(`${u.id}: ${t("password set; it must be changed at the next sign-in")}`); setPwFor(null); setPw(""); }).catch((x) => setE(x.message))}>{t("Set")}</button></span>}</td>
+                <td>{rightsOf(u) && <div className="small muted">{rightsOf(u)}</div>}{local ? <Dropdown multiple allowCustom options={roles} value={(u.roles ?? []).filter((r) => !r.startsWith("cm:"))} onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, roles: v } })} placeholder="—" /> : <span className="small">{(u.roles ?? []).filter((r) => !r.startsWith("cm:")).join(", ")}</span>}</td>
                 {(attrs ?? []).map((a) => (
                   <td key={a.key}><Dropdown allowCustom={!a.options?.length} options={valuesOf(a)} value={u.attributes?.[a.key] ?? ""} placeholder="—"
                     onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, attributes: { ...(u.attributes ?? {}), [a.key]: v } } })} /></td>
@@ -60,16 +79,12 @@ export default function UsersQueues() {
                 <td><input className="sm" inputMode="numeric" value={u.capacity || ""} placeholder="∞" onChange={(x) => setEdit({ ...edit, [u.id]: { ...u, capacity: Number(x.target.value) || 0 } })} /></td>
                 <td><button className={"check" + (u.active ? " on" : "")} onClick={() => setEdit({ ...edit, [u.id]: { ...u, active: !u.active } })}>{u.active ? "✓" : ""}</button></td>
                 <td className="small">{u.ooo?.delegate ? `→ ${u.ooo.delegate}${u.ooo.to ? ` (${dt(u.ooo.to)})` : ""}` : "-"}</td>
-                <td className="small nw">{dt(u.lastSeen)}</td>
-                <td className="nw"><button className="btn-s" onClick={() => saveUser(u)}>{t("Save")}</button>
-                  {local && <button className="btn-s" onClick={() => { setPwFor(pwFor === u.id ? null : u.id); setPw(""); }}>{t("Password")}</button>}
-                  {pwFor === u.id && <span className="pw-set"><input type="password" autoComplete="new-password" placeholder={t("Temporary password")} value={pw} onChange={(x) => setPw(x.target.value)} />
-                    <button className="btn-s" disabled={pw.length < 8} onClick={() => api.put(`/api/users/${encodeURIComponent(u.id)}/password`, { password: pw, temporary: true }).then(() => { ok(`${u.id}: ${t("password set; it must be changed at the next sign-in")}`); setPwFor(null); setPw(""); }).catch((x) => setE(x.message))}>{t("Set")}</button></span>}</td>
+                <td className="small">{dt(u.lastSeen)}</td>
               </tr>
             ))}
           </tbody>
-        </table>
-      )}
+        </table></div>
+      </>)}
       {tab === "signin" && <SignInSettings roles={roles.map((r) => r.value)} onSaved={(m) => { ok(m); reloadU(); }} onError={setE} />}
       {tab === "attributes" && <AttributesEditor attrs={attrs ?? []} onSaved={() => { ok(t("Saved")); reloadA(); }} onError={setE} />}
       {tab === "queues" && (

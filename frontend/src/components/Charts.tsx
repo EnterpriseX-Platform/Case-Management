@@ -16,7 +16,8 @@ export function GroupedBars({ data, series, height = 180, xLabel }: {
   const top = Math.ceil(max / step) * step;
   const ticks = Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step);
   const gw = (W - padL) / Math.max(1, data.length);
-  const bw = Math.max(2, Math.min(14, (gw - 4) / series.length - 2));
+  // bars fill most of each day's slot so a single busy day stays readable
+  const bw = Math.max(3, Math.min(24, (gw * 0.8) / series.length - 2));
   const y = (v: number) => padT + (H - padT - padB) * (1 - v / top);
   const every = Math.ceil(data.length / 8);
   return (
@@ -40,6 +41,7 @@ export function GroupedBars({ data, series, height = 180, xLabel }: {
                   const h = Math.max(0, y(0) - y(v));
                   return v > 0 ? <path key={s.key} d={bar(x0 + j * (bw + 2), y(0), bw, h)} fill={s.color} opacity={hover === null || hover === i ? 1 : 0.45} /> : null;
                 })}
+                {series.every((s) => !(d.values[s.key] ?? 0)) && <line x1={x0} x2={x0 + series.length * (bw + 2) - 2} y1={y(0) - 1} y2={y(0) - 1} className="zero" />}
                 {i % every === 0 && <text x={padL + i * gw + gw / 2} y={H - 6} textAnchor="middle" className="axis">{xLabel(d.x)}</text>}
               </g>
             );

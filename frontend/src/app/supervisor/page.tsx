@@ -50,7 +50,7 @@ export default function Overview() {
           <div className="cols">
             <section className="card">
               <h3>{t("Cases started and closed")}</h3>
-              <GroupedBars data={o.days.map((d) => ({ x: d.day, values: { started: d.started, completed: d.completed } }))}
+              <GroupedBars data={(o.days ?? []).map((d) => ({ x: d.day, values: { started: d.started, completed: d.completed } }))}
                 series={[{ key: "started", label: t("Started"), color: "var(--series-1)" }, { key: "completed", label: t("Closed"), color: "var(--series-2)" }]}
                 xLabel={dayLabel} />
             </section>
@@ -75,9 +75,9 @@ export default function Overview() {
                 { key: "none", label: t("No SLA"), value: o.sla.none, color: "var(--status-none)" },
               ]} />
               <h3 className="mt">{t("Open cases by stage")}</h3>
-              <table className="tbl"><tbody>
+              {!(o.byStage ?? []).length ? <div className="small muted">{t("No open cases")}</div> : <table className="tbl"><tbody>
                 {(o.byStage ?? []).map((s) => <tr key={s.key}><td><Link href={`/ops/cases?stage=${s.key}`}>{s.name}</Link></td><td className="r">{s.count}</td></tr>)}
-              </tbody></table>
+              </tbody></table>}
             </section>
             <section className="card">
               <h3>{t("Who carries the work")}</h3>

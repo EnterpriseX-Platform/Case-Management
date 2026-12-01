@@ -26,7 +26,7 @@ export default function LifecyclePage() {
   const { data: loaded } = useLoad(() => api.get<Lifecycle>(`/api/versions/${vid}/lifecycle`), [vid]);
   const { data: model } = useLoad(() => api.get<CaseModel>(`/api/versions/${vid}/model`), [vid]);
   const { data: forms, reload: reloadForms } = useLoad(() => api.get<Form[]>("/api/forms"));
-  const { data: users } = useLoad(() => api.get<UserProfile[]>("/api/users").catch(() => [] as UserProfile[]));
+  const { data: roleNames } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
   const { data: queues } = useLoad(() => api.get<Queue[]>("/api/queues").catch(() => [] as Queue[]));
   const [mkForm, setMkForm] = useState<string[] | null>(null);
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
@@ -109,7 +109,7 @@ export default function LifecyclePage() {
   const fieldOpts = (model?.data ?? []).map((f) => ({ value: f.key, label: f.label }));
   // roles people already have, roles queues serve, and roles used in this lifecycle
   const roleOpts = Array.from(new Set([
-    ...(users ?? []).flatMap((u) => u.roles ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? []),
+    ...(roleNames ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? []),
     ...l.stages.flatMap((x) => x.steps.map((y) => y.role ?? "")),
   ].filter((r) => r && !r.startsWith("queue:")))).sort().map((r) => ({ value: r, label: r }));
   const inputFields = (model?.data ?? []).filter((f) => !f.calc);

@@ -27,13 +27,13 @@ export default function DashboardsPage() {
           <tbody>{data.map((d) => (
             <tr key={d.id}>
               <td><Link href={`/dashboards/${d.id}`}>{d.name}</Link>{d.owner === s?.id && <span className="small muted"> · {t("yours")}</span>}</td>
-              <td className="small">{d.roles?.length ? d.roles.join(", ") : t("only the owner")}</td>
-              <td className="r">{d.widgets.length}</td>
+              <td className="small">{d.roles?.length ? d.roles.map((x) => (x === "*" ? t("everyone") : x)).join(", ") : t("only the owner")}</td>
+              <td className="r">{(d.widgets ?? []).length}</td>
               <td className="small nw">{dt(d.updatedAt)}</td>
             </tr>
           ))}</tbody>
         </table>
-      ) : data && <div className="wq-empty">{t("No dashboards shared with you yet.")}</div>}
+      ) : data && <div className="wq-empty">{t("No dashboards shared with you yet.")}{canBuild && <div className="mt"><button className="btn" onClick={create}>+ {t("Dashboard")}</button></div>}</div>}
     </Page>
   );
 }

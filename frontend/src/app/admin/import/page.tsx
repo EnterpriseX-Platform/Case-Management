@@ -23,7 +23,6 @@ export default function Import() {
   const [file, setFile] = useState<File>();
   const [kind, setKind] = useState("");
   const [key, setKey] = useState("");
-  const [fy, setFy] = useState("");
   const [p, setP] = useState<Preview>();
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
@@ -33,7 +32,6 @@ export default function Import() {
     fd.append("file", file);
     fd.append("kind", kind);
     fd.append("processKey", key);
-    if (fy) fd.append("fiscalYear", String(Number(fy)));
     if (commit) fd.append("commit", "1");
     setE(undefined); setMsg(undefined);
     try {
@@ -45,12 +43,11 @@ export default function Import() {
   return (
     <Page title={t("Import")}>
       <div className="card">
-        <div className="row3">
+        <div className="row2">
           <Field label={t("Source type")}><Dropdown options={KINDS} value={kind} onChange={setKind} /></Field>
           <Field label={isCases ? "Target case type" : "Case type key (optional)"}>
             <Dropdown allowCustom options={(procs ?? []).map((x) => ({ value: x.key, label: x.name }))} value={key} onChange={setKey} />
           </Field>
-          <Field label={t("Fiscal year")}><input inputMode="numeric" value={fy} onChange={(x) => setFy(x.target.value)} /></Field>
         </div>
         <DropZone accept=".bpmn,.xml,.zip,.cmpack,.json,.csv,.xlsx" onFiles={(f) => { setFile(f[0]); setP(undefined); }} />
         <div className="bar"><button className="btn-o" disabled={!file} onClick={() => send(false)}>{t("Preview import")}</button></div>
@@ -67,9 +64,9 @@ export default function Import() {
             {(p.warnings ?? []).map((w) => <div key={w} className="warn">{w}</div>)}
             {p.bundle?.cases?.length > 0 && (
               <table className="tbl mt">
-                <thead><tr><th>#</th><th>{t("Title")}</th><th>{t("Fiscal year")}</th><th>{t("Data")}</th></tr></thead>
+                <thead><tr><th>#</th><th>{t("Title")}</th><th>{t("Data")}</th></tr></thead>
                 <tbody>{p.bundle.cases.slice(0, 20).map((c: any, i: number) => (
-                  <tr key={i}><td>{i + 1}</td><td>{c.title}</td><td>{c.fiscalYear ? c.fiscalYear : "-"}</td><td className="small">{JSON.stringify(c.vars)}</td></tr>
+                  <tr key={i}><td>{i + 1}</td><td>{c.title}</td><td className="small">{JSON.stringify(c.vars)}</td></tr>
                 ))}</tbody>
               </table>
             )}

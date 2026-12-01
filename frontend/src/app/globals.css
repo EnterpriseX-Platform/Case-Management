@@ -1078,3 +1078,7 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .fd-zoom { position: absolute; left: 10px; bottom: 10px; display: inline-flex; align-items: center; background: #fff; border: 1px solid #c6cdcb; border-radius: 4px; }
 .fd-zoom button { width: 30px; height: 30px; border: 0; background: none; color: #16202a; font-size: 16px; cursor: pointer; }
 .fd-zoom span { min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tbl-fit { max-width: 100%; overflow-x: auto; }
+.tbl-fit .tbl td { vertical-align: top; }
+.tbl-fit .pw-set { display: flex; gap: 8px; margin-top: 8px; }
+.chart .zero { stroke: var(--cds-border-strong); stroke-width: 2; opacity: .5; }

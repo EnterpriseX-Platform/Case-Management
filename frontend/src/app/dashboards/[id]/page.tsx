@@ -31,7 +31,7 @@ export default function DashboardPage() {
   const { data: loaded, error } = useLoad(() => api.get<Dash>(`/api/dashboards/${id}`), [id]);
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
   const { data: fields } = useLoad(() => api.get<DataFieldDef[]>("/api/work/fields").catch(() => [] as DataFieldDef[]));
-  const { data: users } = useLoad(() => api.get<UserProfile[]>("/api/users").catch(() => [] as UserProfile[]));
+  const { data: roleNames } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
   const { data: queues } = useLoad(() => api.get<Queue[]>("/api/queues").catch(() => [] as Queue[]));
   const [d, setD] = useState<Dash | null>(null);
   const [edit, setEdit] = useState(false);
@@ -111,7 +111,7 @@ export default function DashboardPage() {
   }, [drag]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canEdit = !!d && !!s && (d.owner === s.id || (s.roles ?? []).includes("cm:admin")) && (acc?.areas.dashboards === "work" || acc?.areas.dashboards === "manage");
-  const roles = useMemo(() => Array.from(new Set([...(users ?? []).flatMap((u) => u.roles ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? [])].filter((x) => x && !x.startsWith("queue:")))).sort(), [users, queues]);
+  const roles = useMemo(() => Array.from(new Set([...(roleNames ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? [])].filter((x) => x && !x.startsWith("queue:")))).sort(), [roleNames, queues]);
   if (!d) return <div className="page"><Err e={error} /></div>;
   const upd = (p: Partial<Dash>) => { setD({ ...d, ...p }); setDirty(true); setMsg(undefined); };
   const updW = (i: number, p: Partial<Widget>) => upd({ widgets: d.widgets.map((w, j) => (j === i ? { ...w, ...p } : w)) });
@@ -186,7 +186,7 @@ export default function DashboardPage() {
       {dlg.node}
       <div className="db-head">
         <div className="db-titles">
-          <span className="small"><Link href="/dashboards">{t("Dashboards")}</Link>{d.folder ? ` / ${d.folder}` : ""}<span className="muted"> · {d.roles?.length ? `${t("Shared with")} ${d.roles.join(", ")}` : t("Only you")}</span></span>
+          <span className="small"><Link href="/dashboards">{t("Dashboards")}</Link>{d.folder ? ` / ${d.folder}` : ""}<span className="muted"> · {d.roles?.length ? `${t("Shared with")} ${d.roles.map((x) => (x === "*" ? t("everyone") : x)).join(", ")}` : t("Only you")}</span></span>
           {edit ? <input className="fb-name" value={d.name} onChange={(x) => upd({ name: x.target.value })} aria-label={t("Dashboard name")} /> : <h1>{d.name}</h1>}
         </div>
         <span className="fb-sp" />
@@ -352,7 +352,7 @@ function DashSettings({ d, upd, roles, onDelete }: { d: Dash; upd: (p: Partial<D
   return (
     <div className="db-props">
       <label className="fb-prop"><span>{t("Folder")}</span><input value={d.folder ?? ""} onChange={(x) => upd({ folder: x.target.value || undefined })} /></label>
-      <label className="fb-prop"><span>{t("Share with roles")}</span><Dropdown multiple allowCustom options={roles.map((x) => ({ value: x, label: x }))} value={d.roles ?? []} onChange={(v: any) => upd({ roles: v })} /></label>
+      <label className="fb-prop"><span>{t("Share with roles")}</span><Dropdown multiple allowCustom options={[{ value: "*", label: t("Everyone") }, ...roles.filter((x) => x !== "*" && !x.startsWith("cm:")).map((x) => ({ value: x, label: x }))]} value={d.roles ?? []} onChange={(v: any) => upd({ roles: v })} /></label>
       <h3>{t("Variables")}</h3>
       {vars.map((v, i) => (
         <div key={i} className="db-vared">

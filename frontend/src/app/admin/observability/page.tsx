@@ -9,7 +9,7 @@ import { Err } from "@/components/ui";
 
 type Derived = { name: string; regex: string; url: string };
 type Src = { id?: string; name: string; kind: string; url: string; tenant?: string; secret?: string; user?: string; roles?: string[] };
-type Obs = { labels: string[]; retentionDays: number; derivedFields?: Derived[]; sources?: Src[] };
+type Obs = { labels: string[]; retentionDays: number; derivedFields?: Derived[]; sources?: Src[]; exploreRoles?: string[] };
 const KEYS = ["case_type", "event", "level", "stage", "status", "step", "queue", "assignee", "connector", "channel", "actor", "rule"];
 
 function Sources({ list, onSaved }: { list: Src[]; onSaved: (s: Src[]) => void }) {
@@ -47,7 +47,9 @@ export default function ObservabilityPage() {
   const [fields, setFields] = useState<string[]>([]);
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
+  const [roleNames, setRoleNames] = useState<string[]>([]);
   useEffect(() => {
+    api.get<{ roles?: string[] }[]>("/api/users").then((us) => setRoleNames(Array.from(new Set((us ?? []).flatMap((u) => u.roles ?? []).filter((r) => !r.startsWith("cm:")))).sort())).catch(() => {});
     api.get<Obs>("/api/observability").then(setO).catch((x) => setE(x.message));
     const { from, to } = resolved({ from: "now-24h", to: "now" });
     api.post<{ rows?: { line: string }[] }>("/api/logs/query", { query: '{event=~".+"}', from, to, limit: 200 }).then((r) => {
@@ -81,6 +83,8 @@ export default function ObservabilityPage() {
           <label className="fb-prop"><span>Index as labels</span>
             <Dropdown multiple allowCustom options={Array.from(new Set([...KEYS, ...fields, ...o.labels])).map((k) => ({ value: k, label: k }))} value={o.labels} onChange={(v: string[]) => setO({ ...o, labels: v })} /></label>
           <label className="fb-prop mt"><span>Keep lines for (days)</span><input inputMode="numeric" value={o.retentionDays} onChange={(x) => setO({ ...o, retentionDays: Number(x.target.value) || 0 })} /></label>
+          <label className="fb-prop mt"><span>Explore and alert rules for</span>
+            <Dropdown multiple allowCustom options={Array.from(new Set([...roleNames, ...(o.exploreRoles ?? [])])).map((k) => ({ value: k, label: k }))} value={o.exploreRoles ?? []} onChange={(v: string[]) => setO({ ...o, exploreRoles: v })} placeholder="Administrators and supervisors" /></label>
         </section>
         <section className="card">
           <h3>Derived fields</h3>

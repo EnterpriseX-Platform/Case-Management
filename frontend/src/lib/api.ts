@@ -183,5 +183,5 @@ export type Escalation = { at: "goal" | "deadline"; do: "notify" | "urgency" | "
 export type Incident = { id: string; caseId: string; caseNumber: string; processKey: string; tokenId: string; node: string; nodeName: string; message: string; status: string; createdAt: string; resolvedAt?: string; resolvedBy?: string; resolution?: string };
 
 export type CaseAccess = { level: "none" | "view" | "work" | "manage"; actions?: Record<string, boolean> | null };
-export type MyAccess = { caseTypes: Record<string, CaseAccess>; areas: Record<string, string> };
+export type MyAccess = { caseTypes: Record<string, CaseAccess>; areas: Record<string, string>; explore?: boolean };
 export type UserAttribute = { key: string; label: string; options?: string[] };
