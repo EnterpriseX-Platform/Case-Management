@@ -410,9 +410,12 @@ type Measure struct {
 // ("case:<key>") or an area ("area:operations", "area:studio",
 // "area:dashboards").
 type AccessPolicy struct {
-	Role      string        `json:"role"`
-	Entries   []AccessEntry `json:"entries"`
-	UpdatedAt time.Time     `json:"updatedAt"`
+	Role    string        `json:"role"`
+	Entries []AccessEntry `json:"entries"`
+	// OnlyListed: people with this role see no case types other than the
+	// ones listed here (e.g. external users), including types added later.
+	OnlyListed bool      `json:"onlyListed,omitempty"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 type AccessEntry struct {

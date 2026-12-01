@@ -84,6 +84,15 @@ func TestOrganizationsAndAccess(t *testing.T) {
 		t.Fatal("internal staff role lost access")
 	}
 
+	// A role limited to its listed case types cannot open others.
+	if _, err := s.SaveAccessPolicy(ctx, sysAdmin, &store.AccessPolicy{Role: "outside", OnlyListed: true,
+		Entries: []store.AccessEntry{{Target: "case:ops", Level: "work", Actions: []string{"create"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	out := app.Actor{ID: "o1", Roles: []string{"outside"}}
+	if !s.TypeAccess(ctx, out, "ops").Can("work") || s.TypeAccess(ctx, out, "other-type").Can("view") {
+		t.Fatal("only-listed role access wrong")
+	}
 	// An org field marked caseOrganization moves the case to that organisation.
 	v, _ := s.S.GetVersion(ctx, c.VersionID)
 	if v.Model == nil {

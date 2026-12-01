@@ -73,14 +73,20 @@ func (s *Service) entriesFor(ctx context.Context, by Actor, target string) ([]st
 	var mine []store.AccessEntry
 	mentioned := false
 	for _, p := range s.policies(ctx) {
+		listed := false
 		for _, e := range p.Entries {
 			if e.Target != target {
 				continue
 			}
-			mentioned = true
+			mentioned, listed = true, true
 			if contains(by.Roles, p.Role) {
 				mine = append(mine, e)
 			}
+		}
+		// a role limited to its listed case types gets nothing on the others
+		if !listed && p.OnlyListed && strings.HasPrefix(target, "case:") && contains(by.Roles, p.Role) {
+			mentioned = true
+			mine = append(mine, store.AccessEntry{Target: target, Level: "none"})
 		}
 	}
 	return mine, mentioned

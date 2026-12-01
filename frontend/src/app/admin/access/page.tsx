@@ -12,7 +12,7 @@ import { Err, Page } from "@/components/ui";
 
 type Rule = { field: string; op: string; value?: string };
 type Entry = { target: string; level: string; scope?: Rule[]; any?: boolean; actions?: string[]; allActions?: boolean; ownOrganization?: boolean };
-type Policy = { role: string; entries: Entry[] };
+type Policy = { role: string; entries: Entry[]; onlyListed?: boolean };
 type SysRoles = { rights: { Key: string; Internal: string; Label: string }[]; roles: Record<string, string[]>; envAdmin?: string };
 type Field = { key: string; label: string; type: string; hiddenFor?: string[]; readOnlyFor?: string[]; mask?: boolean; unmaskFor?: string[]; logView?: boolean };
 
@@ -119,6 +119,8 @@ export default function AccessPage() {
           </aside>
           <div className="acx-main">
             <div className="acx-title"><b>{role}</b><span className="muted small">{people} {t(people === 1 ? "person" : "people")}</span></div>
+            <label className="acx-only"><button type="button" className={"check" + (pol.onlyListed ? " on" : "")}
+              onClick={() => { setPols([...pols.filter((x) => x.role !== role), { ...pol, onlyListed: !pol.onlyListed }]); setDirty(new Set(dirty).add(role)); setMsg(undefined); }}>{pol.onlyListed ? "✓" : ""}</button>{t("Only the case types set here (others hidden, including new ones)")}</label>
             {rightsOf(role).length > 0 && <div className="small muted acx-rights">{t("System rights")}: {rightsOf(role).map((x) => t(x)).join(", ")}</div>}
             {rightsOf(role).some((x) => x === "Administrator" || x === "Supervisor") ? <div className="muted acx-note">{t("This role has the Administrator or Supervisor right, so it manages every case type and area.")}</div> : <>
               <table className="tbl acx-tbl">
