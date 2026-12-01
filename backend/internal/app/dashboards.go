@@ -487,9 +487,32 @@ func (s *Service) processNames(ctx context.Context) map[string]string {
 	for k, v := range s.stageNames(ctx, "") {
 		out["stage:"+k] = v
 	}
+	orgFields := false
 	if ps, err := s.S.ListProcesses(ctx); err == nil {
 		for _, p := range ps {
 			out[p.Key] = p.Name
+			vs, _ := s.S.ListVersions(ctx, p.Key)
+			for _, v := range vs {
+				if v.Model == nil {
+					continue
+				}
+				for _, f := range v.Model.Data {
+					for _, o := range f.Options { // option labels for data.<field> groups
+						out["data."+f.Key+":"+o.Value] = o.Label
+					}
+					if f.Type == "org" {
+						out["orgfield:data."+f.Key] = "1"
+						orgFields = true
+					}
+				}
+			}
+		}
+	}
+	if orgFields {
+		if os, err := s.S.ListOrgs(ctx); err == nil {
+			for _, o := range os {
+				out["org:"+o.Code] = o.Name
+			}
 		}
 	}
 	return out
@@ -504,6 +527,12 @@ func groupTable(gets []func(string) any, w store.Widget, note string, names map[
 		}
 		if field == "stage" && names["stage:"+k] != "" {
 			return names["stage:"+k]
+		}
+		if names[field+":"+k] != "" {
+			return names[field+":"+k]
+		}
+		if names["orgfield:"+field] != "" && names["org:"+k] != "" {
+			return names["org:"+k]
 		}
 		return k
 	}
