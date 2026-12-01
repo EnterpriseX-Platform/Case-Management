@@ -255,7 +255,7 @@ export type MFAStatus = { policy: string; required: boolean; totp: boolean; emai
 export type Queue = { key: string; name: string; roles?: string[]; members?: string[]; supervisors?: string[] };
 export type Calendar = { enabled: boolean; days: number[]; start: string; end: string; holidays?: string[]; tz?: string; yearOffset?: number };
 export type Notification = { id: string; at: string; kind: string; title: string; link?: string; read: boolean };
-export type Routing = { mode?: string; queue?: string; user?: string; skill?: string; expr?: string };
+export type Routing = { mode?: string; queue?: string; user?: string; skill?: string; expr?: string; related?: string; fallbackQueue?: string; fallbackRole?: string; notSame?: string[] };
 export type Escalation = { at: "goal" | "deadline"; do: "notify" | "urgency" | "reassign" | "queue"; target?: string; amount?: number };
 export type Incident = { id: string; caseId: string; caseNumber: string; processKey: string; tokenId: string; node: string; nodeName: string; message: string; status: string; createdAt: string; resolvedAt?: string; resolvedBy?: string; resolution?: string };
 
