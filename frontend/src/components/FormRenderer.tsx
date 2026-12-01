@@ -130,23 +130,23 @@ export function Input({ f, v, set, ro }: { f: F; v: any; set: (v: any) => void; 
       return (
         <div>
           <table className="tbl tbl-in">
-            <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}{!ro && <th />}</tr></thead>
+            <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}{!ro && !f.fixedRows && <th />}</tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i}>
                   {cols.map((c) => (
-                    <td key={c.key}>
-                      <Input f={c} v={r[c.key]} ro={ro} set={(x) => {
+                    <td key={c.key} className={c.type === "number" || c.type === "money" ? "num" : ""}>
+                      <Input f={c} v={r[c.key]} ro={ro || !!c.readOnly} set={(x) => {
                         const n = rows.slice(); n[i] = { ...r, [c.key]: x }; set(n);
                       }} />
                     </td>
                   ))}
-                  {!ro && <td><button type="button" className="link" onClick={() => set(rows.filter((_, j) => j !== i))}>{t("Remove")}</button></td>}
+                  {!ro && !f.fixedRows && <td><button type="button" className="link" onClick={() => set(rows.filter((_, j) => j !== i))}>{t("Remove")}</button></td>}
                 </tr>
               ))}
             </tbody>
           </table>
-          {!ro && <button type="button" className="btn-s" onClick={() => set([...rows, {}])}>{t("Add row")}</button>}
+          {!ro && !f.fixedRows && <button type="button" className="btn-s" onClick={() => set([...rows, {}])}>{t("Add row")}</button>}
         </div>
       );
     }

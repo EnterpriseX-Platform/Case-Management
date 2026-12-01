@@ -272,6 +272,7 @@ export default function FormBuilder() {
                           <div className="fld-l">{x.label}{x.required && x.type !== "display" && <span className="req"> *</span>}</div>
                           <div className="fb-inert"><Input f={x} v={x.type === "display" ? "…" : undefined} set={() => {}} ro={x.type === "display"} /></div>
                           {x.help && <div className="muted small">{x.help}</div>}
+                          {!!x.show?.rules?.length && <div className="fb-cond-note">{t("Shown when")} {condText(x.show, fields)}</div>}
                         </>
                       )}
                     </div>
@@ -327,6 +328,7 @@ export default function FormBuilder() {
                     <Prop label={t("Helper text")}><input value={cur.help ?? ""} onChange={(x) => upd({ help: x.target.value || undefined })} /></Prop>
                     {["select", "multiselect", "radio"].includes(cur.type) && <OptionsEditor options={cur.options ?? []} onChange={(o) => upd({ options: o })} />}
                     {cur.type === "table" && <ColumnsEditor cols={cur.columns ?? []} onChange={(c) => upd({ columns: c })} />}
+                    {cur.type === "table" && <Prop label={t("Rows come from the case (none added or removed)")}><button type="button" className={"check" + (cur.fixedRows ? " on" : "")} onClick={() => upd({ fixedRows: !cur.fixedRows })}>{cur.fixedRows ? "✓" : ""}</button></Prop>}
                   </>}
                   {pages.length > 1 && <Prop label={t("Page")}><Dropdown options={pages.map((p) => ({ value: p.key, label: p.title }))} value={cur.page ?? pages[0].key} onChange={(v) => { upd({ page: v }); setPage(v); }} /></Prop>}
                 </>}
@@ -419,6 +421,16 @@ function OptionsEditor({ options, onChange }: { options: { value: string; label:
     </div>
   );
 }
+const OP_WORDS: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤", empty: "is empty", filled: "is filled" };
+/** A condition in words for the canvas: "Result = Incomplete". */
+function condText(c: Cond, fields: F[]) {
+  return c.rules.map((r) => {
+    const f = fields.find((x) => x.key === r.field);
+    const val = f?.options?.find((o) => o.value === r.value)?.label ?? r.value ?? "";
+    return `${f?.label ?? r.field} ${t(OP_WORDS[r.op] ?? r.op)}${r.op === "empty" || r.op === "filled" ? "" : ` ${val}`}`;
+  }).join(c.any ? ` ${t("or")} ` : ` ${t("and")} `);
+}
+
 function ColumnsEditor({ cols, onChange }: { cols: F[]; onChange: (c: F[]) => void }) {
   const set = (i: number, p: Partial<F>) => onChange(cols.map((c, j) => (j === i ? { ...c, ...p } : c)));
   const types = KINDS.filter((k) => ["text", "number", "money", "date", "select", "checkbox"].includes(k.value)).map((k) => ({ value: k.value, label: kindLabel(k.value) }));
@@ -429,6 +441,7 @@ function ColumnsEditor({ cols, onChange }: { cols: F[]; onChange: (c: F[]) => vo
           <div key={i} className="fb-orow">
             <input value={c.label} onChange={(x) => set(i, { label: x.target.value, key: c.key || ident(x.target.value) })} />
             <Dropdown options={types} value={c.type} onChange={(v) => set(i, { type: v })} />
+            <button type="button" className={"check" + (c.readOnly ? " on" : "")} title={t("Read-only")} onClick={() => set(i, { readOnly: !c.readOnly })}>{c.readOnly ? "✓" : ""}</button>
             <button type="button" className="fb-x" aria-label={t("Remove")} onClick={() => onChange(cols.filter((_, j) => j !== i))}>×</button>
           </div>
         ))}

@@ -152,12 +152,15 @@ type Work struct {
 	CaseTitle     string     `json:"caseTitle"`
 	ScreenKey     string     `json:"screenKey,omitempty"`
 	Decision      string     `json:"decision,omitempty"` // yes/no field this approval step sets (Approve = true)
-	Test          bool       `json:"test,omitempty"`
-	Embed         bool       `json:"embed,omitempty"`
-	Status        WorkStatus `json:"status"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	CompletedBy   string     `json:"completedBy,omitempty"`
-	CompletedAt   *time.Time `json:"completedAt,omitempty"`
+	// Draft is form input saved before the step is completed ("Save draft").
+	Draft       map[string]any `json:"draft,omitempty"`
+	DraftAt     *time.Time     `json:"draftAt,omitempty"`
+	Test        bool           `json:"test,omitempty"`
+	Embed       bool           `json:"embed,omitempty"`
+	Status      WorkStatus     `json:"status"`
+	CreatedAt   time.Time      `json:"createdAt"`
+	CompletedBy string         `json:"completedBy,omitempty"`
+	CompletedAt *time.Time     `json:"completedAt,omitempty"`
 }
 
 type WorkFilter struct {

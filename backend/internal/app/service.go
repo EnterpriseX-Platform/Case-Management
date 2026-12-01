@@ -595,6 +595,29 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 }
 
 // Complete finishes a work item with the submitted form data.
+// SaveDraft keeps form input on an open work item without completing it.
+// Nothing is checked or written to the case until the step is completed.
+func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data map[string]any) (*store.Work, error) {
+	var out *store.Work
+	err := s.S.Tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.GetWork(ctx, workID)
+		if err != nil {
+			return err
+		}
+		if w.Status == store.WorkDone || w.Status == store.WorkCancelled {
+			return conflict("work item is %s", w.Status)
+		}
+		if !s.canWork(by, w) || !s.poolAllowed(ctx, by, w) {
+			return ErrForbidden
+		}
+		now := s.Now()
+		w.Draft, w.DraftAt = data, &now
+		out = w
+		return s.S.PutWork(ctx, w)
+	})
+	return out, err
+}
+
 func (s *Service) Complete(ctx context.Context, by Actor, workID string, data map[string]any) (*store.Case, error) {
 	var out *store.Case
 	err := s.tx(ctx, func(ctx context.Context) error {

@@ -173,3 +173,25 @@ func TestBusinessCalendar(t *testing.T) {
 		t.Fatalf("due %v, want %v", item.DueAt, want)
 	}
 }
+
+// A draft keeps input on the work item; the case is unchanged until the step is completed.
+func TestSaveDraft(t *testing.T) {
+	s, ctx, _ := opsSetup(t, &flaky{})
+	clerk := app.Actor{ID: "ann", Roles: []string{"clerk"}}
+	c, err := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "ops", FiscalYear: 2027})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := inbox(t, s, ctx, clerk, c.ID)[0]
+	got, err := s.SaveDraft(ctx, clerk, w.ID, map[string]any{"amount": 5.0})
+	if err != nil || got.Draft["amount"] != 5.0 || got.DraftAt == nil {
+		t.Fatalf("draft: %+v %v", got, err)
+	}
+	c2, _ := s.S.GetCase(ctx, c.ID)
+	if _, ok := c2.Instance.Vars["amount"]; ok {
+		t.Fatal("a draft wrote case data")
+	}
+	if _, err := s.SaveDraft(ctx, app.Actor{ID: "x", Roles: []string{"other"}}, w.ID, nil); err == nil {
+		t.Fatal("someone without the work saved a draft")
+	}
+}

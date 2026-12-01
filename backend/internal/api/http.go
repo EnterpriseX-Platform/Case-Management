@@ -672,6 +672,20 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.S.Reassign(r.Context(), actor(r), r.PathValue("id"), in.Assignee, in.Role)
 	})
+	h("PUT /api/work/{id}/draft", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in map[string]any
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveDraft(r.Context(), actor(r), r.PathValue("id"), in)
+	})
+	h("POST /api/work/{id}/draft", func(w http.ResponseWriter, r *http.Request) (any, error) { // for clients that cannot send PUT
+		var in map[string]any
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveDraft(r.Context(), actor(r), r.PathValue("id"), in)
+	})
 	h("POST /api/work/{id}/complete", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]any
 		if err := decode(r, &in); err != nil {

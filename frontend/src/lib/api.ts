@@ -180,6 +180,7 @@ export type Field = {
   key: string; label: string; type: string; required?: boolean; min?: number; max?: number;
   options?: { value: string; label: string }[]; visibleIf?: string; readOnly?: boolean; width?: number;
   columns?: Field[]; source?: string; help?: string;
+  fixedRows?: boolean;         // table: rows come from the case, none added or removed
   widthSm?: number;            // width on phones (default full)
   show?: Cond;                 // shown only when (compiled into visibleIf for the server)
   lock?: Cond;                 // read-only when
