@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
@@ -383,9 +384,46 @@ func (s *Service) SaveLifecycle(ctx context.Context, by Actor, vid string, l *Li
 	if err := ValidateModel(m, p); err != nil {
 		return nil, nil, err
 	}
-	if err := s.S.PutBindings(ctx, vid, binds); err != nil {
+	old, _ := s.S.GetBindings(ctx, vid)
+	if err := s.S.PutBindings(ctx, vid, mergeBindings(old, binds, p)); err != nil {
 		return nil, nil, err
 	}
 	s.audit(ctx, by, "lifecycle.save", "version", vid, map[string]any{"stages": len(l.Stages)})
 	return v, warn, nil
+}
+
+// mergeBindings keeps what was set on Screens & routing (role, form, routing,
+// SLA, escalation) for steps that still exist; values the lifecycle sets win.
+func mergeBindings(old, gen []store.Binding, p *bpmn.Process) []store.Binding {
+	byNode := map[string]store.Binding{}
+	var order []string
+	for _, b := range old {
+		if p != nil && p.Nodes[b.NodeID] == nil {
+			continue
+		}
+		byNode[b.NodeID] = b
+		order = append(order, b.NodeID)
+	}
+	for _, g := range gen {
+		b, ok := byNode[g.NodeID]
+		if !ok {
+			byNode[g.NodeID] = g
+			order = append(order, g.NodeID)
+			continue
+		}
+		if g.UI != "" {
+			b.UI = g.UI
+		}
+		b.FormKey = firstNonEmpty(g.FormKey, b.FormKey)
+		b.ScreenKey = firstNonEmpty(g.ScreenKey, b.ScreenKey)
+		b.URL = firstNonEmpty(g.URL, b.URL)
+		b.Role = firstNonEmpty(g.Role, b.Role)
+		b.SLA = firstNonEmpty(g.SLA, b.SLA)
+		byNode[g.NodeID] = b
+	}
+	out := make([]store.Binding, 0, len(order))
+	for _, k := range order {
+		out = append(out, byNode[k])
+	}
+	return out
 }

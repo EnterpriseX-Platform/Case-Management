@@ -40,3 +40,31 @@ func TestCaseNumberPrefixAndTestSequence(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Saving the lifecycle again keeps the role and form chosen on Screens &
+// routing for steps that still exist.
+func TestLifecycleSaveKeepsRouting(t *testing.T) {
+	ctx := context.Background()
+	s := app.New(newStore(t), nil, []byte("x"))
+	if _, err := s.CreateProcess(ctx, designer, store.ProcessDef{Key: "leave", Name: "Leave"}); err != nil {
+		t.Fatal(err)
+	}
+	v, _, _ := s.CreateDraft(ctx, designer, "leave", blank, "", 0)
+	l := &app.Lifecycle{Stages: []store.LCStage{
+		{Key: "review", Name: "Review", Kind: "primary", Steps: []store.LCStep{{Key: "approve", Name: "Approve", Kind: "approval"}}},
+		{Key: "done", Name: "Done", Kind: "resolution"},
+	}}
+	if _, _, err := s.SaveLifecycle(ctx, designer, v.ID, l); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutBindings(ctx, designer, v.ID, []store.Binding{{NodeID: "approve", UI: "form", Role: "manager", SLA: "P2D"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SaveLifecycle(ctx, designer, v.ID, l); err != nil {
+		t.Fatal(err)
+	}
+	bs, _ := s.S.GetBindings(ctx, v.ID)
+	if len(bs) != 1 || bs[0].Role != "manager" || bs[0].SLA != "P2D" {
+		t.Fatalf("routing lost: %+v", bs)
+	}
+}

@@ -29,16 +29,16 @@ const (
 
 // ProcessDef is a case type, e.g. "purchase-request" or "leave-request".
 type ProcessDef struct {
-	ID          string    `json:"id"`
-	Key         string    `json:"key"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	Category    string    `json:"category,omitempty"`
-	ParentKey   string    `json:"parentKey,omitempty"` // case type inheritance
+	ID          string `json:"id"`
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Category    string `json:"category,omitempty"`
+	ParentKey   string `json:"parentKey,omitempty"` // case type inheritance
 	// NumberPrefix starts every case number of this type (LEAVE-2026-00001);
 	// empty means the upper-cased key.
 	NumberPrefix string    `json:"numberPrefix,omitempty"`
-	CreatedAt   time.Time `json:"createdAt"`
+	CreatedAt    time.Time `json:"createdAt"`
 }
 
 type Version struct {
