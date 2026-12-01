@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import Dropdown from "./Dropdown";
 import { FileField } from "./Files";
 import { Field as F, FormPage, Organization, api } from "@/lib/api";
-import { money, visible } from "@/lib/format";
+import { fieldValue, money, visible } from "@/lib/format";
 import { evalCond } from "@/lib/cond";
 import { useEffect, useState } from "react";
 
@@ -88,7 +88,7 @@ export function Input({ f, v, set, ro }: { f: F; v: any; set: (v: any) => void; 
   const opts = (f.options ?? []).map((o) => ({ value: String(o.value), label: o.label }));
   switch (f.type) {
     case "display":
-      return <div className="display">{typeof v === "number" ? money(v) : String(v ?? "-")}</div>;
+      return <div className="display">{typeof v === "number" ? money(v) : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? fieldValue(v, { type: "date" }) : String(v ?? "-")}</div>;
     case "textarea":
       return <textarea rows={3} value={v ?? ""} disabled={ro} onChange={(e) => set(e.target.value)} />;
     case "number":
