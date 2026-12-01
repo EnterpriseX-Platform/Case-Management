@@ -161,7 +161,9 @@ export default function ModelDesigner() {
                     <td><button type="button" disabled={!draft || !!f.calc} className={"check" + (f.required ? " on" : "")} onClick={() => setField(i, { required: !f.required })}>{f.required ? "✓" : ""}</button></td>
                     <td><Dropdown multiple options={stageOpts} value={f.requiredIn ?? []} disabled={!draft || !f.required} onChange={(x) => setField(i, { requiredIn: x })} placeholder={t("Any stage")} /></td>
                     <td>
-                      {f.type === "enum"
+                      {f.type === "org"
+                        ? <label className="nw"><button type="button" disabled={!draft} className={"check" + (f.caseOrganization ? " on" : "")} onClick={() => setField(i, { caseOrganization: !f.caseOrganization })}>{f.caseOrganization ? "✓" : ""}</button> {t("Case organisation")}</label>
+                        : f.type === "enum"
                         ? <input placeholder="value=Label, value=Label" disabled={!draft} value={(f.options ?? []).map((o) => `${o.value}=${o.label}`).join(", ")}
                             onChange={(x) => setField(i, { options: x.target.value.split(",").map((p) => p.trim()).filter(Boolean).map((p) => { const [a, ...b] = p.split("="); return { value: a.trim(), label: (b.join("=") || a).trim() }; }) })} />
                         : <input className="mono" placeholder={t("e.g. ") + "amount * 0.07"} disabled={!draft} value={f.calc ?? ""} onChange={(x) => setField(i, { calc: x.target.value || undefined, ...(x.target.value ? { required: false } : {}) })} />}

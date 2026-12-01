@@ -83,6 +83,36 @@ func TestOrganizationsAndAccess(t *testing.T) {
 	if !s.Access(ctx, staff, c).Can("view") {
 		t.Fatal("internal staff role lost access")
 	}
+
+	// An org field marked caseOrganization moves the case to that organisation.
+	v, _ := s.S.GetVersion(ctx, c.VersionID)
+	if v.Model == nil {
+		v.Model = &store.CaseModel{}
+	}
+	v.Model.Data = append(v.Model.Data, store.DataField{Key: "agency", Label: "Agency", Type: "org", CaseOrganization: true})
+	if err := s.S.PutVersion(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = s.SetVars(ctx, sysAdmin, c.ID, map[string]any{"agency": "AG2"}, "audit target"); err != nil {
+		t.Fatal(err)
+	}
+	if c.Organization != "AG2" {
+		t.Fatalf("case organisation not taken from field: %q", c.Organization)
+	}
+	if !s.Access(ctx, b1, c).Can("work") || s.Access(ctx, a1, c).Can("work") {
+		t.Fatal("access did not follow the case organisation")
+	}
+	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID, Status: []store.WorkStatus{store.WorkOpen}})
+	for _, w := range ws {
+		if w.Assignee == "" && w.Role == "external" {
+			if _, err := s.Claim(ctx, a1, w.ID); !errors.Is(err, app.ErrForbidden) {
+				t.Fatal("another organisation claimed the task")
+			}
+			if _, err := s.Claim(ctx, b1, w.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 // Organisation administrators manage their own organisation's people only.

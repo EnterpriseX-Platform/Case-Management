@@ -157,7 +157,7 @@ func (s *Service) participant(ctx context.Context, by Actor, caseID string) bool
 	for _, w := range ws {
 		open := w.Status == store.WorkOpen || w.Status == store.WorkClaimed
 		// people who worked on it, or who could pick up its open task now
-		if w.Assignee == by.ID || w.CompletedBy == by.ID || (open && w.Assignee == "" && w.Role != "" && by.Has(w.Role)) {
+		if w.Assignee == by.ID || w.CompletedBy == by.ID || (open && w.Assignee == "" && w.Role != "" && by.Has(w.Role) && s.poolAllowed(ctx, by, w)) {
 			return true
 		}
 	}
@@ -330,4 +330,34 @@ func ViewAs(by Actor, roles []string) (Actor, error) {
 		return by, fmt.Errorf("%w: only admins can view as another role", ErrForbidden)
 	}
 	return Actor{ID: by.ID, Name: by.Name + " (as " + strings.Join(roles, ", ") + ")", Roles: roles}, nil
+}
+
+// poolAllowed reports whether an unassigned task is offered to a person: an
+// access entry limited to the person's own organisation gives work rights
+// only on that organisation's cases. Without a policy for
+// the case type every role holder may take it, as before.
+func (s *Service) poolAllowed(ctx context.Context, by Actor, w *store.Work) bool {
+	if w.Assignee != "" || superuser(by) || w.Test {
+		return true
+	}
+	c, err := s.S.GetCase(ctx, w.CaseID)
+	if err != nil {
+		return false
+	}
+	es, mentioned := s.entriesFor(ctx, by, "case:"+c.ProcessKey)
+	if !mentioned {
+		return true
+	}
+	// Only the organisation limit applies here: other scopes still let role
+	// holders pick up open work, as they always have.
+	var user *store.UserProfile
+	return merge(es, func(e store.AccessEntry) bool {
+		if !e.OwnOrganization {
+			return true
+		}
+		if user == nil {
+			user, _ = s.S.GetUser(ctx, by.ID)
+		}
+		return user != nil && user.Organization != "" && strings.EqualFold(user.Organization, c.Organization)
+	}).Can("work")
 }

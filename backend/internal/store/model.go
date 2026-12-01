@@ -50,6 +50,10 @@ type DataField struct {
 	Mask        bool     `json:"mask,omitempty"`
 	UnmaskFor   []string `json:"unmaskFor,omitempty"`
 	LogView     bool     `json:"logView,omitempty"`
+	// CaseOrganization (org fields only) makes the chosen organisation the
+	// case's organisation, so "own organisation" access follows it instead
+	// of the requester's organisation.
+	CaseOrganization bool `json:"caseOrganization,omitempty"`
 }
 
 // DataRule is a validation across fields, e.g. approved <= requested.

@@ -250,6 +250,7 @@ func (s *Service) ResolveVersion(ctx context.Context, key string, fy int) (*stor
 
 // apply persists the case and executes engine side effects.
 func (s *Service) apply(ctx context.Context, by Actor, c *store.Case, p *bpmn.Process, fx *engine.Effects) error {
+	s.caseOrganization(ctx, c)
 	for guard := 0; fx != nil; guard++ {
 		if guard > 1000 {
 			return errors.New("too many automatic step skips")
@@ -533,7 +534,7 @@ func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work,
 	ws, err := s.S.ListWork(ctx, f)
 	out := ws[:0]
 	for _, w := range ws {
-		if !w.Test { // studio test runs never show in real work lists
+		if !w.Test && s.poolAllowed(ctx, by, w) { // studio test runs never show in real work lists
 			out = append(out, w)
 		}
 	}
@@ -551,7 +552,7 @@ func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Wo
 		if w.Status != store.WorkOpen && w.Assignee != by.ID {
 			return conflict("work item already %s by %s", w.Status, w.Assignee)
 		}
-		if !s.canWork(by, w) {
+		if !s.canWork(by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden
 		}
 		w.Assignee, w.Status = by.ID, store.WorkClaimed
@@ -604,7 +605,7 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if w.Status == store.WorkDone || w.Status == store.WorkCancelled {
 			return conflict("work item is %s", w.Status)
 		}
-		if !s.canWork(by, w) {
+		if !s.canWork(by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden
 		}
 		if w.FormKey != "" {
@@ -856,4 +857,41 @@ func (s *Service) mustManage(ctx context.Context, by Actor, caseID string) error
 		return ErrForbidden
 	}
 	return nil
+}
+
+// caseOrganization sets the case's organisation from the model's org field
+// marked caseOrganization, when that field holds a known organisation code.
+func (s *Service) caseOrganization(ctx context.Context, c *store.Case) {
+	if c.Instance == nil {
+		return
+	}
+	v, err := s.S.GetVersion(ctx, c.VersionID)
+	if err != nil || v.Model == nil {
+		return
+	}
+	for _, f := range v.Model.Data {
+		if f.Type != "org" || !f.CaseOrganization {
+			continue
+		}
+		code := orgCodeOf(c.Instance.Vars[f.Key])
+		if code == "" || strings.EqualFold(code, c.Organization) {
+			return
+		}
+		if o, err := s.S.GetOrg(ctx, code); err == nil {
+			c.Organization = o.Code
+		}
+		return
+	}
+}
+
+func orgCodeOf(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case map[string]any:
+		if c, ok := x["code"].(string); ok {
+			return strings.TrimSpace(c)
+		}
+	}
+	return ""
 }

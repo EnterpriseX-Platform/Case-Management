@@ -212,7 +212,7 @@ export type Audit = { at: string; actor: string; action: string; entity: string;
 export type StageDef = { key: string; name: string; kind: "primary" | "alternate" | "resolution"; steps: string[]; entry?: string; sla?: string };
 export type DataFieldDef = {
   key: string; label: string; type: string; required?: boolean; requiredIn?: string[];
-  options?: { value: string; label: string }[]; calc?: string; searchable?: boolean; summary?: boolean; help?: string;
+  options?: { value: string; label: string }[]; calc?: string; searchable?: boolean; summary?: boolean; help?: string; caseOrganization?: boolean;
 };
 export type DataRuleDef = { when?: string; check: string; message: string };
 export type ActionDef = {
