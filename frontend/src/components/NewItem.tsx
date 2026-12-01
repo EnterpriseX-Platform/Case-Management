@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { Field } from "./ui";
+import { slugKey } from "@/lib/keys";
 
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
@@ -10,7 +11,8 @@ export default function NewItem({ onCreate, onCancel, label }: { onCreate: (key:
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [touched, setTouched] = useState(false);
-  const k = touched ? key : slug(name);
+  const [rnd] = useState(() => Math.random().toString(36).slice(2, 6));
+  const k = touched ? key : name.trim() ? slugKey(name, `item-${rnd}`) : "";
   return (
     <section className="card" style={{ marginBottom: 16 }}>
       <h3>{label}</h3>
