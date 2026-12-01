@@ -14,7 +14,7 @@ type Lane = { id: string; name: string; x: number; y: number; w: number; h: numb
 type Model = { nodes: Node[]; edges: Edge[]; lanes: Lane[]; width: number; height: number };
 
 const SX = 1.35, SY = 1.05, PAD = 24, LANE_HEAD = 28;
-const CARD_W = 186, CARD_H = 62, EV = 30, GW = 28, BD = 20;
+const CARD_W = 210, CARD_H = 62, EV = 30, GW = 28, BD = 20;
 
 const TASKS: Record<string, [string, string, string]> = {
   // BPMN type → [label, icon, tone]
@@ -121,6 +121,10 @@ function edgePath(a: Node, b: Node, bottom: number): { d: string; lx: number; ly
   const ax = a.kind === "boundary" ? a.x + a.w / 2 : a.x + a.w, ay = a.kind === "boundary" ? a.y + a.h : a.y + a.h / 2;
   const bx = b.x, by = b.y + b.h / 2;
   if (a.kind === "boundary") {
+    if (b.y > ay + 10) { // target below: drop into its top
+      const tx = Math.min(Math.max(ax, b.x + 24), b.x + b.w - 24);
+      return { d: `M${ax},${ay} C ${ax},${(ay + b.y) / 2} ${tx},${(ay + b.y) / 2} ${tx},${b.y - 4}`, lx: ax + 8, ly: (ay + b.y) / 2, back: false };
+    }
     return { d: `M${ax},${ay} C ${ax},${by} ${bx - 50},${by} ${bx - 4},${by}`, lx: ax + 8, ly: (ay + by) / 2, back: false };
   }
   if (bx < ax - 10) { // loops back: run underneath
@@ -145,7 +149,7 @@ export type FlowDiagramProps = {
   onSelect?: (id: string) => void;
 };
 
-const MIN_ZOOM = 0.7;
+const MIN_ZOOM = 0.9;
 
 export function FlowDiagram({ xml, done = [], active = [], labels = {}, heat = {}, selected, onSelect }: FlowDiagramProps) {
   const model = useMemo(() => parseFlow(xml), [xml]);

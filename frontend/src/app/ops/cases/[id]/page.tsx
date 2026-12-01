@@ -71,7 +71,7 @@ export default function Inspector() {
         <section className="card">
           <h3>{t("Where the case is")}</h3>
           <Viewer xml={d.version.bpmn} active={tokens.map((x) => x.node)}
-            done={Array.from(new Set((d.events ?? []).filter((x) => x.type === "leave" && x.node).map((x) => x.node!)))} />
+            done={Array.from(new Set((d.events ?? []).filter((x) => (x.type === "leave" || x.type === "enter") && x.node).map((x) => x.node!)))} />
           <table className="tbl mt">
             <thead><tr><th>{t("Step")}</th><th>{t("State")}</th><th /></tr></thead>
             <tbody>{tokens.length ? tokens.map((tk) => (

@@ -200,7 +200,7 @@ export default function CasePage() {
       {tab === "flow" && (
         <section className="card">
           <Viewer xml={data.version.bpmn} active={(c.instance.tokens ?? []).map((x) => x.node)}
-            done={Array.from(new Set(c.instance.history.filter((h) => h.event === "leave").map((h) => h.node)))} />
+            done={Array.from(new Set(c.instance.history.filter((h) => h.event === "leave" || h.event === "enter").map((h) => h.node)))} />
         </section>
       )}
 
