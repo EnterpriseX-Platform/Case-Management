@@ -73,7 +73,7 @@ func TestOIDCSignInFlow(t *testing.T) {
 		loc, _ := url.Parse(w.Header().Get("Location"))
 		q := loc.Query()
 		nonce, challenge = q.Get("nonce"), q.Get("code_challenge")
-		if !strings.HasPrefix(loc.String(), idp.URL+"/idp/auth") || q.Get("redirect_uri") != "https://cm.example/api/auth/oidc/callback" {
+		if !strings.HasPrefix(loc.String(), idp.URL+"/idp/auth") || q.Get("redirect_uri") != "https://cm.example/default/api/auth/oidc/callback" {
 			t.Fatalf("start: %d %s %s", w.Code, loc, w.Body.String())
 		}
 		r := httptest.NewRequest("GET", "/api/auth/oidc/callback?code=c1&state="+url.QueryEscape(q.Get("state")), nil)

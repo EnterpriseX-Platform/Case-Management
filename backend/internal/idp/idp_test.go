@@ -48,8 +48,8 @@ func TestIdentityRound(t *testing.T) {
 
 	appSrv := &api.Server{S: svc, Local: true, PublicURL: ts.URL}
 	appSrv.Auth = appSrv.LocalAuth
-	clientsFile := `[{"client_id":"cm","client_name":"Case Management","redirect_uris":["` + ts.URL + `/api/auth/oidc/callback"],
-	  "post_logout_redirect_uris":["` + ts.URL + `/login"],"backchannel_logout_uri":"` + ts.URL + `/api/auth/oidc/backchannel"}]`
+	clientsFile := `[{"client_id":"cm","client_name":"Case Management","redirect_uris":["` + ts.URL + `/default/api/auth/oidc/callback"],
+	  "post_logout_redirect_uris":["` + ts.URL + `/default/login"],"backchannel_logout_uri":"` + ts.URL + `/default/api/auth/oidc/backchannel"}]`
 	clients, err := idp.ParseClients([]byte(clientsFile), []byte(`{"cm":"`+secret+`"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -66,13 +66,14 @@ func TestIdentityRound(t *testing.T) {
 	appSrv.OIDCSignIn = &api.OIDCSignIn{Issuer: issuer, ClientID: "cm", ClientSecret: secret, Name: "Case Management ID", StateKey: []byte("s")}
 	appH := appSrv.Handler()
 	mux.Handle("/api/", appH)
-	mux.HandleFunc("/auth/sso", func(w http.ResponseWriter, r *http.Request) {}) // the web page; the token is in the fragment
+	mux.Handle("/default/api/", appH)
+	mux.HandleFunc("/default/auth/sso", func(w http.ResponseWriter, r *http.Request) {}) // the web page; the token is in the fragment
 
 	jar, _ := cookiejar.New(nil)
 	var last *url.URL
 	browser := &http.Client{Jar: jar, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		last = r.URL
-		if r.URL.Path == "/auth/sso" {
+		if r.URL.Path == "/default/auth/sso" {
 			return http.ErrUseLastResponse
 		}
 		return nil
@@ -88,7 +89,7 @@ func TestIdentityRound(t *testing.T) {
 	}
 	tokenRe := regexp.MustCompile(`name="t" value="([^"]+)"`)
 	frag := func() url.Values {
-		if last == nil || last.Path != "/auth/sso" {
+		if last == nil || last.Path != "/default/auth/sso" {
 			t.Fatalf("did not come back to the application: %v", last)
 		}
 		v, _ := url.ParseQuery(last.EscapedFragment())

@@ -39,3 +39,11 @@ func (s *Server) platformRoutes(m *http.ServeMux, h func(string, func(http.Respo
 		writeJSON(w, http.StatusOK, s.S.TenantsFor(r.Context(), in.Email))
 	})
 }
+
+// tenantKey is the request's tenant key (the home tenant when none is named).
+func (s *Server) tenantKey(r *http.Request) string {
+	if t := store.TenantOf(r.Context()); t != "" {
+		return t
+	}
+	return s.S.HomeTenant()
+}

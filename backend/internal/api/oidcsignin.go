@@ -133,26 +133,44 @@ func (o *OIDCSignIn) open(v string) (oidcState, bool) {
 }
 
 func (s *Server) oidcRoutes(m *http.ServeMux) {
-	o := s.OIDCSignIn
-	if o == nil {
+	if s.OIDCSignIn == nil {
 		return
 	}
-	o.init()
-	callback := func(r *http.Request) string { return s.webBase(r) + "/api/auth/oidc/callback" }
-	back := func(w http.ResponseWriter, r *http.Request, frag url.Values) {
-		http.Redirect(w, r, s.webBase(r)+"/auth/sso#"+frag.Encode(), http.StatusSeeOther)
+	// one provider per tenant: the issuer may name the tenant ({tenant})
+	var mu sync.Mutex
+	per := map[string]*OIDCSignIn{}
+	prov := func(r *http.Request) *OIDCSignIn {
+		t := s.tenantKey(r)
+		mu.Lock()
+		defer mu.Unlock()
+		if o, ok := per[t]; ok {
+			return o
+		}
+		b := s.OIDCSignIn
+		o := &OIDCSignIn{Issuer: strings.ReplaceAll(b.Issuer, "{tenant}", t), InternalURL: b.InternalURL, ClientID: b.ClientID,
+			ClientSecret: b.ClientSecret, Name: b.Name, Scopes: b.Scopes, RolesClaim: b.RolesClaim, Options: b.Options, StateKey: b.StateKey}
+		o.init()
+		per[t] = o
+		return o
 	}
+	base := func(r *http.Request) string { return s.webBase(r) + "/" + s.tenantKey(r) }
+	callback := func(r *http.Request) string { return base(r) + "/api/auth/oidc/callback" }
+	back := func(w http.ResponseWriter, r *http.Request, frag url.Values) {
+		http.Redirect(w, r, base(r)+"/auth/sso#"+frag.Encode(), http.StatusSeeOther)
+	}
+	cookiePath := func(r *http.Request) string { return "/" + s.tenantKey(r) + "/api/auth/oidc" }
 	fail := func(w http.ResponseWriter, r *http.Request, msg string) {
 		back(w, r, url.Values{"error": {msg}})
 	}
 	m.HandleFunc("GET /api/auth/oidc/start", func(w http.ResponseWriter, r *http.Request) {
+		o := prov(r)
 		d, err := o.discovery(r.Context())
 		if err != nil || d.Authorization == "" {
 			fail(w, r, "The sign-in service cannot be reached")
 			return
 		}
 		st := oidcState{State: rnd(), Nonce: rnd(), Verifier: rnd(), Exp: time.Now().Add(10 * time.Minute).Unix()}
-		http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: o.seal(st), Path: "/api/auth/oidc", MaxAge: 600,
+		http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: o.seal(st), Path: cookiePath(r), MaxAge: 600,
 			HttpOnly: true, Secure: strings.HasPrefix(s.webBase(r), "https:"), SameSite: http.SameSiteLaxMode})
 		ch := sha256.Sum256([]byte(st.Verifier))
 		q := url.Values{
@@ -171,8 +189,9 @@ func (s *Server) oidcRoutes(m *http.ServeMux) {
 		http.Redirect(w, r, d.Authorization+sep+q.Encode(), http.StatusSeeOther)
 	})
 	m.HandleFunc("GET /api/auth/oidc/callback", func(w http.ResponseWriter, r *http.Request) {
+		o := prov(r)
 		c, err := r.Cookie(oidcStateCookie)
-		http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Path: "/api/auth/oidc", MaxAge: -1})
+		http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Path: cookiePath(r), MaxAge: -1})
 		if err != nil {
 			fail(w, r, "The sign-in expired, try again")
 			return
@@ -206,6 +225,7 @@ func (s *Server) oidcRoutes(m *http.ServeMux) {
 	})
 	// The provider's back-channel sign-out: ends the sessions of its session.
 	m.HandleFunc("POST /api/auth/oidc/backchannel", func(w http.ResponseWriter, r *http.Request) {
+		o := prov(r)
 		_ = r.ParseForm()
 		claims, err := o.verify.Verify(r.Context(), r.PostForm.Get("logout_token"))
 		ev, _ := claims["events"].(map[string]any)
