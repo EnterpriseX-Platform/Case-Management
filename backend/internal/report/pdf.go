@@ -473,7 +473,9 @@ func (d *Doc) Wrap(s string, width float64) []string {
 func isThai(r rune) bool { return r >= 0x0E01 && r <= 0x0E5B }
 
 // thaiMark is a combining mark (upper/lower vowel, tone mark) drawn over or under its base.
-func thaiMark(r rune) bool { return r == 0x0E31 || (r >= 0x0E34 && r <= 0x0E3A) || (r >= 0x0E47 && r <= 0x0E4E) }
+func thaiMark(r rune) bool {
+	return r == 0x0E31 || (r >= 0x0E34 && r <= 0x0E3A) || (r >= 0x0E47 && r <= 0x0E4E)
+}
 
 // thaiLeading is a vowel written before its consonant; never break after it.
 func thaiLeading(r rune) bool { return r >= 0x0E40 && r <= 0x0E44 }

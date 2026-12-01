@@ -1091,3 +1091,22 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .tbl-fit .tbl td { vertical-align: top; }
 .tbl-fit .pw-set { display: flex; gap: 8px; margin-top: 8px; }
 .chart .zero { stroke: var(--cds-border-strong); stroke-width: 2; opacity: .5; }
+
+/* Print / Save as PDF from the browser: the dashboard or list without the app chrome. */
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  .hdr, .side, .db-side, .db-pedit, .db-handle, .db-rs, .db-head .btn-s, .db-head .btn, .db-head .fb-seg, .db-head > .dd, .page-head .actions, .filters, .modal-bg { display: none !important; }
+  body, .main, .db, .db-w { background: #fff !important; color: #000 !important; }
+  .main { margin: 0 !important; padding: 0 !important; max-width: none !important; }
+  .db-w, .db-row, table.tbl tr { break-inside: avoid; }
+  .db-grid { gap: 6px; }
+  .db-scroll { overflow: visible !important; max-height: none !important; }
+}
+
+/* Report templates */
+.rp-split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.rp-side { position: static; max-height: none; }
+.rp-gh { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+.rp-total td { font-weight: 600; border-top: 1px solid var(--cds-border-strong); }
+.rp-rules .pe-row { margin-bottom: 6px; }
+@media (max-width: 900px) { .rp-split { grid-template-columns: 1fr; } }

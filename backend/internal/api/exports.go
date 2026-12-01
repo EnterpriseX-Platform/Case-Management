@@ -39,7 +39,7 @@ func (s *Server) exportRoutes(h route) {
 	})
 	h("GET /api/dashboards/{id}/export", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		in := app.DashExportInput{From: q.Get("from"), To: q.Get("to"), Panel: q.Get("panel"), Vars: map[string]string{}}
+		in := app.DashExportInput{From: q.Get("from"), To: q.Get("to"), Panel: q.Get("panel"), Process: q.Get("process"), Vars: map[string]string{}}
 		for k, v := range q {
 			if strings.HasPrefix(k, "var-") {
 				in.Vars[strings.TrimPrefix(k, "var-")] = strings.Join(v, "|")

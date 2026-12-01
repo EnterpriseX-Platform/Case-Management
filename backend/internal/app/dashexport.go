@@ -19,10 +19,11 @@ import (
 
 // DashExportInput is the state of the dashboard on screen.
 type DashExportInput struct {
-	From  string            // relative or RFC 3339; "" = the dashboard's
-	To    string            //
-	Vars  map[string]string // variable values; missing = defaults
-	Panel string            // one panel id (Excel)
+	From    string            // relative or RFC 3339; "" = the dashboard's
+	To      string            //
+	Vars    map[string]string // variable values; missing = defaults
+	Panel   string            // one panel id (Excel)
+	Process string            // case type chosen on screen ("" = the dashboard's)
 }
 
 type dashSection struct {
@@ -111,7 +112,7 @@ func (s *Service) renderDashboard(ctx context.Context, by Actor, d *store.Dashbo
 		case "query":
 			s.renderQueryPanel(ctx, by, w, sub, from, to, &sec)
 		default:
-			res, err := s.Query(ctx, by, w, DashFilter{Days: int(math.Ceil(to.Sub(from).Hours() / 24)), Process: d.Process, Where: d.Where})
+			res, err := s.Query(ctx, by, w, DashFilter{Days: int(math.Ceil(to.Sub(from).Hours() / 24)), Process: firstNonEmpty(in.Process, d.Process), Where: d.Where})
 			if err != nil {
 				sec.Err = err.Error()
 				break

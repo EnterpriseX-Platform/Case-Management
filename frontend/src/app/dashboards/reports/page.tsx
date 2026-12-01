@@ -1,0 +1,39 @@
+"use client";
+// Report templates: tabular reports over cases, run on screen, exported and scheduled.
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { api, ProcessDef } from "@/lib/api";
+import { dt } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { useLoad } from "@/lib/useLoad";
+import { has, useSession } from "@/lib/useSession";
+import { Err, Page } from "@/components/ui";
+import { GROUPS, newTemplate, ReportTemplate } from "./model";
+
+export default function ReportsPage() {
+  const s = useSession();
+  const r = useRouter();
+  const admin = has(s, "cm:admin");
+  const { data, error } = useLoad(() => api.get<ReportTemplate[]>("/api/report-templates"));
+  const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
+  const create = () => api.put<ReportTemplate>("/api/report-templates/new", newTemplate()).then((x) => r.push(`/dashboards/reports/${x.id}?edit=1`));
+  return (
+    <Page title={t("Reports")} actions={admin ? <button className="btn" onClick={create}>+ {t("Report")}</button> : null}>
+      <Err e={error} />
+      {data?.length ? (
+        <table className="tbl">
+          <thead><tr><th>{t("Name")}</th><th>{t("Case type")}</th><th>{t("Grouped by")}</th><th>{t("Schedule")}</th><th>{t("Updated")}</th></tr></thead>
+          <tbody>{data.map((x) => (
+            <tr key={x.id}>
+              <td><Link href={`/dashboards/reports/${x.id}`}>{x.name}</Link>{x.description && <div className="small muted">{x.description}</div>}</td>
+              <td>{procs?.find((p) => p.key === x.process)?.name ?? (x.process || t("All case types"))}</td>
+              <td>{t(GROUPS.find((g) => g.value === (x.groupBy ?? ""))?.label ?? x.groupBy ?? "")}</td>
+              <td className="small">{x.schedule?.enabled ? `${t(x.schedule.every)} ${x.schedule.at ?? ""}` : "—"}</td>
+              <td className="small nw">{dt(x.updatedAt)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      ) : data && <div className="wq-empty">{t("No reports yet.")}{admin && <div className="mt"><button className="btn" onClick={create}>+ {t("Report")}</button></div>}</div>}
+    </Page>
+  );
+}

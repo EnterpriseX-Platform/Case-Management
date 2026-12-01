@@ -8,6 +8,7 @@ import { dt } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import Dropdown from "@/components/Dropdown";
+import ExportCases from "@/components/ExportCases";
 import { Empty, Err, Page, Status } from "@/components/ui";
 
 type Row = Case & { steps?: string[] | null; stageName?: string; assignee: string; dueAt?: string; overdue: boolean; incident: boolean };
@@ -27,7 +28,7 @@ export default function Explorer() {
   const set = (k: string, v: string) => setF({ ...f, [k]: v });
   const extra = (["version", "node", "stage", "assignee"] as const).filter((k) => f[k]);
   return (
-    <Page title={t("Cases")}>
+    <Page title={t("Cases")} actions={<ExportCases filter={{ process: f.process, stage: f.stage, status: f.status, assignee: f.assignee, sla: f.sla === "overdue" ? "overdue" : undefined, q: f.q }} title={t("Cases")} />}>
       <div className="filters">
         <input placeholder={t("Case no. or title")} value={f.q ?? ""} onChange={(e) => set("q", e.target.value)} style={{ maxWidth: 240 }} />
         <Dropdown placeholder={t("All case types")} value={f.process} onChange={(v) => set("process", v)} options={(procs ?? []).map((p) => ({ value: p.key, label: p.name }))} />
