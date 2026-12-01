@@ -18,7 +18,6 @@ const KINDS = [{ value: "primary", label: "Primary" }, { value: "alternate", lab
 const TYPES = ["text", "longtext", "number", "money", "date", "boolean", "enum", "list", "user", "org", "reference"].map((x) => ({ value: x, label: x }));
 const ACTION_KINDS = [{ value: "update", label: "Update case data" }, { value: "stage", label: "Go to stage" }, { value: "child", label: "Open child case" }];
 const SLA = durOpts(["PT8H", "P1D", "P3D", "P5D", "P7D", "P14D", "P30D", "P60D"]);
-import { identKey, slugKey } from "@/lib/keys";
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "item";
 const ident = (s: string) => (s.replace(/[^A-Za-z0-9]+(.)?/g, (_, c) => (c ? c.toUpperCase() : "")).replace(/^[^A-Za-z_]+/, "") || "field").replace(/^./, (c) => c.toLowerCase());
 
@@ -111,7 +110,7 @@ export default function ModelDesigner() {
               <tbody>
                 {m.stages.map((s, i) => (
                   <tr key={i} onMouseEnter={() => setFocus(s.key)}>
-                    <td><input value={s.name} disabled={!draft} onChange={(x) => setStage(i, { name: x.target.value, ...(s.key && !/^stage(-\d+)?$/.test(s.key) ? {} : { key: slugKey(x.target.value, "stage", m.stages.filter((_, j) => j !== i).map((y) => y.key)) }) })} /></td>
+                    <td><input value={s.name} disabled={!draft} onChange={(x) => setStage(i, { name: x.target.value, ...(s.key ? {} : { key: slug(x.target.value) }) })} /></td>
                     <td className="dev-only"><input value={s.key} disabled={!draft} onChange={(x) => setStage(i, { key: slug(x.target.value) })} /></td>
                     <td><Dropdown options={KINDS} value={s.kind} disabled={!draft} onChange={(k) => setStage(i, { kind: k })} /></td>
                     <td className="small">{s.steps.map((n) => <span key={n} className="chip">{steps.find((x) => x.id === n)?.name ?? n}</span>)}</td>
@@ -155,7 +154,7 @@ export default function ModelDesigner() {
               <tbody>
                 {m.data.map((f, i) => (
                   <tr key={i}>
-                    <td><input value={f.label} disabled={!draft} onChange={(x) => setField(i, { label: x.target.value, ...(f.key && !/^field\d*$/.test(f.key) ? {} : { key: identKey(x.target.value, "field", m.data.filter((_, j) => j !== i).map((y) => y.key)) }) })} /></td>
+                    <td><input value={f.label} disabled={!draft} onChange={(x) => setField(i, { label: x.target.value, ...(f.key ? {} : { key: ident(x.target.value) }) })} /></td>
                     <td className="dev-only"><input className="mono" value={f.key} disabled={!draft} onChange={(x) => setField(i, { key: ident(x.target.value) })} /></td>
                     <td><Dropdown options={TYPES} value={f.type} disabled={!draft} onChange={(x) => setField(i, { type: x })} /></td>
                     <td><button type="button" disabled={!draft || !!f.calc} className={"check" + (f.required ? " on" : "")} onClick={() => setField(i, { required: !f.required })}>{f.required ? "✓" : ""}</button></td>
@@ -205,7 +204,7 @@ export default function ModelDesigner() {
             <tbody>
               {m.actions.map((a, i) => (
                 <tr key={i}>
-                  <td><input value={a.label} disabled={!draft} onChange={(x) => setAction(i, { label: x.target.value, ...(a.key && !/^action(-\d+)?$/.test(a.key) ? {} : { key: slugKey(x.target.value, "action", (m.actions ?? []).filter((_, j) => j !== i).map((y) => y.key)) }) })} /><div className="muted small mono dev-only">{a.key}</div></td>
+                  <td><input value={a.label} disabled={!draft} onChange={(x) => setAction(i, { label: x.target.value, ...(a.key ? {} : { key: slug(x.target.value) }) })} /><div className="muted small mono dev-only">{a.key}</div></td>
                   <td><Dropdown options={ACTION_KINDS} value={a.kind} disabled={!draft} onChange={(k) => setAction(i, { kind: k, target: undefined })} /></td>
                   <td>
                     {a.kind === "stage" && <Dropdown options={stageOpts} value={a.target} disabled={!draft} onChange={(x) => setAction(i, { target: x })} />}

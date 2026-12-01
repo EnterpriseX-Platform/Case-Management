@@ -82,6 +82,9 @@ type Settings struct {
 	// DashboardsSeeded is set once the default dashboard was created, so a
 	// deleted default is not created again.
 	DashboardsSeeded bool `json:"dashboardsSeeded,omitempty"`
+	// Files limits uploads: size in MB (0 = 25) and allowed extensions
+	// (empty = the default office, PDF and image types).
+	Files *FileSettings `json:"files,omitempty"`
 }
 
 type SignUp struct {
@@ -491,4 +494,9 @@ type WorkOps interface {
 	SLADue(ctx context.Context, now time.Time, limit int) ([]*Work, error)
 	// OpenCounts returns open/claimed item counts per assignee.
 	OpenCounts(ctx context.Context) (map[string]int, error)
+}
+
+type FileSettings struct {
+	MaxMB int      `json:"maxMb,omitempty"`
+	Types []string `json:"types,omitempty"` // extensions without the dot: pdf, docx, png ...
 }

@@ -30,6 +30,7 @@ type Memory struct {
 	w        *memWork
 	logs     []*LogLine
 	creds    map[string]*Credential
+	f        *memFiles
 }
 
 func NewMemory() *Memory {

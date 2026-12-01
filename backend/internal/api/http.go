@@ -214,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.S.SaveTheme(r.Context(), actor(r), &t)
 	})
+	s.fileRoutes(m, h)
 	h("GET /api/settings", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.S.GetSettings(r.Context()) })
 	h("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var st store.Settings

@@ -25,10 +25,8 @@ export default function Studio() {
   });
   // key and prefix follow the name until the designer edits them
   const [n, setN] = useState<{ key: string; name: string; prefix: string; keySet?: boolean; prefixSet?: boolean } | null>(null);
-  // names in any language: when nothing latin is left, fall back to a neutral key / prefix
-  const [rnd] = useState(() => Math.random().toString(36).slice(2, 6));
-  const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || (x.trim() ? `app-${rnd}` : "");
-  const prefixOf = (x: string) => (x.toUpperCase().split(/[^A-Z0-9]+/).find(Boolean) ?? (x.trim() ? "CASE" : "")).slice(0, 12);
+  const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const prefixOf = (x: string) => (x.toUpperCase().split(/[^A-Z0-9]+/).find(Boolean) ?? "").slice(0, 12);
   const [e, setE] = useState<string>();
   const create = async () => {
     if (!n) return;

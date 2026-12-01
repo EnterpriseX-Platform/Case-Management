@@ -1,7 +1,6 @@
 "use client";
 // Users (registered on first sign-in), their skills, capacity and absence,
 // and work queues with members and supervisors.
-import { slugKey } from "@/lib/keys";
 import { useEffect, useState } from "react";
 import { api, Queue, UserAttribute, UserProfile } from "@/lib/api";
 import { dt } from "@/lib/format";
@@ -94,7 +93,7 @@ export default function UsersQueues() {
           {q && (
             <section className="card">
               <div className="row3">
-                <Field label={t("Name")}><input value={q.name} onChange={(x) => setQ({ ...q, name: x.target.value, key: q.key || slugKey(x.target.value, "queue") })} /></Field>
+                <Field label={t("Name")}><input value={q.name} onChange={(x) => setQ({ ...q, name: x.target.value, key: q.key || x.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") })} /></Field>
                 <Field label={t("Key")}><input className="mono" value={q.key} onChange={(x) => setQ({ ...q, key: x.target.value.toLowerCase() })} /></Field>
                 <Field label={t("Members by role")}><Dropdown multiple allowCustom options={roles} value={q.roles ?? []} onChange={(v) => setQ({ ...q, roles: v })} placeholder="—" /></Field>
                 <Field label={t("Members")}><Dropdown multiple options={uo} value={q.members ?? []} onChange={(v) => setQ({ ...q, members: v })} placeholder="—" /></Field>
@@ -169,7 +168,7 @@ function AttributesEditor({ attrs, onSaved, onError }: { attrs: UserAttribute[];
         <thead><tr><th>{t("Label")}</th><th>{t("Key")}</th><th>{t("Allowed values (empty = any)")}</th><th /></tr></thead>
         <tbody>{rows.map((r, i) => (
           <tr key={i}>
-            <td><input value={r.label} onChange={(x) => set(i, { label: x.target.value, key: r.key || slugKey(x.target.value, "attribute", rows.filter((_, j) => j !== i).map((y) => y.key), "_") })} /></td>
+            <td><input value={r.label} onChange={(x) => set(i, { label: x.target.value, key: r.key || x.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") })} /></td>
             <td><input className="mono" value={r.key} onChange={(x) => set(i, { key: x.target.value.replace(/[^A-Za-z0-9_]/g, "") })} /></td>
             <td><Dropdown multiple allowCustom options={(r.options ?? []).map((o) => ({ value: o, label: o }))} value={r.options ?? []} onChange={(v: any) => set(i, { options: v })} placeholder={t("Any value")} /></td>
             <td><button className="fb-x" aria-label={t("Remove")} onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button></td>
