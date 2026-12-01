@@ -44,17 +44,25 @@ func dummyHash() []byte {
 }
 
 type SignInResult struct {
-	Token      string    `json:"token"`
-	Expires    time.Time `json:"expires"`
-	User       Actor     `json:"user"`
+	Token      string    `json:"token,omitempty"`
+	Expires    time.Time `json:"expires,omitempty"`
+	User       Actor     `json:"user,omitempty"`
 	MustChange bool      `json:"mustChange,omitempty"`
+	// MFASetup: policy requires a second factor the person has not set up;
+	// the session only reaches the set-up routes until it is done.
+	MFASetup bool `json:"mfaSetup,omitempty"`
+	// MFA is set (and Token empty) when a code is needed to finish.
+	MFA *MFAChallenge `json:"mfa,omitempty"`
 }
 
 type tokenClaims struct {
 	Sub string `json:"sub"`
 	Exp int64  `json:"exp"`
-	V   int64  `json:"v"`            // password change time: older tokens stop working
-	MC  bool   `json:"mc,omitempty"` // must change the password before anything else
+	V   int64  `json:"v"`             // password change time: older tokens stop working
+	MC  bool   `json:"mc,omitempty"`  // must change the password before anything else
+	Sid string `json:"sid,omitempty"` // session (idle timeout, sign-out)
+	St  string `json:"st,omitempty"`  // "mfa": half-finished sign-in, not a session
+	MS  bool   `json:"ms,omitempty"`  // must set up a second factor
 }
 
 func (s *Service) tokenKey() []byte {
@@ -70,31 +78,52 @@ func (s *Service) signToken(c tokenClaims) string {
 	return "cm1." + body + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// VerifyToken checks a session token and returns the person behind it.
-func (s *Service) VerifyToken(ctx context.Context, tok string) (Actor, bool, error) {
+func (s *Service) parseToken(tok string) (tokenClaims, bool) {
+	var c tokenClaims
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 || parts[0] != "cm1" {
-		return Actor{}, false, ErrForbidden
+		return c, false
 	}
 	m := hmac.New(sha256.New, s.tokenKey())
 	m.Write([]byte(parts[1]))
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil || !hmac.Equal(sig, m.Sum(nil)) {
-		return Actor{}, false, ErrForbidden
+		return c, false
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(parts[1])
-	var c tokenClaims
-	if json.Unmarshal(raw, &c) != nil || s.Now().Unix() > c.Exp {
-		return Actor{}, false, ErrForbidden
+	return c, json.Unmarshal(raw, &c) == nil
+}
+
+// TokenState is what a session token allows.
+type TokenState struct {
+	MustChange bool // only the password change
+	MFASetup   bool // only the second-factor set-up
+}
+
+// VerifyToken checks a session token and returns the person behind it.
+func (s *Service) VerifyToken(ctx context.Context, tok string) (Actor, bool, error) {
+	a, st, err := s.VerifySession(ctx, tok)
+	return a, st.MustChange, err
+}
+
+// VerifySession checks a session token, the session's idle timeout and
+// lifetime, and returns the person behind it.
+func (s *Service) VerifySession(ctx context.Context, tok string) (Actor, TokenState, error) {
+	c, ok := s.parseToken(tok)
+	if !ok || c.St != "" || c.Sid == "" || s.Now().Unix() > c.Exp {
+		return Actor{}, TokenState{}, ErrForbidden
 	}
 	u, err := s.S.GetUser(ctx, c.Sub)
 	if err != nil || u == nil || !u.Active {
-		return Actor{}, false, ErrForbidden
+		return Actor{}, TokenState{}, ErrForbidden
 	}
 	if cr, err := s.S.GetCredential(ctx, u.Email); err != nil || cr.ChangedAt.UnixNano() != c.V {
-		return Actor{}, false, ErrForbidden // password changed or account removed
+		return Actor{}, TokenState{}, ErrForbidden // password changed or account removed
 	}
-	return Actor{ID: u.ID, Name: u.Name, Roles: u.Roles}, c.MC, nil
+	if err := s.touchSession(ctx, c.Sid, u.ID); err != nil {
+		return Actor{}, TokenState{}, err
+	}
+	return Actor{ID: u.ID, Name: u.Name, Roles: u.Roles}, TokenState{MustChange: c.MC, MFASetup: c.MS}, nil
 }
 
 func validPassword(p string) error {
@@ -117,51 +146,78 @@ func (s *Service) setPassword(ctx context.Context, email, userID, password strin
 	if err != nil {
 		return err
 	}
-	return s.S.PutCredential(ctx, &store.Credential{Email: email, UserID: userID, Hash: string(h), MustChange: mustChange, ChangedAt: s.Now()})
+	n := &store.Credential{Email: email, UserID: userID, Hash: string(h), MustChange: mustChange, ChangedAt: s.Now()}
+	if old, err := s.S.GetCredential(ctx, email); err == nil {
+		// keep the second factor, the reset marker and earlier hashes for the history rule
+		n.MFA, n.ResetID = old.MFA, old.ResetID
+		n.History = append([]string{old.Hash}, old.History...)
+		if len(n.History) > 24 {
+			n.History = n.History[:24]
+		}
+	}
+	return s.S.PutCredential(ctx, n)
 }
 
-func (s *Service) issue(u *store.UserProfile, cr *store.Credential) *SignInResult {
-	exp := s.Now().Add(SessionTTL)
+func (s *Service) issue(ctx context.Context, u *store.UserProfile, cr *store.Credential, mfaSetup bool) (*SignInResult, error) {
+	ss, err := s.newSession(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	return &SignInResult{
-		Token:      s.signToken(tokenClaims{Sub: u.ID, Exp: exp.Unix(), V: cr.ChangedAt.UnixNano(), MC: cr.MustChange}),
-		Expires:    exp,
+		Token:      s.signToken(tokenClaims{Sub: u.ID, Exp: ss.Expires.Unix(), V: cr.ChangedAt.UnixNano(), MC: cr.MustChange, Sid: ss.ID, MS: mfaSetup}),
+		Expires:    ss.Expires,
 		User:       Actor{ID: u.ID, Name: u.Name, Roles: u.Roles},
 		MustChange: cr.MustChange,
-	}
+		MFASetup:   mfaSetup,
+	}, nil
 }
 
-// SignIn checks an e-mail and password.
-func (s *Service) SignIn(ctx context.Context, email, password string) (*SignInResult, error) {
+// SignIn checks an e-mail and password. When the person has a second
+// factor the result carries a challenge instead of a session.
+func (s *Service) SignIn(ctx context.Context, email, password string, ci ...ClientInfo) (*SignInResult, error) {
+	info := firstInfo(ci)
 	email = strings.ToLower(strings.TrimSpace(email))
 	cr, err := s.S.GetCredential(ctx, email)
 	if err != nil {
 		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password)) // take as long as a real check
+		s.logSignIn(ctx, email, "", "failure", info)
 		return nil, ErrBadLogin
 	}
 	now := s.Now()
 	if cr.LockedUntil != nil && now.Before(*cr.LockedUntil) {
+		s.logSignIn(ctx, email, cr.UserID, "locked", info)
 		return nil, fmt.Errorf("%w: too many attempts, try again after %s", ErrForbidden, cr.LockedUntil.Format("15:04"))
 	}
 	if bcrypt.CompareHashAndPassword([]byte(cr.Hash), []byte(password)) != nil {
-		cr.Failed++
-		if cr.Failed >= maxFailures {
-			t := now.Add(lockFor)
-			cr.LockedUntil, cr.Failed = &t, 0
-		}
-		_ = s.S.PutCredential(ctx, cr)
+		s.failed(ctx, cr, now)
 		s.writeLog(ctx, "signin.failed", "Sign-in failed for "+email, map[string]any{"level": "warn", "user": email})
+		res := "failure"
+		if cr.LockedUntil != nil && now.Before(*cr.LockedUntil) {
+			res = "locked"
+		}
+		s.logSignIn(ctx, email, cr.UserID, res, info)
 		return nil, ErrBadLogin
 	}
 	u, err := s.S.GetUser(ctx, cr.UserID)
 	if err != nil || u == nil || !u.Active {
+		s.logSignIn(ctx, email, cr.UserID, "inactive", info)
 		return nil, fmt.Errorf("%w: this account is not active", ErrForbidden)
 	}
-	if cr.Failed > 0 || cr.LockedUntil != nil {
-		cr.Failed, cr.LockedUntil = 0, nil
+	dirty := cr.Failed > 0 || cr.LockedUntil != nil
+	cr.Failed, cr.LockedUntil = 0, nil
+	if !cr.MustChange && s.passwordExpired(ctx, cr) {
+		cr.MustChange, dirty = true, true // the password expired: change it before anything else
+	}
+	if dirty {
 		_ = s.S.PutCredential(ctx, cr)
 	}
+	if s.SecuritySettings(ctx).MFA != "off" && enrolled(cr) {
+		s.logSignIn(ctx, email, u.ID, "mfa_required", info)
+		return &SignInResult{MFA: s.challenge(ctx, u, cr)}, nil
+	}
+	s.logSignIn(ctx, email, u.ID, "success", info)
 	s.writeLog(ctx, "signin", "Signed in: "+email, map[string]any{"user": email})
-	return s.issue(u, cr), nil
+	return s.issue(ctx, u, cr, s.mfaNeeded(ctx, u))
 }
 
 // ChangePassword lets a signed-in person set a new password.
@@ -177,7 +233,10 @@ func (s *Service) ChangePassword(ctx context.Context, by Actor, current, next st
 	if bcrypt.CompareHashAndPassword([]byte(cr.Hash), []byte(current)) != nil {
 		return nil, invalid("the current password is not correct")
 	}
-	if err := validPassword(next); err != nil {
+	if current == next {
+		return nil, invalid("choose a password different from the current one")
+	}
+	if err := s.checkPassword(ctx, next, cr); err != nil {
 		return nil, err
 	}
 	if current == next {
@@ -188,7 +247,7 @@ func (s *Service) ChangePassword(ctx context.Context, by Actor, current, next st
 	}
 	cr, _ = s.S.GetCredential(ctx, u.Email)
 	s.audit(ctx, by, "password.change", "user", u.ID, nil)
-	return s.issue(u, cr), nil
+	return s.issue(ctx, u, cr, s.mfaNeeded(ctx, u) && !enrolled(cr))
 }
 
 // SetUserPassword lets an administrator give someone a password (temporary
@@ -205,7 +264,8 @@ func (s *Service) SetUserPassword(ctx context.Context, by Actor, userID, passwor
 	if err != nil {
 		return invalid("give this person an e-mail address first")
 	}
-	if err := validPassword(password); err != nil {
+	cur, _ := s.S.GetCredential(ctx, email)
+	if err := s.checkPassword(ctx, password, cur); err != nil {
 		return err
 	}
 	if err := s.setPassword(ctx, email, u.ID, password, temporary); err != nil {
@@ -240,11 +300,33 @@ func (s *Service) SaveSignUpSettings(ctx context.Context, by Actor, in store.Sig
 	if err != nil || st == nil {
 		st = &store.Settings{}
 	}
+	switch in.Approval {
+	case "", "auto", "approval":
+	default:
+		return in, invalid("approval must be auto or approval")
+	}
+	seen := map[string]bool{}
+	for i := range in.UserTypes {
+		t := &in.UserTypes[i]
+		t.Key, t.Label = strings.TrimSpace(t.Key), strings.TrimSpace(t.Label)
+		if !fieldPattern.MatchString(t.Key) || seen[t.Key] {
+			return in, invalid("user type key %q must be a unique name such as staff", t.Key)
+		}
+		seen[t.Key] = true
+		if t.Label == "" {
+			t.Label = t.Key
+		}
+		for _, r := range t.Roles {
+			if strings.HasPrefix(r, "cm:") {
+				return in, invalid("role %q is reserved", r)
+			}
+		}
+	}
 	st.SignUp = &in
 	if err := s.S.PutSettings(ctx, st); err != nil {
 		return in, err
 	}
-	s.audit(ctx, by, "signup.settings", "settings", "signup", map[string]any{"open": in.Open, "roles": in.Roles})
+	s.audit(ctx, by, "signup.settings", "settings", "signup", map[string]any{"open": in.Open, "roles": in.Roles, "userTypes": in.UserTypes, "approval": in.Approval})
 	return in, nil
 }
 
@@ -262,7 +344,7 @@ func (s *Service) createAccount(ctx context.Context, email, name, password strin
 	if err != nil {
 		return nil, err
 	}
-	if err := validPassword(password); err != nil {
+	if err := s.checkPassword(ctx, password, nil); err != nil {
 		return nil, err
 	}
 	if _, err := s.S.GetCredential(ctx, email); err == nil {
@@ -288,7 +370,7 @@ func (s *Service) createAccount(ctx context.Context, email, name, password strin
 	}
 	cr, _ := s.S.GetCredential(ctx, email)
 	s.writeLog(ctx, "account.created", "Account created: "+email, map[string]any{"user": email})
-	return s.issue(u, cr), nil
+	return s.issue(ctx, u, cr, s.mfaNeeded(ctx, u))
 }
 
 // EnsureFirstAdmin creates the first administrator from ADMIN_EMAIL and

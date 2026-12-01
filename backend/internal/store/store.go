@@ -121,6 +121,7 @@ type Case struct {
 	Subscribed   bool             `json:"subscribed,omitempty"` // has rows in the subscription index
 	Closed       bool             `json:"closed,omitempty"`     // completion/cancellation was announced
 	CreatedBy    string           `json:"createdBy"`
+	Organization string           `json:"organization,omitempty"` // requester's organisation code
 	CreatedAt    time.Time        `json:"createdAt"`
 	UpdatedAt    time.Time        `json:"updatedAt"`
 }
@@ -228,6 +229,7 @@ type Store interface {
 	OpsStore
 	WorkOps
 	LogStore
+	IdentityStore
 
 	// Tx runs fn atomically (Memory: global lock; Postgres: transaction).
 	Tx(ctx context.Context, fn func(ctx context.Context) error) error

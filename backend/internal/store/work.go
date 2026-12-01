@@ -19,8 +19,13 @@ type UserProfile struct {
 	// ("cases of my department"). Set by admins or from sign-in claims.
 	Attributes map[string]string `json:"attributes,omitempty"`
 	Active     bool              `json:"active"`
-	OOO        *OutOfOffice      `json:"ooo,omitempty"`
-	LastSeen   time.Time         `json:"lastSeen"`
+	// Organization is the code of the one organisation the person belongs to.
+	Organization string       `json:"organization,omitempty"`
+	Phone        string       `json:"phone,omitempty"`
+	Position     string       `json:"position,omitempty"`
+	UserType     string       `json:"userType,omitempty"`
+	OOO          *OutOfOffice `json:"ooo,omitempty"`
+	LastSeen     time.Time    `json:"lastSeen"`
 }
 
 type OutOfOffice struct {
@@ -79,6 +84,10 @@ type Settings struct {
 	// SignUp lets people create their own account on the sign-in page
 	// (built-in sign-in only) and says which roles they get.
 	SignUp *SignUp `json:"signUp,omitempty"`
+	// Organizations configures the organisation list (categories).
+	Organizations *OrgSettings `json:"organizations,omitempty"`
+	// Security: second factor, sessions, password policy, trusted proxies.
+	Security *Security `json:"security,omitempty"`
 	// DashboardsSeeded is set once the default dashboard was created, so a
 	// deleted default is not created again.
 	DashboardsSeeded bool `json:"dashboardsSeeded,omitempty"`
@@ -87,6 +96,13 @@ type Settings struct {
 type SignUp struct {
 	Open  bool     `json:"open"`
 	Roles []string `json:"roles,omitempty"`
+	// UserTypes are offered to registrants; each maps to roles (replaces Roles when set).
+	UserTypes []UserType `json:"userTypes,omitempty"`
+	// Approval: "auto" activates verified accounts at once, "approval" waits
+	// for an organisation administrator or a system administrator.
+	Approval string `json:"approval,omitempty"`
+	// RequireOrganization makes registrants pick their organisation.
+	RequireOrganization bool `json:"requireOrganization,omitempty"`
 }
 
 // Credential is a built-in sign-in account (key: lower-case e-mail).
@@ -99,6 +115,8 @@ type Credential struct {
 	LockedUntil *time.Time `json:"lockedUntil,omitempty"`
 	ChangedAt   time.Time  `json:"changedAt"`
 	ResetID     string     `json:"resetId,omitempty"` // last ADMIN_PASSWORD_RESET applied
+	History     []string   `json:"history,omitempty"` // earlier password hashes (newest first)
+	MFA         *MFA       `json:"mfa,omitempty"`
 }
 
 type Observability struct {
@@ -395,6 +413,9 @@ type AccessEntry struct {
 	Any        bool       `json:"any,omitempty"`   // scope rules joined by OR
 	Actions    []string   `json:"actions,omitempty"`
 	AllActions bool       `json:"allActions,omitempty"` // every action, including ones added later
+	// OwnOrganization limits the entry to cases whose requester organisation
+	// is the person's own organisation.
+	OwnOrganization bool `json:"ownOrganization,omitempty"`
 }
 
 // AssignRule is an organisation-wide work distribution rule. Rules are

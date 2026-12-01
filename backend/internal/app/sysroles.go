@@ -23,6 +23,7 @@ var SystemRights = []struct{ Key, Internal, Label string }{
 	{"supervisor", RoleSupervisor, "Supervisor"},
 	{"designer", RoleDesigner, "App designer"},
 	{"approver", RoleApprover, "Version approver"},
+	{"orgadmin", RoleOrgAdmin, "Organisation administrator"},
 }
 
 type sysRoleCache struct {

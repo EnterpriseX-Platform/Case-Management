@@ -264,7 +264,7 @@ func (s *Service) scopeAllows(ctx context.Context, by Actor, user *store.UserPro
 	if !mentioned {
 		return true
 	}
-	return merge(es, func(e store.AccessEntry) bool { return len(e.Scope) == 0 || scopeMatches(e, c, by, user) }).Can("view") || c.CreatedBy == by.ID
+	return merge(es, func(e store.AccessEntry) bool { return !scoped(e) || scopeMatches(e, c, by, user) }).Can("view") || c.CreatedBy == by.ID
 }
 
 func caseField(c *store.Case, field string, now time.Time) any {

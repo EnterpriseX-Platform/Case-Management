@@ -21,5 +21,8 @@ var Scale string
 //go:embed 006_logs.sql
 var Logs string
 
+//go:embed 020_identity.sql
+var Identity string
+
 // All returns the migrations in order. Every script is idempotent.
-func All() []string { return []string{Init, Ops, Work, Services, Scale, Logs} }
+func All() []string { return []string{Init, Ops, Work, Services, Scale, Logs, Identity} }
