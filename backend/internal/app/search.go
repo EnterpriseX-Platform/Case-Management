@@ -119,7 +119,8 @@ func (s *Service) RefreshIndex(ctx context.Context, limit int) (int, error) {
 }
 
 // skipAuditKeys are audit details that are not case content.
-var skipAuditKeys = map[string]bool{"ip": true, "sha256": true, "file": true, "work": true, "token": true, "size": true}
+var skipAuditKeys = map[string]bool{"ip": true, "sha256": true, "file": true, "work": true, "token": true, "size": true,
+	"node": true, "step": true, "to": true, "from": true, "stage": true, "version": true, "process": true, "role": true}
 
 // caseText is the searchable text of a case. With a viewer, fields hidden
 // from that person are left out.

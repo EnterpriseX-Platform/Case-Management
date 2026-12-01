@@ -57,7 +57,7 @@ func (s *Service) flushAccess() {
 // CaseAccess is what a person may do with one case (or case type).
 type CaseAccess struct {
 	Level   string          `json:"level"`
-	Actions map[string]bool `json:"actions,omitempty"` // nil = every action
+	Actions map[string]bool `json:"actions"` // nil (null) = every action; empty = none
 }
 
 func (a CaseAccess) Can(level string) bool { return levelRank[a.Level] >= levelRank[level] }
