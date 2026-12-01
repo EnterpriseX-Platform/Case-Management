@@ -36,6 +36,7 @@ type authRequest struct {
 	Ticket      string   `json:"ticket,omitempty"` // second-factor step in progress
 	Methods     []string `json:"methods,omitempty"`
 	Email       string   `json:"email,omitempty"`
+	ChangeFor   string   `json:"change,omitempty"` // the password must be changed before signing in
 }
 
 // session is the provider's own sign-in in a browser (single sign-on).
@@ -252,6 +253,9 @@ func (p *Provider) form(w http.ResponseWriter, code int, rid string, ar *authReq
 	if ar.Ticket != "" {
 		d.Title, d.Code, d.Email, d.Methods = "Confirm it's you", true, ar.Email, ar.Methods
 	}
+	if ar.ChangeFor != "" {
+		d.Title, d.Change, d.Email = "Choose a new password", true, ar.ChangeFor
+	}
 	p.page(w, code, d)
 }
 
@@ -283,7 +287,25 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 	ci := app.ClientInfo{IP: p.clientIP(r), Agent: r.UserAgent()}
 	var res *app.SignInResult
 	var err error
-	if ar.Ticket != "" {
+	if ar.ChangeFor != "" {
+		cur, next := r.PostForm.Get("current"), r.PostForm.Get("password")
+		if next != r.PostForm.Get("again") {
+			p.form(w, http.StatusBadRequest, rid, ar, "The new passwords are not the same.")
+			return
+		}
+		chk, err := p.cfg.Svc.SignIn(ctx, ar.ChangeFor, cur, ci)
+		if err != nil || chk.Token == "" {
+			p.form(w, http.StatusUnauthorized, rid, ar, "The current password is not right.")
+			return
+		}
+		p.cfg.Svc.SignOut(ctx, chk.Token)
+		res, err = p.cfg.Svc.ChangePassword(ctx, chk.User, cur, next)
+		if err != nil {
+			p.form(w, http.StatusBadRequest, rid, ar, strings.TrimPrefix(err.Error(), "invalid request: "))
+			return
+		}
+		ar.ChangeFor = ""
+	} else if ar.Ticket != "" {
 		method := r.PostForm.Get("method")
 		if method == "" {
 			method = ar.Methods[0]
@@ -315,7 +337,9 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 	// the account checks passed: this sign-in is the provider's, not a session of the system itself
 	p.cfg.Svc.SignOut(ctx, res.Token)
 	if res.MustChange {
-		p.page(w, http.StatusForbidden, pageData{Title: "Change your password", Problem: "Your password must be changed before you sign in. Sign in to Case Management with it once to set a new one."})
+		ar.ChangeFor, ar.Ticket = res.User.ID, ""
+		_ = p.cfg.Docs.PutIdP(ctx, "req", hash(rid), ar)
+		p.form(w, http.StatusOK, rid, ar, "")
 		return
 	}
 	_ = p.cfg.Docs.DeleteIdP(ctx, "req", hash(rid))

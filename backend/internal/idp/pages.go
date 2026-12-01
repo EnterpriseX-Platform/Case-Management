@@ -15,6 +15,7 @@ type pageData struct {
 	Problem string
 	Done    string
 	Code    bool
+	Change  bool
 	Methods []string
 }
 
@@ -26,7 +27,7 @@ var pageTpl = template.Must(template.New("p").Parse(`<!doctype html>
 :root{--bg:#f4f4f4;--layer:#fff;--text:#161616;--muted:#525252;--field:#f4f4f4;--line:#8d8d8d;--blue:#0f62fe;--blue-h:#0050e6;--err:#da1e28;--ok:#24a148}
 @media (prefers-color-scheme:dark){:root{--bg:#161616;--layer:#262626;--text:#f4f4f4;--muted:#c6c6c6;--field:#393939;--line:#6f6f6f;--blue:#4589ff;--blue-h:#78a9ff}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:400 14px/20px "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:400px;margin:0 auto;padding:12vh 16px 48px}
+main{max-width:400px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:48px 16px}
 .brand{font-size:20px;line-height:28px;margin:0 0 4px}.app{color:var(--muted);margin:0 0 24px}
 .card{background:var(--layer);padding:24px 24px 28px}
 h1{font-size:20px;font-weight:400;line-height:28px;margin:0 0 20px}
@@ -47,7 +48,12 @@ button:hover{background:var(--blue-h)}
 {{if .Done}}<p class="done">{{.Done}}</p>{{end}}
 {{if .Action}}<form method="post" action="{{.Action}}">
 <input type="hidden" name="t" value="{{.Token}}">
-{{if .Code}}
+{{if .Change}}
+<p class="app">{{.Email}}</p>
+<label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required autofocus>
+<label for="password">New password</label><input id="password" name="password" type="password" autocomplete="new-password" required>
+<label for="again">New password again</label><input id="again" name="again" type="password" autocomplete="new-password" required>
+{{else if .Code}}
 <p class="app">{{.Email}}</p>
 {{if gt (len .Methods) 1}}<div class="alt">{{range $i, $m := .Methods}}<label><input type="radio" name="method" value="{{$m}}"{{if eq $i 0}} checked{{end}}>{{if eq $m "totp"}}Authenticator app{{else if eq $m "email"}}Code by e-mail{{else}}Recovery code{{end}}</label>{{end}}</div>{{end}}
 <label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
@@ -55,7 +61,7 @@ button:hover{background:var(--blue-h)}
 <label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="username" value="{{.Email}}" required{{if not .Email}} autofocus{{end}}>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required{{if .Email}} autofocus{{end}}>
 {{end}}
-<button type="submit">{{if .Code}}Confirm{{else}}Sign in{{end}}</button>
+<button type="submit">{{if .Change}}Save and continue{{else if .Code}}Confirm{{else}}Sign in{{end}}</button>
 </form>{{end}}
 </div></main></body></html>`))
 

@@ -4,7 +4,7 @@ import { tkey } from "./tenant";
 
 export const LOCAL_TOKEN_BASE = "cm.ltoken";
 const LOCAL_TOKEN_KEY = () => tkey(LOCAL_TOKEN_BASE);
-export type AuthConfig = { mode: "local" | "sso" | "dev"; signUpOpen: boolean; provider?: { name: string; start: string } };
+export type AuthConfig = { mode: "local" | "sso" | "dev"; signUpOpen: boolean; provider?: { name: string; start: string; logout?: string } };
 export type Challenge = { ticket: string; methods: string[]; sent?: boolean };
 export type Result = { token: string; expires: string; user: Session; mustChange?: boolean; mfaSetup?: boolean; mfa?: Challenge; status?: string; error?: string };
 

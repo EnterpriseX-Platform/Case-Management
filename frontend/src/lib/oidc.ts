@@ -119,5 +119,11 @@ export async function signOut() {
       return;
     }
   }
+  // signed in through the organisation's identity service: end that session too
+  try {
+    const r = await fetch("/api/auth/config");
+    const c = r.ok ? await r.json() : null;
+    if (c?.provider?.logout) { location.assign(c.provider.logout); return; }
+  } catch { /* offline */ }
   location.assign(tp("/login"));
 }

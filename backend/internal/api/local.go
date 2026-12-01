@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
@@ -98,7 +99,10 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 	m.HandleFunc("GET /api/auth/config", func(w http.ResponseWriter, r *http.Request) {
 		cfg := map[string]any{"mode": s.authMode(), "signUpOpen": s.Local && s.S.SignUpOpen(r.Context()), "tenant": s.tenantKey(r)}
 		if s.OIDCSignIn != nil {
-			cfg["provider"] = map[string]string{"name": s.OIDCSignIn.Name, "start": "/" + s.tenantKey(r) + "/api/auth/oidc/start"}
+			t := s.tenantKey(r)
+			back := s.webBase(r) + "/" + t + "/login"
+			cfg["provider"] = map[string]string{"name": s.OIDCSignIn.Name, "start": "/" + t + "/api/auth/oidc/start",
+				"logout": strings.ReplaceAll(s.OIDCSignIn.Issuer, "{tenant}", t) + "/logout?client_id=" + url.QueryEscape(s.OIDCSignIn.ClientID) + "&post_logout_redirect_uri=" + url.QueryEscape(back)}
 		}
 		writeJSON(w, http.StatusOK, cfg)
 	})

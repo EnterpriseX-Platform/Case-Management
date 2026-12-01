@@ -19,7 +19,19 @@ type Account = { id: string; name: string; roles: string[] };
 export default function Login() {
   const theme = useTheme();
   const [cfg, setCfg] = useState<AuthConfig | null>(null);
-  useEffect(() => { authConfig().then(setCfg); }, []);
+  useEffect(() => {
+    authConfig().then((c) => {
+      const q = new URLSearchParams(location.search);
+      // the organisation's own sign-in is the one way in; ?local=1 is the break-glass password form
+      if (c.mode === "local" && c.provider && q.get("local") !== "1" && q.get("change") !== "1" && q.get("mfa") !== "1") {
+        let hint = "";
+        try { hint = localStorage.getItem("cm.lastEmail") ?? ""; } catch { /* storage blocked */ }
+        location.replace(c.provider.start + (hint ? `?login_hint=${encodeURIComponent(hint)}` : ""));
+        return;
+      }
+      setCfg(c);
+    });
+  }, []);
   if (!cfg) return <div className="login" />;
   return (
     <div className="login">
@@ -68,7 +80,6 @@ function LocalSignIn({ signUpOpen, provider }: { signUpOpen: boolean; provider?:
       <Field label={t("Password")}><input type="password" autoComplete="current-password" required value={password} onChange={(x) => setPassword(x.target.value)} autoFocus={!!email} /></Field>
       <Err e={e} />
       <button className="btn login-go" disabled={busy || !email || !password}>{t("Sign in")}</button>
-      {provider && <a className="btn-o login-go login-sso" href={provider.start + (email ? `?login_hint=${encodeURIComponent(email)}` : "")}>{t("Sign in with")} {provider.name}</a>}
       {signUpOpen && <div className="small login-alt">{t("No account?")} <Link href="/signup">{t("Create one")}</Link></div>}
     </form>
   );
