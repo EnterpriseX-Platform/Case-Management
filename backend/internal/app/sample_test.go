@@ -108,7 +108,7 @@ func TestPurchaseEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(c.Number, "PURCHASE-REQUEST-2027-") {
+	if !strings.HasPrefix(c.Number, "PURCHASE-2027-") {
 		t.Fatal(c.Number)
 	}
 	if len(inbox(t, s, ctx, reviewer, c.ID)) != 0 {

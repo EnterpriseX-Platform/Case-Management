@@ -233,6 +233,13 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.S.CreateProcess(r.Context(), actor(r), p)
 	})
+	h("PUT /api/processes/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var p store.ProcessDef
+		if err := decode(r, &p); err != nil {
+			return nil, err
+		}
+		return s.S.UpdateProcess(r.Context(), actor(r), r.PathValue("key"), p)
+	})
 	h("GET /api/processes/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.S.GetProcess(r.Context(), r.PathValue("key"))
 	})

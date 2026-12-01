@@ -129,7 +129,7 @@ forms = {
         F("reviewer", "Department", "display"),
         F("opinion", "Opinion", "radio", required=True, options=[{"value": "agree", "label": "Agree"}, {"value": "disagree", "label": "Disagree"}]),
         F("comment", "Note", "textarea")]),
-    "approval-form": ("Decision", [
+    "approval-form": ("Purchase approval", [
         F("approvedAmount", "Approved amount (THB)", "money", required=True, min=0),
         F("reason", "Reason for reducing", "textarea", visibleIf="approvedAmount < amount"),
         F("remark", "Approver's comment", "textarea", required=True)]),

@@ -35,6 +35,9 @@ type ProcessDef struct {
 	Description string    `json:"description,omitempty"`
 	Category    string    `json:"category,omitempty"`
 	ParentKey   string    `json:"parentKey,omitempty"` // case type inheritance
+	// NumberPrefix starts every case number of this type (LEAVE-2026-00001);
+	// empty means the upper-cased key.
+	NumberPrefix string    `json:"numberPrefix,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
