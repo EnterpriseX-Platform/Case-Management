@@ -167,6 +167,16 @@ export default function DashboardPage() {
     );
   }
 
+  const download = (format: string, panel?: string) => {
+    if (!d.id) return;
+    const q = new URLSearchParams({ format, from: range.from, to: range.to });
+    if (proc) q.set("process", proc);
+    if (panel) q.set("panel", panel);
+    Object.entries(varVals).forEach(([k, v]) => q.set(`var-${k}`, v.includes("$__all") ? ".*" : v.join("|")));
+    setMsg(t("Preparing…"));
+    api.download(`/api/dashboards/${d.id}/export?${q}`).then(() => setMsg(undefined)).catch((x) => { setMsg(undefined); setE(x.message); });
+  };
+
   // rows hide the panels under them when collapsed; repeat copies a panel per variable value
   let hiddenBy = "";
   const items: { w: Widget; i: number; vars: VarValues; key: string; pos: Pos }[] = [];
@@ -193,7 +203,11 @@ export default function DashboardPage() {
         {msg && <span className="small th-ok">{msg}</span>}
         <TimePicker value={range} onChange={(x) => { setRange(x); if (edit) setDirty(true); }} refresh={refresh} onRefresh={(x) => { setRefresh(x); if (edit) setDirty(true); }} onRun={() => setTick((k) => k + 1)} />
         {canEdit && <div className="fb-seg"><button className={!edit ? "on" : ""} onClick={() => { setEdit(false); setSel(-1); setSettings(false); }}>{t("View")}</button><button className={edit ? "on" : ""} onClick={() => setEdit(true)}>{t("Edit")}</button></div>}
-        {edit ? <button className="btn" disabled={!dirty} onClick={save}>{t("Save")}</button> : <button className="btn-s" onClick={() => exportDash(d)}>{t("Export")}</button>}
+        {edit ? <button className="btn" disabled={!dirty} onClick={save}>{t("Save")}</button> : <>
+          <button className="btn-s" onClick={() => window.print()}>{t("Print")}</button>
+          <Dropdown placeholder={t("Export")} value="" onChange={(v: string) => { if (v === "json") exportDash(d); else download(v); }}
+            options={[{ value: "pdf", label: t("PDF") }, { value: "xlsx", label: t("Excel (all tables)") }, { value: "json", label: t("Dashboard definition (JSON)") }]} />
+        </>}
       </div>
       <Err e={error ?? e} />
       <div className="db-filters">
@@ -227,6 +241,7 @@ export default function DashboardPage() {
                 <span>{interpolateText(w.title, vars)}</span>
                 {w.type === "query" && <PanelLinks p={w as QueryPanel} vars={vars} />}
                 {edit && w.type === "query" && <button className="btn-s db-pedit" onClick={() => setPanelEdit(i)}>{t("Edit")}</button>}
+                {!edit && w.type !== "text" && <button className="btn-s db-pedit db-noprint" title={t("Download as Excel")} onClick={() => download("xlsx", w.id)}>{t("Excel")}</button>}
                 {!edit && w.type === "query" && <button className="btn-s db-pedit" title={t("Open in Explore")} onClick={() => { const q = (w.queries ?? [])[0]; if (q) r.push(`/explore?q=${encodeURIComponent(interpolate(q.expr, vars))}&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`); }}>{t("Explore")}</button>}
               </h4>
               <div className="db-wbody">
@@ -395,6 +410,7 @@ function ReportSettings({ d, upd }: { d: Dash; upd: (p: Partial<Dash>) => void }
           <Dropdown allowCustom options={["06:00", "07:00", "08:00", "09:00", "12:00", "17:00", "18:00"].map((x) => ({ value: x, label: x }))} value={r.at ?? "08:00"} onChange={(v) => set({ at: v })} />
         </div>
         <input value={r.emails.join(", ")} placeholder="name@example.com, team@example.com" onChange={(x) => set({ emails: x.target.value.split(",").map((y) => y.trim()).filter(Boolean) })} aria-label={t("Send to")} />
+        <Dropdown multiple placeholder={t("No attachments")} options={[{ value: "pdf", label: t("Attach PDF") }, { value: "xlsx", label: t("Attach Excel") }]} value={r.formats ?? []} onChange={(v: string[]) => set({ formats: v.length ? v : undefined })} />
         <input value={r.subject ?? ""} placeholder={`${t("Dashboard report")}: ${d.name}`} onChange={(x) => set({ subject: x.target.value || undefined })} aria-label={t("Subject")} />
         <div className="pe-row">{r.lastSent && <span className="small muted">{t("Last sent")} {new Date(r.lastSent).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span>}<span className="fb-sp" />
           <button className="btn-s" disabled={!d.id || !r.emails.length} onClick={() => api.post(`/api/dashboards/${d.id}/report`).then(() => setMsg(t("Queued"))).catch((x) => setMsg(x.message))}>{t("Send now")}</button></div>

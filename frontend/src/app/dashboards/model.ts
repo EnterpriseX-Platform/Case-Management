@@ -14,7 +14,7 @@ export type Dash = {
   id?: string; name: string; owner?: string; roles?: string[]; days?: number; process?: string; where?: Rule[]; widgets: Widget[]; refresh?: number; updatedAt?: string;
   from?: string; to?: string; variables?: DashVar[]; annotations?: Annotation[]; folder?: string; report?: Report;
 };
-export type Report = { enabled: boolean; every: string; at?: string; weekday?: number; day?: number; emails: string[]; subject?: string; lastSent?: string };
+export type Report = { enabled: boolean; every: string; at?: string; weekday?: number; day?: number; emails: string[]; subject?: string; formats?: string[]; lastSent?: string };
 export type Result = { columns: string[]; rows: (string | number | null)[][]; note?: string };
 
 export const WIDGET_TYPES = [

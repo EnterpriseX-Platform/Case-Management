@@ -6,6 +6,7 @@ import { api, Case, ProcessDef } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import Dropdown from "@/components/Dropdown";
+import ExportCases from "@/components/ExportCases";
 import { Empty, Err, Page, Status } from "@/components/ui";
 
 export default function Cases() {
@@ -17,7 +18,7 @@ export default function Cases() {
   const { data, error } = useLoad(() => api.get<Case[]>(`/api/cases?${q}`), [q]);
   const years = Array.from(new Set((data ?? []).map((c) => c.fiscalYear).filter(Boolean)));
   return (
-    <Page title={t("All cases")} actions={<Link className="btn" href="/cases/new">{t("New case")}</Link>}>
+    <Page title={t("All cases")} actions={<><ExportCases filter={{ process: proc, fiscalYear: fy, status: st }} title={t("All cases")} /><Link className="btn" href="/cases/new">{t("New case")}</Link></>}>
       <div className="filters">
         <Dropdown placeholder={t("All case types")} value={proc} onChange={setProc} options={(procs ?? []).map((p) => ({ value: p.key, label: p.name }))} />
         <Dropdown placeholder={t("All fiscal years")} value={fy} onChange={setFy} allowCustom options={years.map((y) => ({ value: String(y), label: String(y!) }))} />

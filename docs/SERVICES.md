@@ -101,14 +101,54 @@ interval), go pending, fire after their period, notify contact points
 Silences mute matching rules.
 
 Dashboards can e-mail a text summary daily, weekly or monthly
-(`CM_PUBLIC_URL` adds a link to the live dashboard). Reports are worked out
-with the owner's access.
+(`CM_PUBLIC_URL` adds a link to the live dashboard), with the dashboard as
+PDF and its tables as Excel attached when chosen (`report.formats`). Reports
+are worked out with the owner's access.
 
 API: `POST /api/logs/query`, `POST /api/logs/parse`, `GET /api/logs/labels`,
 `GET /api/logs/variable`, `GET /api/logs/context`, `GET|PUT /api/logs/sources`,
 `GET|PUT /api/observability`, `GET /api/alerts`, `PUT|DELETE /api/alerts/{id}`,
 `POST /api/alerts/preview`, `PUT /api/alerts-contacts`, `PUT /api/alerts-silences`,
 `POST /api/dashboards/{id}/report`.
+
+## Reports and exports (PDF, Excel)
+
+Everything is generated in the API service in pure Go, so the distroless
+image needs nothing extra: Excel with excelize, PDF with gopdf and the
+embedded Sarabun font (`backend/assets/fonts`, SIL Open Font License 1.1),
+which covers Latin and Thai. Thai lines break between syllable clusters (a
+consonant keeps its marks and vowels); marks use the font's own placement,
+so stacked marks are acceptable rather than typeset to print standard.
+Charts in server PDFs are drawn from the same numbers the screen plots
+(bars and lines). In the browser, Print on a dashboard (or list) uses a print
+stylesheet that hides the app chrome, for "Save as PDF" of exactly what is on
+screen; the server PDF is what scheduled e-mails carry.
+
+- **Case list**: Cases (workspace) and Operations > Cases export the current
+  filters to Excel or PDF with chosen columns (case number, title, type,
+  stage, status, created, updated, due, assignee, created by, age, cycle
+  time, organisation when a case type has an organisation field, any data
+  field). Only cases the person may view are included; data fields are
+  redacted as on screen. Up to 20 000 rows.
+- **Dashboards**: PDF of all panels with title, time range and variable
+  values; Excel of all table data (one sheet per panel) or of one panel.
+- **Report templates** (Dashboards > Reports): admins define a case type,
+  period (relative), filters, columns, grouping (opened/closed per day, week
+  or month, case type, stage, status, assignee, organisation, a data field)
+  and summed columns, and share them with roles. Anyone it is shared with can
+  run it on screen for any period and export it; each person sees only the
+  cases they may view. A schedule e-mails it (daily, weekly, monthly) with
+  PDF and/or Excel attached, run as the template's owner. Templates are
+  stored as documents (`cm_doc` kind `report_template`); no migration.
+- Attachments travel in the outbox message; the notify service sends a
+  multipart e-mail (`SMTP_*` as for other mail).
+
+API: `GET /api/exports/columns`, `POST /api/exports/cases?format=xlsx|pdf`
+(body: filter and `columns`), `GET /api/dashboards/{id}/export?format=pdf|xlsx`
+(`from`, `to`, `process`, `panel`, `var-<name>`), `GET /api/report-templates`,
+`GET|PUT|DELETE /api/report-templates/{id}`, `POST /api/report-templates/{id}/run`
+(JSON, or a file with `format`; `preview` as the id runs an unsaved template
+from the body, admins only), `POST /api/report-templates/{id}/send`.
 
 ## Sign-in
 

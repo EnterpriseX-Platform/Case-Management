@@ -22,7 +22,7 @@ export const WORKSPACES: WS[] = [
     match: (p) => /^\/(home|work|cases|profile|notifications|dashboards|explore|alerts)(\/|$)/.test(p) || p === "/",
     items: [
       { href: "/home", label: "Home" }, { href: "/work", label: "My work", count: "work" },
-      { href: "/cases", label: "Cases", exact: true }, { href: "/cases/new", label: "New case" }, { href: "/dashboards", label: "Dashboards", area: "dashboards" },
+      { href: "/cases", label: "Cases", exact: true }, { href: "/cases/new", label: "New case" }, { href: "/dashboards", label: "Dashboards", area: "dashboards", exact: true }, { href: "/dashboards/reports", label: "Reports", area: "dashboards" },
       { href: "/explore", label: "Explore", area: "explore" }, { href: "/alerts", label: "Alert rules", area: "explore" },
     ],
   },

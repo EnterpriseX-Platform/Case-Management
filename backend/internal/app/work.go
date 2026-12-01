@@ -576,7 +576,11 @@ func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
 				err = s.Broker.Publish(ctx, m.To, []byte(m.Body))
 			}
 		default:
-			err = Mailer(m.To, m.Subject, m.Body)
+			if len(m.Attachments) > 0 {
+				err = MailerFiles(m.To, m.Subject, m.Body, m.Attachments)
+			} else {
+				err = Mailer(m.To, m.Subject, m.Body)
+			}
 		}
 		switch {
 		case err == nil, errors.Is(err, errNoMailer):

@@ -103,7 +103,44 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
   return data as T;
 }
 
+// download fetches a generated file (PDF / Excel) and saves it in the browser.
+async function download(path: string, body?: unknown): Promise<void> {
+  const s = getSession();
+  const headers: Record<string, string> = {};
+  const token = bearer();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  else if (s) {
+    headers["X-User"] = s.id;
+    headers["X-User-Name"] = encodeURIComponent(s.name);
+    headers["X-Roles"] = s.roles.join(",");
+  }
+  const init: RequestInit = { method: body === undefined ? "GET" : "POST", headers };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  const r = await fetch(path, init);
+  if (!r.ok) {
+    const text = await r.text();
+    let msg = r.statusText;
+    try { msg = JSON.parse(text)?.error ?? msg; } catch { /* not JSON */ }
+    throw new ApiError(r.status, msg);
+  }
+  const cd = r.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*=utf-8''([^;]+)/i.exec(cd) ?? /filename="?([^";]+)"?/i.exec(cd);
+  const name = m ? decodeURIComponent(m[1]) : "report";
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 export const api = {
+  download,
   get: <T,>(p: string) => call<T>("GET", p),
   post: <T,>(p: string, b?: unknown) => call<T>("POST", p, b ?? {}),
   put: <T,>(p: string, b: unknown) => call<T>("PUT", p, b),

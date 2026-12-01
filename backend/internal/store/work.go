@@ -219,6 +219,8 @@ type OutboxMsg struct {
 	LeaseUntil *time.Time `json:"leaseUntil,omitempty"`
 	LastError  string     `json:"lastError,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
+	// Attachments of an e-mail (scheduled report PDF / Excel).
+	Attachments []MailFile `json:"attachments,omitempty"`
 }
 
 // WorkView is a saved way of looking at the work list: columns, filters,
@@ -300,6 +302,7 @@ type Report struct {
 	Day      int        `json:"day,omitempty"`     // 1..28 (monthly)
 	Emails   []string   `json:"emails"`
 	Subject  string     `json:"subject,omitempty"`
+	Formats  []string   `json:"formats,omitempty"` // attachments: pdf | xlsx
 	LastSent *time.Time `json:"lastSent,omitempty"`
 }
 
@@ -467,6 +470,10 @@ type WorkOps interface {
 	PutDashboard(ctx context.Context, d *Dashboard) error
 	ListDashboards(ctx context.Context) ([]*Dashboard, error)
 	DeleteDashboard(ctx context.Context, id string) error
+
+	PutReportTemplate(ctx context.Context, t *ReportTemplate) error
+	ListReportTemplates(ctx context.Context) ([]*ReportTemplate, error)
+	DeleteReportTemplate(ctx context.Context, id string) error
 
 	PutAccess(ctx context.Context, p *AccessPolicy) error
 	ListAccess(ctx context.Context) ([]*AccessPolicy, error)
