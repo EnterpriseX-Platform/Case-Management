@@ -195,3 +195,22 @@ func TestSaveDraft(t *testing.T) {
 		t.Fatal("someone without the work saved a draft")
 	}
 }
+
+// Someone related to the case, a fallback when nobody is found, and
+// separation of duties (never the requester).
+func TestRoutingRelatedFallbackSeparation(t *testing.T) {
+	w := wmSetup(t, store.Binding{Route: &store.Routing{Mode: "related", Related: "requester.manager"}})
+	w.s.S.PutUser(w.ctx, &store.UserProfile{ID: clerk.ID, Roles: []string{"clerk"}, Active: true, Attributes: map[string]string{"manager": "u2"}})
+	if got := w.start(t).Assignee; got != "u2" {
+		t.Fatalf("line manager routed to %q", got)
+	}
+	w2 := wmSetup(t, store.Binding{Route: &store.Routing{Mode: "related", Related: "requester", NotSame: []string{"requester"}, FallbackQueue: "triage"}})
+	got := w2.start(t)
+	if got.Assignee != "" || got.Queue != "triage" {
+		t.Fatalf("requester excluded, fallback queue: %+v", got)
+	}
+	w3 := wmSetup(t, store.Binding{Route: &store.Routing{Mode: "related", Related: "requester.manager", FallbackRole: "clerk"}})
+	if g := w3.start(t); g.Assignee != "" || g.Role != "clerk" {
+		t.Fatalf("no manager on file, fallback role: %+v", g)
+	}
+}

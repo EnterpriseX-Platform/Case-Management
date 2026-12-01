@@ -151,7 +151,25 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 		}
 		return best
 	}
+	excluded := s.excludedPeople(ctx, r, c)
+	ok := func(u string) bool { return u != "" && !excluded[u] }
+	if len(excluded) > 0 {
+		inner := pick
+		pick = func(list []*store.UserProfile) string {
+			kept := make([]*store.UserProfile, 0, len(list))
+			for _, u := range list {
+				if !excluded[u.ID] {
+					kept = append(kept, u)
+				}
+			}
+			return inner(kept)
+		}
+	}
 	switch r.Mode {
+	case "related":
+		if u := s.relatedPerson(ctx, r.Related, c); ok(u) {
+			w.Assignee = u
+		}
 	case "queue":
 		w.Role, w.Queue = queuePrefix+r.Queue, r.Queue
 	case "user":
@@ -202,10 +220,76 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 			w.Queue = r.Queue
 		}
 	}
+	if w.Assignee != "" && excluded[w.Assignee] {
+		w.Assignee = "" // separation of duties: not someone who already acted on the case
+	}
+	if w.Assignee == "" && r.Mode != "queue" && (r.FallbackQueue != "" || r.FallbackRole != "") {
+		if r.FallbackQueue != "" {
+			w.Role, w.Queue = queuePrefix+r.FallbackQueue, r.FallbackQueue
+		} else {
+			w.Role = r.FallbackRole
+		}
+	}
 	if w.Assignee != "" {
 		w.Status = store.WorkClaimed
 	}
 	return s.delegate(ctx, w)
+}
+
+// relatedPerson finds someone tied to the case: the requester, a user id
+// kept on the requester's profile (requester.<attribute>), or who completed
+// a given step (step:<node id>, the latest time it ran).
+func (s *Service) relatedPerson(ctx context.Context, rel string, c *store.Case) string {
+	if c == nil {
+		return ""
+	}
+	switch {
+	case rel == "requester":
+		return c.CreatedBy
+	case strings.HasPrefix(rel, "requester."):
+		u, err := s.S.GetUser(ctx, c.CreatedBy)
+		if err != nil || u == nil {
+			return ""
+		}
+		id := u.Attributes[strings.TrimPrefix(rel, "requester.")]
+		if p, err := s.S.GetUser(ctx, id); err == nil && p != nil && p.Active {
+			return p.ID
+		}
+	case strings.HasPrefix(rel, "step:"):
+		ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+		var last *store.Work
+		for _, w := range ws {
+			if w.Node == strings.TrimPrefix(rel, "step:") && w.CompletedBy != "" && (last == nil || w.CompletedAt.After(*last.CompletedAt)) {
+				last = w
+			}
+		}
+		if last != nil {
+			return last.CompletedBy
+		}
+	}
+	return ""
+}
+
+// excludedPeople are those the routing keeps the work from (separation of duties).
+func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store.Case) map[string]bool {
+	out := map[string]bool{}
+	if c == nil {
+		return out
+	}
+	for _, k := range r.NotSame {
+		switch k {
+		case "requester":
+			out[c.CreatedBy] = true
+		case "previous":
+			ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+			for _, w := range ws {
+				if w.CompletedBy != "" {
+					out[w.CompletedBy] = true
+				}
+			}
+		}
+	}
+	return out
 }
 
 // delegate forwards work of an absent assignee to their delegate.

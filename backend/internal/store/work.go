@@ -463,6 +463,16 @@ type Routing struct {
 	User  string `json:"user,omitempty"`  // fixed user or ${expression}
 	Skill string `json:"skill,omitempty"`
 	Expr  string `json:"expr,omitempty"` // expression returning a user id
+	// Related (mode related): someone tied to the case — "requester",
+	// "requester.<attribute>" (a user id kept on the requester's profile,
+	// e.g. requester.manager) or "step:<node id>" (who did that step).
+	Related string `json:"related,omitempty"`
+	// Fallback sends the work to this queue (or role) when nobody is found.
+	FallbackQueue string `json:"fallbackQueue,omitempty"`
+	FallbackRole  string `json:"fallbackRole,omitempty"`
+	// NotSame keeps the work from people who already acted on the case:
+	// "requester" and / or "previous" (anyone who completed a step of it).
+	NotSame []string `json:"notSame,omitempty"`
 }
 
 // Escalation runs when a work item passes its goal or deadline.
