@@ -6,6 +6,7 @@
 // factor or a required password change continues on the identity service.
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
+import Mark from "@/components/Mark";
 
 type Hit = { key: string; name: string };
 
@@ -50,7 +51,7 @@ export default function Start() {
     <main className="entry">
       <form className="entry-box" onSubmit={find}>
         <div className="entry-brand">
-          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="var(--cds-interactive, #0f62fe)" /><path d="M9 11h6l2 2h6v9H9z" fill="none" stroke="#fff" strokeWidth="2" strokeLinejoin="round" /></svg>
+          <Mark size={32} />
           <b>Case Management</b>
         </div>
         <h1>{t("Sign in")}</h1>

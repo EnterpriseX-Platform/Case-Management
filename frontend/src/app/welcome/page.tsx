@@ -3,6 +3,7 @@
 // made-up names; nothing comes from a real organisation.
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
+import Mark from "@/components/Mark";
 
 const STAGES = [
   { name: "Request", sla: "1 day", steps: [["Fill in request", "Done"]] },
@@ -28,10 +29,6 @@ const GROUPS = [
     ["A record of everything", "Audit trail, sign-in and file logs, dashboards, PDF and Excel reports."],
   ] },
 ];
-
-function Mark({ size = 24 }: { size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#0f62fe" /><path d="M9 11h6l2 2h6v9H9z" fill="none" stroke="#fff" strokeWidth="2" strokeLinejoin="round" /></svg>;
-}
 
 /** A drawn flow in the editor's card style, with a step panel beside it. */
 function FlowArt() {
