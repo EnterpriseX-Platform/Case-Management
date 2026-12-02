@@ -58,6 +58,13 @@ type Config struct {
 	TrustedProxies func(ctx context.Context) []string
 	Now            func() time.Time
 	HTTP           *http.Client // back-channel calls
+	// TenantOf, when set, makes this one provider for every organisation:
+	// the organisation is found from the e-mail at sign-in, kept in the
+	// session and sent as the "tenant" claim. Client addresses may then hold
+	// {tenant}; a sign-in is only given to that organisation's address.
+	TenantOf func(ctx context.Context, email string) string
+	// Home is where a sign-in started at the provider itself goes (root mode).
+	Home func(tenant string) string
 }
 
 // Provider serves the protocol and the sign-in pages under the issuer's path.
@@ -110,12 +117,12 @@ func ParseClients(file, secrets []byte) ([]Client, error) {
 			return nil, fmt.Errorf("client %s: needs a redirect address", c.ID)
 		}
 		for _, u := range append(append([]string{}, c.RedirectURIs...), c.PostLogoutURIs...) {
-			if !safeBrowserURL(u) {
+			if !safeBrowserURL(strings.ReplaceAll(u, "{tenant}", "t")) {
 				return nil, fmt.Errorf("client %s: %q must be https (or http://localhost)", c.ID, u)
 			}
 		}
 		if c.BackchannelURI != "" {
-			if p, err := url.Parse(c.BackchannelURI); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
+			if p, err := url.Parse(strings.ReplaceAll(c.BackchannelURI, "{tenant}", "t")); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
 				return nil, fmt.Errorf("client %s: bad back-channel address", c.ID)
 			}
 		}
@@ -291,4 +298,31 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func oauthErr(w http.ResponseWriter, code int, e, desc string) {
 	writeJSON(w, code, map[string]string{"error": e, "error_description": desc})
+}
+
+var tenantSeg = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// matchURI finds u in a client's address list. An entry with {tenant}
+// matches any organisation key there; the key is returned.
+func matchURI(list []string, u string) (string, bool) {
+	for _, x := range list {
+		if x == u {
+			return "", true
+		}
+		pre, post, ok := strings.Cut(x, "{tenant}")
+		if ok && len(u) > len(pre)+len(post) && strings.HasPrefix(u, pre) && strings.HasSuffix(u, post) {
+			if t := u[len(pre) : len(u)-len(post)]; tenantSeg.MatchString(t) {
+				return t, true
+			}
+		}
+	}
+	return "", false
+}
+
+// uctx is the context for the account checks of a person in an organisation.
+func uctx(ctx context.Context, tenant string) context.Context {
+	if tenant == "" {
+		return ctx
+	}
+	return store.WithTenant(ctx, tenant)
 }

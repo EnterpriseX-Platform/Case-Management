@@ -394,6 +394,45 @@ func seed(ctx context.Context, svc *app.Service, path string) error {
 // tenant has its own provider at /{tenant}/idp: its own issuer, signing key,
 // sign-in sessions and accounts. IDP_ISSUER is a template with {tenant}
 // (e.g. https://host/{tenant}/idp); IDP_CLIENTS may use {tenant} in addresses.
+// serveRootIdentity is one provider for every organisation (IDP_ISSUER
+// without {tenant}, e.g. https://host/idp): the organisation comes from the
+// e-mail at sign-in; client addresses may hold {tenant}.
+func serveRootIdentity(ctx context.Context, svc *app.Service, docs store.IdPDocs, issuer, clientsFile string, secrets, formKey []byte) {
+	clients, err := idp.ParseClients([]byte(clientsFile), secrets)
+	if err != nil {
+		slog.Error("identity", "err", err)
+		os.Exit(1)
+	}
+	pctx := store.WithTenant(ctx, store.PlatformTenant)
+	p, err := idp.New(pctx, idp.Config{Issuer: issuer, Clients: clients, Docs: docs, Svc: svc, FormKey: formKey,
+		Product: svc.Theme(ctx).Product, TrustedProxies: svc.TrustedProxies,
+		TenantOf: func(ctx context.Context, email string) string {
+			if l := svc.TenantsFor(ctx, email); len(l) == 1 { // one person, one organisation
+				return l[0]["key"]
+			}
+			return ""
+		},
+		Home: func(t string) string { return "/" + t + "/" },
+	})
+	if err != nil {
+		slog.Error("identity", "err", err)
+		os.Exit(1)
+	}
+	h := p.Handler()
+	srv := &http.Server{Addr: envOr("ADDR", ":8090"), ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		h.ServeHTTP(w, r.WithContext(store.WithTenant(r.Context(), store.PlatformTenant)))
+	})}
+	go func() { <-ctx.Done(); _ = srv.Shutdown(context.Background()) }()
+	slog.Info("identity service", "issuer", issuer)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Error("identity", "err", err)
+	}
+}
+
 func serveIdentity(ctx context.Context, svc *app.Service, st store.Store, secret []byte) {
 	docs, ok := st.(store.IdPDocs)
 	if !ok {
@@ -401,16 +440,16 @@ func serveIdentity(ctx context.Context, svc *app.Service, st store.Store, secret
 		os.Exit(1)
 	}
 	issuerT := os.Getenv("IDP_ISSUER")
-	if !strings.Contains(issuerT, "{tenant}") {
-		slog.Error("identity: IDP_ISSUER must contain {tenant}, e.g. https://host/{tenant}/idp")
-		os.Exit(1)
-	}
 	clientsT, secrets := envOr("IDP_CLIENTS", "[]"), []byte(os.Getenv("IDP_CLIENT_SECRETS"))
+	key := sha256.Sum256(append([]byte("cm-idp-form:"), secret...))
+	if !strings.Contains(issuerT, "{tenant}") {
+		serveRootIdentity(ctx, svc, docs, issuerT, clientsT, secrets, key[:])
+		return
+	}
 	if _, err := idp.ParseClients([]byte(strings.ReplaceAll(clientsT, "{tenant}", "t")), secrets); err != nil {
 		slog.Error("identity", "err", err)
 		os.Exit(1)
 	}
-	key := sha256.Sum256(append([]byte("cm-idp-form:"), secret...))
 	var mu sync.Mutex
 	providers := map[string]http.Handler{}
 	get := func(rctx context.Context, tenant string) (http.Handler, error) {

@@ -7,6 +7,8 @@ export default {
     return [
       { source: "/api/:path*", destination: `${api}/api/:path*` },
       { source: "/:tenant/api/:path*", destination: `${api}/:tenant/api/:path*` },
+      { source: "/idp/:path*", destination: `${idp}/idp/:path*` },
+      { source: "/idp", destination: `${idp}/idp` },
       { source: "/:tenant/idp/:path*", destination: `${idp}/:tenant/idp/:path*` },
       { source: "/:tenant/idp", destination: `${idp}/:tenant/idp` },
     ];

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
 // OIDCSignIn is a sign-in through an outside OpenID provider with the
@@ -209,6 +210,11 @@ func (s *Server) oidcRoutes(m *http.ServeMux) {
 		claims, err := o.exchange(r.Context(), q.Get("code"), callback(r), st)
 		if err != nil {
 			fail(w, r, "The sign-in could not be confirmed")
+			return
+		}
+		// one provider for every organisation names the person's organisation
+		if t := str(claims["tenant"]); t != "" && t != store.TenantOf(r.Context()) {
+			fail(w, r, "This account belongs to another organisation")
 			return
 		}
 		x := app.ExternalIdentity{Subject: str(claims["sub"]), Email: str(claims["email"]), Name: str(claims["name"]), Sid: str(claims["sid"])}

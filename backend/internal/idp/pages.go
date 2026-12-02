@@ -28,7 +28,7 @@ var pageTpl = template.Must(template.New("p").Parse(`<!doctype html>
 @media (prefers-color-scheme:dark){:root{--bg:#161616;--layer:#262626;--text:#f4f4f4;--muted:#c6c6c6;--field:#393939;--line:#6f6f6f;--blue:#4589ff;--blue-h:#78a9ff}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:400 14px/20px "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:400px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:48px 16px}
-.brand{font-size:20px;line-height:28px;margin:0 0 4px}.app{color:var(--muted);margin:0 0 24px}
+.brand{font-size:18px;line-height:28px;margin:0 0 20px;display:flex;align-items:center;gap:10px;font-weight:600}.app{color:var(--muted);margin:0 0 24px}
 .card{background:var(--layer);padding:24px 24px 28px}
 h1{font-size:20px;font-weight:400;line-height:28px;margin:0 0 20px}
 label{display:block;font-size:12px;letter-spacing:.32px;color:var(--muted);margin:0 0 6px}
@@ -40,7 +40,7 @@ button:hover{background:var(--blue-h)}
 .alt{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 20px}.alt label{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--text);letter-spacing:0;margin:0}
 .alt input{width:auto;height:auto;margin:0}
 </style></head><body><main>
-<p class="brand">{{.Product}}</p>
+<p class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#0f62fe"/><path d="M6 10h7l4 6-4 6H6l4-6z" fill="#fff"/><path d="M16 10h6l4 6-4 6h-6l4-6z" fill="#fff" fill-opacity=".55"/></svg>{{.Product}}</p>
 {{if .App}}<p class="app">After you sign in you go back to {{.App}}</p>{{end}}
 <div class="card">
 <h1>{{.Title}}</h1>

@@ -28,8 +28,9 @@ export function middleware(req: NextRequest) {
   if (first === "" || first === "welcome") { // the product page
     const u = req.nextUrl.clone(); u.pathname = "/welcome"; return NextResponse.rewrite(u);
   }
-  if (first === "start" || first === "idp") { // the sign-in entry
-    const u = req.nextUrl.clone(); u.pathname = "/start"; return NextResponse.rewrite(u);
+  if (first === "idp") return NextResponse.next({ request: { headers: withClientIP(req) } }); // the identity service (next.config rewrite)
+  if (first === "start") { // old sign-in entry
+    const u = req.nextUrl.clone(); u.pathname = "/idp"; u.search = ""; return NextResponse.redirect(u);
   }
   if (APP.has(first)) { // an app address without its tenant
     const t = req.cookies.get("cm_tenant")?.value;
