@@ -37,10 +37,10 @@ function Mark({ size = 24 }: { size?: number }) {
 function FlowArt() {
   const card = (x: number, y: number, kind: string, name: string, sel = false) => (
     <g key={name}>
-      <rect x={x} y={y} width="150" height="52" fill="#262626" stroke={sel ? "#f4f4f4" : "#525252"} strokeWidth={sel ? 2 : 1} />
+      <rect x={x} y={y} width="160" height="52" fill="#262626" stroke={sel ? "#f4f4f4" : "#525252"} strokeWidth={sel ? 2 : 1} />
       <rect x={x + 10} y={y + 14} width="24" height="24" fill={kind === "Task" ? "#0f62fe" : "#393939"} />
       <text x={x + 44} y={y + 22} fontSize="9" fill="#a8a8a8" letterSpacing=".4">{kind.toUpperCase()}</text>
-      <text x={x + 44} y={y + 38} fontSize="13" fill="#f4f4f4">{name}</text>
+      <text x={x + 44} y={y + 38} fontSize="12" fill="#f4f4f4">{name}</text>
     </g>
   );
   return (
@@ -52,15 +52,15 @@ function FlowArt() {
             <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5 0 10z" fill="#8d8d8d" /></marker></defs>
           <rect width="640" height="300" fill="url(#dots)" />
           <g fill="none" stroke="#8d8d8d" strokeWidth="1.5" markerEnd="url(#arr)">
-            <path d="M52 80H76" /><path d="M226 80H256" /><path d="M406 80H432" />
-            <path d="M478 80H520" /><path d="M455 103V200H406" /><path d="M256 200H180V132" strokeDasharray="4 4" />
+            <path d="M52 80H70" /><path d="M230 80H250" /><path d="M410 80H432" />
+            <path d="M478 80H520" /><path d="M455 103V200H410" /><path d="M250 200H150V132" strokeDasharray="4 4" />
           </g>
           <circle cx="36" cy="80" r="14" fill="#0f62fe" />
-          {card(76, 54, "Task", "Fill in request")}
-          {card(256, 54, "Task", "Manager approval", true)}
+          {card(70, 54, "Task", "Fill in request")}
+          {card(250, 54, "Task", "Manager approval", true)}
           <path d="M455 57l23 23-23 23-23-23z" fill="#262626" stroke="#8d8d8d" />
           <text x="430" y="125" fontSize="10" fill="#a8a8a8">Approved?</text>
-          {card(256, 174, "Send", "Tell the requester")}
+          {card(250, 174, "Send", "Tell the requester")}
           <circle cx="536" cy="80" r="14" fill="none" stroke="#f4f4f4" strokeWidth="3" />
           <text x="490" y="74" fontSize="10" fill="#a8a8a8">Yes</text><text x="462" y="150" fontSize="10" fill="#a8a8a8">No</text>
         </svg>
