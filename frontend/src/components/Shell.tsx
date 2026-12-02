@@ -96,6 +96,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  // the tenant is known only in the browser: render nothing until then, so the
+  // server page and the first browser render match (no second copy left behind)
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (tenant() && s === null && path !== "/login" && !path.startsWith("/signup") && !path.startsWith("/auth/")) router.replace("/login");
@@ -110,6 +114,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const counts = useCounts(ws.key, s?.id);
 
   // pages outside a tenant (the sign-in entry, the platform page) and the sign-in pages have no shell
+  if (!ready) return null;
   if (!tenant() || path === "/login" || path.startsWith("/signup") || path.startsWith("/auth/")) return <>{children}</>;
   if (!s) return null;
   // workspaces follow access policies once loaded (roles as a fallback)

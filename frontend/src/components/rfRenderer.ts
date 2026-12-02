@@ -89,7 +89,9 @@ function eventKind(bo: any): string {
 }
 
 /** Rounded corners on the waypoints, so turns are soft instead of square. */
-function roundedPath(wp: { x: number; y: number }[], r = 10) {
+function roundedPath(pts: { x: number; y: number }[], r = 10) {
+  // repeated points (a bend on a bend) would divide by zero
+  const wp = pts.filter((q, i) => i === 0 || q.x !== pts[i - 1].x || q.y !== pts[i - 1].y);
   if (wp.length < 2) return "";
   let d = `M${wp[0].x},${wp[0].y}`;
   for (let i = 1; i < wp.length - 1; i++) {

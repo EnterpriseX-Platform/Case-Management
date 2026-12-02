@@ -95,12 +95,14 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
       const { rfRendererModule } = await import("./rfRenderer");
       const minimap = (await import("diagram-js-minimap")).default;
       if (dead || !box.current) return;
-      const m = new Mod({ container: box.current, additionalModules: [rfRendererModule, minimap], keyboard: { bindTo: document } });
+      const m = new Mod({ container: box.current, additionalModules: [rfRendererModule, minimap] });
       mod.current = m;
       await m.importXML(v.bpmn || EMPTY);
       const canvas = m.get("canvas") as any;
+      // fit, but never so small the names cannot be read: then start at the left
       canvas.zoom("fit-viewport", "auto");
       if (canvas.zoom() > 1) canvas.zoom(1, "auto");
+      if (canvas.zoom() < 0.8) { const bb = canvas.getActiveLayer().getBBox(); canvas.zoom(0.8); const vb = canvas.viewbox(); canvas.viewbox({ x: bb.x - 40, y: bb.y + bb.height / 2 - vb.height / 2, width: vb.width, height: vb.height }); }
       setZoom(canvas.zoom());
       (m.get("minimap") as any).open();
       const bus = m.get("eventBus") as any;
