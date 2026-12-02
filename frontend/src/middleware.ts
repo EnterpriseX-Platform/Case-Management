@@ -25,14 +25,16 @@ export function middleware(req: NextRequest) {
   if (first === "admin" || first === "platform") { // the platform page
     const u = req.nextUrl.clone(); u.pathname = "/platform"; return NextResponse.rewrite(u);
   }
-  if (first === "welcome") return NextResponse.next(); // the product page
-  if (first === "" || first === "start") {
+  if (first === "" || first === "welcome") { // the product page
+    const u = req.nextUrl.clone(); u.pathname = "/welcome"; return NextResponse.rewrite(u);
+  }
+  if (first === "start") { // the sign-in entry
     const u = req.nextUrl.clone(); u.pathname = "/start"; return NextResponse.rewrite(u);
   }
   if (APP.has(first)) { // an app address without its tenant
     const t = req.cookies.get("cm_tenant")?.value;
     const u = req.nextUrl.clone();
-    u.pathname = t ? `/${t}${pathname}` : "/";
+    u.pathname = t ? `/${t}${pathname}` : "/start";
     return NextResponse.redirect(u);
   }
   if (ROOT.has(first)) return NextResponse.next();

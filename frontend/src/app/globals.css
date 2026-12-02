@@ -1285,3 +1285,4 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .entry-go { height: 40px; border: 0; background: var(--cds-interactive, #0f62fe); color: #fff; font: inherit; cursor: pointer; }
 .entry-go:disabled { opacity: .45; cursor: default; }
 .entry-more { margin-top: 20px; font-size: 13px; color: var(--cds-link-primary, #0f62fe); text-decoration: none; }
+a.lp-go { display: flex; align-items: center; text-decoration: none; }

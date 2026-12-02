@@ -1,6 +1,6 @@
 "use client";
 // The root address: find the organisation by e-mail, then go to its own
-// sign-in. The product page is /welcome.
+// sign-in (/start). The product page is the root address.
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
 
@@ -36,7 +36,7 @@ export default function Start() {
         {hits && !hits.length && <div className="err">{t("No organisation uses this e-mail.")}</div>}
         {hits && hits.length > 1 && <div className="lp-pick">{hits.map((h) => <button type="button" key={h.key} onClick={() => go(h.key)}>{h.name || h.key}<span>/{h.key}</span></button>)}</div>}
         <button className="entry-go" disabled={busy || !email}>{t("Continue")}</button>
-        <a className="entry-more" href="/welcome">{t("About Case Management")}</a>
+        <a className="entry-more" href="/">{t("About Case Management")}</a>
       </form>
     </main>
   );
