@@ -1361,3 +1361,5 @@ a.lp-go { display: flex; align-items: center; text-decoration: none; }
   .wl-head h2, .wl-end h2 { font-size: 30px; line-height: 38px; }
   .wl .lp-lanes { grid-template-columns: 1fr; }
 }
+.entry-box { background: var(--cds-layer-01, #fff); padding: 28px 24px; }
+.entry-brand { margin: -4px 0 20px; }

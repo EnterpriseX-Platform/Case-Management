@@ -1,7 +1,7 @@
 // The tenant is the first segment of every address: /{tenant}/home, /{tenant}/cases/…
 // Pages are written without it; links, navigation and API calls add it here.
 
-const ROOT_PAGES = new Set(["", "admin", "start", "welcome"]); // addresses outside every tenant
+const ROOT_PAGES = new Set(["", "admin", "start", "idp", "welcome"]); // addresses outside every tenant
 
 let override = "";
 

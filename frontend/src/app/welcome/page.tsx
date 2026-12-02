@@ -91,14 +91,14 @@ export default function Welcome() {
         <nav><a href="#how">How it works</a><a href="#build">Features</a></nav>
         <span className="sp" />
         {last && <a className="wl-quiet" href={`/${last}/login`}>/{last}</a>}
-        <a className="wl-btn" href="/start">{t("Sign in")}</a>
+        <a className="wl-btn" href="/idp">{t("Sign in")}</a>
       </header>
 
       <section className="wl-hero">
         <div className="wl-wrap">
           <h1>Run every request, approval and inspection as a case</h1>
           <p>Your team designs the flow, forms and rules on screen. Case Management runs each case the same way, keeps every deadline in view and records who did what.</p>
-          <div className="wl-cta"><a className="wl-btn lg" href="/start">{t("Sign in")}</a><a className="wl-ghost lg" href="#how">See how a case moves</a></div>
+          <div className="wl-cta"><a className="wl-btn lg" href="/idp">{t("Sign in")}</a><a className="wl-ghost lg" href="#how">See how a case moves</a></div>
           <FlowArt />
         </div>
       </section>
@@ -140,7 +140,7 @@ export default function Welcome() {
       <section className="wl-end">
         <div className="wl-wrap">
           <h2>Sign in to your organisation</h2>
-          <a className="wl-btn lg" href="/start">{t("Sign in")}</a>
+          <a className="wl-btn lg" href="/idp">{t("Sign in")}</a>
         </div>
       </section>
 

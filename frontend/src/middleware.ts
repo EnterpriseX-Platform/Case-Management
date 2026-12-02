@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 // top-level app pages (an address starting with one of these has no tenant)
 const APP = new Set(["home", "work", "cases", "studio", "designer", "dashboards", "explore", "alerts", "incidents",
   "notifications", "ops", "profile", "search", "signup", "supervisor", "login", "auth"]);
-const ROOT = new Set(["", "start", "admin", "platform", "welcome"]);
+const ROOT = new Set(["", "start", "idp", "admin", "platform", "welcome"]);
 
 function withClientIP(req: NextRequest) {
   const h = new Headers(req.headers);
@@ -28,13 +28,13 @@ export function middleware(req: NextRequest) {
   if (first === "" || first === "welcome") { // the product page
     const u = req.nextUrl.clone(); u.pathname = "/welcome"; return NextResponse.rewrite(u);
   }
-  if (first === "start") { // the sign-in entry
+  if (first === "start" || first === "idp") { // the sign-in entry
     const u = req.nextUrl.clone(); u.pathname = "/start"; return NextResponse.rewrite(u);
   }
   if (APP.has(first)) { // an app address without its tenant
     const t = req.cookies.get("cm_tenant")?.value;
     const u = req.nextUrl.clone();
-    u.pathname = t ? `/${t}${pathname}` : "/start";
+    u.pathname = t ? `/${t}${pathname}` : "/idp";
     return NextResponse.redirect(u);
   }
   if (ROOT.has(first)) return NextResponse.next();
