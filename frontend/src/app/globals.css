@@ -1273,3 +1273,15 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .dg-row small { color: var(--cds-text-secondary); font-size: 12px; }
 @media (max-width: 1100px) { .dg { grid-template-columns: 56px 1fr; } .dg-side { display: none; } }
 .dg-tool .btn-o.sm, .dg-tool .btn.sm { width: auto; min-width: 0; padding: 0 12px; flex: none; }
+
+/* Root sign-in entry (same as xRules) */
+.entry { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--cds-background); }
+.entry-box { width: 100%; max-width: 384px; display: flex; flex-direction: column; }
+.entry-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; font-size: 18px; }
+.entry-box h1 { font-size: 24px; font-weight: 400; margin: 0 0 24px; }
+.entry-box label { font-size: 12px; color: var(--cds-text-secondary); margin-bottom: 6px; }
+.entry-box input { height: 40px; border: 0; border-bottom: 1px solid var(--cds-border-strong-01, #8d8d8d); background: var(--cds-field-01, #f4f4f4); color: inherit; padding: 0 12px; font: inherit; margin-bottom: 24px; }
+.entry-box .err { color: #da1e28; font-size: 13px; margin: -12px 0 16px; }
+.entry-go { height: 40px; border: 0; background: var(--cds-interactive, #0f62fe); color: #fff; font: inherit; cursor: pointer; }
+.entry-go:disabled { opacity: .45; cursor: default; }
+.entry-more { margin-top: 20px; font-size: 13px; color: var(--cds-link-primary, #0f62fe); text-decoration: none; }

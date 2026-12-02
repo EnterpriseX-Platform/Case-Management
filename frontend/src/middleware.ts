@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 // top-level app pages (an address starting with one of these has no tenant)
 const APP = new Set(["home", "work", "cases", "studio", "designer", "dashboards", "explore", "alerts", "incidents",
   "notifications", "ops", "profile", "search", "signup", "supervisor", "login", "auth"]);
-const ROOT = new Set(["", "start", "admin", "platform"]);
+const ROOT = new Set(["", "start", "admin", "platform", "welcome"]);
 
 function withClientIP(req: NextRequest) {
   const h = new Headers(req.headers);
@@ -25,6 +25,7 @@ export function middleware(req: NextRequest) {
   if (first === "admin" || first === "platform") { // the platform page
     const u = req.nextUrl.clone(); u.pathname = "/platform"; return NextResponse.rewrite(u);
   }
+  if (first === "welcome") return NextResponse.next(); // the product page
   if (first === "" || first === "start") {
     const u = req.nextUrl.clone(); u.pathname = "/start"; return NextResponse.rewrite(u);
   }
