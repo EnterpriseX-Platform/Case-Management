@@ -1219,7 +1219,7 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 }
 
 /* Diagram designer */
-.dg { display: grid; grid-template-columns: 56px minmax(0, 1fr) 340px; height: calc(100vh - 170px); min-height: 520px; border-top: 1px solid var(--cds-border-subtle); }
+.dg { display: grid; grid-template-columns: 56px minmax(0, 1fr) 340px; height: calc(100vh - 236px); min-height: 480px; border-top: 1px solid var(--cds-border-subtle); }
 .dg-pal { background: var(--cds-layer-01); border-right: 1px solid var(--cds-border-subtle); display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 2px; }
 .dg-pal button { width: 40px; height: 40px; border: 0; background: transparent; cursor: grab; display: grid; place-items: center; color: var(--cds-text-secondary); }
 .dg-pal button:hover { background: var(--cds-layer-hover-01, var(--cds-background)); color: var(--cds-text-primary); }
