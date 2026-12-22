@@ -26,6 +26,9 @@ func TestRootProvider(t *testing.T) {
 	email := "a@example.org"
 	_ = st.PutUser(ctx, &store.UserProfile{ID: email, Email: email, Name: "A", Active: true})
 	_ = svc.SetUserPassword(ctx, app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}, email, "Correct-Horse-9", false)
+	both := "both@example.org"
+	_ = st.PutUser(ctx, &store.UserProfile{ID: both, Email: both, Name: "B", Active: true})
+	_ = svc.SetUserPassword(ctx, app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}, both, "Correct-Horse-9", false)
 	mux := http.NewServeMux()
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
@@ -34,11 +37,14 @@ func TestRootProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := idp.New(ctx, idp.Config{Issuer: ts.URL + "/idp", Clients: clients, Docs: st, Svc: svc, FormKey: []byte("k"),
-		TenantOf: func(_ context.Context, e string) string {
-			if e == email {
-				return "acme"
+		TenantOf: func(_ context.Context, e string) []idp.Org {
+			switch e {
+			case email:
+				return []idp.Org{{Key: "acme"}}
+			case "both@example.org":
+				return []idp.Org{{Key: "acme", Name: "Acme"}, {Key: "beta", Name: "Beta"}}
 			}
-			return ""
+			return nil
 		},
 		Home: func(tn string) string { return "/" + tn + "/" }})
 	if err != nil {
@@ -86,5 +92,33 @@ func TestRootProvider(t *testing.T) {
 	res, _ = br.Get(ts.URL + "/idp/auth?" + q.Encode())
 	if !strings.Contains(res.Request.URL.Path, "/idp/signin/") {
 		t.Fatalf("another organisation got a sign-in: %v", last)
+	}
+	// the account is in another organisation: the same answer as a wrong password
+	b, _ = io.ReadAll(res.Body)
+	res, _ = br.PostForm(res.Request.URL.String(), url.Values{"t": {tok.FindStringSubmatch(string(b))[1]}, "email": {email}, "password": {"wrong"}})
+	b, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 401 || strings.Contains(string(b), "another organisation") || !strings.Contains(string(b), "e-mail or password is not right") {
+		t.Fatalf("organisation told before the password: %d", res.StatusCode)
+	}
+	// in two organisations: a wrong password is just wrong; the right one asks which
+	jar2, _ := cookiejar.New(nil)
+	br.Jar = jar2
+	res, _ = br.Get(ts.URL + "/idp")
+	b, _ = io.ReadAll(res.Body)
+	form = res.Request.URL.String()
+	res, _ = br.PostForm(form, url.Values{"t": {tok.FindStringSubmatch(string(b))[1]}, "email": {both}, "password": {"wrong"}})
+	b, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 401 || strings.Contains(string(b), "Beta") {
+		t.Fatalf("several organisations shown before the password: %d", res.StatusCode)
+	}
+	res, _ = br.PostForm(form, url.Values{"t": {tok.FindStringSubmatch(string(b))[1]}, "email": {both}, "password": {"Correct-Horse-9"}})
+	b, _ = io.ReadAll(res.Body)
+	if !strings.Contains(string(b), `name="org"`) || !strings.Contains(string(b), "Beta") {
+		t.Fatalf("no organisation choice: %d", res.StatusCode)
+	}
+	last = nil
+	_, _ = br.PostForm(form, url.Values{"t": {tok.FindStringSubmatch(string(b))[1]}, "email": {both}, "password": {"Correct-Horse-9"}, "org": {"beta"}})
+	if last == nil || last.Path != "/beta/" {
+		t.Fatalf("chosen organisation not opened: %v", last)
 	}
 }

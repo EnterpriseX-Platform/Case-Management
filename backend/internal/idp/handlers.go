@@ -37,6 +37,7 @@ type authRequest struct {
 	Methods     []string `json:"methods,omitempty"`
 	Email       string   `json:"email,omitempty"`
 	ChangeFor   string   `json:"change,omitempty"` // the password must be changed before signing in
+	Orgs        []Org    `json:"orgs,omitempty"`   // root mode: organisations to choose from (password checked)
 	Tenant      string   `json:"tenant,omitempty"` // root mode: the organisation (from the address, then the e-mail)
 }
 
@@ -265,6 +266,9 @@ func (p *Provider) form(w http.ResponseWriter, code int, rid string, ar *authReq
 	if ar.Ticket != "" {
 		d.Title, d.Code, d.Email, d.Methods = "Confirm it's you", true, ar.Email, ar.Methods
 	}
+	if len(ar.Orgs) > 0 {
+		d.Title, d.Email, d.Orgs = "Choose your organisation", ar.Email, ar.Orgs
+	}
 	if ar.ChangeFor != "" {
 		d.Title, d.Change, d.Email = "Choose a new password", true, ar.ChangeFor
 	}
@@ -299,17 +303,50 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 	ci := app.ClientInfo{IP: p.clientIP(r), Agent: r.UserAgent()}
 	if p.cfg.TenantOf != nil && ar.ChangeFor == "" && ar.Ticket == "" {
 		email := strings.TrimSpace(r.PostForm.Get("email"))
-		t := p.cfg.TenantOf(ctx, email)
-		if t == "" || (ar.Tenant != "" && t != ar.Tenant) {
-			ar.LoginHint = email
-			msg := "The e-mail or password is not right."
-			if t != "" {
-				msg = "This account belongs to another organisation."
+		ar.LoginHint = email
+		bad := func() { p.form(w, http.StatusUnauthorized, rid, ar, "The e-mail or password is not right.") }
+		var cands []Org
+		for _, o := range p.cfg.TenantOf(ctx, email) {
+			// an address of one organisation only signs in there
+			if ar.Tenant == "" || o.Key == ar.Tenant {
+				cands = append(cands, o)
 			}
-			p.form(w, http.StatusUnauthorized, rid, ar, msg)
+		}
+		if pick := r.PostForm.Get("org"); pick != "" && strings.EqualFold(email, ar.Email) {
+			var one []Org
+			for _, o := range ar.Orgs {
+				if o.Key == pick {
+					one = append(one, o)
+				}
+			}
+			if len(one) == 1 {
+				cands = one
+			}
+		}
+		if len(cands) > 1 { // several organisations: those the password fits, never told before it is checked
+			var fit []Org
+			for _, o := range cands {
+				if res, err := p.cfg.Svc.SignIn(uctx(ctx, o.Key), email, r.PostForm.Get("password"), ci); err == nil {
+					if res.Token != "" {
+						p.cfg.Svc.SignOut(uctx(ctx, o.Key), res.Token)
+					}
+					fit = append(fit, o)
+				}
+			}
+			cands = fit
+			if len(fit) > 1 {
+				ar.Orgs, ar.Email = fit, email
+				_ = p.cfg.Docs.PutIdP(ctx, "req", hash(rid), ar)
+				p.form(w, http.StatusOK, rid, ar, "")
+				return
+			}
+		}
+		// no account, or only in another organisation: the same answer as a wrong password
+		if len(cands) != 1 {
+			bad()
 			return
 		}
-		ar.Tenant = t
+		ar.Tenant, ar.Orgs = cands[0].Key, nil
 	}
 	pctx := ctx // the provider's own records
 	ctx = uctx(ctx, ar.Tenant)

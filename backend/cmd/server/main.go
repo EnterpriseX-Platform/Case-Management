@@ -406,11 +406,12 @@ func serveRootIdentity(ctx context.Context, svc *app.Service, docs store.IdPDocs
 	pctx := store.WithTenant(ctx, store.PlatformTenant)
 	p, err := idp.New(pctx, idp.Config{Issuer: issuer, Clients: clients, Docs: docs, Svc: svc, FormKey: formKey,
 		Product: svc.Theme(ctx).Product, TrustedProxies: svc.TrustedProxies,
-		TenantOf: func(ctx context.Context, email string) string {
-			if l := svc.TenantsFor(ctx, email); len(l) == 1 { // one person, one organisation
-				return l[0]["key"]
+		TenantOf: func(ctx context.Context, email string) []idp.Org {
+			var out []idp.Org
+			for _, t := range svc.TenantsFor(ctx, email) {
+				out = append(out, idp.Org{Key: t["key"], Name: t["name"]})
 			}
-			return ""
+			return out
 		},
 		Home: func(t string) string { return "/" + t + "/" },
 	})

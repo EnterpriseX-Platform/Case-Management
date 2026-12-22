@@ -62,9 +62,17 @@ type Config struct {
 	// the organisation is found from the e-mail at sign-in, kept in the
 	// session and sent as the "tenant" claim. Client addresses may then hold
 	// {tenant}; a sign-in is only given to that organisation's address.
-	TenantOf func(ctx context.Context, email string) string
+	// It lists every organisation the e-mail has an account in; with several,
+	// the person chooses among those the password fits.
+	TenantOf func(ctx context.Context, email string) []Org
 	// Home is where a sign-in started at the provider itself goes (root mode).
 	Home func(tenant string) string
+}
+
+// Org is an organisation a person can sign in to (root mode).
+type Org struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
 }
 
 // Provider serves the protocol and the sign-in pages under the issuer's path.
