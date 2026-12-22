@@ -254,7 +254,7 @@ func (p *Provider) signinPage(w http.ResponseWriter, r *http.Request) {
 	rid := r.PathValue("rid")
 	ar, ok := p.loadReq(r.Context(), rid)
 	if !ok {
-		p.page(w, http.StatusBadRequest, pageData{Title: "Sign-in expired", Problem: "This sign-in took too long or was already used. Go back to the application and start again."})
+		p.expired(w, r)
 		return
 	}
 	p.form(w, http.StatusOK, rid, ar, "")
@@ -293,7 +293,7 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 	rid := r.PathValue("rid")
 	ar, ok := p.loadReq(ctx, rid)
 	if !ok {
-		p.page(w, http.StatusBadRequest, pageData{Title: "Sign-in expired", Problem: "This sign-in took too long or was already used. Go back to the application and start again."})
+		p.expired(w, r)
 		return
 	}
 	if err := r.ParseForm(); err != nil || !sameOrigin(r, p.cfg.Issuer) || !hmac.Equal([]byte(r.PostForm.Get("t")), []byte(p.mac("form", rid))) {
@@ -435,13 +435,36 @@ func (p *Provider) direct(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, p.cfg.Home(ss.Tenant), http.StatusSeeOther)
 		return
 	}
-	rid := rnd()
-	ar := authRequest{LoginHint: r.URL.Query().Get("login_hint"), Exp: p.cfg.Now().Add(reqTTL).Unix()}
-	if err := p.cfg.Docs.PutIdP(r.Context(), "req", hash(rid), ar); err != nil {
+	rid, _, err := p.newDirect(r.Context(), r.URL.Query().Get("login_hint"))
+	if err != nil {
 		p.page(w, http.StatusInternalServerError, pageData{Title: "Sign-in failed", Problem: "Something went wrong. Try again."})
 		return
 	}
 	http.Redirect(w, r, p.base+"/signin/"+rid, http.StatusSeeOther)
+}
+
+// newDirect starts a sign-in at the provider itself (root mode).
+func (p *Provider) newDirect(ctx context.Context, hint string) (string, *authRequest, error) {
+	rid := rnd()
+	ar := &authRequest{LoginHint: hint, Exp: p.cfg.Now().Add(reqTTL).Unix()}
+	return rid, ar, p.cfg.Docs.PutIdP(ctx, "req", hash(rid), ar)
+}
+
+// expired answers a sign-in that took too long or was already used. With one
+// provider for every organisation there may be no application to go back
+// to, so a new sign-in form opens at once.
+func (p *Provider) expired(w http.ResponseWriter, r *http.Request) {
+	if p.cfg.TenantOf != nil {
+		hint := ""
+		if r.Method == http.MethodPost && r.ParseForm() == nil {
+			hint = strings.TrimSpace(r.PostForm.Get("email"))
+		}
+		if rid, ar, err := p.newDirect(r.Context(), hint); err == nil {
+			p.form(w, http.StatusOK, rid, ar, "That took too long. Sign in again.")
+			return
+		}
+	}
+	p.page(w, http.StatusBadRequest, pageData{Title: "Sign-in expired", Problem: "This sign-in took too long or was already used. Go back to the application and start again."})
 }
 
 // ---- token

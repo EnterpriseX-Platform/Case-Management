@@ -121,4 +121,23 @@ func TestRootProvider(t *testing.T) {
 	if last == nil || last.Path != "/beta/" {
 		t.Fatalf("chosen organisation not opened: %v", last)
 	}
+	// a sign-in that expired: a new form at once, with the e-mail kept
+	res, _ = br.Get(ts.URL + "/idp/signin/gone")
+	b, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 200 || !strings.Contains(string(b), "took too long") || !tok.MatchString(string(b)) {
+		t.Fatalf("expired sign-in opened no new form: %d", res.StatusCode)
+	}
+	res, _ = br.PostForm(ts.URL+"/idp/signin/gone", url.Values{"t": {"x"}, "email": {email}, "password": {"x"}})
+	b, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 200 || !strings.Contains(string(b), `value="`+email+`"`) {
+		t.Fatalf("expired form post lost the e-mail: %d", res.StatusCode)
+	}
+	act := regexp.MustCompile(`action="([^"]+)"`).FindStringSubmatch(string(b))
+	jar3, _ := cookiejar.New(nil)
+	br.Jar = jar3
+	last = nil
+	_, _ = br.PostForm(ts.URL+act[1], url.Values{"t": {tok.FindStringSubmatch(string(b))[1]}, "email": {email}, "password": {"Correct-Horse-9"}})
+	if last == nil || last.Path != "/acme/" {
+		t.Fatalf("new form does not sign in: %v", last)
+	}
 }
