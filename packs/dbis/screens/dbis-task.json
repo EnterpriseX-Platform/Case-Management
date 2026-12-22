@@ -7,11 +7,15 @@
       {
         "cols": [
           {
-            "width": 8,
+            "width": 12,
             "widget": "form"
-          },
+          }
+        ]
+      },
+      {
+        "cols": [
           {
-            "width": 4,
+            "width": 12,
             "widget": "caseInfo"
           }
         ]

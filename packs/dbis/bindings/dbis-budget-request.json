@@ -1,38 +1,104 @@
 [
   {
+    "nodeId": "assess",
+    "ui": "form",
+    "formKey": "dbis-readiness-v2",
+    "screenKey": "dbis-task"
+  },
+  {
+    "nodeId": "readiness_result",
+    "ui": "form",
+    "formKey": "dbis-readiness-result",
+    "screenKey": "dbis-task"
+  },
+  {
+    "nodeId": "proposal",
+    "ui": "form",
+    "formKey": "dbis-proposal-v2",
+    "screenKey": "dbis-task"
+  },
+  {
     "nodeId": "head_approve",
     "ui": "form",
-    "formKey": "dbis-head-approval",
+    "formKey": "dbis-head-approval-v2",
     "screenKey": "dbis-review"
   },
   {
     "nodeId": "dga_check",
     "ui": "form",
-    "formKey": "dbis-dga-check",
+    "formKey": "dbis-project-profile",
     "screenKey": "dbis-review"
   },
   {
     "nodeId": "screening",
     "ui": "form",
-    "formKey": "dbis-screening",
+    "formKey": "dbis-screening-v2",
     "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "ack_cancel",
+    "ui": "form",
+    "formKey": "dbis-ack-cancel",
+    "screenKey": "dbis-task"
+  },
+  {
+    "nodeId": "charter",
+    "ui": "form",
+    "formKey": "dbis-charter-v2",
+    "screenKey": "dbis-task"
+  },
+  {
+    "nodeId": "summary",
+    "ui": "form",
+    "formKey": "dbis-summary",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "announce",
+    "ui": "form",
+    "formKey": "dbis-announce",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "prep_docs",
+    "ui": "form",
+    "formKey": "dbis-prep-docs",
+    "screenKey": "dbis-task"
   },
   {
     "nodeId": "allocation",
     "ui": "form",
-    "formKey": "dbis-allocation",
+    "formKey": "dbis-allocation-v2",
     "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "ack_no_alloc",
+    "ui": "form",
+    "formKey": "dbis-ack-no-allocation",
+    "screenKey": "dbis-task"
+  },
+  {
+    "nodeId": "adjust",
+    "ui": "form",
+    "formKey": "dbis-adjust-v2",
+    "screenKey": "dbis-task"
   },
   {
     "nodeId": "head_confirm",
     "ui": "form",
-    "formKey": "dbis-head-approval",
+    "formKey": "dbis-head-confirm",
     "screenKey": "dbis-review"
   },
   {
     "nodeId": "final_check",
     "ui": "form",
-    "formKey": "dbis-dga-check",
+    "formKey": "dbis-final-check",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "follow_up",
+    "ui": "form",
+    "formKey": "dbis-close-project",
     "screenKey": "dbis-review"
   }
 ]

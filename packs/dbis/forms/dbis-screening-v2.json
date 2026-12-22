@@ -1,0 +1,1014 @@
+{
+  "key": "dbis-screening-v2",
+  "name": "ผลการกลั่นกรองโครงการ",
+  "schema": {
+    "fields": [
+      {
+        "key": "screenResult",
+        "label": "ผลกลั่นกรอง",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "pass",
+            "label": "ผ่านการกลั่นกรอง"
+          },
+          {
+            "value": "revise",
+            "label": "ปรับแก้ / ขอข้อมูลเพิ่มเติม"
+          },
+          {
+            "value": "cancel",
+            "label": "ไม่ผ่าน — ยกเลิกคำขอ"
+          }
+        ],
+        "page": "decision"
+      },
+      {
+        "key": "screenScore",
+        "label": "คะแนนกลั่นกรอง (0-100)",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "page": "decision"
+      },
+      {
+        "key": "screenNote",
+        "label": "ความเห็นคณะทำงาน",
+        "type": "textarea",
+        "required": true,
+        "page": "decision"
+      },
+      {
+        "key": "profileSummary",
+        "label": "บทสรุปโครงการ",
+        "type": "display",
+        "page": "profile"
+      },
+      {
+        "key": "profileAlignmentView",
+        "label": "ความสอดคล้องกับแผนพัฒนารัฐบาลดิจิทัลฯ",
+        "type": "display",
+        "page": "profile",
+        "width": 4
+      },
+      {
+        "key": "profileIntegrationView",
+        "label": "ระดับการบูรณาการกับหน่วยงานอื่น",
+        "type": "display",
+        "page": "profile",
+        "width": 4
+      },
+      {
+        "key": "profileRiskView",
+        "label": "ระดับความเสี่ยงของโครงการ",
+        "type": "display",
+        "page": "profile",
+        "width": 4
+      },
+      {
+        "key": "duplicateCheckView",
+        "label": "ผลการตรวจสอบความซ้ำซ้อนกับโครงการอื่น",
+        "type": "display",
+        "page": "profile"
+      },
+      {
+        "key": "duplicateDetailView",
+        "label": "ระบุโครงการที่อาจซ้ำซ้อนและความเห็น",
+        "type": "display",
+        "page": "profile",
+        "show": {
+          "rules": [
+            {
+              "field": "duplicateDetailView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(duplicateDetailView ?? \"\") != \"\""
+      },
+      {
+        "key": "checklistView",
+        "label": "รายการตรวจความครบถ้วน",
+        "type": "table",
+        "page": "profile",
+        "fixedRows": true,
+        "columns": [
+          {
+            "key": "part",
+            "label": "ส่วนของคำขอ",
+            "type": "display"
+          },
+          {
+            "key": "status",
+            "label": "ผลตรวจ",
+            "type": "display"
+          },
+          {
+            "key": "note",
+            "label": "หมายเหตุ",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "revision",
+        "label": "ฉบับที่ (Rev.)",
+        "type": "display",
+        "width": 6,
+        "page": "request"
+      },
+      {
+        "key": "budgetYearView",
+        "label": "ปีงบประมาณ",
+        "type": "display",
+        "width": 6,
+        "page": "request"
+      },
+      {
+        "key": "part1",
+        "label": "ส่วนที่ 1 – ข้อมูลหน่วยงาน",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "agencyName",
+        "label": "ชื่อหน่วยงาน",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "ministryView",
+        "label": "สังกัด/กระทรวง",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "ministryOtherView",
+        "label": "โปรดระบุสังกัด",
+        "type": "display",
+        "page": "request",
+        "show": {
+          "rules": [
+            {
+              "field": "ministryOtherView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(ministryOtherView ?? \"\") != \"\""
+      },
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการที่เสนอของบประมาณ",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "budgetApproach",
+        "label": "แนวทางการของบประมาณ",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "requestedAmountView",
+        "label": "งบประมาณที่ขอรับจัดสรร (ล้านบาท (ทศนิยม 4 ตำแหน่ง))",
+        "type": "display",
+        "page": "request",
+        "width": 12
+      },
+      {
+        "key": "opexAmountView",
+        "label": "งบดำเนินงาน (ล้านบาท (ทศนิยม 4 ตำแหน่ง))",
+        "type": "display",
+        "page": "request",
+        "width": 3
+      },
+      {
+        "key": "capexAmountView",
+        "label": "งบลงทุน (ล้านบาท (ทศนิยม 4 ตำแหน่ง))",
+        "type": "display",
+        "page": "request",
+        "width": 3
+      },
+      {
+        "key": "subsidyAmountView",
+        "label": "งบอุดหนุน (ล้านบาท (ทศนิยม 4 ตำแหน่ง))",
+        "type": "display",
+        "page": "request",
+        "width": 3
+      },
+      {
+        "key": "otherAmountView",
+        "label": "งบรายจ่ายอื่น (ล้านบาท (ทศนิยม 4 ตำแหน่ง))",
+        "type": "display",
+        "page": "request",
+        "width": 3
+      },
+      {
+        "key": "headSection",
+        "label": "หัวหน้าส่วนราชการ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "headName",
+        "label": "ชื่อ-สกุล",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "headPosition",
+        "label": "ตำแหน่ง",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "headPhone",
+        "label": "เบอร์โทรศัพท์",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "headMobile",
+        "label": "เบอร์โทรศัพท์มือถือ",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "headEmail",
+        "label": "อีเมล",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "ownerSection",
+        "label": "เจ้าของโครงการ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "ownerName",
+        "label": "ชื่อ-สกุล",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "ownerPosition",
+        "label": "ตำแหน่ง",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "ownerPhone",
+        "label": "เบอร์โทรศัพท์",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "ownerMobile",
+        "label": "เบอร์โทรศัพท์มือถือ",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "ownerEmail",
+        "label": "อีเมล",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "policySection",
+        "label": "เจ้าหน้าที่ส่วนนโยบายและแผน",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "policyName",
+        "label": "ชื่อ-สกุล",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "policyPosition",
+        "label": "ตำแหน่ง",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "policyPhone",
+        "label": "เบอร์โทรศัพท์",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "policyMobile",
+        "label": "เบอร์โทรศัพท์มือถือ",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "policyEmail",
+        "label": "อีเมล",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "coordSection",
+        "label": "ผู้ประสานงานโครงการ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "coordName",
+        "label": "ชื่อ-สกุล",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "coordPosition",
+        "label": "ตำแหน่ง",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "coordPhone",
+        "label": "เบอร์โทรศัพท์",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "coordMobile",
+        "label": "เบอร์โทรศัพท์มือถือ",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "coordEmail",
+        "label": "อีเมล",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "officeSection",
+        "label": "ที่ตั้งและสารบรรณ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "saraban",
+        "label": "สารบรรณกลางอิเล็กทรอนิกส์ของหน่วยงาน",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "province",
+        "label": "ที่ตั้งของสำนักงานใหญ่ (จังหวัด)",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "part2",
+        "label": "ส่วนที่ 2 – ความสอดคล้องกับยุทธศาสตร์และแผนระดับชาติ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "nat1",
+        "label": "แผนยุทธศาสตร์ชาติ 6 ด้าน — ยุทธศาสตร์ที่ 6: ด้านการปรับสมดุลและพัฒนาระบบการบริหารจัดการภาครัฐ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "nat2",
+        "label": "แผนแม่บทภายใต้ยุทธศาสตร์ชาติ (พ.ศ. 2566-2580) ฉบับแก้ไขเพิ่มเติม — ประเด็นที่ 20: การบริการประชาชนและประสิทธิภาพภาครัฐ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "nat3",
+        "label": "แผนพัฒนาเศรษฐกิจและสังคมแห่งชาติ (ฉบับที่ 13) — หมุดหมายที่ 13: ไทยมีภาครัฐที่ทันสมัยและตอบโจทย์ประชาชน",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "strategiesView",
+        "label": "ความสอดคล้องกับยุทธศาสตร์แผนพัฒนารัฐบาลดิจิทัลของประเทศไทย พ.ศ. 2566–2570 (เลือกได้มากกว่า 1 ยุทธศาสตร์)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "cabinetResolution",
+        "label": "มติคณะรัฐมนตรี หรือข้อสั่งการนายกรัฐมนตรีที่เกี่ยวข้อง",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "part3",
+        "label": "ส่วนที่ 3 – รายละเอียดโครงการ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "rationale",
+        "label": "หลักการและเหตุผล (ที่มาของโครงการ)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "objectives",
+        "label": "วัตถุประสงค์โครงการ",
+        "type": "table",
+        "page": "request",
+        "columns": [
+          {
+            "key": "objective",
+            "label": "วัตถุประสงค์",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "framework",
+        "label": "กรอบแนวคิด (Framework) โครงการ",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "architecture",
+        "label": "รายละเอียดรูปแบบโครงสร้างระบบ (แนบภาพโครงสร้างระบบ)",
+        "type": "file",
+        "page": "request",
+        "readOnly": true
+      },
+      {
+        "key": "projectTypeView",
+        "label": "ลักษณะโครงการที่ดำเนินการ",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "planYearsView",
+        "label": "ปีงบประมาณที่ดำเนินการภายใต้แผนงานบูรณาการฯ (ปีที่เริ่มต้นจนถึงปัจจุบัน)",
+        "type": "display",
+        "page": "request",
+        "show": {
+          "rules": [
+            {
+              "field": "planYearsView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(planYearsView ?? \"\") != \"\""
+      },
+      {
+        "key": "startYearView",
+        "label": "ปีงบประมาณที่เริ่มโครงการ (พ.ศ.)",
+        "type": "display",
+        "page": "request",
+        "width": 6,
+        "show": {
+          "rules": [
+            {
+              "field": "startYearView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(startYearView ?? \"\") != \"\""
+      },
+      {
+        "key": "benefits",
+        "label": "ประโยชน์ที่คาดว่าจะได้รับจากการดำเนินโครงการ",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "kpisView",
+        "label": "ตัวชี้วัดตามแนวทางที่หน่วยงานเจ้าภาพกำหนด และตัวชี้วัดที่หน่วยงานกำหนดขึ้น",
+        "type": "table",
+        "page": "request",
+        "columns": [
+          {
+            "key": "kind",
+            "label": "ตัวชี้วัด",
+            "type": "display"
+          },
+          {
+            "key": "kpi",
+            "label": "รายละเอียดตัวชี้วัด (ระบุสิ่งที่วัดและวิธีวัดให้ชัดเจน)",
+            "type": "display"
+          },
+          {
+            "key": "target",
+            "label": "เป้าหมาย (ร้อยละ)",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "partners",
+        "label": "หน่วยงานร่วมบูรณาการ",
+        "type": "table",
+        "page": "request",
+        "columns": [
+          {
+            "key": "partner",
+            "label": "หน่วยงานร่วมบูรณาการ",
+            "type": "display"
+          },
+          {
+            "key": "scope",
+            "label": "ขอบเขตความรับผิดชอบภายใต้โครงการ",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "partnersInformedView",
+        "label": "หน่วยงานร่วมบูรณาการได้รับทราบโครงการนี้ในเบื้องต้นแล้วหรือไม่",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "beneficiariesView",
+        "label": "กลุ่มเป้าหมายที่ได้รับประโยชน์จากการดำเนินโครงการ",
+        "type": "table",
+        "page": "request",
+        "columns": [
+          {
+            "key": "group",
+            "label": "กลุ่มเป้าหมาย",
+            "type": "display"
+          },
+          {
+            "key": "detail",
+            "label": "โปรดระบุรายละเอียด",
+            "type": "display"
+          },
+          {
+            "key": "count",
+            "label": "จำนวน",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "part4",
+        "label": "ส่วนที่ 4 – แผนการดำเนินการ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "deliveryView",
+        "label": "รูปแบบการดำเนินงาน",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "startDate",
+        "label": "วันที่เริ่มดำเนินการ",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "endDate",
+        "label": "วันที่สิ้นสุดโครงการ",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "goLiveDate",
+        "label": "วันที่เริ่มให้บริการ / ใช้งาน",
+        "type": "display",
+        "page": "request",
+        "width": 4
+      },
+      {
+        "key": "durationYears",
+        "label": "ระยะเวลาทำโครงการทั้งสิ้น (ปี)",
+        "type": "display",
+        "page": "request",
+        "width": 3
+      },
+      {
+        "key": "durationMonths",
+        "label": "และ (เดือน)",
+        "type": "display",
+        "page": "request",
+        "width": 3
+      },
+      {
+        "key": "actionPlanView",
+        "label": "(ร่าง) แผนการดำเนินโครงการ ในปีงบประมาณ พ.ศ. 2570",
+        "type": "table",
+        "page": "request",
+        "columns": [
+          {
+            "key": "q1",
+            "label": "งาน Q1 (%)",
+            "type": "display"
+          },
+          {
+            "key": "q2",
+            "label": "งาน Q2 (%)",
+            "type": "display"
+          },
+          {
+            "key": "q3",
+            "label": "งาน Q3 (%)",
+            "type": "display"
+          },
+          {
+            "key": "q4",
+            "label": "งาน Q4 (%)",
+            "type": "display"
+          },
+          {
+            "key": "activity",
+            "label": "ขั้นตอน / กิจกรรม (ตัวอย่างจากหน่วยงานเจ้าภาพ ปรับหรือเพิ่มได้ตามแผนปฏิบัติงานของหน่วยงาน)",
+            "type": "display"
+          },
+          {
+            "key": "b1",
+            "label": "งบ Q1 (%)",
+            "type": "display"
+          },
+          {
+            "key": "b2",
+            "label": "งบ Q2 (%)",
+            "type": "display"
+          },
+          {
+            "key": "b3",
+            "label": "งบ Q3 (%)",
+            "type": "display"
+          },
+          {
+            "key": "b4",
+            "label": "งบ Q4 (%)",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "part5",
+        "label": "ส่วนที่ 5 – ข้อมูลผลผลิตและผลลัพธ์ที่ได้จากการดำเนินโครงการ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "outputFixed",
+        "label": "ผลผลิตของโครงการ: 1. โครงสร้างพื้นฐาน/มาตรฐานกลางภาครัฐ  2. ผู้ใช้บริการดิจิทัลตามเป้าหมายเพิ่มขึ้นอย่างน้อย ร้อยละ 10",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "outputDetail",
+        "label": "รายละเอียดของผลผลิต (Project Output)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "outcome",
+        "label": "ผลลัพธ์ของโครงการ (Project Outcome)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "directBenefitView",
+        "label": "ผลประโยชน์ทางตรงในรูปตัวเงิน (ล้านบาท)",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "savingsView",
+        "label": "ผลประโยชน์ด้านการประหยัด (ล้านบาท)",
+        "type": "display",
+        "page": "request",
+        "width": 6
+      },
+      {
+        "key": "indirectBenefit",
+        "label": "ผลประโยชน์ทางอ้อม",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "risks",
+        "label": "ความเสี่ยงที่จะทำให้โครงการล่าช้าหรือไม่สามารถบรรลุได้ตามแผน (ถ้ามี)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "riskPlan",
+        "label": "แนวทางการบริหารความเสี่ยงจากการดำเนินโครงการ (ถ้ามี)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "impactIfNot",
+        "label": "ความเสียหายหรือผลกระทบหากไม่ดำเนินโครงการนี้ (ถ้ามี)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "part6",
+        "label": "ส่วนที่ 6 – รายการค่าใช้จ่าย",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "costItemsView",
+        "label": "รายละเอียดจำแนกตามหมวดงบประมาณ",
+        "type": "table",
+        "page": "request",
+        "columns": [
+          {
+            "key": "category",
+            "label": "หมวดงบ",
+            "type": "display"
+          },
+          {
+            "key": "item",
+            "label": "รายการค่าใช้จ่ายตามหมวดในแบบคำขอ",
+            "type": "display"
+          },
+          {
+            "key": "note",
+            "label": "รายละเอียดหรือที่มาของวงเงิน",
+            "type": "display"
+          },
+          {
+            "key": "amount",
+            "label": "จำนวนเงิน (ล้านบาท)",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "usesCloudView",
+        "label": "โครงการใช้บริการคลาวด์หรือไม่",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "cloudItemsView",
+        "label": "สรุปรายการ งบประมาณ จำนวน และรูปแบบการใช้บริการคลาวด์ ภายใต้โครงการ GDCC",
+        "type": "table",
+        "page": "request",
+        "columns": [
+          {
+            "key": "item",
+            "label": "รายการบริการคลาวด์",
+            "type": "display"
+          },
+          {
+            "key": "spec",
+            "label": "รายละเอียดที่ต้องการจัดหา",
+            "type": "display"
+          },
+          {
+            "key": "qty",
+            "label": "จำนวน",
+            "type": "display"
+          },
+          {
+            "key": "unit",
+            "label": "หน่วยนับ",
+            "type": "display"
+          },
+          {
+            "key": "days",
+            "label": "จำนวนวัน",
+            "type": "display"
+          },
+          {
+            "key": "unitPrice",
+            "label": "ราคาต่อหน่วย (บาท)",
+            "type": "display"
+          },
+          {
+            "key": "total",
+            "label": "รวมเงิน (บาท)",
+            "type": "display"
+          },
+          {
+            "key": "source",
+            "label": "ที่มาของราคากลาง",
+            "type": "display"
+          },
+          {
+            "key": "provider",
+            "label": "ผู้จัดหา",
+            "type": "display"
+          }
+        ],
+        "show": {
+          "rules": [
+            {
+              "field": "cloudItemsView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(cloudItemsView ?? \"\") != \"\"",
+        "readOnly": true
+      },
+      {
+        "key": "cloudTotalView",
+        "label": "รวมค่าใช้บริการคลาวด์ (บาท)",
+        "type": "display",
+        "width": 6,
+        "page": "request",
+        "show": {
+          "rules": [
+            {
+              "field": "cloudTotalView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(cloudTotalView ?? \"\") != \"\""
+      },
+      {
+        "key": "part7",
+        "label": "ส่วนที่ 7 – หลักเกณฑ์สำคัญ",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "integrationView",
+        "label": "รูปแบบการบูรณาการโครงการ",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "nationalPlanView",
+        "label": "โครงการได้รับการบรรจุในแผนงานระดับชาติ ประจำปี พ.ศ. 2570 หรือไม่ (เลือกได้มากกว่า 1 ข้อ)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "nationalPlanOther",
+        "label": "ชื่อแผนอื่นๆ (กรอกเมื่อเลือกแผนอื่นๆ)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "otherSourceView",
+        "label": "ได้ยื่นข้อเสนอโครงการนี้ในแหล่งงบประมาณอื่นหรือไม่",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "otherSourceDetailView",
+        "label": "โปรดระบุแหล่งงบประมาณอื่น",
+        "type": "display",
+        "page": "request",
+        "show": {
+          "rules": [
+            {
+              "field": "otherSourceDetailView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(otherSourceDetailView ?? \"\") != \"\""
+      },
+      {
+        "key": "valueAssessedView",
+        "label": "ที่ผ่านมาหน่วยงานมีการประเมินความคุ้มค่าโครงการ/ลดกระบวนการ/ผลประโยชน์ที่ได้รับในรูปแบบทั้งทางตรงหรือทางอ้อมหรือไม่",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "valueDetailView",
+        "label": "โปรดระบุผลการประเมินความคุ้มค่า",
+        "type": "display",
+        "page": "request",
+        "show": {
+          "rules": [
+            {
+              "field": "valueDetailView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(valueDetailView ?? \"\") != \"\""
+      },
+      {
+        "key": "docTypesView",
+        "label": "เอกสารที่ยื่นเพิ่มเติมเพื่อพิจารณาโครงการ",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "docOther",
+        "label": "ชื่อเอกสารอื่นๆ (กรอกเมื่อเลือกอื่นๆ)",
+        "type": "display",
+        "page": "request"
+      },
+      {
+        "key": "documents",
+        "label": "แนบเอกสารประกอบ",
+        "type": "file",
+        "page": "request",
+        "width": 6,
+        "readOnly": true
+      },
+      {
+        "key": "coverLetter",
+        "label": "หนังสือนำส่งคำขอ",
+        "type": "file",
+        "page": "request",
+        "width": 6,
+        "readOnly": true
+      },
+      {
+        "key": "revSection",
+        "label": "ประวัติการแก้ไข",
+        "type": "section",
+        "page": "request"
+      },
+      {
+        "key": "revisions",
+        "label": "ประวัติการยื่นคำขอ (Rev.)",
+        "type": "table",
+        "readOnly": true,
+        "columns": [
+          {
+            "key": "rev",
+            "label": "Rev.",
+            "type": "display"
+          },
+          {
+            "key": "date",
+            "label": "วันที่ยื่น",
+            "type": "display"
+          },
+          {
+            "key": "amount",
+            "label": "งบประมาณที่ขอ (ล้านบาท)",
+            "type": "display"
+          },
+          {
+            "key": "reason",
+            "label": "เหตุผลที่แก้ไข",
+            "type": "display"
+          }
+        ],
+        "page": "request"
+      }
+    ],
+    "pages": [
+      {
+        "key": "decision",
+        "title": "ผลการกลั่นกรอง"
+      },
+      {
+        "key": "profile",
+        "title": "Project Profile"
+      },
+      {
+        "key": "request",
+        "title": "ข้อมูลคำขอ"
+      }
+    ]
+  }
+}

@@ -1,0 +1,437 @@
+{
+  "key": "dbis-allocation-v2",
+  "name": "ผลการพิจารณาจัดสรรงบประมาณ",
+  "schema": {
+    "fields": [
+      {
+        "key": "requestedAmountView",
+        "label": "งบประมาณที่ขอ (ล้านบาท)",
+        "type": "display",
+        "page": "decision"
+      },
+      {
+        "key": "allocated",
+        "label": "ผลการพิจารณา",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "yes",
+            "label": "ได้รับจัดสรร"
+          },
+          {
+            "value": "no",
+            "label": "ไม่ได้รับจัดสรร"
+          }
+        ],
+        "page": "decision"
+      },
+      {
+        "key": "allocatedAmount",
+        "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
+        "type": "number",
+        "required": true,
+        "min": 0.0001,
+        "message": "ต้องมากกว่า 0",
+        "page": "decision",
+        "show": {
+          "rules": [
+            {
+              "field": "allocated",
+              "op": "eq",
+              "value": "yes"
+            }
+          ]
+        },
+        "visibleIf": "allocated == \"yes\""
+      },
+      {
+        "key": "allocationDate",
+        "label": "วันที่ประกาศผล",
+        "type": "date",
+        "required": true,
+        "page": "decision",
+        "width": 6
+      },
+      {
+        "key": "allocationNote",
+        "label": "ข้อความประกาศ มติ หรือเหตุผล",
+        "type": "textarea",
+        "required": true,
+        "page": "decision",
+        "help": "หน่วยงานจะเห็นข้อความนี้"
+      },
+      {
+        "key": "allocationFile",
+        "label": "ไฟล์ประกาศ",
+        "type": "file",
+        "page": "decision"
+      },
+      {
+        "key": "charterRevision",
+        "label": "Project Charter ฉบับที่",
+        "type": "display",
+        "width": 3,
+        "page": "charter"
+      },
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการที่เสนอของบประมาณ",
+        "type": "display",
+        "page": "charter"
+      },
+      {
+        "key": "agencyName",
+        "label": "ชื่อหน่วยงาน",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "ministryView",
+        "label": "สังกัด/กระทรวง",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "ministryOtherView",
+        "label": "โปรดระบุสังกัด",
+        "type": "display",
+        "page": "charter",
+        "show": {
+          "rules": [
+            {
+              "field": "ministryOtherView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(ministryOtherView ?? \"\") != \"\""
+      },
+      {
+        "key": "sponsorName",
+        "label": "ผู้สนับสนุนโครงการ (Sponsor)",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "sponsorPosition",
+        "label": "ตำแหน่งผู้สนับสนุนโครงการ",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "pmName",
+        "label": "ผู้จัดการโครงการ (PM)",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "pmPosition",
+        "label": "ตำแหน่งผู้จัดการโครงการ",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "pmMobile",
+        "label": "เบอร์โทรศัพท์มือถือ PM",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "pmEmail",
+        "label": "อีเมล PM",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "charterStart",
+        "label": "วันที่เริ่มโครงการ",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "charterEnd",
+        "label": "วันที่สิ้นสุดโครงการ",
+        "type": "display",
+        "page": "charter",
+        "width": 6
+      },
+      {
+        "key": "charterBackground",
+        "label": "ความเป็นมา",
+        "type": "display",
+        "page": "charter"
+      },
+      {
+        "key": "charterObjectives",
+        "label": "วัตถุประสงค์และผลลัพธ์ที่คาดหวัง",
+        "type": "table",
+        "page": "charter",
+        "columns": [
+          {
+            "key": "objective",
+            "label": "วัตถุประสงค์",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "charterInScope",
+        "label": "ขอบเขตงาน (In scope)",
+        "type": "display",
+        "page": "charter"
+      },
+      {
+        "key": "charterOutScope",
+        "label": "ไม่อยู่ในขอบเขต (Out of scope)",
+        "type": "display",
+        "page": "charter"
+      },
+      {
+        "key": "deliverables",
+        "label": "สิ่งส่งมอบ (Deliverables)",
+        "type": "table",
+        "page": "charter",
+        "columns": [
+          {
+            "key": "deliverable",
+            "label": "สิ่งส่งมอบ",
+            "type": "display"
+          },
+          {
+            "key": "acceptance",
+            "label": "เกณฑ์การตรวจรับ",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "milestones",
+        "label": "แผนงานหลัก (Milestones) และงวดงาน",
+        "type": "table",
+        "page": "charter",
+        "columns": [
+          {
+            "key": "milestone",
+            "label": "งวด / Milestone",
+            "type": "display"
+          },
+          {
+            "key": "output",
+            "label": "ผลงานที่ส่งมอบ",
+            "type": "display"
+          },
+          {
+            "key": "dueDate",
+            "label": "กำหนดแล้วเสร็จ",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "charterCostItemsView",
+        "label": "งบประมาณโดยละเอียด",
+        "type": "table",
+        "page": "charter",
+        "columns": [
+          {
+            "key": "category",
+            "label": "หมวดงบ",
+            "type": "display"
+          },
+          {
+            "key": "item",
+            "label": "รายการ",
+            "type": "display"
+          },
+          {
+            "key": "amount",
+            "label": "จำนวนเงิน (ล้านบาท)",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "planSection",
+        "label": "แผนการใช้จ่ายงบประมาณรายไตรมาส (ล้านบาท) — ใช้เทียบกับผลเบิกจ่ายในการติดตามผล",
+        "type": "section",
+        "page": "charter"
+      },
+      {
+        "key": "planQ1View",
+        "label": "ไตรมาส 1",
+        "type": "display",
+        "page": "charter",
+        "width": 3
+      },
+      {
+        "key": "planQ2View",
+        "label": "ไตรมาส 2",
+        "type": "display",
+        "page": "charter",
+        "width": 3
+      },
+      {
+        "key": "planQ3View",
+        "label": "ไตรมาส 3",
+        "type": "display",
+        "page": "charter",
+        "width": 3
+      },
+      {
+        "key": "planQ4View",
+        "label": "ไตรมาส 4",
+        "type": "display",
+        "page": "charter",
+        "width": 3
+      },
+      {
+        "key": "charterKpisView",
+        "label": "ตัวชี้วัดความสำเร็จ",
+        "type": "table",
+        "page": "charter",
+        "columns": [
+          {
+            "key": "kind",
+            "label": "ประเภท",
+            "type": "display"
+          },
+          {
+            "key": "kpi",
+            "label": "ตัวชี้วัด (ระบุสิ่งที่วัดและวิธีวัดให้ชัดเจน ใช้ข้อความเดียวกันทั้ง Charter และรายงาน)",
+            "type": "display"
+          },
+          {
+            "key": "direction",
+            "label": "เกณฑ์",
+            "type": "display"
+          },
+          {
+            "key": "target",
+            "label": "ค่าเป้าหมาย",
+            "type": "display"
+          },
+          {
+            "key": "unit",
+            "label": "หน่วยวัด",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "team",
+        "label": "ทีมงานและบทบาท",
+        "type": "table",
+        "page": "charter",
+        "columns": [
+          {
+            "key": "name",
+            "label": "ชื่อ-สกุล",
+            "type": "display"
+          },
+          {
+            "key": "role",
+            "label": "บทบาท",
+            "type": "display"
+          },
+          {
+            "key": "duty",
+            "label": "หน้าที่รับผิดชอบ",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "charterPartners",
+        "label": "หน่วยงานร่วมและผู้มีส่วนได้ส่วนเสีย",
+        "type": "table",
+        "page": "charter",
+        "columns": [
+          {
+            "key": "partner",
+            "label": "หน่วยงาน / ผู้เกี่ยวข้อง",
+            "type": "display"
+          },
+          {
+            "key": "scope",
+            "label": "บทบาทในโครงการ",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "riskItemsView",
+        "label": "ความเสี่ยงและแผนรับมือ",
+        "type": "table",
+        "page": "charter",
+        "columns": [
+          {
+            "key": "risk",
+            "label": "ความเสี่ยง",
+            "type": "display"
+          },
+          {
+            "key": "likelihood",
+            "label": "โอกาสเกิด",
+            "type": "display"
+          },
+          {
+            "key": "impact",
+            "label": "ผลกระทบ",
+            "type": "display"
+          },
+          {
+            "key": "mitigation",
+            "label": "แผนรับมือ",
+            "type": "display"
+          },
+          {
+            "key": "riskOwner",
+            "label": "ผู้รับผิดชอบ",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "assumptions",
+        "label": "สมมติฐานและข้อจำกัด",
+        "type": "display",
+        "page": "charter"
+      },
+      {
+        "key": "charterFile",
+        "label": "ไฟล์ Project Charter ที่ลงนามแล้ว (ถ้ามี)",
+        "type": "file",
+        "page": "charter",
+        "readOnly": true
+      }
+    ],
+    "pages": [
+      {
+        "key": "decision",
+        "title": "ผลการพิจารณา"
+      },
+      {
+        "key": "charter",
+        "title": "Project Charter"
+      }
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "key": "dbis-prep-docs",
+  "name": "จัดเตรียมเอกสารให้เรียบร้อย",
+  "schema": {
+    "fields": [
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการ",
+        "type": "display"
+      },
+      {
+        "key": "announceDate",
+        "label": "วันที่ประกาศ",
+        "type": "display",
+        "width": 6
+      },
+      {
+        "key": "announceNote",
+        "label": "ข้อความประกาศจาก สพร.",
+        "type": "display"
+      },
+      {
+        "key": "announceFile",
+        "label": "ไฟล์ประกาศ",
+        "type": "file",
+        "readOnly": true,
+        "show": {
+          "rules": [
+            {
+              "field": "announceFile",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(announceFile ?? \"\") != \"\""
+      },
+      {
+        "key": "prepNote",
+        "label": "สรุปเอกสารที่จัดเตรียม",
+        "type": "textarea",
+        "required": true
+      },
+      {
+        "key": "prepFiles",
+        "label": "เอกสารที่จัดเตรียม",
+        "type": "file"
+      }
+    ]
+  }
+}

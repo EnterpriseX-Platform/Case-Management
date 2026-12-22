@@ -1,14 +1,20 @@
 [
   {
+    "nodeId": "report",
+    "ui": "form",
+    "formKey": "dbis-progress-v2",
+    "screenKey": "dbis-task"
+  },
+  {
     "nodeId": "verify",
     "ui": "form",
-    "formKey": "dbis-progress-check",
+    "formKey": "dbis-progress-check-v2",
     "screenKey": "dbis-review"
   },
   {
     "nodeId": "compile",
     "ui": "form",
-    "formKey": "dbis-compile",
+    "formKey": "dbis-compile-v2",
     "screenKey": "dbis-review"
   }
 ]

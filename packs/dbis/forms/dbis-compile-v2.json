@@ -1,0 +1,314 @@
+{
+  "key": "dbis-compile-v2",
+  "name": "รวบรวมจัดทำรายงานเสนอ",
+  "schema": {
+    "fields": [
+      {
+        "key": "reportNote",
+        "label": "สรุปสำหรับผู้บริหาร (Executive Summary)",
+        "type": "textarea",
+        "required": true,
+        "page": "decision"
+      },
+      {
+        "key": "reportFile",
+        "label": "รายงานสรุปผล",
+        "type": "file",
+        "page": "decision"
+      },
+      {
+        "key": "kpiMetPct",
+        "label": "ตัวชี้วัดที่บรรลุเป้าหมาย (ร้อยละ)",
+        "type": "display",
+        "width": 4,
+        "page": "report"
+      },
+      {
+        "key": "disbursedPct",
+        "label": "เบิกจ่ายต่อวงเงินจัดสรร (ร้อยละ)",
+        "type": "display",
+        "width": 4,
+        "page": "report"
+      },
+      {
+        "key": "plannedDisbursedView",
+        "label": "แผนเบิกจ่ายสะสมถึงไตรมาสนี้ (ล้านบาท)",
+        "type": "display",
+        "width": 4,
+        "page": "report"
+      },
+      {
+        "key": "kpiCompare",
+        "label": "ผลเทียบเป้าหมายรายตัวชี้วัด",
+        "type": "table",
+        "readOnly": true,
+        "columns": [
+          {
+            "key": "kpi",
+            "label": "ตัวชี้วัด",
+            "type": "display"
+          },
+          {
+            "key": "direction",
+            "label": "เกณฑ์",
+            "type": "display"
+          },
+          {
+            "key": "target",
+            "label": "เป้าหมาย",
+            "type": "display"
+          },
+          {
+            "key": "actual",
+            "label": "ผลที่ได้",
+            "type": "display"
+          },
+          {
+            "key": "unit",
+            "label": "หน่วยวัด",
+            "type": "display"
+          },
+          {
+            "key": "achieved",
+            "label": "ร้อยละของเป้าหมาย",
+            "type": "display"
+          },
+          {
+            "key": "result",
+            "label": "ผลประเมิน",
+            "type": "display"
+          }
+        ],
+        "page": "report"
+      },
+      {
+        "key": "charterKpis",
+        "label": "ตัวชี้วัดตาม Project Charter (ใช้เทียบว่ารายงานครบ)",
+        "type": "table",
+        "columns": [
+          {
+            "key": "kpi",
+            "label": "ตัวชี้วัด",
+            "type": "display"
+          },
+          {
+            "key": "target",
+            "label": "ค่าเป้าหมาย",
+            "type": "display"
+          },
+          {
+            "key": "unit",
+            "label": "หน่วยวัด",
+            "type": "display"
+          }
+        ],
+        "page": "report",
+        "readOnly": true
+      },
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการ",
+        "type": "display",
+        "page": "report"
+      },
+      {
+        "key": "agencyName",
+        "label": "ชื่อหน่วยงาน",
+        "type": "display",
+        "page": "report",
+        "width": 6
+      },
+      {
+        "key": "ministryView",
+        "label": "สังกัด/กระทรวง",
+        "type": "display",
+        "page": "report",
+        "width": 6
+      },
+      {
+        "key": "budgetYearView",
+        "label": "ปีงบประมาณ",
+        "type": "display",
+        "page": "report",
+        "width": 6
+      },
+      {
+        "key": "quarterView",
+        "label": "ไตรมาสที่รายงาน",
+        "type": "display",
+        "page": "report",
+        "width": 6
+      },
+      {
+        "key": "reporterName",
+        "label": "ผู้รายงาน",
+        "type": "display",
+        "page": "report",
+        "width": 6
+      },
+      {
+        "key": "reporterMobile",
+        "label": "เบอร์โทรศัพท์ผู้รายงาน",
+        "type": "display",
+        "page": "report",
+        "width": 6
+      },
+      {
+        "key": "projectStatusView",
+        "label": "สถานะโครงการ",
+        "type": "display",
+        "page": "report"
+      },
+      {
+        "key": "plannedPctView",
+        "label": "ความก้าวหน้าตามแผน (ร้อยละ)",
+        "type": "display",
+        "page": "report",
+        "width": 6
+      },
+      {
+        "key": "progressPctView",
+        "label": "ความก้าวหน้าจริง (ร้อยละ)",
+        "type": "display",
+        "page": "report",
+        "width": 6
+      },
+      {
+        "key": "milestoneResultsView",
+        "label": "ผลการดำเนินงานตามแผนงานหลัก",
+        "type": "table",
+        "page": "report",
+        "columns": [
+          {
+            "key": "milestone",
+            "label": "งวด / Milestone",
+            "type": "display"
+          },
+          {
+            "key": "dueDate",
+            "label": "กำหนดแล้วเสร็จ",
+            "type": "display"
+          },
+          {
+            "key": "donePct",
+            "label": "ผลงาน (%)",
+            "type": "display"
+          },
+          {
+            "key": "doneDate",
+            "label": "วันที่แล้วเสร็จจริง",
+            "type": "display"
+          },
+          {
+            "key": "note",
+            "label": "หมายเหตุ",
+            "type": "display"
+          }
+        ],
+        "readOnly": true
+      },
+      {
+        "key": "workDone",
+        "label": "สรุปผลการดำเนินงานในไตรมาสนี้",
+        "type": "display",
+        "page": "report"
+      },
+      {
+        "key": "allocatedAmountView",
+        "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
+        "type": "display",
+        "page": "report",
+        "width": 4
+      },
+      {
+        "key": "committedView",
+        "label": "ก่อหนี้ผูกพันสะสม (ล้านบาท)",
+        "type": "display",
+        "page": "report",
+        "width": 4
+      },
+      {
+        "key": "disbursedView",
+        "label": "ผลการเบิกจ่ายสะสม (ล้านบาท)",
+        "type": "display",
+        "page": "report",
+        "width": 4
+      },
+      {
+        "key": "planSection",
+        "label": "แผนการใช้จ่ายจาก Project Charter (ล้านบาท)",
+        "type": "section",
+        "page": "report"
+      },
+      {
+        "key": "planQ1View",
+        "label": "แผนไตรมาส 1",
+        "type": "display",
+        "width": 3,
+        "page": "report"
+      },
+      {
+        "key": "planQ2View",
+        "label": "แผนไตรมาส 2",
+        "type": "display",
+        "width": 3,
+        "page": "report"
+      },
+      {
+        "key": "planQ3View",
+        "label": "แผนไตรมาส 3",
+        "type": "display",
+        "width": 3,
+        "page": "report"
+      },
+      {
+        "key": "planQ4View",
+        "label": "แผนไตรมาส 4",
+        "type": "display",
+        "width": 3,
+        "page": "report"
+      },
+      {
+        "key": "disburseNote",
+        "label": "เหตุผลกรณีเบิกจ่ายไม่เป็นไปตามแผน",
+        "type": "display",
+        "page": "report"
+      },
+      {
+        "key": "issues",
+        "label": "ปัญหาอุปสรรค",
+        "type": "display",
+        "page": "report"
+      },
+      {
+        "key": "remedy",
+        "label": "แนวทางแก้ไข",
+        "type": "display",
+        "page": "report"
+      },
+      {
+        "key": "nextPlan",
+        "label": "แผนการดำเนินงานไตรมาสถัดไป",
+        "type": "display",
+        "page": "report"
+      },
+      {
+        "key": "evidence",
+        "label": "เอกสารหลักฐาน",
+        "type": "file",
+        "page": "report",
+        "readOnly": true
+      }
+    ],
+    "pages": [
+      {
+        "key": "decision",
+        "title": "รายงานเสนอ"
+      },
+      {
+        "key": "report",
+        "title": "รายงานผลและการเทียบเป้าหมาย"
+      }
+    ]
+  }
+}

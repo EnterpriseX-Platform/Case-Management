@@ -1,0 +1,50 @@
+{
+  "key": "dbis-ack-no-allocation",
+  "name": "รับทราบผลไม่ได้รับจัดสรร",
+  "schema": {
+    "fields": [
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการ",
+        "type": "display"
+      },
+      {
+        "key": "allocationDate",
+        "label": "วันที่ประกาศผล",
+        "type": "display"
+      },
+      {
+        "key": "allocationNote",
+        "label": "มติ / เหตุผล",
+        "type": "display"
+      },
+      {
+        "key": "allocationFile",
+        "label": "ไฟล์ประกาศ",
+        "type": "file",
+        "readOnly": true,
+        "show": {
+          "rules": [
+            {
+              "field": "allocationFile",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(allocationFile ?? \"\") != \"\""
+      },
+      {
+        "key": "allocationAck",
+        "label": "การรับทราบ",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "yes",
+            "label": "รับทราบผลการพิจารณา"
+          }
+        ]
+      }
+    ]
+  }
+}

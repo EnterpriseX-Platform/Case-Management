@@ -1,0 +1,35 @@
+{
+  "key": "dbis-close-project",
+  "name": "ปิดโครงการ",
+  "schema": {
+    "fields": [
+      {
+        "key": "closeIntro",
+        "label": "เปิดรายงานติดตามผลรายไตรมาสได้จากปุ่ม “เปิดรายงานติดตามผล” ในหน้าคำขอ ส่งแบบฟอร์มนี้เมื่อโครงการสิ้นสุดเท่านั้น",
+        "type": "section"
+      },
+      {
+        "key": "closeResult",
+        "label": "ผลสุดท้ายของโครงการ",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "done",
+            "label": "แล้วเสร็จ"
+          },
+          {
+            "value": "stopped",
+            "label": "ยุติโครงการ"
+          }
+        ]
+      },
+      {
+        "key": "closeNote",
+        "label": "สรุปผลการปิดโครงการ",
+        "type": "textarea",
+        "required": true
+      }
+    ]
+  }
+}

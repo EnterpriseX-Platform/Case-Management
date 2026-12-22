@@ -6,7 +6,10 @@
       "kind": "primary",
       "steps": [
         "assess",
-        "gw_ready"
+        "score",
+        "gw_ready",
+        "readiness_result",
+        "gw_retry"
       ]
     },
     {
@@ -16,6 +19,7 @@
       "sla": "P21D",
       "steps": [
         "proposal",
+        "save_rev",
         "head_approve",
         "gw_head"
       ]
@@ -28,9 +32,12 @@
       "steps": [
         "dga_check",
         "gw_check",
+        "save_profile",
         "screening",
         "gw_screen",
-        "charter"
+        "prep_charter",
+        "charter",
+        "file_charter"
       ]
     },
     {
@@ -38,8 +45,13 @@
       "name": "พิจารณาจัดสรร",
       "kind": "primary",
       "steps": [
+        "summary",
+        "announce",
+        "prep_docs",
         "allocation",
-        "gw_alloc"
+        "gw_alloc",
+        "set_amount",
+        "clear_amount"
       ]
     },
     {
@@ -48,19 +60,55 @@
       "kind": "primary",
       "steps": [
         "adjust",
+        "save_charter",
         "head_confirm",
+        "gw_confirm",
         "final_check",
         "gw_final"
       ]
     },
     {
+      "key": "monitoring",
+      "name": "ติดตามผลโครงการ",
+      "kind": "primary",
+      "steps": [
+        "follow_up"
+      ]
+    },
+    {
       "key": "closed",
-      "name": "ปิดคำขอ",
+      "name": "ปิดโครงการ",
       "kind": "resolution",
       "steps": [
-        "end",
-        "not_ready",
-        "cancelled",
+        "end"
+      ]
+    },
+    {
+      "key": "x_not_ready",
+      "name": "ไม่ผ่านความพร้อม",
+      "kind": "alternate",
+      "entry": "not_ready",
+      "steps": [
+        "not_ready"
+      ]
+    },
+    {
+      "key": "x_cancelled",
+      "name": "ยกเลิกคำขอ",
+      "kind": "alternate",
+      "entry": "ack_cancel",
+      "steps": [
+        "ack_cancel",
+        "cancelled"
+      ]
+    },
+    {
+      "key": "x_not_allocated",
+      "name": "ไม่ได้รับจัดสรร",
+      "kind": "alternate",
+      "entry": "ack_no_alloc",
+      "steps": [
+        "ack_no_alloc",
         "not_allocated"
       ]
     }
@@ -119,6 +167,54 @@
           "label": "สำนักนายกรัฐมนตรี"
         },
         {
+          "value": "mod",
+          "label": "กระทรวงกลาโหม"
+        },
+        {
+          "value": "mfa",
+          "label": "กระทรวงการต่างประเทศ"
+        },
+        {
+          "value": "mots",
+          "label": "กระทรวงการท่องเที่ยวและกีฬา"
+        },
+        {
+          "value": "msdhs",
+          "label": "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์"
+        },
+        {
+          "value": "mhesi",
+          "label": "กระทรวงการอุดมศึกษา วิทยาศาสตร์ วิจัยและนวัตกรรม"
+        },
+        {
+          "value": "mot",
+          "label": "กระทรวงคมนาคม"
+        },
+        {
+          "value": "mnre",
+          "label": "กระทรวงทรัพยากรธรรมชาติและสิ่งแวดล้อม"
+        },
+        {
+          "value": "moen",
+          "label": "กระทรวงพลังงาน"
+        },
+        {
+          "value": "moc",
+          "label": "กระทรวงพาณิชย์"
+        },
+        {
+          "value": "moj",
+          "label": "กระทรวงยุติธรรม"
+        },
+        {
+          "value": "mcu",
+          "label": "กระทรวงวัฒนธรรม"
+        },
+        {
+          "value": "mind",
+          "label": "กระทรวงอุตสาหกรรม"
+        },
+        {
           "value": "other",
           "label": "หน่วยงานอื่น"
         }
@@ -127,7 +223,19 @@
       "searchable": true
     },
     {
-      "key": "fiscalYear",
+      "key": "agencyOrg",
+      "label": "หน่วยงานในทะเบียน",
+      "type": "org",
+      "caseOrganization": true
+    },
+    {
+      "key": "budgetApproach",
+      "label": "แนวทางการของบประมาณ",
+      "type": "text",
+      "searchable": true
+    },
+    {
+      "key": "budgetYear",
       "label": "ปีงบประมาณ",
       "type": "enum",
       "options": [
@@ -159,7 +267,8 @@
           "value": "2564",
           "label": "ปีงบประมาณ 2564"
         }
-      ]
+      ],
+      "summary": true
     },
     {
       "key": "readinessScore",
@@ -169,16 +278,53 @@
       "summary": true
     },
     {
+      "key": "revision",
+      "label": "ฉบับคำขอ (Rev.)",
+      "type": "number",
+      "summary": true
+    },
+    {
       "key": "requestedAmount",
       "label": "งบประมาณที่ขอ (ล้านบาท)",
       "type": "number",
       "summary": true
     },
     {
+      "key": "opexAmount",
+      "label": "งบดำเนินงาน (ล้านบาท)",
+      "type": "number"
+    },
+    {
+      "key": "capexAmount",
+      "label": "งบลงทุน (ล้านบาท)",
+      "type": "number"
+    },
+    {
+      "key": "subsidyAmount",
+      "label": "งบอุดหนุน (ล้านบาท)",
+      "type": "number"
+    },
+    {
+      "key": "otherAmount",
+      "label": "งบรายจ่ายอื่น (ล้านบาท)",
+      "type": "number"
+    },
+    {
+      "key": "cloudTotal",
+      "label": "ค่าใช้บริการคลาวด์ (บาท)",
+      "type": "money",
+      "calc": "usesCloud == \"yes\" ? sum(cloudItems ?? [], {.total ?? 0}) : nil"
+    },
+    {
       "key": "allocatedAmount",
       "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
       "type": "number",
       "summary": true
+    },
+    {
+      "key": "allocationNote",
+      "label": "มติ / หมายเหตุการจัดสรร",
+      "type": "longtext"
     },
     {
       "key": "projectType",
@@ -191,7 +337,7 @@
         },
         {
           "value": "cont_plan",
-          "label": "โครงการต่อเนื่องภายใต้แผนงานบูรณาการฯ"
+          "label": "โครงการต่อเนื่องภายใต้แผนงานบูรณาการรัฐบาลดิจิทัล"
         },
         {
           "value": "cont_agency",
@@ -202,29 +348,412 @@
     {
       "key": "strategies",
       "label": "ยุทธศาสตร์",
-      "type": "list"
+      "type": "list",
+      "options": [
+        {
+          "value": "s1",
+          "label": "ยุทธศาสตร์ที่ 1: ยกระดับการเปลี่ยนผ่านดิจิทัลภาครัฐเพื่อการบริหารงานที่ยืดหยุ่น คล่องตัว และขยายสู่หน่วยงานภาครัฐระดับท้องถิ่น"
+        },
+        {
+          "value": "s2",
+          "label": "ยุทธศาสตร์ที่ 2: พัฒนาบริการที่สะดวกเข้าถึงง่าย"
+        },
+        {
+          "value": "s3",
+          "label": "ยุทธศาสตร์ที่ 3: สร้างมูลค่าเพิ่มและอำนวยความสะดวกแก่ภาคธุรกิจ"
+        },
+        {
+          "value": "s4",
+          "label": "ยุทธศาสตร์ที่ 4: ส่งเสริมการมีส่วนร่วมของประชาชนและเปิดเผยข้อมูลเปิดภาครัฐ"
+        }
+      ]
+    },
+    {
+      "key": "duplicateCheck",
+      "label": "ผลตรวจความซ้ำซ้อน",
+      "type": "enum",
+      "options": [
+        {
+          "value": "none",
+          "label": "ไม่พบโครงการซ้ำซ้อน"
+        },
+        {
+          "value": "found",
+          "label": "พบโครงการที่อาจซ้ำซ้อน"
+        }
+      ]
     },
     {
       "key": "screenScore",
       "label": "คะแนนกลั่นกรอง",
       "type": "number"
+    },
+    {
+      "key": "charterRevision",
+      "label": "ฉบับ Project Charter",
+      "type": "number"
+    },
+    {
+      "key": "closeResult",
+      "label": "ผลสุดท้ายของโครงการ",
+      "type": "enum",
+      "options": [
+        {
+          "value": "done",
+          "label": "แล้วเสร็จ"
+        },
+        {
+          "value": "stopped",
+          "label": "ยุติโครงการ"
+        }
+      ]
     }
   ],
   "rules": [
     {
-      "when": "requestedAmount != nil && (opexAmount != nil || capexAmount != nil || subsidyAmount != nil || otherAmount != nil)",
-      "check": "abs(requestedAmount - ((opexAmount ?? 0) + (capexAmount ?? 0) + (subsidyAmount ?? 0) + (otherAmount ?? 0))) < 0.0001",
+      "when": "true",
+      "check": "none(objectives ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(kpis ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(partners ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(beneficiaries ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(actionPlan ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(costItems ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(cloudItems ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(checklist ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(charterObjectives ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(deliverables ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(milestones ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(charterCostItems ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(charterKpis ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(team ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(charterPartners ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(riskItems ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "pdpaConsent != nil",
+      "check": "pdpaConsent == true",
+      "message": "ต้องกดรับทราบคำประกาศความเป็นส่วนตัวก่อนยื่นคำขอ"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "abs((requestedAmount) * 10000 - round((requestedAmount) * 10000)) < 0.001",
+      "message": "งบประมาณที่ขอรับจัดสรรมีทศนิยมได้ไม่เกิน 4 ตำแหน่ง"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "abs((requestedAmount) - ((opexAmount ?? 0) + (capexAmount ?? 0) + (subsidyAmount ?? 0) + (otherAmount ?? 0))) < 0.00005",
       "message": "งบประมาณที่ขอรับจัดสรรต้องเท่ากับผลรวมของงบดำเนินงาน งบลงทุน งบอุดหนุน และงบรายจ่ายอื่น"
     },
     {
-      "when": "startDate != nil && endDate != nil",
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "all(costItems ?? [], {(type(.amount) == \"nil\" || (type(.amount) in [\"float\", \"int\"] && .amount >= 0))})",
+      "message": "รายการค่าใช้จ่าย: จำนวนเงินต้องเป็นตัวเลขและไม่ติดลบ"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "abs((opexAmount ?? 0) * 10000 - round((opexAmount ?? 0) * 10000)) < 0.001 && abs((capexAmount ?? 0) * 10000 - round((capexAmount ?? 0) * 10000)) < 0.001 && abs((subsidyAmount ?? 0) * 10000 - round((subsidyAmount ?? 0) * 10000)) < 0.001 && abs((otherAmount ?? 0) * 10000 - round((otherAmount ?? 0) * 10000)) < 0.001 && all(costItems ?? [], {abs((.amount ?? 0) * 10000 - round((.amount ?? 0) * 10000)) < 0.001})",
+      "message": "งบแต่ละประเภทและทุกรายการค่าใช้จ่ายมีทศนิยมได้ไม่เกิน 4 ตำแหน่ง"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "usesCloud == \"yes\" || all(costItems ?? [], {!(string(.item ?? \"\") startsWith \"1.2.7\") || (.amount ?? 0) == 0})",
+      "message": "มีค่าใช้บริการคลาวด์ในข้อ 1.2.7 ต้องเลือก “ใช้” และกรอกตารางคลาวด์"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "all(beneficiaries ?? [], {(type(.count) == \"nil\" || (type(.count) in [\"float\", \"int\"] && .count >= 0))})",
+      "message": "กลุ่มเป้าหมาย: จำนวนต้องเป็นตัวเลขและไม่ติดลบ"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "all(costItems ?? [], {(.amount ?? 0) == 0 || ((trim(string(.category ?? \"\")) != \"\") && (trim(string(.item ?? \"\")) != \"\"))})",
+      "message": "รายการค่าใช้จ่าย: รายการที่มีจำนวนเงินต้องระบุหมวดงบและชื่อรายการ"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "abs((sum(filter(costItems ?? [], {.category == \"opex\"}), {.amount ?? 0})) - (opexAmount ?? 0)) < 0.00005",
+      "message": "ส่วนที่ 6: ผลรวมรายการหมวดงบดำเนินงานต้องเท่ากับยอดงบดำเนินงานในส่วนที่ 1"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "abs((sum(filter(costItems ?? [], {.category == \"capex\"}), {.amount ?? 0})) - (capexAmount ?? 0)) < 0.00005",
+      "message": "ส่วนที่ 6: ผลรวมรายการหมวดงบลงทุนต้องเท่ากับยอดงบลงทุนในส่วนที่ 1"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "abs((sum(filter(costItems ?? [], {.category == \"subsidy\"}), {.amount ?? 0})) - (subsidyAmount ?? 0)) < 0.00005",
+      "message": "ส่วนที่ 6: ผลรวมรายการหมวดงบอุดหนุนต้องเท่ากับยอดงบอุดหนุนในส่วนที่ 1"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "abs((sum(filter(costItems ?? [], {.category == \"other\"}), {.amount ?? 0})) - (otherAmount ?? 0)) < 0.00005",
+      "message": "ส่วนที่ 6: ผลรวมรายการหมวดงบรายจ่ายอื่นต้องเท่ากับยอดงบรายจ่ายอื่นในส่วนที่ 1"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "all(costItems ?? [], {!(.category in [\"capex\", \"other\"]) || (.amount ?? 0) == 0 || (trim(string(.note ?? \"\")) != \"\")})",
+      "message": "ส่วนที่ 6: งบลงทุนและงบรายจ่ายอื่นต้องระบุรายละเอียด"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "any(objectives ?? [], {(trim(string(.objective ?? \"\")) != \"\")})",
+      "message": "ต้องระบุวัตถุประสงค์โครงการอย่างน้อย 1 ข้อ"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "any(partners ?? [], {(trim(string(.partner ?? \"\")) != \"\")})",
+      "message": "ต้องระบุหน่วยงานร่วมบูรณาการอย่างน้อย 1 หน่วยงาน"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "any(beneficiaries ?? [], {(trim(string(.detail ?? \"\")) != \"\") || (.count ?? 0) != 0})",
+      "message": "ต้องระบุรายละเอียดกลุ่มเป้าหมายอย่างน้อย 1 กลุ่ม"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "all(kpis ?? [], {(.kind != \"mandatory\" && !(trim(string(.kpi ?? \"\")) != \"\") && .target == nil) || ((trim(string(.kpi ?? \"\")) != \"\") && type(.target) in [\"float\", \"int\"] && .target >= 0)})",
+      "message": "ตัวชี้วัดทุกข้อต้องมีรายละเอียดและค่าเป้าหมายเป็นตัวเลข"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "any(kpis ?? [], {.kind == \"mandatory\" && string(.kpi ?? \"\") contains \"ความสำเร็จของการพัฒนาโครงสร้างพื้นฐาน/มาตรฐานที่พร้อมให้ใช้บริการตามแผนที่กำหนด\" && (.target ?? 0) >= 100}) && any(kpis ?? [], {.kind == \"mandatory\" && string(.kpi ?? \"\") contains \"มีจำนวนผู้ใช้บริการดิจิทัลตามเป้าหมายเพิ่มขึ้น และพร้อมรองรับการให้บริการทุกกรมที่เกี่ยวข้องหรือหน่วยงานเทียบเท่า\" && (.target ?? 0) >= 10})",
+      "message": "ต้องมีตัวชี้วัดตามที่แผนงานกำหนด (บังคับ) ครบ 2 ข้อ คงข้อความตามแบบ และเป้าหมายไม่ต่ำกว่า 100 และ 10"
+    },
+    {
+      "when": "usesCloud != nil && (startDate ?? \"\") != \"\" && (endDate ?? \"\") != \"\"",
       "check": "endDate >= startDate",
       "message": "วันที่สิ้นสุดโครงการต้องไม่ก่อนวันที่เริ่มดำเนินการ"
     },
     {
-      "when": "allocatedAmount != nil && requestedAmount != nil",
+      "when": "usesCloud != nil && (startDate ?? \"\") != \"\" && (goLiveDate ?? \"\") != \"\"",
+      "check": "goLiveDate >= startDate",
+      "message": "วันที่เริ่มให้บริการต้องไม่ก่อนวันที่เริ่มดำเนินการ"
+    },
+    {
+      "when": "usesCloud != nil && (startDate ?? \"\") != \"\" && (endDate ?? \"\") != \"\" && ((durationYears ?? \"\") != \"\" || (durationMonths ?? \"\") != \"\")",
+      "check": "abs(((durationYears ?? \"\") == \"\" ? 0 : int(durationYears)) * 12 + ((durationMonths ?? \"\") == \"\" ? 0 : int(durationMonths)) - ((date(endDate).Year() - date(startDate).Year()) * 12 + int(date(endDate).Month()) - int(date(startDate).Month()))) <= 1",
+      "message": "ระยะเวลาทำโครงการ (ปี/เดือน) ไม่ตรงกับวันที่เริ่มและวันที่สิ้นสุด"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "all(actionPlan ?? [], {(type(.q1) == \"nil\" || (type(.q1) in [\"float\", \"int\"] && .q1 >= 0)) && (.q1 ?? 0) <= 100 && (type(.q2) == \"nil\" || (type(.q2) in [\"float\", \"int\"] && .q2 >= 0)) && (.q2 ?? 0) <= 100 && (type(.q3) == \"nil\" || (type(.q3) in [\"float\", \"int\"] && .q3 >= 0)) && (.q3 ?? 0) <= 100 && (type(.q4) == \"nil\" || (type(.q4) in [\"float\", \"int\"] && .q4 >= 0)) && (.q4 ?? 0) <= 100 && (type(.b1) == \"nil\" || (type(.b1) in [\"float\", \"int\"] && .b1 >= 0)) && (.b1 ?? 0) <= 100 && (type(.b2) == \"nil\" || (type(.b2) in [\"float\", \"int\"] && .b2 >= 0)) && (.b2 ?? 0) <= 100 && (type(.b3) == \"nil\" || (type(.b3) in [\"float\", \"int\"] && .b3 >= 0)) && (.b3 ?? 0) <= 100 && (type(.b4) == \"nil\" || (type(.b4) in [\"float\", \"int\"] && .b4 >= 0)) && (.b4 ?? 0) <= 100})",
+      "message": "แผนการดำเนินโครงการ: ทุกช่องต้องเป็นตัวเลข 0-100"
+    },
+    {
+      "when": "usesCloud != nil && requestedAmount != nil",
+      "check": "sum(actionPlan ?? [], {(.b1 ?? 0) + (.b2 ?? 0) + (.b3 ?? 0) + (.b4 ?? 0)}) <= 100.001",
+      "message": "แผนการใช้งบประมาณรวมทุกไตรมาสต้องไม่เกินร้อยละ 100"
+    },
+    {
+      "when": "usesCloud == \"yes\"",
+      "check": "len(cloudItems ?? []) > 0 && all(cloudItems ?? [], {(trim(string(.item ?? \"\")) != \"\") && (trim(string(.provider ?? \"\")) != \"\") && type(.total) in [\"float\", \"int\"] && .total >= 0})",
+      "message": "รายการคลาวด์ทุกแถวต้องระบุรายการ ผู้จัดหา และรวมเงิน (บาท)"
+    },
+    {
+      "when": "usesCloud == \"yes\"",
+      "check": "all(cloudItems ?? [], {(type(.qty) == \"nil\" || (type(.qty) in [\"float\", \"int\"] && .qty >= 0)) && (type(.days) == \"nil\" || (type(.days) in [\"float\", \"int\"] && .days >= 0)) && (type(.unitPrice) == \"nil\" || (type(.unitPrice) in [\"float\", \"int\"] && .unitPrice >= 0))})",
+      "message": "รายการคลาวด์: จำนวน จำนวนวัน และราคาต่อหน่วยต้องเป็นตัวเลขและไม่ติดลบ"
+    },
+    {
+      "when": "usesCloud == \"yes\" && requestedAmount != nil",
+      "check": "sum(cloudItems ?? [], {.total ?? 0}) <= requestedAmount * 1000000 + 0.5",
+      "message": "ค่าใช้บริการคลาวด์รวมต้องไม่เกินงบประมาณที่ขอ"
+    },
+    {
+      "when": "usesCloud != nil && nationalPlan != nil",
+      "check": "!(\"none\" in nationalPlan) || len(nationalPlan) == 1",
+      "message": "เลือก “ไม่ได้บรรจุ” พร้อมกับแผนอื่นไม่ได้"
+    },
+    {
+      "when": "usesCloud != nil && nationalPlan != nil",
+      "check": "!(\"other\" in nationalPlan) || trim(string(nationalPlanOther ?? \"\")) != \"\"",
+      "message": "โปรดระบุชื่อแผนอื่นๆ ที่ได้รับการบรรจุ"
+    },
+    {
+      "when": "usesCloud != nil && docTypes != nil",
+      "check": "!(\"none\" in docTypes) || len(docTypes) == 1",
+      "message": "เลือก “ไม่มีเอกสารประกอบ” พร้อมกับเอกสารอื่นไม่ได้"
+    },
+    {
+      "when": "usesCloud != nil && docTypes != nil",
+      "check": "!(\"other\" in docTypes) || trim(string(docOther ?? \"\")) != \"\"",
+      "message": "โปรดระบุชื่อเอกสารอื่นๆ"
+    },
+    {
+      "when": "usesCloud != nil && docTypes != nil",
+      "check": "\"none\" in docTypes || len(documents ?? []) > 0",
+      "message": "โปรดแนบเอกสารประกอบตามที่เลือกไว้"
+    },
+    {
+      "when": "usesCloud != nil",
+      "check": "all([startDate, endDate, goLiveDate, charterStart, charterEnd, announceDate, allocationDate], {(# ?? \"\") < \"2400\"}) && all(milestones ?? [], {(.dueDate ?? \"\") < \"2400\"})",
+      "message": "วันที่ต้องใช้ปี ค.ศ. เช่น 2026"
+    },
+    {
+      "when": "headDecision == \"revise\"",
+      "check": "trim(string(headComment ?? \"\")) != \"\"",
+      "message": "โปรดระบุความเห็นเมื่อส่งกลับให้ปรับแก้"
+    },
+    {
+      "when": "headConfirm == \"revise\"",
+      "check": "trim(string(headConfirmNote ?? \"\")) != \"\"",
+      "message": "โปรดระบุความเห็นเมื่อส่งกลับให้ปรับแก้"
+    },
+    {
+      "when": "checklist != nil && checkResult == \"complete\"",
+      "check": "trim(string(profileSummary ?? \"\")) != \"\" && duplicateCheck != nil",
+      "message": "Project Profile: ต้องกรอกบทสรุปโครงการและผลตรวจความซ้ำซ้อนก่อนส่งกลั่นกรอง"
+    },
+    {
+      "when": "checklist != nil && checkResult == \"complete\"",
+      "check": "all(checklist ?? [], {.status in [\"ok\", \"na\"]})",
+      "message": "Project Profile: รายการตรวจความครบถ้วนต้องผ่านทุกส่วนก่อนส่งกลั่นกรอง"
+    },
+    {
+      "when": "(charterStart ?? \"\") != \"\" && (charterEnd ?? \"\") != \"\"",
+      "check": "charterEnd >= charterStart",
+      "message": "Project Charter: วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม"
+    },
+    {
+      "when": "charterInScope != nil",
+      "check": "any(charterObjectives ?? [], {(trim(string(.objective ?? \"\")) != \"\")})",
+      "message": "Project Charter: ต้องระบุวัตถุประสงค์อย่างน้อย 1 ข้อ"
+    },
+    {
+      "when": "charterInScope != nil",
+      "check": "any(deliverables ?? [], {(trim(string(.deliverable ?? \"\")) != \"\")})",
+      "message": "Project Charter: ต้องระบุสิ่งส่งมอบอย่างน้อย 1 รายการ"
+    },
+    {
+      "when": "charterInScope != nil",
+      "check": "len(milestones ?? []) > 0 && all(milestones ?? [], {(trim(string(.milestone ?? \"\")) != \"\") && (trim(string(.dueDate ?? \"\")) != \"\")})",
+      "message": "Project Charter: แผนงานหลักทุกงวดต้องมีชื่อและกำหนดแล้วเสร็จ"
+    },
+    {
+      "when": "charterInScope != nil",
+      "check": "len(charterKpis ?? []) > 0 && all(charterKpis ?? [], {(trim(string(.kpi ?? \"\")) != \"\") && type(.target) in [\"float\", \"int\"] && .target >= 0})",
+      "message": "Project Charter: ตัวชี้วัดทุกข้อต้องมีชื่อและค่าเป้าหมายเป็นตัวเลข"
+    },
+    {
+      "when": "charterInScope != nil && usesCloud != nil",
+      "check": "any(charterKpis ?? [], {.kind == \"mandatory\" && string(.kpi ?? \"\") contains \"ความสำเร็จของการพัฒนาโครงสร้างพื้นฐาน/มาตรฐานที่พร้อมให้ใช้บริการตามแผนที่กำหนด\" && .direction != \"max\" && (.target ?? 0) >= 100}) && any(charterKpis ?? [], {.kind == \"mandatory\" && string(.kpi ?? \"\") contains \"มีจำนวนผู้ใช้บริการดิจิทัลตามเป้าหมายเพิ่มขึ้น และพร้อมรองรับการให้บริการทุกกรมที่เกี่ยวข้องหรือหน่วยงานเทียบเท่า\" && .direction != \"max\" && (.target ?? 0) >= 10})",
+      "message": "Project Charter: ต้องคงตัวชี้วัดบังคับ 2 ข้อ เกณฑ์ไม่น้อยกว่าเป้าหมาย และเป้าหมายไม่ต่ำกว่า 100 และ 10"
+    },
+    {
+      "when": "charterInScope != nil",
+      "check": "all(charterCostItems ?? [], {(.amount ?? 0) == 0 || ((trim(string(.category ?? \"\")) != \"\") && (trim(string(.item ?? \"\")) != \"\"))})",
+      "message": "Project Charter: รายการงบประมาณที่มีจำนวนเงินต้องระบุหมวดงบและชื่อรายการ"
+    },
+    {
+      "when": "charterInScope != nil",
+      "check": "any(team ?? [], {(trim(string(.name ?? \"\")) != \"\")})",
+      "message": "Project Charter: ต้องระบุทีมงานอย่างน้อย 1 คน"
+    },
+    {
+      "when": "charterInScope != nil",
+      "check": "any(riskItems ?? [], {(trim(string(.risk ?? \"\")) != \"\") && (trim(string(.mitigation ?? \"\")) != \"\")})",
+      "message": "Project Charter: ต้องระบุความเสี่ยงและแผนรับมืออย่างน้อย 1 รายการ"
+    },
+    {
+      "when": "charterInScope != nil",
+      "check": "all(charterCostItems ?? [], {(type(.amount) == \"nil\" || (type(.amount) in [\"float\", \"int\"] && .amount >= 0))})",
+      "message": "Project Charter: จำนวนเงินต้องเป็นตัวเลขและไม่ติดลบ"
+    },
+    {
+      "when": "charterInScope != nil && allocatedAmount == nil",
+      "check": "abs((sum(charterCostItems ?? [], {.amount ?? 0})) - (requestedAmount)) < 0.00005",
+      "message": "Project Charter: งบประมาณโดยละเอียดต้องรวมเท่ากับงบประมาณที่ขอ"
+    },
+    {
+      "when": "charterInScope != nil && allocatedAmount == nil",
+      "check": "abs(((planQ1 ?? 0) + (planQ2 ?? 0) + (planQ3 ?? 0) + (planQ4 ?? 0)) - (requestedAmount)) < 0.00005",
+      "message": "Project Charter: แผนใช้จ่ายรายไตรมาสต้องรวมเท่ากับงบประมาณที่ขอ"
+    },
+    {
+      "when": "allocated == \"no\"",
+      "check": "trim(string(allocationNote ?? \"\")) != \"\"",
+      "message": "โปรดระบุมติหรือเหตุผลที่ไม่ได้รับจัดสรร"
+    },
+    {
+      "when": "allocated != \"no\" && allocatedAmount != nil",
+      "check": "abs((allocatedAmount) * 10000 - round((allocatedAmount) * 10000)) < 0.001",
+      "message": "วงเงินที่ได้รับจัดสรรมีทศนิยมได้ไม่เกิน 4 ตำแหน่ง"
+    },
+    {
+      "when": "allocated != \"no\" && allocatedAmount != nil && requestedAmount != nil",
       "check": "allocatedAmount <= requestedAmount",
       "message": "วงเงินที่ได้รับจัดสรรต้องไม่เกินงบประมาณที่ขอ"
+    },
+    {
+      "when": "charterInScope != nil && adjustNote != nil && allocatedAmount != nil",
+      "check": "abs((sum(charterCostItems ?? [], {.amount ?? 0})) - (allocatedAmount)) < 0.00005",
+      "message": "Project Charter: งบประมาณโดยละเอียดต้องรวมเท่ากับวงเงินที่ได้รับจัดสรร"
+    },
+    {
+      "when": "charterInScope != nil && adjustNote != nil && allocatedAmount != nil",
+      "check": "abs(((planQ1 ?? 0) + (planQ2 ?? 0) + (planQ3 ?? 0) + (planQ4 ?? 0)) - (allocatedAmount)) < 0.00005",
+      "message": "Project Charter: แผนใช้จ่ายรายไตรมาสต้องรวมเท่ากับวงเงินที่ได้รับจัดสรร"
     }
   ],
   "actions": [
@@ -233,16 +762,27 @@
       "label": "เปิดรายงานติดตามผล",
       "kind": "child",
       "target": "dbis-monitoring",
-      "formKey": "dbis-open-monitoring",
+      "formKey": "dbis-open-monitoring-v2",
       "stages": [
-        "finalize"
+        "monitoring"
+      ],
+      "roles": [
+        "dga-officer"
       ],
       "pass": [
+        "agencyOrg",
+        "grantedAmount",
         "projectName",
         "agencyName",
         "ministry",
-        "fiscalYear",
-        "allocatedAmount"
+        "budgetYear",
+        "allocatedAmount",
+        "charterKpis",
+        "milestones",
+        "planQ1",
+        "planQ2",
+        "planQ3",
+        "planQ4"
       ]
     }
   ]

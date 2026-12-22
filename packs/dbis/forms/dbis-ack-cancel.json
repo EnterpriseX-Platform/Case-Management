@@ -1,0 +1,30 @@
+{
+  "key": "dbis-ack-cancel",
+  "name": "รับทราบคำขอยกเลิก",
+  "schema": {
+    "fields": [
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการ",
+        "type": "display"
+      },
+      {
+        "key": "screenNote",
+        "label": "เหตุผลจากคณะทำงานกลั่นกรอง",
+        "type": "display"
+      },
+      {
+        "key": "cancelAck",
+        "label": "การรับทราบ",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "yes",
+            "label": "รับทราบการยกเลิกคำขอ"
+          }
+        ]
+      }
+    ]
+  }
+}

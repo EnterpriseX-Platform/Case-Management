@@ -1,0 +1,282 @@
+{
+  "name": "D-BIS รายงานสำหรับหน่วยงาน",
+  "roles": [
+    "agency",
+    "agency-head"
+  ],
+  "days": 1830,
+  "widgets": [
+    {
+      "type": "text",
+      "title": "เกี่ยวกับแดชบอร์ดนี้",
+      "w": 12,
+      "text": "คำขอและผลการติดตามโครงการที่ท่านมีสิทธิ์เห็น การจำกัดให้เห็นเฉพาะหน่วยงานของตนเองกำหนดที่นโยบายสิทธิ์ของระบบ"
+    },
+    {
+      "type": "figures",
+      "title": "คำของบประมาณ",
+      "w": 12,
+      "where": [
+        {
+          "field": "processKey",
+          "op": "eq",
+          "value": "dbis-budget-request"
+        },
+        {
+          "field": "stage",
+          "op": "ne",
+          "value": "x_not_ready"
+        },
+        {
+          "field": "stage",
+          "op": "ne",
+          "value": "x_cancelled"
+        },
+        {
+          "field": "data.screenResult",
+          "op": "ne",
+          "value": "cancel"
+        }
+      ],
+      "measures": [
+        {
+          "label": "จำนวนคำขอ (ไม่รวมที่ไม่ผ่านความพร้อมหรือยกเลิก)",
+          "agg": "count"
+        },
+        {
+          "label": "วงเงินที่ขอ (ล้านบาท)",
+          "agg": "sum",
+          "field": "data.requestedAmount"
+        },
+        {
+          "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
+          "agg": "sum",
+          "field": "data.allocatedAmount"
+        },
+        {
+          "label": "คะแนนความพร้อมเฉลี่ย",
+          "agg": "avg",
+          "field": "data.readinessScore"
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "title": "จำนวนโครงการตามขั้นตอน",
+      "w": 6,
+      "chart": "bars",
+      "groupBy": "stage",
+      "where": [
+        {
+          "field": "processKey",
+          "op": "eq",
+          "value": "dbis-budget-request"
+        }
+      ],
+      "measures": [
+        {
+          "label": "โครงการ",
+          "agg": "count"
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "title": "วงเงินที่ขอแยกตามงบรายจ่าย (ล้านบาท)",
+      "w": 6,
+      "chart": "bars",
+      "groupBy": "data.budgetYear",
+      "where": [
+        {
+          "field": "processKey",
+          "op": "eq",
+          "value": "dbis-budget-request"
+        },
+        {
+          "field": "stage",
+          "op": "ne",
+          "value": "x_not_ready"
+        },
+        {
+          "field": "stage",
+          "op": "ne",
+          "value": "x_cancelled"
+        },
+        {
+          "field": "data.screenResult",
+          "op": "ne",
+          "value": "cancel"
+        }
+      ],
+      "measures": [
+        {
+          "label": "งบดำเนินงาน",
+          "agg": "sum",
+          "field": "data.opexAmount"
+        },
+        {
+          "label": "งบลงทุน",
+          "agg": "sum",
+          "field": "data.capexAmount"
+        },
+        {
+          "label": "งบอุดหนุน",
+          "agg": "sum",
+          "field": "data.subsidyAmount"
+        },
+        {
+          "label": "งบรายจ่ายอื่น",
+          "agg": "sum",
+          "field": "data.otherAmount"
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "title": "คำขอและวงเงินรายปีงบประมาณ (ล้านบาท)",
+      "w": 6,
+      "chart": "table",
+      "groupBy": "data.budgetYear",
+      "where": [
+        {
+          "field": "processKey",
+          "op": "eq",
+          "value": "dbis-budget-request"
+        },
+        {
+          "field": "stage",
+          "op": "ne",
+          "value": "x_not_ready"
+        },
+        {
+          "field": "stage",
+          "op": "ne",
+          "value": "x_cancelled"
+        },
+        {
+          "field": "data.screenResult",
+          "op": "ne",
+          "value": "cancel"
+        }
+      ],
+      "measures": [
+        {
+          "label": "คำขอ",
+          "agg": "count"
+        },
+        {
+          "label": "ขอ",
+          "agg": "sum",
+          "field": "data.requestedAmount"
+        },
+        {
+          "label": "ได้รับจัดสรร",
+          "agg": "sum",
+          "field": "data.allocatedAmount"
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "title": "แผนและผลเบิกจ่ายสะสมถึงแต่ละไตรมาส (ล้านบาท)",
+      "w": 6,
+      "chart": "bars",
+      "groupBy": "data.period",
+      "where": [
+        {
+          "field": "processKey",
+          "op": "eq",
+          "value": "dbis-monitoring"
+        },
+        {
+          "field": "data.projectStatus",
+          "op": "filled"
+        }
+      ],
+      "measures": [
+        {
+          "label": "แผนเบิกจ่าย",
+          "agg": "sum",
+          "field": "data.plannedDisbursed"
+        },
+        {
+          "label": "เบิกจ่ายจริง",
+          "agg": "sum",
+          "field": "data.disbursed"
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "title": "ความก้าวหน้าและการเบิกจ่ายรายไตรมาส (ร้อยละเฉลี่ย)",
+      "w": 6,
+      "chart": "bars",
+      "groupBy": "data.period",
+      "where": [
+        {
+          "field": "processKey",
+          "op": "eq",
+          "value": "dbis-monitoring"
+        },
+        {
+          "field": "data.projectStatus",
+          "op": "filled"
+        }
+      ],
+      "measures": [
+        {
+          "label": "ความก้าวหน้า",
+          "agg": "avg",
+          "field": "data.progressPct"
+        },
+        {
+          "label": "การเบิกจ่าย",
+          "agg": "avg",
+          "field": "data.disbursedPct"
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "title": "สถานะโครงการตามรายงาน",
+      "w": 12,
+      "chart": "table",
+      "groupBy": "data.projectStatus",
+      "where": [
+        {
+          "field": "processKey",
+          "op": "eq",
+          "value": "dbis-monitoring"
+        },
+        {
+          "field": "data.projectStatus",
+          "op": "filled"
+        }
+      ],
+      "measures": [
+        {
+          "label": "รายงาน",
+          "agg": "count"
+        },
+        {
+          "label": "ตัวชี้วัดที่บรรลุ (ร้อยละ เฉลี่ยต่อรายงาน)",
+          "agg": "avg",
+          "field": "data.kpiMetPct"
+        }
+      ]
+    },
+    {
+      "type": "cases",
+      "title": "คำขอล่าสุด",
+      "w": 12,
+      "limit": 10,
+      "where": [
+        {
+          "field": "processKey",
+          "op": "eq",
+          "value": "dbis-budget-request"
+        }
+      ]
+    }
+  ]
+}

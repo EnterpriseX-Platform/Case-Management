@@ -6,7 +6,9 @@
       "kind": "primary",
       "sla": "P15D",
       "steps": [
-        "report"
+        "prep_report",
+        "report",
+        "compare"
       ]
     },
     {
@@ -43,6 +45,19 @@
       "required": true,
       "summary": true,
       "searchable": true
+    },
+    {
+      "key": "agencyName",
+      "label": "หน่วยงาน",
+      "type": "text",
+      "summary": true,
+      "searchable": true
+    },
+    {
+      "key": "agencyOrg",
+      "label": "หน่วยงานในทะเบียน",
+      "type": "org",
+      "caseOrganization": true
     },
     {
       "key": "ministry",
@@ -82,8 +97,92 @@
           "label": "สำนักนายกรัฐมนตรี"
         },
         {
+          "value": "mod",
+          "label": "กระทรวงกลาโหม"
+        },
+        {
+          "value": "mfa",
+          "label": "กระทรวงการต่างประเทศ"
+        },
+        {
+          "value": "mots",
+          "label": "กระทรวงการท่องเที่ยวและกีฬา"
+        },
+        {
+          "value": "msdhs",
+          "label": "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์"
+        },
+        {
+          "value": "mhesi",
+          "label": "กระทรวงการอุดมศึกษา วิทยาศาสตร์ วิจัยและนวัตกรรม"
+        },
+        {
+          "value": "mot",
+          "label": "กระทรวงคมนาคม"
+        },
+        {
+          "value": "mnre",
+          "label": "กระทรวงทรัพยากรธรรมชาติและสิ่งแวดล้อม"
+        },
+        {
+          "value": "moen",
+          "label": "กระทรวงพลังงาน"
+        },
+        {
+          "value": "moc",
+          "label": "กระทรวงพาณิชย์"
+        },
+        {
+          "value": "moj",
+          "label": "กระทรวงยุติธรรม"
+        },
+        {
+          "value": "mcu",
+          "label": "กระทรวงวัฒนธรรม"
+        },
+        {
+          "value": "mind",
+          "label": "กระทรวงอุตสาหกรรม"
+        },
+        {
           "value": "other",
           "label": "หน่วยงานอื่น"
+        }
+      ],
+      "summary": true
+    },
+    {
+      "key": "budgetYear",
+      "label": "ปีงบประมาณ",
+      "type": "enum",
+      "options": [
+        {
+          "value": "2570",
+          "label": "ปีงบประมาณ 2570"
+        },
+        {
+          "value": "2569",
+          "label": "ปีงบประมาณ 2569"
+        },
+        {
+          "value": "2568",
+          "label": "ปีงบประมาณ 2568"
+        },
+        {
+          "value": "2567",
+          "label": "ปีงบประมาณ 2567"
+        },
+        {
+          "value": "2566",
+          "label": "ปีงบประมาณ 2566"
+        },
+        {
+          "value": "2565",
+          "label": "ปีงบประมาณ 2565"
+        },
+        {
+          "value": "2564",
+          "label": "ปีงบประมาณ 2564"
         }
       ],
       "summary": true
@@ -113,10 +212,22 @@
       ]
     },
     {
+      "key": "period",
+      "label": "ปีงบประมาณและไตรมาส",
+      "type": "text",
+      "calc": "budgetYear == nil || quarter == nil ? nil : string(budgetYear) + \" ไตรมาส \" + trimPrefix(quarter, \"q\")"
+    },
+    {
       "key": "allocatedAmount",
       "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
       "type": "number",
       "summary": true
+    },
+    {
+      "key": "plannedDisbursed",
+      "label": "แผนเบิกจ่ายสะสม (ล้านบาท)",
+      "type": "number",
+      "calc": "planQ1 == nil || quarter == nil ? nil : (planQ1 ?? 0) + (quarter in [\"q2\", \"q3\", \"q4\"] ? (planQ2 ?? 0) : 0) + (quarter in [\"q3\", \"q4\"] ? (planQ3 ?? 0) : 0) + (quarter == \"q4\" ? (planQ4 ?? 0) : 0)"
     },
     {
       "key": "disbursed",
@@ -128,13 +239,36 @@
       "key": "disbursedPct",
       "label": "ร้อยละการเบิกจ่าย",
       "type": "number",
-      "calc": "allocatedAmount != nil && allocatedAmount > 0 && disbursed != nil ? disbursed * 100 / allocatedAmount : nil"
+      "calc": "(allocatedAmount ?? 0) > 0 && disbursed != nil ? round(disbursed * 10000 / allocatedAmount) / 100 : nil"
+    },
+    {
+      "key": "plannedPct",
+      "label": "ความก้าวหน้าตามแผน (ร้อยละ)",
+      "type": "number"
     },
     {
       "key": "progressPct",
       "label": "ความก้าวหน้า (ร้อยละ)",
       "type": "number",
       "summary": true
+    },
+    {
+      "key": "kpiTotal",
+      "label": "จำนวนตัวชี้วัด",
+      "type": "number",
+      "calc": "len(kpiResults ?? [])"
+    },
+    {
+      "key": "kpiMet",
+      "label": "ตัวชี้วัดที่บรรลุเป้าหมาย",
+      "type": "number",
+      "calc": "count(kpiResults ?? [], {.actual != nil && .target != nil && ((.direction ?? \"min\") == \"max\" ? .actual <= .target : .actual >= .target)})"
+    },
+    {
+      "key": "kpiMetPct",
+      "label": "ตัวชี้วัดที่บรรลุ (ร้อยละ)",
+      "type": "number",
+      "calc": "(kpiTotal ?? 0) > 0 ? round(kpiMet * 10000 / kpiTotal) / 100 : nil"
     },
     {
       "key": "projectStatus",
@@ -163,9 +297,54 @@
   ],
   "rules": [
     {
+      "when": "true",
+      "check": "none(kpiResults ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "true",
+      "check": "none(milestoneResults ?? [], {# == nil})",
+      "message": "ตารางมีแถวที่ไม่มีข้อมูล"
+    },
+    {
+      "when": "grantedAmount != nil && allocatedAmount != nil",
+      "check": "abs((allocatedAmount) - (grantedAmount)) < 0.00005",
+      "message": "วงเงินที่ได้รับจัดสรรต้องตรงกับที่ สพร. บันทึกไว้"
+    },
+    {
+      "when": "progressPct != nil && charterKpis != nil",
+      "check": "all(filter(charterKpis, {.kind == \"mandatory\"}), {(string(.kpi) + \"|\" + toJSON(.target) + \"|\" + (.direction == \"max\" ? \"max\" : \"min\")) in map(kpiResults ?? [], {string(.kpi ?? \"\") + \"|\" + toJSON(.target) + \"|\" + (.direction == \"max\" ? \"max\" : \"min\")})})",
+      "message": "ต้องรายงานตัวชี้วัดบังคับ เกณฑ์ และค่าเป้าหมายตาม Project Charter ให้ครบทุกข้อ"
+    },
+    {
+      "when": "progressPct != nil",
+      "check": "all(milestoneResults ?? [], {(.dueDate ?? \"\") < \"2400\" && (.doneDate ?? \"\") < \"2400\"})",
+      "message": "วันที่ต้องใช้ปี ค.ศ. เช่น 2026"
+    },
+    {
       "when": "disbursed != nil && allocatedAmount != nil",
       "check": "disbursed <= allocatedAmount",
       "message": "ผลการเบิกจ่ายต้องไม่เกินวงเงินที่ได้รับจัดสรร"
+    },
+    {
+      "when": "committed != nil && allocatedAmount != nil",
+      "check": "committed <= allocatedAmount",
+      "message": "ยอดก่อหนี้ผูกพันต้องไม่เกินวงเงินที่ได้รับจัดสรร"
+    },
+    {
+      "when": "progressPct != nil",
+      "check": "len(kpiResults ?? []) > 0 && all(kpiResults ?? [], {(trim(string(.kpi ?? \"\")) != \"\") && type(.target) in [\"float\", \"int\"] && type(.actual) in [\"float\", \"int\"]})",
+      "message": "ตัวชี้วัดทุกข้อต้องมีชื่อ ค่าเป้าหมาย และผลที่ได้เป็นตัวเลข"
+    },
+    {
+      "when": "progressPct != nil",
+      "check": "all(milestoneResults ?? [], {(type(.donePct) == \"nil\" || (type(.donePct) in [\"float\", \"int\"] && .donePct >= 0)) && (.donePct ?? 0) <= 100})",
+      "message": "ผลงานตามแผนงานหลักต้องเป็นตัวเลข 0-100"
+    },
+    {
+      "when": "projectStatus == \"delayed\" || projectStatus == \"stopped\"",
+      "check": "trim(string(issues ?? \"\")) != \"\" && trim(string(remedy ?? \"\")) != \"\"",
+      "message": "โครงการล่าช้าหรือยุติ ต้องระบุปัญหาอุปสรรคและแนวทางแก้ไข"
     }
   ],
   "actions": []

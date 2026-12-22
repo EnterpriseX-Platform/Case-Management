@@ -1,0 +1,31 @@
+{
+  "key": "dbis-announce",
+  "name": "ประกาศให้หน่วยงานรับทราบ",
+  "schema": {
+    "fields": [
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการ",
+        "type": "display"
+      },
+      {
+        "key": "announceDate",
+        "label": "วันที่ประกาศ",
+        "type": "date",
+        "required": true,
+        "width": 6
+      },
+      {
+        "key": "announceNote",
+        "label": "ข้อความประกาศและเอกสารที่หน่วยงานต้องเตรียม",
+        "type": "textarea",
+        "required": true
+      },
+      {
+        "key": "announceFile",
+        "label": "ไฟล์ประกาศ",
+        "type": "file"
+      }
+    ]
+  }
+}

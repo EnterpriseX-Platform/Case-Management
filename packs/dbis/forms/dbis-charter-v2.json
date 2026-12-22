@@ -1,0 +1,479 @@
+{
+  "key": "dbis-charter-v2",
+  "name": "แบบฟอร์ม Project Charter",
+  "schema": {
+    "fields": [
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการที่เสนอของบประมาณ",
+        "type": "display",
+        "page": "c1"
+      },
+      {
+        "key": "agencyName",
+        "label": "ชื่อหน่วยงาน",
+        "type": "display",
+        "page": "c1",
+        "width": 6
+      },
+      {
+        "key": "ministryView",
+        "label": "สังกัด/กระทรวง",
+        "type": "display",
+        "page": "c1",
+        "width": 6
+      },
+      {
+        "key": "ministryOtherView",
+        "label": "โปรดระบุสังกัด",
+        "type": "display",
+        "page": "c1",
+        "show": {
+          "rules": [
+            {
+              "field": "ministryOtherView",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(ministryOtherView ?? \"\") != \"\""
+      },
+      {
+        "key": "sponsorName",
+        "label": "ผู้สนับสนุนโครงการ (Sponsor)",
+        "type": "text",
+        "required": true,
+        "page": "c1",
+        "width": 6
+      },
+      {
+        "key": "sponsorPosition",
+        "label": "ตำแหน่งผู้สนับสนุนโครงการ",
+        "type": "text",
+        "required": true,
+        "page": "c1",
+        "width": 6
+      },
+      {
+        "key": "pmName",
+        "label": "ผู้จัดการโครงการ (PM)",
+        "type": "text",
+        "required": true,
+        "page": "c1",
+        "width": 6
+      },
+      {
+        "key": "pmPosition",
+        "label": "ตำแหน่งผู้จัดการโครงการ",
+        "type": "text",
+        "required": true,
+        "page": "c1",
+        "width": 6
+      },
+      {
+        "key": "pmMobile",
+        "label": "เบอร์โทรศัพท์มือถือ PM",
+        "type": "text",
+        "required": true,
+        "page": "c1",
+        "width": 6,
+        "pattern": "(\\+66|0)[ \\-]?[0-9]([ \\-]?[0-9]){7,8}",
+        "message": "ระบุเบอร์มือถือ เช่น 081-234-5678"
+      },
+      {
+        "key": "pmEmail",
+        "label": "อีเมล PM",
+        "type": "text",
+        "required": true,
+        "page": "c1",
+        "width": 6,
+        "pattern": "[^@\\s]+@[^@\\s]+\\.[^@\\s]+",
+        "message": "อีเมลไม่ถูกต้อง"
+      },
+      {
+        "key": "charterStart",
+        "label": "วันที่เริ่มโครงการ",
+        "type": "date",
+        "required": true,
+        "page": "c1",
+        "width": 6
+      },
+      {
+        "key": "charterEnd",
+        "label": "วันที่สิ้นสุดโครงการ",
+        "type": "date",
+        "required": true,
+        "page": "c1",
+        "width": 6
+      },
+      {
+        "key": "charterBackground",
+        "label": "ความเป็นมา",
+        "type": "textarea",
+        "required": true,
+        "page": "c2"
+      },
+      {
+        "key": "charterObjectives",
+        "label": "วัตถุประสงค์และผลลัพธ์ที่คาดหวัง",
+        "type": "table",
+        "required": true,
+        "page": "c2",
+        "columns": [
+          {
+            "key": "objective",
+            "label": "วัตถุประสงค์",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "key": "charterInScope",
+        "label": "ขอบเขตงาน (In scope)",
+        "type": "textarea",
+        "required": true,
+        "page": "c2"
+      },
+      {
+        "key": "charterOutScope",
+        "label": "ไม่อยู่ในขอบเขต (Out of scope)",
+        "type": "textarea",
+        "page": "c2"
+      },
+      {
+        "key": "deliverables",
+        "label": "สิ่งส่งมอบ (Deliverables)",
+        "type": "table",
+        "required": true,
+        "page": "c3",
+        "columns": [
+          {
+            "key": "deliverable",
+            "label": "สิ่งส่งมอบ",
+            "type": "textarea"
+          },
+          {
+            "key": "acceptance",
+            "label": "เกณฑ์การตรวจรับ",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "key": "milestones",
+        "label": "แผนงานหลัก (Milestones) และงวดงาน",
+        "type": "table",
+        "required": true,
+        "page": "c3",
+        "columns": [
+          {
+            "key": "milestone",
+            "label": "งวด / Milestone",
+            "type": "textarea"
+          },
+          {
+            "key": "output",
+            "label": "ผลงานที่ส่งมอบ",
+            "type": "textarea"
+          },
+          {
+            "key": "dueDate",
+            "label": "กำหนดแล้วเสร็จ",
+            "type": "date"
+          }
+        ]
+      },
+      {
+        "key": "charterCostItems",
+        "label": "งบประมาณโดยละเอียด",
+        "type": "table",
+        "required": true,
+        "page": "c4",
+        "columns": [
+          {
+            "key": "category",
+            "label": "หมวดงบ",
+            "type": "select",
+            "options": [
+              {
+                "value": "opex",
+                "label": "งบดำเนินงาน"
+              },
+              {
+                "value": "capex",
+                "label": "งบลงทุน"
+              },
+              {
+                "value": "subsidy",
+                "label": "งบเงินอุดหนุน"
+              },
+              {
+                "value": "other",
+                "label": "งบรายจ่ายอื่น"
+              }
+            ]
+          },
+          {
+            "key": "item",
+            "label": "รายการ",
+            "type": "textarea"
+          },
+          {
+            "key": "amount",
+            "label": "จำนวนเงิน (ล้านบาท)",
+            "type": "number"
+          }
+        ]
+      },
+      {
+        "key": "planSection",
+        "label": "แผนการใช้จ่ายงบประมาณรายไตรมาส (ล้านบาท) — ใช้เทียบกับผลเบิกจ่ายในการติดตามผล",
+        "type": "section",
+        "page": "c4"
+      },
+      {
+        "key": "planQ1",
+        "label": "ไตรมาส 1",
+        "type": "number",
+        "required": true,
+        "min": 0,
+        "page": "c4",
+        "width": 3
+      },
+      {
+        "key": "planQ2",
+        "label": "ไตรมาส 2",
+        "type": "number",
+        "required": true,
+        "min": 0,
+        "page": "c4",
+        "width": 3
+      },
+      {
+        "key": "planQ3",
+        "label": "ไตรมาส 3",
+        "type": "number",
+        "required": true,
+        "min": 0,
+        "page": "c4",
+        "width": 3
+      },
+      {
+        "key": "planQ4",
+        "label": "ไตรมาส 4",
+        "type": "number",
+        "required": true,
+        "min": 0,
+        "page": "c4",
+        "width": 3
+      },
+      {
+        "key": "charterKpis",
+        "label": "ตัวชี้วัดความสำเร็จ",
+        "type": "table",
+        "required": true,
+        "page": "c5",
+        "columns": [
+          {
+            "key": "kind",
+            "label": "ประเภท",
+            "type": "select",
+            "options": [
+              {
+                "value": "mandatory",
+                "label": "บังคับ"
+              },
+              {
+                "value": "agency",
+                "label": "หน่วยงานระบุ"
+              }
+            ]
+          },
+          {
+            "key": "kpi",
+            "label": "ตัวชี้วัด (ระบุสิ่งที่วัดและวิธีวัดให้ชัดเจน ใช้ข้อความเดียวกันทั้ง Charter และรายงาน)",
+            "type": "textarea"
+          },
+          {
+            "key": "direction",
+            "label": "เกณฑ์",
+            "type": "select",
+            "options": [
+              {
+                "value": "min",
+                "label": "ไม่น้อยกว่า"
+              },
+              {
+                "value": "max",
+                "label": "ไม่เกิน"
+              }
+            ]
+          },
+          {
+            "key": "target",
+            "label": "ค่าเป้าหมาย",
+            "type": "number"
+          },
+          {
+            "key": "unit",
+            "label": "หน่วยวัด",
+            "type": "text"
+          }
+        ],
+        "help": "ตัวชี้วัดชุดนี้จะถูกยกไปไว้ในแบบรายงานผลทุกไตรมาส"
+      },
+      {
+        "key": "team",
+        "label": "ทีมงานและบทบาท",
+        "type": "table",
+        "required": true,
+        "page": "c6",
+        "columns": [
+          {
+            "key": "name",
+            "label": "ชื่อ-สกุล",
+            "type": "text"
+          },
+          {
+            "key": "role",
+            "label": "บทบาท",
+            "type": "text"
+          },
+          {
+            "key": "duty",
+            "label": "หน้าที่รับผิดชอบ",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "key": "charterPartners",
+        "label": "หน่วยงานร่วมและผู้มีส่วนได้ส่วนเสีย",
+        "type": "table",
+        "page": "c6",
+        "columns": [
+          {
+            "key": "partner",
+            "label": "หน่วยงาน / ผู้เกี่ยวข้อง",
+            "type": "textarea"
+          },
+          {
+            "key": "scope",
+            "label": "บทบาทในโครงการ",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "key": "riskItems",
+        "label": "ความเสี่ยงและแผนรับมือ",
+        "type": "table",
+        "required": true,
+        "page": "c7",
+        "columns": [
+          {
+            "key": "risk",
+            "label": "ความเสี่ยง",
+            "type": "textarea"
+          },
+          {
+            "key": "likelihood",
+            "label": "โอกาสเกิด",
+            "type": "select",
+            "options": [
+              {
+                "value": "high",
+                "label": "สูง"
+              },
+              {
+                "value": "medium",
+                "label": "ปานกลาง"
+              },
+              {
+                "value": "low",
+                "label": "ต่ำ"
+              }
+            ]
+          },
+          {
+            "key": "impact",
+            "label": "ผลกระทบ",
+            "type": "select",
+            "options": [
+              {
+                "value": "high",
+                "label": "สูง"
+              },
+              {
+                "value": "medium",
+                "label": "ปานกลาง"
+              },
+              {
+                "value": "low",
+                "label": "ต่ำ"
+              }
+            ]
+          },
+          {
+            "key": "mitigation",
+            "label": "แผนรับมือ",
+            "type": "textarea"
+          },
+          {
+            "key": "riskOwner",
+            "label": "ผู้รับผิดชอบ",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "key": "assumptions",
+        "label": "สมมติฐานและข้อจำกัด",
+        "type": "textarea",
+        "page": "c7"
+      },
+      {
+        "key": "charterFile",
+        "label": "ไฟล์ Project Charter ที่ลงนามแล้ว (ถ้ามี)",
+        "type": "file",
+        "page": "c7"
+      },
+      {
+        "key": "requestedAmountView",
+        "label": "งบประมาณที่ขอ (ล้านบาท) — ผลรวมงบประมาณโดยละเอียดและแผนรายไตรมาสต้องเท่ากับยอดนี้",
+        "type": "display",
+        "page": "c4"
+      }
+    ],
+    "pages": [
+      {
+        "key": "c1",
+        "title": "1. ข้อมูลทั่วไป"
+      },
+      {
+        "key": "c2",
+        "title": "2. วัตถุประสงค์และขอบเขต"
+      },
+      {
+        "key": "c3",
+        "title": "3. สิ่งส่งมอบและแผนงานหลัก"
+      },
+      {
+        "key": "c4",
+        "title": "4. งบประมาณ"
+      },
+      {
+        "key": "c5",
+        "title": "5. ตัวชี้วัด"
+      },
+      {
+        "key": "c6",
+        "title": "6. ทีมงานและผู้เกี่ยวข้อง"
+      },
+      {
+        "key": "c7",
+        "title": "7. ความเสี่ยงและเอกสาร"
+      }
+    ]
+  }
+}

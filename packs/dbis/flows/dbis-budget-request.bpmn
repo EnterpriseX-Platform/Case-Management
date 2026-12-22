@@ -2,96 +2,263 @@
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_dbis_budget_request" targetNamespace="http://enterprisex.io/cm/packs">
   <process id="dbis_budget_request" name="คำของบประมาณบูรณาการรัฐบาลดิจิทัล" isExecutable="true">
     <startEvent id="start" name="หน่วยงานเริ่มยื่นคำขอ"></startEvent>
-    <userTask id="assess" name="ประเมินความพร้อมเบื้องต้น" cm:role="agency" cm:form="dbis-readiness" cm:sla="P3D"></userTask>
+    <userTask id="assess" name="ประเมินความพร้อมเบื้องต้น" cm:role="agency" cm:form="dbis-readiness-v2" cm:sla="P3D"></userTask>
+    <scriptTask id="score" name="สรุปผลประเมินและเตรียมแบบฟอร์ม"><script>adviceItems = filter([{"topic": "1. โครงการมีความสอดคล้องกับแผนพัฒนารัฐบาลดิจิทัลของประเทศไทย พ.ศ. 2566-2570 และยุทธศาสตร์ชาติ", "advice": "ทบทวนวัตถุประสงค์ของโครงการ และระบุยุทธศาสตร์ในแผนพัฒนารัฐบาลดิจิทัลฯ ที่โครงการสนับสนุน", "ready": q1 == "1"}, {"topic": "2. โครงการมีการบูรณาการข้อมูลหรือกระบวนงานร่วมกับหน่วยงานภาครัฐอื่น", "advice": "ระบุหน่วยงานร่วมบูรณาการ ขอบเขตความรับผิดชอบ และหารือกับหน่วยงานนั้นก่อนยื่นคำขอ", "ready": q2 == "1"}, {"topic": "3. โครงการมีการออกแบบระบบสอดคล้องกับนโยบายคลาวด์เป็นหลัก (Cloud First Policy) หรือพิจารณาการใช้บริการ GDCC", "advice": "ปรับแบบระบบให้ใช้คลาวด์ และสอบถามรายการบริการของ GDCC ก่อนจัดทำงบประมาณ", "ready": q3 == "1"}, {"topic": "4. โครงการมีการเตรียมความพร้อมด้านการเปิดเผยข้อมูล (Open Data) หรือการเชื่อมโยงข้อมูล (API)", "advice": "จัดทำรายการชุดข้อมูลที่จะเปิดเผยหรือเชื่อมโยง พร้อมผู้รับผิดชอบข้อมูล", "ready": q4 == "1"}, {"topic": "5. โครงการมีมาตรการรองรับกฎหมายคุ้มครองข้อมูลส่วนบุคคล (PDPA) และมาตรฐานการรักษาความมั่นคงปลอดภัยทางไซเบอร์", "advice": "จัดทำมาตรการคุ้มครองข้อมูลส่วนบุคคลและแผนความมั่นคงปลอดภัยไซเบอร์ของระบบ", "ready": q5 == "1"}, {"topic": "6. โครงการมีการกำหนดผลผลิต (Output) ผลลัพธ์ (Outcome) ตัวชี้วัด และการประเมินความคุ้มค่าอย่างเป็นรูปธรรม", "advice": "กำหนดตัวชี้วัดพร้อมค่าเป้าหมายที่วัดได้ และประเมินความคุ้มค่าของโครงการ", "ready": q6 == "1"}, {"topic": "7. หน่วยงานมีความพร้อมด้านบุคลากรผู้รับผิดชอบโครงการ และมีร่างรายละเอียดขอบเขตของงาน (TOR)", "advice": "แต่งตั้งผู้รับผิดชอบโครงการ และจัดทำร่าง TOR ให้แล้วเสร็จ", "ready": q7 == "1"}], {!.ready})
+readinessNext = nil
+opexAmount = opexAmount ?? 0
+capexAmount = capexAmount ?? 0
+subsidyAmount = subsidyAmount ?? 0
+otherAmount = otherAmount ?? 0
+budgetApproach = budgetApproach ?? "เป้าหมายที่ 1 : แนวทางที่ 1.2 การจัดทำโครงสร้างพื้นฐานเพื่อรองรับการให้บริการแก่หน่วยงานภาครัฐ"
+kpis = kpis ?? [{"kind": "mandatory", "kpi": "ความสำเร็จของการพัฒนาโครงสร้างพื้นฐาน/มาตรฐานที่พร้อมให้ใช้บริการตามแผนที่กำหนด", "target": 100}, {"kind": "mandatory", "kpi": "มีจำนวนผู้ใช้บริการดิจิทัลตามเป้าหมายเพิ่มขึ้น และพร้อมรองรับการให้บริการทุกกรมที่เกี่ยวข้องหรือหน่วยงานเทียบเท่า", "target": 10}, {"kind": "agency"}]
+beneficiaries = beneficiaries ?? [{"group": "หน่วยงานรัฐ"}, {"group": "ประชาชน"}, {"group": "ผู้ประกอบการ"}, {"group": "มีผู้ได้รับผลประโยชน์มากกว่า 1 ฝ่าย"}]
+actionPlan = actionPlan ?? [{"activity": "ศึกษา/วิเคราะห์/ดำเนินการตามกระบวนการจัดซื้อจัดจ้าง/ลงนามในสัญญา"}, {"activity": "เริ่มพัฒนาระบบ/แสดงความก้าวหน้าในการพัฒนาระบบ ร้อยละ 50 (ระยะการดำเนินงานแรกของแผน)"}, {"activity": "ความก้าวหน้าในการพัฒนาระบบร้อยละ 50 (ระยะการดำเนินงานที่เหลือของแผน)"}, {"activity": "หน่วยงานมีการทดสอบระบบ/ประเมินผลระบบ/ปรับแก้ไขตามขอบเขตของงาน"}, {"activity": "ระบบพัฒนาแล้วเสร็จ/อบรมเจ้าหน้าที่ในการใช้งาน/เปิดใช้ระบบ"}]
+costItems = costItems ?? [{"category": "opex", "item": "1.1.1 ค่าเบี้ยประชุม"}, {"category": "opex", "item": "1.1.2 ค่าอาหารทำการนอกเวลา"}, {"category": "opex", "item": "1.1.3 ค่าตอบแทนอื่น ๆ"}, {"category": "opex", "item": "1.2.1 ค่าเบี้ยเลี้ยง ค่าเช่าที่พัก และค่าพาหนะ"}, {"category": "opex", "item": "1.2.2 ค่าเช่าทรัพย์สิน"}, {"category": "opex", "item": "1.2.3 ค่าจ้างเหมาบริการ"}, {"category": "opex", "item": "1.2.4 ค่าใช้จ่ายในการฝึกอบรมและสัมมนา"}, {"category": "opex", "item": "1.2.5 ค่าใช้จ่ายในการประชาสัมพันธ์"}, {"category": "opex", "item": "1.2.6 ค่าใช้สอยอื่น ๆ"}, {"category": "opex", "item": "1.2.7 ค่าใช้สอยลักษณะลงทุน - ค่าใช้บริการคลาวด์ (IaaS/PaaS/SaaS)"}, {"category": "opex", "item": "1.3.1 ค่าวัสดุสำนักงาน"}, {"category": "opex", "item": "1.3.2 ค่าวัสดุคอมพิวเตอร์"}, {"category": "opex", "item": "1.3.3 ค่าวัสดุอื่น ๆ"}, {"category": "capex", "item": "2.1.1 ค่าครุภัณฑ์คอมพิวเตอร์"}, {"category": "capex", "item": "2.1.2 ค่าครุภัณฑ์โฆษณาและเผยแพร่"}, {"category": "capex", "item": "2.1.3 ค่าครุภัณฑ์ไฟฟ้า"}, {"category": "capex", "item": "2.1.4 ค่าครุภัณฑ์สำนักงาน"}, {"category": "capex", "item": "2.1.5 ค่าครุภัณฑ์อื่น ๆ"}, {"category": "subsidy", "item": "3.1 เงินอุดหนุนทั่วไป"}, {"category": "subsidy", "item": "3.2 เงินอุดหนุนเฉพาะกิจ"}, {"category": "other", "item": "4.1.1 ค่าจ้างที่ปรึกษาโครงการ (ศึกษา และจัดทำแบบจำลองข้อมูล)"}, {"category": "other", "item": "4.2.1 ค่าใช้จ่ายสมทบกิจกรรม"}]
+checklist = checklist ?? [{"part": "ส่วนที่ 1 ข้อมูลหน่วยงาน"}, {"part": "ส่วนที่ 2 ความสอดคล้องกับยุทธศาสตร์"}, {"part": "ส่วนที่ 3 รายละเอียดโครงการ"}, {"part": "ส่วนที่ 4 แผนการดำเนินการ"}, {"part": "ส่วนที่ 5 ผลผลิตและผลลัพธ์"}, {"part": "ส่วนที่ 6 รายการค่าใช้จ่ายและคลาวด์"}, {"part": "ส่วนที่ 7 หลักเกณฑ์สำคัญ"}, {"part": "เอกสารประกอบคำขอ"}]</script></scriptTask>
     <exclusiveGateway id="gw_ready" name="ผ่านเกณฑ์ 5 คะแนน?" default="r_no"></exclusiveGateway>
+    <userTask id="readiness_result" name="รับทราบผลประเมินและคำแนะนำ" cm:role="agency" cm:form="dbis-readiness-result" cm:sla="P14D"></userTask>
+    <exclusiveGateway id="gw_retry" name="ประเมินใหม่?" default="t_stop"></exclusiveGateway>
     <endEvent id="not_ready" name="ยังไม่พร้อม — กลับไปทบทวน"></endEvent>
-    <userTask id="proposal" name="กรอกแบบฟอร์มคำของบประมาณ (e-Form)" cm:role="agency" cm:form="dbis-proposal" cm:sla="P14D"></userTask>
-    <userTask id="head_approve" name="หัวหน้าส่วนราชการพิจารณาคำขอ" cm:role="agency-head" cm:form="dbis-head-approval" cm:sla="P3D"></userTask>
+    <userTask id="proposal" name="กรอกแบบฟอร์มคำของบประมาณ (e-Form)" cm:role="agency" cm:form="dbis-proposal-v2" cm:sla="P14D"></userTask>
+    <scriptTask id="save_rev" name="บันทึกฉบับคำขอ (Rev.)"><script>revision = (revision ?? 0) + 1
+revisions = concat(revisions ?? [], [{"rev": revision, "date": (now().UTC() + duration("7h")).Format("2006-01-02"), "amount": toJSON(requestedAmount), "reason": screenResult == "revise" ? screenNote : checkResult == "incomplete" ? checkNote : headDecision == "revise" ? headComment : "ยื่นครั้งแรก"}])
+headDecision = nil
+headComment = nil
+checkResult = nil
+checkNote = nil
+screenResult = nil
+screenNote = nil
+screenScore = nil
+budgetYearView = ({"2570": "ปีงบประมาณ 2570", "2569": "ปีงบประมาณ 2569", "2568": "ปีงบประมาณ 2568", "2567": "ปีงบประมาณ 2567", "2566": "ปีงบประมาณ 2566", "2565": "ปีงบประมาณ 2565", "2564": "ปีงบประมาณ 2564"}[string(budgetYear ?? "")] ?? "-")
+ministryView = ({"des": "กระทรวงดิจิทัลเพื่อเศรษฐกิจและสังคม", "moi": "กระทรวงมหาดไทย", "mof": "กระทรวงการคลัง", "moph": "กระทรวงสาธารณสุข", "moe": "กระทรวงศึกษาธิการ", "mol": "กระทรวงแรงงาน", "moac": "กระทรวงเกษตรและสหกรณ์", "opm": "สำนักนายกรัฐมนตรี", "mod": "กระทรวงกลาโหม", "mfa": "กระทรวงการต่างประเทศ", "mots": "กระทรวงการท่องเที่ยวและกีฬา", "msdhs": "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์", "mhesi": "กระทรวงการอุดมศึกษา วิทยาศาสตร์ วิจัยและนวัตกรรม", "mot": "กระทรวงคมนาคม", "mnre": "กระทรวงทรัพยากรธรรมชาติและสิ่งแวดล้อม", "moen": "กระทรวงพลังงาน", "moc": "กระทรวงพาณิชย์", "moj": "กระทรวงยุติธรรม", "mcu": "กระทรวงวัฒนธรรม", "mind": "กระทรวงอุตสาหกรรม", "other": "หน่วยงานอื่น"}[string(ministry ?? "")] ?? "-")
+ministryOtherView = (ministry == "other") ? ministryOther : nil
+requestedAmountView = (requestedAmount == nil ? "-" : type(requestedAmount) == "string" ? requestedAmount : toJSON(requestedAmount))
+opexAmountView = (opexAmount == nil ? "-" : type(opexAmount) == "string" ? opexAmount : toJSON(opexAmount))
+capexAmountView = (capexAmount == nil ? "-" : type(capexAmount) == "string" ? capexAmount : toJSON(capexAmount))
+subsidyAmountView = (subsidyAmount == nil ? "-" : type(subsidyAmount) == "string" ? subsidyAmount : toJSON(subsidyAmount))
+otherAmountView = (otherAmount == nil ? "-" : type(otherAmount) == "string" ? otherAmount : toJSON(otherAmount))
+strategiesView = join(map(strategies ?? [], {{"s1": "ยุทธศาสตร์ที่ 1: ยกระดับการเปลี่ยนผ่านดิจิทัลภาครัฐเพื่อการบริหารงานที่ยืดหยุ่น คล่องตัว และขยายสู่หน่วยงานภาครัฐระดับท้องถิ่น", "s2": "ยุทธศาสตร์ที่ 2: พัฒนาบริการที่สะดวกเข้าถึงง่าย", "s3": "ยุทธศาสตร์ที่ 3: สร้างมูลค่าเพิ่มและอำนวยความสะดวกแก่ภาคธุรกิจ", "s4": "ยุทธศาสตร์ที่ 4: ส่งเสริมการมีส่วนร่วมของประชาชนและเปิดเผยข้อมูลเปิดภาครัฐ"}[string(#)] ?? string(#)}), ", ")
+projectTypeView = ({"new": "โครงการใหม่", "cont_plan": "โครงการต่อเนื่องภายใต้แผนงานบูรณาการรัฐบาลดิจิทัล", "cont_agency": "โครงการต่อเนื่องจากการดำเนินงานของหน่วยงาน"}[string(projectType ?? "")] ?? "-")
+planYearsView = (projectType == "cont_plan") ? join(map(planYears ?? [], {{"2569": "ปีงบประมาณ 2569", "2568": "ปีงบประมาณ 2568", "2567": "ปีงบประมาณ 2567", "2566": "ปีงบประมาณ 2566", "2565": "ปีงบประมาณ 2565", "2564": "ปีงบประมาณ 2564"}[string(#)] ?? string(#)}), ", ") : nil
+startYearView = (projectType == "cont_agency") ? startYear : nil
+kpisView = map(filter(kpis ?? [], {trim(string(.kpi ?? "")) != ""}), {{"kind": ({"mandatory": "ตามที่แผนงานกำหนด (บังคับ)", "agency": "ตามที่หน่วยงานระบุ"}[string(.kind ?? "")] ?? "-"), "kpi": .kpi, "target": (.target == nil ? "-" : type(.target) == "string" ? .target : toJSON(.target))}})
+partnersInformedView = ({"yes": "รับทราบ", "no": "ไม่รับทราบ"}[string(partnersInformed ?? "")] ?? "-")
+beneficiariesView = map(beneficiaries ?? [], {{"group": .group, "detail": .detail, "count": (.count == nil ? "-" : type(.count) == "string" ? .count : toJSON(.count))}})
+deliveryView = ({"self": "ดำเนินการเอง", "procure": "จัดซื้อจัดจ้าง"}[string(delivery ?? "")] ?? "-")
+actionPlanView = map(actionPlan ?? [], {{"q1": (.q1 == nil ? "-" : type(.q1) == "string" ? .q1 : toJSON(.q1)), "q2": (.q2 == nil ? "-" : type(.q2) == "string" ? .q2 : toJSON(.q2)), "q3": (.q3 == nil ? "-" : type(.q3) == "string" ? .q3 : toJSON(.q3)), "q4": (.q4 == nil ? "-" : type(.q4) == "string" ? .q4 : toJSON(.q4)), "activity": .activity, "b1": (.b1 == nil ? "-" : type(.b1) == "string" ? .b1 : toJSON(.b1)), "b2": (.b2 == nil ? "-" : type(.b2) == "string" ? .b2 : toJSON(.b2)), "b3": (.b3 == nil ? "-" : type(.b3) == "string" ? .b3 : toJSON(.b3)), "b4": (.b4 == nil ? "-" : type(.b4) == "string" ? .b4 : toJSON(.b4))}})
+directBenefitView = (directBenefit == nil ? "-" : type(directBenefit) == "string" ? directBenefit : toJSON(directBenefit))
+savingsView = (savings == nil ? "-" : type(savings) == "string" ? savings : toJSON(savings))
+costItemsView = map(filter(costItems ?? [], {(.amount ?? 0) != 0}), {{"category": ({"opex": "งบดำเนินงาน", "capex": "งบลงทุน", "subsidy": "งบเงินอุดหนุน", "other": "งบรายจ่ายอื่น"}[string(.category ?? "")] ?? "-"), "item": .item, "note": .note, "amount": (.amount == nil ? "-" : type(.amount) == "string" ? .amount : toJSON(.amount))}})
+usesCloudView = ({"yes": "ใช้", "no": "ไม่ใช้"}[string(usesCloud ?? "")] ?? "-")
+cloudItemsView = (usesCloud == "yes") ? map(cloudItems ?? [], {{"item": ({"i1": "IaaS 1.1 Cloud Service (ระบุจำนวน VM/vCPU/Ram/Storage)", "i2": "IaaS 1.2 Public cloud (เช่น AWS, HUAWEI, ALIBABA, ORACLE, TENCENT, AZURE, NT, INET, CloudHM (UIH), NIPA, PROEN, KSC)", "i3": "IaaS 1.3 GPU cloud (ระบุจำนวน VM/vCPU/Ram/Storage/Card)", "i4": "IaaS 1.4 Security Service (เช่น antivirus, malware, DDOS, WAF)", "i5": "IaaS 1.5 VPN, IPS, firewall, CDN", "i6": "IaaS 1.6 อื่น ๆ (โปรดระบุในรายละเอียด มีหลายรายการได้)", "p1": "PaaS 1. Cloud Platform (เช่น AWS, HUAWEI, ALIBABA, ORACLE, TENCENT, AZURE)", "p2": "PaaS 2. AI Platform (เช่น Face Verification, Face Recognition)", "p3": "PaaS 3. Big Data Platform (เช่น Cloudera, Alteryx, Tableau)", "p4": "PaaS 4. Active Directory", "p5": "PaaS 5. DNS", "p6": "PaaS 6. OCR", "p7": "PaaS 7. อื่น ๆ (โปรดระบุในรายละเอียด มีหลายรายการได้)", "s1": "SaaS a. Microsoft office 365", "s2": "SaaS b. e-Office on GDCC", "s3": "SaaS c. Video Conference (เช่น Zoom, MS team, Webex)", "s4": "SaaS d. AI Chatbot (เช่น Gemini, ChatGPT, Copilot, Claude)", "s5": "SaaS e. CMS", "s6": "SaaS f. CA Certificate, SSL Certification", "s7": "SaaS g. OS", "s8": "SaaS h. DBMS (MSSQL, Oracle, MySQL)", "s9": "SaaS i. Canva", "s10": "SaaS j. Adobe", "s11": "SaaS k. อื่น ๆ (โปรดระบุในรายละเอียด มีหลายรายการได้)"}[string(.item ?? "")] ?? "-"), "spec": .spec, "qty": (.qty == nil ? "-" : type(.qty) == "string" ? .qty : toJSON(.qty)), "unit": .unit, "days": (.days == nil ? "-" : type(.days) == "string" ? .days : toJSON(.days)), "unitPrice": .unitPrice, "total": .total, "source": .source, "provider": ({"gdcc": "ให้ GDCC จัดหาให้", "self": "จัดหาเอง"}[string(.provider ?? "")] ?? "-")}}) : nil
+cloudTotalView = (usesCloud == "yes") ? cloudTotal : nil
+integrationView = ({"data": "บูรณาการข้อมูล", "process": "บูรณาการกระบวนงาน", "infra": "บูรณาการโครงสร้างพื้นฐาน"}[string(integration ?? "")] ?? "-")
+nationalPlanView = join(map(nationalPlan ?? [], {{"nesdc": "โครงการเพื่อการขับเคลื่อนการบรรลุเป้าหมายตามยุทธศาสตร์ชาติ (โครงการสำคัญ) ของสำนักงานสภาพัฒนาการเศรษฐกิจและสังคมแห่งชาติ", "dgplan": "โครงการที่บรรจุภายใต้แผนพัฒนารัฐบาลดิจิทัลของประเทศไทย พ.ศ. 2566–2570", "other": "แผนอื่นๆ ที่ได้รับการบรรจุ", "none": "ไม่ได้บรรจุ"}[string(#)] ?? string(#)}), ", ")
+otherSourceView = ({"no": "ไม่ใช่", "yes": "ใช่"}[string(otherSource ?? "")] ?? "-")
+otherSourceDetailView = (otherSource == "yes") ? otherSourceDetail : nil
+valueAssessedView = ({"no": "ไม่มี", "yes": "มี"}[string(valueAssessed ?? "")] ?? "-")
+valueDetailView = (valueAssessed == "yes") ? valueDetail : nil
+docTypesView = join(map(docTypes ?? [], {{"none": "ไม่มีเอกสารประกอบ", "tor": "เอกสารข้อกำหนดคุณสมบัติขั้นต่ำ (TOR)", "quote": "ใบเสนอราคา", "value": "เอกสารการประเมินความคุ้มค่าโครงการ/ลดกระบวนการ/ผลประโยชน์ที่ได้รับในรูปแบบทั้งทางตรงหรือทางอ้อม", "other": "อื่นๆ"}[string(#)] ?? string(#)}), ", ")
+actionPlanView = concat(actionPlanView, [{"activity": "รวมทั้งสิ้น", "q1": toJSON(round(sum(actionPlan ?? [], {.q1 ?? 0}) * 100) / 100), "q2": toJSON(round(sum(actionPlan ?? [], {.q2 ?? 0}) * 100) / 100), "q3": toJSON(round(sum(actionPlan ?? [], {.q3 ?? 0}) * 100) / 100), "q4": toJSON(round(sum(actionPlan ?? [], {.q4 ?? 0}) * 100) / 100), "b1": toJSON(round(sum(actionPlan ?? [], {.b1 ?? 0}) * 100) / 100), "b2": toJSON(round(sum(actionPlan ?? [], {.b2 ?? 0}) * 100) / 100), "b3": toJSON(round(sum(actionPlan ?? [], {.b3 ?? 0}) * 100) / 100), "b4": toJSON(round(sum(actionPlan ?? [], {.b4 ?? 0}) * 100) / 100)}])
+costItemsView = concat(costItemsView, [{"item": "วงเงินรวม", "amount": toJSON(requestedAmount)}])</script></scriptTask>
+    <userTask id="head_approve" name="หัวหน้าส่วนราชการพิจารณาคำขอ" cm:role="agency-head" cm:form="dbis-head-approval-v2" cm:sla="P3D"></userTask>
     <exclusiveGateway id="gw_head" name="อนุมัติส่งคำขอ?" default="h_back"></exclusiveGateway>
-    <userTask id="dga_check" name="สพร. ตรวจสอบความครบถ้วน" cm:role="dga-officer" cm:form="dbis-dga-check" cm:sla="P5D"></userTask>
+    <userTask id="dga_check" name="สพร. ตรวจสอบข้อมูลคำขอ (Project Profile)" cm:role="dga-officer" cm:form="dbis-project-profile" cm:sla="P5D"></userTask>
     <exclusiveGateway id="gw_check" name="ครบถ้วน?" default="c_back"></exclusiveGateway>
-    <userTask id="screening" name="กลั่นกรองโครงการ (คณะทำงาน + สพร.)" cm:role="dga-officer" cm:form="dbis-screening" cm:sla="P10D"></userTask>
+    <scriptTask id="save_profile" name="บันทึก Project Profile"><script>checkNote = nil
+profileAlignmentView = ({"high": "สูง", "medium": "ปานกลาง", "low": "ต่ำ"}[string(profileAlignment ?? "")] ?? "-")
+profileIntegrationView = ({"high": "สูง", "medium": "ปานกลาง", "low": "ต่ำ"}[string(profileIntegration ?? "")] ?? "-")
+profileRiskView = ({"high": "สูง", "medium": "ปานกลาง", "low": "ต่ำ"}[string(profileRisk ?? "")] ?? "-")
+duplicateCheckView = ({"none": "ไม่พบโครงการซ้ำซ้อน", "found": "พบโครงการที่อาจซ้ำซ้อน"}[string(duplicateCheck ?? "")] ?? "-")
+duplicateDetailView = (duplicateCheck == "found") ? duplicateDetail : nil
+checklistView = map(checklist ?? [], {{"part": .part, "status": ({"ok": "ครบถ้วน", "fix": "ต้องแก้ไข", "na": "ไม่เกี่ยวข้อง"}[string(.status ?? "")] ?? "-"), "note": .note}})</script></scriptTask>
+    <userTask id="screening" name="กลั่นกรองโครงการ (คณะทำงาน + สพร.)" cm:role="dga-officer" cm:form="dbis-screening-v2" cm:sla="P10D"></userTask>
     <exclusiveGateway id="gw_screen" name="ผลกลั่นกรอง" default="s_cancel"></exclusiveGateway>
+    <userTask id="ack_cancel" name="หน่วยงานรับทราบคำขอยกเลิก" cm:role="agency" cm:form="dbis-ack-cancel" cm:sla="P7D"></userTask>
     <endEvent id="cancelled" name="ยกเลิกคำขอ"></endEvent>
-    <userTask id="charter" name="หน่วยงานจัดเตรียมเอกสาร Project Charter" cm:role="agency" cm:form="dbis-charter" cm:sla="P7D"></userTask>
-    <userTask id="allocation" name="บันทึกผลพิจารณาจัดสรรงบประมาณ" cm:role="dga-officer" cm:form="dbis-allocation" cm:sla="P30D"></userTask>
+    <scriptTask id="prep_charter" name="ยกข้อมูลคำขอไปตั้งต้น Project Charter"><script>sponsorName = headName
+sponsorPosition = headPosition
+pmName = ownerName
+pmPosition = ownerPosition
+pmMobile = ownerMobile
+pmEmail = ownerEmail
+charterStart = startDate
+charterEnd = endDate
+charterBackground = rationale
+charterObjectives = objectives ?? []
+charterKpis = map(filter(kpis ?? [], {trim(string(.kpi ?? "")) != ""}), {{"kind": .kind, "kpi": .kpi, "direction": "min", "target": .target, "unit": "ร้อยละ"}})
+charterCostItems = map(filter(costItems ?? [], {(.amount ?? 0) &gt; 0}), {{"category": .category, "item": .item, "amount": .amount}})
+charterPartners = partners ?? []
+milestones = map(filter(actionPlan ?? [], {(.activity ?? "") != ""}), {{"milestone": .activity}})
+team = [{"name": ownerName, "role": "ผู้จัดการโครงการ", "duty": "บริหารโครงการ"}, {"name": coordName, "role": "ผู้ประสานงานโครงการ", "duty": "ประสานงานกับ สพร. และหน่วยงานร่วม"}]
+riskItems = (risks ?? "") == "" ? [] : [{"risk": risks, "mitigation": riskPlan}]
+planQ1 = round(round((0 + sum(actionPlan ?? [], {.b1 ?? 0})) * requestedAmount * 100) - round((0) * requestedAmount * 100)) / 10000
+planQ2 = round(round((0 + sum(actionPlan ?? [], {.b1 ?? 0}) + sum(actionPlan ?? [], {.b2 ?? 0})) * requestedAmount * 100) - round((0 + sum(actionPlan ?? [], {.b1 ?? 0})) * requestedAmount * 100)) / 10000
+planQ3 = round(round((0 + sum(actionPlan ?? [], {.b1 ?? 0}) + sum(actionPlan ?? [], {.b2 ?? 0}) + sum(actionPlan ?? [], {.b3 ?? 0})) * requestedAmount * 100) - round((0 + sum(actionPlan ?? [], {.b1 ?? 0}) + sum(actionPlan ?? [], {.b2 ?? 0})) * requestedAmount * 100)) / 10000
+planQ4 = round(round((0 + sum(actionPlan ?? [], {.b1 ?? 0}) + sum(actionPlan ?? [], {.b2 ?? 0}) + sum(actionPlan ?? [], {.b3 ?? 0}) + sum(actionPlan ?? [], {.b4 ?? 0})) * requestedAmount * 100) - round((0 + sum(actionPlan ?? [], {.b1 ?? 0}) + sum(actionPlan ?? [], {.b2 ?? 0}) + sum(actionPlan ?? [], {.b3 ?? 0})) * requestedAmount * 100)) / 10000</script></scriptTask>
+    <userTask id="charter" name="หน่วยงานจัดเตรียมเอกสาร Project Charter" cm:role="agency" cm:form="dbis-charter-v2" cm:sla="P7D"></userTask>
+    <scriptTask id="file_charter" name="บันทึก Project Charter ฉบับแรก"><script>charterRevision = 1
+charterCostItemsView = map(charterCostItems ?? [], {{"category": ({"opex": "งบดำเนินงาน", "capex": "งบลงทุน", "subsidy": "งบเงินอุดหนุน", "other": "งบรายจ่ายอื่น"}[string(.category ?? "")] ?? "-"), "item": .item, "amount": (.amount == nil ? "-" : type(.amount) == "string" ? .amount : toJSON(.amount))}})
+planQ1View = (planQ1 == nil ? "-" : type(planQ1) == "string" ? planQ1 : toJSON(planQ1))
+planQ2View = (planQ2 == nil ? "-" : type(planQ2) == "string" ? planQ2 : toJSON(planQ2))
+planQ3View = (planQ3 == nil ? "-" : type(planQ3) == "string" ? planQ3 : toJSON(planQ3))
+planQ4View = (planQ4 == nil ? "-" : type(planQ4) == "string" ? planQ4 : toJSON(planQ4))
+charterKpisView = map(charterKpis ?? [], {{"kind": ({"mandatory": "บังคับ", "agency": "หน่วยงานระบุ"}[string(.kind ?? "")] ?? "-"), "kpi": .kpi, "direction": ({"min": "ไม่น้อยกว่า", "max": "ไม่เกิน"}[string(.direction ?? "")] ?? "-"), "target": (.target == nil ? "-" : type(.target) == "string" ? .target : toJSON(.target)), "unit": .unit}})
+riskItemsView = map(riskItems ?? [], {{"risk": .risk, "likelihood": ({"high": "สูง", "medium": "ปานกลาง", "low": "ต่ำ"}[string(.likelihood ?? "")] ?? "-"), "impact": ({"high": "สูง", "medium": "ปานกลาง", "low": "ต่ำ"}[string(.impact ?? "")] ?? "-"), "mitigation": .mitigation, "riskOwner": .riskOwner}})</script></scriptTask>
+    <userTask id="summary" name="สรุปข้อมูลคำขอ (Report และ Raw Data)" cm:role="dga-officer" cm:form="dbis-summary" cm:sla="P7D"></userTask>
+    <userTask id="announce" name="ประกาศผลให้หน่วยงานรับทราบอย่างเป็นทางการ" cm:role="dga-officer" cm:form="dbis-announce" cm:sla="P7D"></userTask>
+    <userTask id="prep_docs" name="หน่วยงานจัดเตรียมเอกสารให้เรียบร้อย" cm:role="agency" cm:form="dbis-prep-docs" cm:sla="P7D"></userTask>
+    <userTask id="allocation" name="บันทึกและประกาศผลพิจารณาจัดสรรให้หน่วยงานรับทราบ" cm:role="dga-officer" cm:form="dbis-allocation-v2" cm:sla="P30D"></userTask>
     <exclusiveGateway id="gw_alloc" name="ได้รับจัดสรร?" default="a_no"></exclusiveGateway>
+    <scriptTask id="clear_amount" name="ล้างวงเงินจัดสรร"><script>allocatedAmount = nil</script></scriptTask>
+    <userTask id="ack_no_alloc" name="หน่วยงานรับทราบผลไม่ได้รับจัดสรร" cm:role="agency" cm:form="dbis-ack-no-allocation" cm:sla="P7D"></userTask>
     <endEvent id="not_allocated" name="ไม่ได้รับจัดสรร"></endEvent>
-    <userTask id="adjust" name="ปรับแก้ไขข้อมูลตามวงเงินที่ได้รับ (Project Charter)" cm:role="agency" cm:form="dbis-adjust" cm:sla="P7D"></userTask>
-    <userTask id="head_confirm" name="หัวหน้าส่วนราชการอนุมัติการปรับแก้ไข" cm:role="agency-head" cm:form="dbis-head-approval" cm:sla="P3D"></userTask>
-    <userTask id="final_check" name="สพร. ตรวจสอบข้อมูลครั้งสุดท้าย" cm:role="dga-officer" cm:form="dbis-dga-check" cm:sla="P5D"></userTask>
+    <scriptTask id="set_amount" name="ตั้งวงเงินที่ได้รับจัดสรร"><script>grantedAmount = allocatedAmount
+allocatedAmountView = (allocatedAmount == nil ? "-" : type(allocatedAmount) == "string" ? allocatedAmount : toJSON(allocatedAmount))</script></scriptTask>
+    <userTask id="adjust" name="ปรับแก้ไขข้อมูล (Project Charter โดยละเอียด)" cm:role="agency" cm:form="dbis-adjust-v2" cm:sla="P7D"></userTask>
+    <scriptTask id="save_charter" name="บันทึกฉบับ Charter"><script>charterRevision = (charterRevision ?? 1) + 1
+charterCostItemsView = map(charterCostItems ?? [], {{"category": ({"opex": "งบดำเนินงาน", "capex": "งบลงทุน", "subsidy": "งบเงินอุดหนุน", "other": "งบรายจ่ายอื่น"}[string(.category ?? "")] ?? "-"), "item": .item, "amount": (.amount == nil ? "-" : type(.amount) == "string" ? .amount : toJSON(.amount))}})
+planQ1View = (planQ1 == nil ? "-" : type(planQ1) == "string" ? planQ1 : toJSON(planQ1))
+planQ2View = (planQ2 == nil ? "-" : type(planQ2) == "string" ? planQ2 : toJSON(planQ2))
+planQ3View = (planQ3 == nil ? "-" : type(planQ3) == "string" ? planQ3 : toJSON(planQ3))
+planQ4View = (planQ4 == nil ? "-" : type(planQ4) == "string" ? planQ4 : toJSON(planQ4))
+charterKpisView = map(charterKpis ?? [], {{"kind": ({"mandatory": "บังคับ", "agency": "หน่วยงานระบุ"}[string(.kind ?? "")] ?? "-"), "kpi": .kpi, "direction": ({"min": "ไม่น้อยกว่า", "max": "ไม่เกิน"}[string(.direction ?? "")] ?? "-"), "target": (.target == nil ? "-" : type(.target) == "string" ? .target : toJSON(.target)), "unit": .unit}})
+riskItemsView = map(riskItems ?? [], {{"risk": .risk, "likelihood": ({"high": "สูง", "medium": "ปานกลาง", "low": "ต่ำ"}[string(.likelihood ?? "")] ?? "-"), "impact": ({"high": "สูง", "medium": "ปานกลาง", "low": "ต่ำ"}[string(.impact ?? "")] ?? "-"), "mitigation": .mitigation, "riskOwner": .riskOwner}})
+headConfirm = nil
+headConfirmNote = nil
+finalResult = nil
+finalNote = nil</script></scriptTask>
+    <userTask id="head_confirm" name="หัวหน้าส่วนราชการอนุมัติการเปลี่ยนแปลงข้อมูล" cm:role="agency-head" cm:form="dbis-head-confirm" cm:sla="P3D"></userTask>
+    <exclusiveGateway id="gw_confirm" name="อนุมัติ?" default="hc_back"></exclusiveGateway>
+    <userTask id="final_check" name="สพร. ตรวจสอบข้อมูลทั้งหมด" cm:role="dga-officer" cm:form="dbis-final-check" cm:sla="P5D"></userTask>
     <exclusiveGateway id="gw_final" name="ถูกต้อง?" default="fc_back"></exclusiveGateway>
-    <endEvent id="end" name="ได้รับจัดสรร — เข้าสู่การติดตาม"></endEvent>
+    <userTask id="follow_up" name="ติดตามผลโครงการจนปิดโครงการ" cm:role="dga-officer" cm:form="dbis-close-project" cm:sla="P365D"></userTask>
+    <endEvent id="end" name="ปิดโครงการ"></endEvent>
     <sequenceFlow id="f1" sourceRef="start" targetRef="assess"/>
-    <sequenceFlow id="f2" sourceRef="assess" targetRef="gw_ready"/>
+    <sequenceFlow id="f1b" sourceRef="assess" targetRef="score"/>
+    <sequenceFlow id="f2" sourceRef="score" targetRef="gw_ready"/>
     <sequenceFlow id="r_yes" sourceRef="gw_ready" targetRef="proposal"><conditionExpression>${readinessScore &gt;= 5}</conditionExpression></sequenceFlow>
-    <sequenceFlow id="r_no" sourceRef="gw_ready" targetRef="not_ready"/>
-    <sequenceFlow id="f3" sourceRef="proposal" targetRef="head_approve"/>
+    <sequenceFlow id="r_no" sourceRef="gw_ready" targetRef="readiness_result"/>
+    <sequenceFlow id="t1" sourceRef="readiness_result" targetRef="gw_retry"/>
+    <sequenceFlow id="t_again" sourceRef="gw_retry" targetRef="assess"><conditionExpression>${readinessNext == "again"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="t_stop" sourceRef="gw_retry" targetRef="not_ready"/>
+    <sequenceFlow id="f3" sourceRef="proposal" targetRef="save_rev"/>
+    <sequenceFlow id="f3b" sourceRef="save_rev" targetRef="head_approve"/>
     <sequenceFlow id="f4" sourceRef="head_approve" targetRef="gw_head"/>
     <sequenceFlow id="h_ok" sourceRef="gw_head" targetRef="dga_check"><conditionExpression>${headDecision == "approve"}</conditionExpression></sequenceFlow>
     <sequenceFlow id="h_back" sourceRef="gw_head" targetRef="proposal"/>
     <sequenceFlow id="f5" sourceRef="dga_check" targetRef="gw_check"/>
-    <sequenceFlow id="c_ok" sourceRef="gw_check" targetRef="screening"><conditionExpression>${checkResult == "complete"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="c_ok" sourceRef="gw_check" targetRef="save_profile"><conditionExpression>${checkResult == "complete"}</conditionExpression></sequenceFlow>
     <sequenceFlow id="c_back" sourceRef="gw_check" targetRef="proposal"/>
+    <sequenceFlow id="f5b" sourceRef="save_profile" targetRef="screening"/>
     <sequenceFlow id="f6" sourceRef="screening" targetRef="gw_screen"/>
-    <sequenceFlow id="s_pass" sourceRef="gw_screen" targetRef="charter"><conditionExpression>${screenResult == "pass"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="s_pass" sourceRef="gw_screen" targetRef="prep_charter"><conditionExpression>${screenResult == "pass"}</conditionExpression></sequenceFlow>
     <sequenceFlow id="s_rev" sourceRef="gw_screen" targetRef="proposal"><conditionExpression>${screenResult == "revise"}</conditionExpression></sequenceFlow>
-    <sequenceFlow id="s_cancel" sourceRef="gw_screen" targetRef="cancelled"/>
-    <sequenceFlow id="f7" sourceRef="charter" targetRef="allocation"/>
+    <sequenceFlow id="s_cancel" sourceRef="gw_screen" targetRef="ack_cancel"/>
+    <sequenceFlow id="x1" sourceRef="ack_cancel" targetRef="cancelled"/>
+    <sequenceFlow id="f7a" sourceRef="prep_charter" targetRef="charter"/>
+    <sequenceFlow id="f7" sourceRef="charter" targetRef="file_charter"/>
+    <sequenceFlow id="f7b" sourceRef="file_charter" targetRef="summary"/>
+    <sequenceFlow id="f7c" sourceRef="summary" targetRef="announce"/>
+    <sequenceFlow id="f7d" sourceRef="announce" targetRef="prep_docs"/>
+    <sequenceFlow id="f7e" sourceRef="prep_docs" targetRef="allocation"/>
     <sequenceFlow id="f8" sourceRef="allocation" targetRef="gw_alloc"/>
-    <sequenceFlow id="a_yes" sourceRef="gw_alloc" targetRef="adjust"><conditionExpression>${allocated == "yes"}</conditionExpression></sequenceFlow>
-    <sequenceFlow id="a_no" sourceRef="gw_alloc" targetRef="not_allocated"/>
-    <sequenceFlow id="f9" sourceRef="adjust" targetRef="head_confirm"/>
-    <sequenceFlow id="f10" sourceRef="head_confirm" targetRef="final_check"/>
+    <sequenceFlow id="a_go" sourceRef="set_amount" targetRef="adjust"/>
+    <sequenceFlow id="a_yes" sourceRef="gw_alloc" targetRef="set_amount"><conditionExpression>${allocated == "yes"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="a_no" sourceRef="gw_alloc" targetRef="clear_amount"/>
+    <sequenceFlow id="a_no2" sourceRef="clear_amount" targetRef="ack_no_alloc"/>
+    <sequenceFlow id="a_no3" sourceRef="ack_no_alloc" targetRef="not_allocated"/>
+    <sequenceFlow id="f9" sourceRef="adjust" targetRef="save_charter"/>
+    <sequenceFlow id="f9b" sourceRef="save_charter" targetRef="head_confirm"/>
+    <sequenceFlow id="f10" sourceRef="head_confirm" targetRef="gw_confirm"/>
+    <sequenceFlow id="hc_ok" sourceRef="gw_confirm" targetRef="final_check"><conditionExpression>${headConfirm == "approve"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="hc_back" sourceRef="gw_confirm" targetRef="adjust"/>
     <sequenceFlow id="f11" sourceRef="final_check" targetRef="gw_final"/>
-    <sequenceFlow id="fc_ok" sourceRef="gw_final" targetRef="end"><conditionExpression>${checkResult == "complete"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="fc_ok" sourceRef="gw_final" targetRef="follow_up"><conditionExpression>${finalResult == "complete"}</conditionExpression></sequenceFlow>
     <sequenceFlow id="fc_back" sourceRef="gw_final" targetRef="adjust"/>
+    <sequenceFlow id="f12" sourceRef="follow_up" targetRef="end"/>
   </process>
   <bpmndi:BPMNDiagram id="dia_dbis_budget_request"><bpmndi:BPMNPlane id="plane_dbis_budget_request" bpmnElement="dbis_budget_request">
     <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="42" y="122" width="36" height="36"/></bpmndi:BPMNShape>
     <bpmndi:BPMNShape id="assess_di" bpmnElement="assess"><dc:Bounds x="170" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gw_ready_di" bpmnElement="gw_ready" isMarkerVisible="true"><dc:Bounds x="375" y="115" width="50" height="50"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="not_ready_di" bpmnElement="not_ready"><dc:Bounds x="382" y="322" width="36" height="36"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="proposal_di" bpmnElement="proposal"><dc:Bounds x="510" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="head_approve_di" bpmnElement="head_approve"><dc:Bounds x="680" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gw_head_di" bpmnElement="gw_head" isMarkerVisible="true"><dc:Bounds x="885" y="115" width="50" height="50"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="dga_check_di" bpmnElement="dga_check"><dc:Bounds x="1020" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gw_check_di" bpmnElement="gw_check" isMarkerVisible="true"><dc:Bounds x="1225" y="115" width="50" height="50"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="screening_di" bpmnElement="screening"><dc:Bounds x="1360" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gw_screen_di" bpmnElement="gw_screen" isMarkerVisible="true"><dc:Bounds x="1565" y="115" width="50" height="50"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="cancelled_di" bpmnElement="cancelled"><dc:Bounds x="1572" y="322" width="36" height="36"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="charter_di" bpmnElement="charter"><dc:Bounds x="1700" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="allocation_di" bpmnElement="allocation"><dc:Bounds x="1870" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gw_alloc_di" bpmnElement="gw_alloc" isMarkerVisible="true"><dc:Bounds x="2075" y="115" width="50" height="50"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="not_allocated_di" bpmnElement="not_allocated"><dc:Bounds x="2082" y="322" width="36" height="36"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="adjust_di" bpmnElement="adjust"><dc:Bounds x="2210" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="head_confirm_di" bpmnElement="head_confirm"><dc:Bounds x="2380" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="final_check_di" bpmnElement="final_check"><dc:Bounds x="2550" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gw_final_di" bpmnElement="gw_final" isMarkerVisible="true"><dc:Bounds x="2755" y="115" width="50" height="50"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="2932" y="122" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="score_di" bpmnElement="score"><dc:Bounds x="340" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_ready_di" bpmnElement="gw_ready" isMarkerVisible="true"><dc:Bounds x="545" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="readiness_result_di" bpmnElement="readiness_result"><dc:Bounds x="600" y="320" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_retry_di" bpmnElement="gw_retry" isMarkerVisible="true"><dc:Bounds x="805" y="335" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="not_ready_di" bpmnElement="not_ready"><dc:Bounds x="982" y="342" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="proposal_di" bpmnElement="proposal"><dc:Bounds x="680" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="save_rev_di" bpmnElement="save_rev"><dc:Bounds x="850" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="head_approve_di" bpmnElement="head_approve"><dc:Bounds x="1020" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_head_di" bpmnElement="gw_head" isMarkerVisible="true"><dc:Bounds x="1225" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="dga_check_di" bpmnElement="dga_check"><dc:Bounds x="1360" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_check_di" bpmnElement="gw_check" isMarkerVisible="true"><dc:Bounds x="1565" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="save_profile_di" bpmnElement="save_profile"><dc:Bounds x="1700" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="screening_di" bpmnElement="screening"><dc:Bounds x="1870" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_screen_di" bpmnElement="gw_screen" isMarkerVisible="true"><dc:Bounds x="2075" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="ack_cancel_di" bpmnElement="ack_cancel"><dc:Bounds x="2130" y="320" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="cancelled_di" bpmnElement="cancelled"><dc:Bounds x="2342" y="342" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="prep_charter_di" bpmnElement="prep_charter"><dc:Bounds x="2210" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="charter_di" bpmnElement="charter"><dc:Bounds x="2380" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="file_charter_di" bpmnElement="file_charter"><dc:Bounds x="2550" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="summary_di" bpmnElement="summary"><dc:Bounds x="2720" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="announce_di" bpmnElement="announce"><dc:Bounds x="2890" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="prep_docs_di" bpmnElement="prep_docs"><dc:Bounds x="3060" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="allocation_di" bpmnElement="allocation"><dc:Bounds x="3230" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_alloc_di" bpmnElement="gw_alloc" isMarkerVisible="true"><dc:Bounds x="3435" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="clear_amount_di" bpmnElement="clear_amount"><dc:Bounds x="3490" y="320" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="ack_no_alloc_di" bpmnElement="ack_no_alloc"><dc:Bounds x="3660" y="320" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="not_allocated_di" bpmnElement="not_allocated"><dc:Bounds x="3872" y="342" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="set_amount_di" bpmnElement="set_amount"><dc:Bounds x="3570" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="adjust_di" bpmnElement="adjust"><dc:Bounds x="3740" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="save_charter_di" bpmnElement="save_charter"><dc:Bounds x="3910" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="head_confirm_di" bpmnElement="head_confirm"><dc:Bounds x="4080" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_confirm_di" bpmnElement="gw_confirm" isMarkerVisible="true"><dc:Bounds x="4285" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="final_check_di" bpmnElement="final_check"><dc:Bounds x="4420" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_final_di" bpmnElement="gw_final" isMarkerVisible="true"><dc:Bounds x="4625" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="follow_up_di" bpmnElement="follow_up"><dc:Bounds x="4760" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="4972" y="122" width="36" height="36"/></bpmndi:BPMNShape>
     <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="78" y="140"/><di:waypoint x="170" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="140"/><di:waypoint x="375" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="r_yes_di" bpmnElement="r_yes"><di:waypoint x="425" y="140"/><di:waypoint x="510" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="r_no_di" bpmnElement="r_no"><di:waypoint x="400" y="165"/><di:waypoint x="400" y="398"/><di:waypoint x="400" y="398"/><di:waypoint x="400" y="358"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="630" y="140"/><di:waypoint x="680" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="800" y="140"/><di:waypoint x="885" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="h_ok_di" bpmnElement="h_ok"><di:waypoint x="935" y="140"/><di:waypoint x="1020" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="h_back_di" bpmnElement="h_back"><di:waypoint x="910" y="165"/><di:waypoint x="910" y="220"/><di:waypoint x="570" y="220"/><di:waypoint x="570" y="180"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="1140" y="140"/><di:waypoint x="1225" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="c_ok_di" bpmnElement="c_ok"><di:waypoint x="1275" y="140"/><di:waypoint x="1360" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="c_back_di" bpmnElement="c_back"><di:waypoint x="1250" y="165"/><di:waypoint x="1250" y="220"/><di:waypoint x="570" y="220"/><di:waypoint x="570" y="180"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="1480" y="140"/><di:waypoint x="1565" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="s_pass_di" bpmnElement="s_pass"><di:waypoint x="1615" y="140"/><di:waypoint x="1700" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="s_rev_di" bpmnElement="s_rev"><di:waypoint x="1590" y="165"/><di:waypoint x="1590" y="220"/><di:waypoint x="570" y="220"/><di:waypoint x="570" y="180"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="s_cancel_di" bpmnElement="s_cancel"><di:waypoint x="1590" y="165"/><di:waypoint x="1590" y="398"/><di:waypoint x="1590" y="398"/><di:waypoint x="1590" y="358"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1820" y="140"/><di:waypoint x="1870" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f8_di" bpmnElement="f8"><di:waypoint x="1990" y="140"/><di:waypoint x="2075" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="a_yes_di" bpmnElement="a_yes"><di:waypoint x="2125" y="140"/><di:waypoint x="2210" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="a_no_di" bpmnElement="a_no"><di:waypoint x="2100" y="165"/><di:waypoint x="2100" y="398"/><di:waypoint x="2100" y="398"/><di:waypoint x="2100" y="358"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f9_di" bpmnElement="f9"><di:waypoint x="2330" y="140"/><di:waypoint x="2380" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f10_di" bpmnElement="f10"><di:waypoint x="2500" y="140"/><di:waypoint x="2550" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="f11_di" bpmnElement="f11"><di:waypoint x="2670" y="140"/><di:waypoint x="2755" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="fc_ok_di" bpmnElement="fc_ok"><di:waypoint x="2805" y="140"/><di:waypoint x="2932" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="fc_back_di" bpmnElement="fc_back"><di:waypoint x="2780" y="165"/><di:waypoint x="2780" y="220"/><di:waypoint x="2270" y="220"/><di:waypoint x="2270" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f1b_di" bpmnElement="f1b"><di:waypoint x="290" y="140"/><di:waypoint x="340" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="460" y="140"/><di:waypoint x="545" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="r_yes_di" bpmnElement="r_yes"><di:waypoint x="595" y="140"/><di:waypoint x="680" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="r_no_di" bpmnElement="r_no"><di:waypoint x="595" y="140"/><di:waypoint x="597" y="140"/><di:waypoint x="597" y="360"/><di:waypoint x="600" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="t1_di" bpmnElement="t1"><di:waypoint x="720" y="360"/><di:waypoint x="805" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="t_again_di" bpmnElement="t_again"><di:waypoint x="830" y="385"/><di:waypoint x="830" y="425"/><di:waypoint x="230" y="425"/><di:waypoint x="230" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="t_stop_di" bpmnElement="t_stop"><di:waypoint x="855" y="360"/><di:waypoint x="982" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="800" y="140"/><di:waypoint x="850" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3b_di" bpmnElement="f3b"><di:waypoint x="970" y="140"/><di:waypoint x="1020" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="1140" y="140"/><di:waypoint x="1225" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="h_ok_di" bpmnElement="h_ok"><di:waypoint x="1275" y="140"/><di:waypoint x="1360" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="h_back_di" bpmnElement="h_back"><di:waypoint x="1250" y="165"/><di:waypoint x="1250" y="220"/><di:waypoint x="740" y="220"/><di:waypoint x="740" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="1480" y="140"/><di:waypoint x="1565" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="c_ok_di" bpmnElement="c_ok"><di:waypoint x="1615" y="140"/><di:waypoint x="1700" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="c_back_di" bpmnElement="c_back"><di:waypoint x="1590" y="165"/><di:waypoint x="1590" y="220"/><di:waypoint x="740" y="220"/><di:waypoint x="740" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5b_di" bpmnElement="f5b"><di:waypoint x="1820" y="140"/><di:waypoint x="1870" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="1990" y="140"/><di:waypoint x="2075" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="s_pass_di" bpmnElement="s_pass"><di:waypoint x="2125" y="140"/><di:waypoint x="2210" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="s_rev_di" bpmnElement="s_rev"><di:waypoint x="2100" y="165"/><di:waypoint x="2100" y="220"/><di:waypoint x="740" y="220"/><di:waypoint x="740" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="s_cancel_di" bpmnElement="s_cancel"><di:waypoint x="2125" y="140"/><di:waypoint x="2127" y="140"/><di:waypoint x="2127" y="360"/><di:waypoint x="2130" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="x1_di" bpmnElement="x1"><di:waypoint x="2250" y="360"/><di:waypoint x="2342" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7a_di" bpmnElement="f7a"><di:waypoint x="2330" y="140"/><di:waypoint x="2380" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="2500" y="140"/><di:waypoint x="2550" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7b_di" bpmnElement="f7b"><di:waypoint x="2670" y="140"/><di:waypoint x="2720" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7c_di" bpmnElement="f7c"><di:waypoint x="2840" y="140"/><di:waypoint x="2890" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7d_di" bpmnElement="f7d"><di:waypoint x="3010" y="140"/><di:waypoint x="3060" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7e_di" bpmnElement="f7e"><di:waypoint x="3180" y="140"/><di:waypoint x="3230" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f8_di" bpmnElement="f8"><di:waypoint x="3350" y="140"/><di:waypoint x="3435" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="a_go_di" bpmnElement="a_go"><di:waypoint x="3690" y="140"/><di:waypoint x="3740" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="a_yes_di" bpmnElement="a_yes"><di:waypoint x="3485" y="140"/><di:waypoint x="3570" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="a_no_di" bpmnElement="a_no"><di:waypoint x="3485" y="140"/><di:waypoint x="3487" y="140"/><di:waypoint x="3487" y="360"/><di:waypoint x="3490" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="a_no2_di" bpmnElement="a_no2"><di:waypoint x="3610" y="360"/><di:waypoint x="3660" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="a_no3_di" bpmnElement="a_no3"><di:waypoint x="3780" y="360"/><di:waypoint x="3872" y="360"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f9_di" bpmnElement="f9"><di:waypoint x="3860" y="140"/><di:waypoint x="3910" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f9b_di" bpmnElement="f9b"><di:waypoint x="4030" y="140"/><di:waypoint x="4080" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f10_di" bpmnElement="f10"><di:waypoint x="4200" y="140"/><di:waypoint x="4285" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="hc_ok_di" bpmnElement="hc_ok"><di:waypoint x="4335" y="140"/><di:waypoint x="4420" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="hc_back_di" bpmnElement="hc_back"><di:waypoint x="4310" y="165"/><di:waypoint x="4310" y="220"/><di:waypoint x="3800" y="220"/><di:waypoint x="3800" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f11_di" bpmnElement="f11"><di:waypoint x="4540" y="140"/><di:waypoint x="4625" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fc_ok_di" bpmnElement="fc_ok"><di:waypoint x="4675" y="140"/><di:waypoint x="4760" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fc_back_di" bpmnElement="fc_back"><di:waypoint x="4650" y="165"/><di:waypoint x="4650" y="220"/><di:waypoint x="3800" y="220"/><di:waypoint x="3800" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f12_di" bpmnElement="f12"><di:waypoint x="4880" y="140"/><di:waypoint x="4972" y="140"/></bpmndi:BPMNEdge>
   </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
 </definitions>

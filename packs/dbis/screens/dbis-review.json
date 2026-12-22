@@ -12,19 +12,7 @@
         "cols": [
           {
             "width": 12,
-            "widget": "caseInfo"
-          }
-        ]
-      },
-      {
-        "cols": [
-          {
-            "width": 7,
             "widget": "form"
-          },
-          {
-            "width": 5,
-            "widget": "history"
           }
         ]
       },
@@ -32,7 +20,19 @@
         "cols": [
           {
             "width": 12,
+            "widget": "caseInfo"
+          }
+        ]
+      },
+      {
+        "cols": [
+          {
+            "width": 6,
             "widget": "attachments"
+          },
+          {
+            "width": 6,
+            "widget": "history"
           }
         ]
       }

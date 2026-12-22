@@ -1,0 +1,59 @@
+{
+  "key": "dbis-readiness-result",
+  "name": "ผลประเมินความพร้อมและคำแนะนำ",
+  "schema": {
+    "fields": [
+      {
+        "key": "notReady",
+        "label": "ยังไม่ผ่านเกณฑ์ (ต้องได้ 5 คะแนนขึ้นไป) จึงยังเข้าหน้ายื่นคำของบประมาณไม่ได้ โปรดนำโครงการกลับไปทบทวนตามคำแนะนำ",
+        "type": "section"
+      },
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการ",
+        "type": "display",
+        "width": 8
+      },
+      {
+        "key": "readinessScore",
+        "label": "คะแนนที่ได้ (เต็ม 7)",
+        "type": "display",
+        "width": 4
+      },
+      {
+        "key": "adviceItems",
+        "label": "หัวข้อที่ยังไม่พร้อมและคำแนะนำ",
+        "type": "table",
+        "readOnly": true,
+        "columns": [
+          {
+            "key": "topic",
+            "label": "หัวข้อ",
+            "type": "display"
+          },
+          {
+            "key": "advice",
+            "label": "คำแนะนำ",
+            "type": "display"
+          }
+        ]
+      },
+      {
+        "key": "readinessNext",
+        "label": "ดำเนินการต่อ",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "again",
+            "label": "ปรับปรุงแล้ว ประเมินใหม่"
+          },
+          {
+            "value": "stop",
+            "label": "ปิดคำขอนี้ไว้ก่อน"
+          }
+        ]
+      }
+    ]
+  }
+}

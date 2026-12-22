@@ -2,13 +2,37 @@
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_dbis_monitoring" targetNamespace="http://enterprisex.io/cm/packs">
   <process id="dbis_monitoring" name="ติดตามแผนงานบูรณาการรัฐบาลดิจิทัล" isExecutable="true">
     <startEvent id="start" name="สพร. ติดตามรวบรวมผล"></startEvent>
-    <userTask id="report" name="รายงานผลโครงการ / ตัวชี้วัด" cm:role="agency" cm:form="dbis-progress" cm:sla="P15D"></userTask>
-    <userTask id="verify" name="พิจารณาตรวจสอบความถูกต้องครบถ้วน" cm:role="dga-officer" cm:form="dbis-progress-check" cm:sla="P5D"></userTask>
+    <scriptTask id="prep_report" name="ยกตัวชี้วัดและแผนจาก Project Charter"><script>kpiResults = kpiResults ?? map(charterKpis ?? [], {{"kind": .kind, "kpi": .kpi, "direction": .direction, "target": .target, "unit": .unit}})
+milestoneResults = milestoneResults ?? map(milestones ?? [], {{"milestone": .milestone, "dueDate": .dueDate}})
+plannedDisbursed = planQ1 == nil || quarter == nil ? nil : (planQ1 ?? 0) + (quarter in ["q2", "q3", "q4"] ? (planQ2 ?? 0) : 0) + (quarter in ["q3", "q4"] ? (planQ3 ?? 0) : 0) + (quarter == "q4" ? (planQ4 ?? 0) : 0)
+planQ1View = (planQ1 == nil ? "-" : type(planQ1) == "string" ? planQ1 : toJSON(planQ1))
+planQ2View = (planQ2 == nil ? "-" : type(planQ2) == "string" ? planQ2 : toJSON(planQ2))
+planQ3View = (planQ3 == nil ? "-" : type(planQ3) == "string" ? planQ3 : toJSON(planQ3))
+planQ4View = (planQ4 == nil ? "-" : type(planQ4) == "string" ? planQ4 : toJSON(planQ4))</script></scriptTask>
+    <userTask id="report" name="รายงานผลโครงการ / ตัวชี้วัด" cm:role="agency" cm:form="dbis-progress-v2" cm:sla="P15D"></userTask>
+    <scriptTask id="compare" name="เทียบผลกับเป้าหมาย"><script>kpiCompare = map(kpiResults ?? [], {{"kpi": .kpi, "direction": .direction == "max" ? "ไม่เกิน" : "ไม่น้อยกว่า", "target": .target, "actual": .actual, "unit": .unit, "achieved": .actual == nil || .target == nil ? nil : (.direction ?? "min") == "max" ? (.actual &gt; 0 ? round(.target * 10000 / .actual) / 100 : 100) : (.target &gt; 0 ? round(.actual * 10000 / .target) / 100 : 100), "result": .actual == nil || .target == nil ? "ยังไม่มีผล" : ((.direction ?? "min") == "max" ? .actual &lt;= .target : .actual &gt;= .target) ? "บรรลุเป้าหมาย" : "ไม่บรรลุเป้าหมาย"}})
+progressCheck = nil
+progressNote = nil
+plannedDisbursed = planQ1 == nil || quarter == nil ? nil : (planQ1 ?? 0) + (quarter in ["q2", "q3", "q4"] ? (planQ2 ?? 0) : 0) + (quarter in ["q3", "q4"] ? (planQ3 ?? 0) : 0) + (quarter == "q4" ? (planQ4 ?? 0) : 0)
+plannedDisbursedView = (plannedDisbursed == nil ? "-" : type(plannedDisbursed) == "string" ? plannedDisbursed : toJSON(plannedDisbursed))
+ministryView = ({"des": "กระทรวงดิจิทัลเพื่อเศรษฐกิจและสังคม", "moi": "กระทรวงมหาดไทย", "mof": "กระทรวงการคลัง", "moph": "กระทรวงสาธารณสุข", "moe": "กระทรวงศึกษาธิการ", "mol": "กระทรวงแรงงาน", "moac": "กระทรวงเกษตรและสหกรณ์", "opm": "สำนักนายกรัฐมนตรี", "mod": "กระทรวงกลาโหม", "mfa": "กระทรวงการต่างประเทศ", "mots": "กระทรวงการท่องเที่ยวและกีฬา", "msdhs": "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์", "mhesi": "กระทรวงการอุดมศึกษา วิทยาศาสตร์ วิจัยและนวัตกรรม", "mot": "กระทรวงคมนาคม", "mnre": "กระทรวงทรัพยากรธรรมชาติและสิ่งแวดล้อม", "moen": "กระทรวงพลังงาน", "moc": "กระทรวงพาณิชย์", "moj": "กระทรวงยุติธรรม", "mcu": "กระทรวงวัฒนธรรม", "mind": "กระทรวงอุตสาหกรรม", "other": "หน่วยงานอื่น"}[string(ministry ?? "")] ?? "-")
+budgetYearView = ({"2570": "ปีงบประมาณ 2570", "2569": "ปีงบประมาณ 2569", "2568": "ปีงบประมาณ 2568", "2567": "ปีงบประมาณ 2567", "2566": "ปีงบประมาณ 2566", "2565": "ปีงบประมาณ 2565", "2564": "ปีงบประมาณ 2564"}[string(budgetYear ?? "")] ?? "-")
+quarterView = ({"q1": "ไตรมาส 1", "q2": "ไตรมาส 2", "q3": "ไตรมาส 3", "q4": "ไตรมาส 4"}[string(quarter ?? "")] ?? "-")
+projectStatusView = ({"on_track": "เป็นไปตามแผน", "delayed": "ล่าช้ากว่าแผน", "done": "แล้วเสร็จ", "stopped": "ยุติโครงการ"}[string(projectStatus ?? "")] ?? "-")
+plannedPctView = (plannedPct == nil ? "-" : type(plannedPct) == "string" ? plannedPct : toJSON(plannedPct))
+progressPctView = (progressPct == nil ? "-" : type(progressPct) == "string" ? progressPct : toJSON(progressPct))
+milestoneResultsView = map(milestoneResults ?? [], {{"milestone": .milestone, "dueDate": .dueDate, "donePct": (.donePct == nil ? "-" : type(.donePct) == "string" ? .donePct : toJSON(.donePct)), "doneDate": .doneDate, "note": .note}})
+allocatedAmountView = (allocatedAmount == nil ? "-" : type(allocatedAmount) == "string" ? allocatedAmount : toJSON(allocatedAmount))
+committedView = (committed == nil ? "-" : type(committed) == "string" ? committed : toJSON(committed))
+disbursedView = (disbursed == nil ? "-" : type(disbursed) == "string" ? disbursed : toJSON(disbursed))</script></scriptTask>
+    <userTask id="verify" name="พิจารณาตรวจสอบความถูกต้องครบถ้วน" cm:role="dga-officer" cm:form="dbis-progress-check-v2" cm:sla="P5D"></userTask>
     <exclusiveGateway id="gw_verify" name="ผ่าน?" default="v_back"></exclusiveGateway>
-    <userTask id="compile" name="รวบรวมจัดทำรายงานเสนอ" cm:role="dga-officer" cm:form="dbis-compile" cm:sla="P7D"></userTask>
+    <userTask id="compile" name="รวบรวมจัดทำรายงานเสนอ" cm:role="dga-officer" cm:form="dbis-compile-v2" cm:sla="P7D"></userTask>
     <endEvent id="end" name="รายงานเสนอคณะกรรมการ"></endEvent>
-    <sequenceFlow id="m1" sourceRef="start" targetRef="report"/>
-    <sequenceFlow id="m2" sourceRef="report" targetRef="verify"/>
+    <sequenceFlow id="m1" sourceRef="start" targetRef="prep_report"/>
+    <sequenceFlow id="m1b" sourceRef="prep_report" targetRef="report"/>
+    <sequenceFlow id="m2" sourceRef="report" targetRef="compare"/>
+    <sequenceFlow id="m2b" sourceRef="compare" targetRef="verify"/>
     <sequenceFlow id="m3" sourceRef="verify" targetRef="gw_verify"/>
     <sequenceFlow id="v_ok" sourceRef="gw_verify" targetRef="compile"><conditionExpression>${progressCheck == "pass"}</conditionExpression></sequenceFlow>
     <sequenceFlow id="v_back" sourceRef="gw_verify" targetRef="report"/>
@@ -16,16 +40,20 @@
   </process>
   <bpmndi:BPMNDiagram id="dia_dbis_monitoring"><bpmndi:BPMNPlane id="plane_dbis_monitoring" bpmnElement="dbis_monitoring">
     <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="42" y="122" width="36" height="36"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="report_di" bpmnElement="report"><dc:Bounds x="170" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="verify_di" bpmnElement="verify"><dc:Bounds x="340" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="gw_verify_di" bpmnElement="gw_verify" isMarkerVisible="true"><dc:Bounds x="545" y="115" width="50" height="50"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="compile_di" bpmnElement="compile"><dc:Bounds x="680" y="100" width="120" height="80"/></bpmndi:BPMNShape>
-    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="892" y="122" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="prep_report_di" bpmnElement="prep_report"><dc:Bounds x="170" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="report_di" bpmnElement="report"><dc:Bounds x="340" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="compare_di" bpmnElement="compare"><dc:Bounds x="510" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="verify_di" bpmnElement="verify"><dc:Bounds x="680" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_verify_di" bpmnElement="gw_verify" isMarkerVisible="true"><dc:Bounds x="885" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="compile_di" bpmnElement="compile"><dc:Bounds x="1020" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1232" y="122" width="36" height="36"/></bpmndi:BPMNShape>
     <bpmndi:BPMNEdge id="m1_di" bpmnElement="m1"><di:waypoint x="78" y="140"/><di:waypoint x="170" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="m2_di" bpmnElement="m2"><di:waypoint x="290" y="140"/><di:waypoint x="340" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="m3_di" bpmnElement="m3"><di:waypoint x="460" y="140"/><di:waypoint x="545" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="v_ok_di" bpmnElement="v_ok"><di:waypoint x="595" y="140"/><di:waypoint x="680" y="140"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="v_back_di" bpmnElement="v_back"><di:waypoint x="570" y="165"/><di:waypoint x="570" y="220"/><di:waypoint x="230" y="220"/><di:waypoint x="230" y="180"/></bpmndi:BPMNEdge>
-    <bpmndi:BPMNEdge id="m4_di" bpmnElement="m4"><di:waypoint x="800" y="140"/><di:waypoint x="892" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="m1b_di" bpmnElement="m1b"><di:waypoint x="290" y="140"/><di:waypoint x="340" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="m2_di" bpmnElement="m2"><di:waypoint x="460" y="140"/><di:waypoint x="510" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="m2b_di" bpmnElement="m2b"><di:waypoint x="630" y="140"/><di:waypoint x="680" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="m3_di" bpmnElement="m3"><di:waypoint x="800" y="140"/><di:waypoint x="885" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="v_ok_di" bpmnElement="v_ok"><di:waypoint x="935" y="140"/><di:waypoint x="1020" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="v_back_di" bpmnElement="v_back"><di:waypoint x="910" y="165"/><di:waypoint x="910" y="220"/><di:waypoint x="400" y="220"/><di:waypoint x="400" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="m4_di" bpmnElement="m4"><di:waypoint x="1140" y="140"/><di:waypoint x="1232" y="140"/></bpmndi:BPMNEdge>
   </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
 </definitions>

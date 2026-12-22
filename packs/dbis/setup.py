@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """After the D-BIS pack is imported and published: sets the case number
-prefixes (requests DBISREQ, follow-up reports DBISMON) and saves the executive
-dashboard. Pass the server and a bearer token, or use development headers.
+prefixes (requests DBISREQ, follow-up reports DBISMON) and saves the DGA and the
+agency dashboards. The agency dashboard shows only the agency's own cases once
+the access policies limit the agency roles to their own organisation. Pass the server and a bearer token, or use development headers.
 
     CM_URL=https://host/qa CM_TOKEN=... python3 setup.py
     CM_URL=http://127.0.0.1:8080 CM_USER=admin python3 setup.py
@@ -31,11 +32,12 @@ def main():
         p["numberPrefix"] = prefix
         call("PUT", f"/api/processes/{key}", p)
         print("prefix", key, prefix)
-    with open(os.path.join(HERE, "dashboards", "dbis-executive.json"), encoding="utf-8") as f:
-        d = json.load(f)
-    existing = [x for x in call("GET", "/api/dashboards") or [] if x.get("name") == d["name"]]
-    saved = call("PUT", "/api/dashboards/" + (existing[0]["id"] if existing else "new"), d)
-    print("dashboard", saved["id"], saved["name"])
+    have = {x.get("name"): x["id"] for x in call("GET", "/api/dashboards") or []}
+    for name in sorted(os.listdir(os.path.join(HERE, "dashboards"))):
+        with open(os.path.join(HERE, "dashboards", name), encoding="utf-8") as f:
+            d = json.load(f)
+        saved = call("PUT", "/api/dashboards/" + have.get(d["name"], "new"), d)
+        print("dashboard", saved["id"], saved["name"])
 
 
 if __name__ == "__main__":

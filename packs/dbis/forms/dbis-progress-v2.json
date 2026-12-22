@@ -1,0 +1,477 @@
+{
+  "key": "dbis-progress-v2",
+  "name": "แบบฟอร์มการติดตามรายงานผลโครงการ",
+  "schema": {
+    "fields": [
+      {
+        "key": "progressNote",
+        "label": "สิ่งที่ สพร. ขอให้แก้ไข",
+        "type": "display",
+        "page": "m1",
+        "show": {
+          "rules": [
+            {
+              "field": "progressNote",
+              "op": "filled"
+            }
+          ]
+        },
+        "visibleIf": "(progressNote ?? \"\") != \"\""
+      },
+      {
+        "key": "projectName",
+        "label": "ชื่อโครงการ",
+        "type": "text",
+        "required": true,
+        "page": "m1"
+      },
+      {
+        "key": "agencyName",
+        "label": "ชื่อหน่วยงาน",
+        "type": "text",
+        "required": true,
+        "page": "m1",
+        "width": 6
+      },
+      {
+        "key": "ministry",
+        "label": "สังกัด/กระทรวง",
+        "type": "select",
+        "required": true,
+        "options": [
+          {
+            "value": "des",
+            "label": "กระทรวงดิจิทัลเพื่อเศรษฐกิจและสังคม"
+          },
+          {
+            "value": "moi",
+            "label": "กระทรวงมหาดไทย"
+          },
+          {
+            "value": "mof",
+            "label": "กระทรวงการคลัง"
+          },
+          {
+            "value": "moph",
+            "label": "กระทรวงสาธารณสุข"
+          },
+          {
+            "value": "moe",
+            "label": "กระทรวงศึกษาธิการ"
+          },
+          {
+            "value": "mol",
+            "label": "กระทรวงแรงงาน"
+          },
+          {
+            "value": "moac",
+            "label": "กระทรวงเกษตรและสหกรณ์"
+          },
+          {
+            "value": "opm",
+            "label": "สำนักนายกรัฐมนตรี"
+          },
+          {
+            "value": "mod",
+            "label": "กระทรวงกลาโหม"
+          },
+          {
+            "value": "mfa",
+            "label": "กระทรวงการต่างประเทศ"
+          },
+          {
+            "value": "mots",
+            "label": "กระทรวงการท่องเที่ยวและกีฬา"
+          },
+          {
+            "value": "msdhs",
+            "label": "กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์"
+          },
+          {
+            "value": "mhesi",
+            "label": "กระทรวงการอุดมศึกษา วิทยาศาสตร์ วิจัยและนวัตกรรม"
+          },
+          {
+            "value": "mot",
+            "label": "กระทรวงคมนาคม"
+          },
+          {
+            "value": "mnre",
+            "label": "กระทรวงทรัพยากรธรรมชาติและสิ่งแวดล้อม"
+          },
+          {
+            "value": "moen",
+            "label": "กระทรวงพลังงาน"
+          },
+          {
+            "value": "moc",
+            "label": "กระทรวงพาณิชย์"
+          },
+          {
+            "value": "moj",
+            "label": "กระทรวงยุติธรรม"
+          },
+          {
+            "value": "mcu",
+            "label": "กระทรวงวัฒนธรรม"
+          },
+          {
+            "value": "mind",
+            "label": "กระทรวงอุตสาหกรรม"
+          },
+          {
+            "value": "other",
+            "label": "หน่วยงานอื่น"
+          }
+        ],
+        "page": "m1",
+        "width": 6
+      },
+      {
+        "key": "budgetYear",
+        "label": "ปีงบประมาณ",
+        "type": "select",
+        "required": true,
+        "options": [
+          {
+            "value": "2570",
+            "label": "ปีงบประมาณ 2570"
+          },
+          {
+            "value": "2569",
+            "label": "ปีงบประมาณ 2569"
+          },
+          {
+            "value": "2568",
+            "label": "ปีงบประมาณ 2568"
+          },
+          {
+            "value": "2567",
+            "label": "ปีงบประมาณ 2567"
+          },
+          {
+            "value": "2566",
+            "label": "ปีงบประมาณ 2566"
+          },
+          {
+            "value": "2565",
+            "label": "ปีงบประมาณ 2565"
+          },
+          {
+            "value": "2564",
+            "label": "ปีงบประมาณ 2564"
+          }
+        ],
+        "page": "m1",
+        "width": 6
+      },
+      {
+        "key": "quarter",
+        "label": "ไตรมาสที่รายงาน",
+        "type": "select",
+        "required": true,
+        "options": [
+          {
+            "value": "q1",
+            "label": "ไตรมาส 1"
+          },
+          {
+            "value": "q2",
+            "label": "ไตรมาส 2"
+          },
+          {
+            "value": "q3",
+            "label": "ไตรมาส 3"
+          },
+          {
+            "value": "q4",
+            "label": "ไตรมาส 4"
+          }
+        ],
+        "page": "m1",
+        "width": 6
+      },
+      {
+        "key": "reporterName",
+        "label": "ผู้รายงาน",
+        "type": "text",
+        "required": true,
+        "page": "m1",
+        "width": 6
+      },
+      {
+        "key": "reporterMobile",
+        "label": "เบอร์โทรศัพท์ผู้รายงาน",
+        "type": "text",
+        "required": true,
+        "page": "m1",
+        "width": 6,
+        "pattern": "(\\+66|0)[ \\-]?[0-9]([ \\-]?[0-9]){7,8}",
+        "message": "ระบุเบอร์มือถือ เช่น 081-234-5678"
+      },
+      {
+        "key": "projectStatus",
+        "label": "สถานะโครงการ",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "on_track",
+            "label": "เป็นไปตามแผน"
+          },
+          {
+            "value": "delayed",
+            "label": "ล่าช้ากว่าแผน"
+          },
+          {
+            "value": "done",
+            "label": "แล้วเสร็จ"
+          },
+          {
+            "value": "stopped",
+            "label": "ยุติโครงการ"
+          }
+        ],
+        "page": "m2"
+      },
+      {
+        "key": "plannedPct",
+        "label": "ความก้าวหน้าตามแผน (ร้อยละ)",
+        "type": "number",
+        "required": true,
+        "min": 0,
+        "max": 100,
+        "page": "m2",
+        "width": 6
+      },
+      {
+        "key": "progressPct",
+        "label": "ความก้าวหน้าจริง (ร้อยละ)",
+        "type": "number",
+        "required": true,
+        "min": 0,
+        "max": 100,
+        "page": "m2",
+        "width": 6
+      },
+      {
+        "key": "milestoneResults",
+        "label": "ผลการดำเนินงานตามแผนงานหลัก",
+        "type": "table",
+        "page": "m2",
+        "columns": [
+          {
+            "key": "milestone",
+            "label": "งวด / Milestone",
+            "type": "textarea"
+          },
+          {
+            "key": "dueDate",
+            "label": "กำหนดแล้วเสร็จ",
+            "type": "date"
+          },
+          {
+            "key": "donePct",
+            "label": "ผลงาน (%)",
+            "type": "number"
+          },
+          {
+            "key": "doneDate",
+            "label": "วันที่แล้วเสร็จจริง",
+            "type": "date"
+          },
+          {
+            "key": "note",
+            "label": "หมายเหตุ",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "key": "workDone",
+        "label": "สรุปผลการดำเนินงานในไตรมาสนี้",
+        "type": "textarea",
+        "required": true,
+        "page": "m2"
+      },
+      {
+        "key": "allocatedAmount",
+        "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
+        "type": "number",
+        "required": true,
+        "min": 0,
+        "page": "m3",
+        "width": 4
+      },
+      {
+        "key": "committed",
+        "label": "ก่อหนี้ผูกพันสะสม (ล้านบาท)",
+        "type": "number",
+        "min": 0,
+        "help": "ใส่ 0 หากไม่มี",
+        "page": "m3",
+        "width": 4
+      },
+      {
+        "key": "disbursed",
+        "label": "ผลการเบิกจ่ายสะสม (ล้านบาท)",
+        "type": "number",
+        "required": true,
+        "min": 0,
+        "page": "m3",
+        "width": 4
+      },
+      {
+        "key": "planSection",
+        "label": "แผนการใช้จ่ายจาก Project Charter (ล้านบาท)",
+        "type": "section",
+        "page": "m3"
+      },
+      {
+        "key": "planQ1View",
+        "label": "แผนไตรมาส 1",
+        "type": "display",
+        "width": 3,
+        "page": "m3"
+      },
+      {
+        "key": "planQ2View",
+        "label": "แผนไตรมาส 2",
+        "type": "display",
+        "width": 3,
+        "page": "m3"
+      },
+      {
+        "key": "planQ3View",
+        "label": "แผนไตรมาส 3",
+        "type": "display",
+        "width": 3,
+        "page": "m3"
+      },
+      {
+        "key": "planQ4View",
+        "label": "แผนไตรมาส 4",
+        "type": "display",
+        "width": 3,
+        "page": "m3"
+      },
+      {
+        "key": "disburseNote",
+        "label": "เหตุผลกรณีเบิกจ่ายไม่เป็นไปตามแผน",
+        "type": "textarea",
+        "page": "m3"
+      },
+      {
+        "key": "kpiResults",
+        "label": "ผลตัวชี้วัด",
+        "type": "table",
+        "required": true,
+        "page": "m4",
+        "columns": [
+          {
+            "key": "kind",
+            "label": "ประเภท",
+            "type": "select",
+            "options": [
+              {
+                "value": "mandatory",
+                "label": "บังคับ"
+              },
+              {
+                "value": "agency",
+                "label": "หน่วยงานระบุ"
+              }
+            ]
+          },
+          {
+            "key": "kpi",
+            "label": "ตัวชี้วัด (ระบุสิ่งที่วัดและวิธีวัดให้ชัดเจน ใช้ข้อความเดียวกันทั้ง Charter และรายงาน)",
+            "type": "textarea"
+          },
+          {
+            "key": "direction",
+            "label": "เกณฑ์",
+            "type": "select",
+            "options": [
+              {
+                "value": "min",
+                "label": "ไม่น้อยกว่า"
+              },
+              {
+                "value": "max",
+                "label": "ไม่เกิน"
+              }
+            ]
+          },
+          {
+            "key": "target",
+            "label": "ค่าเป้าหมาย",
+            "type": "number"
+          },
+          {
+            "key": "actual",
+            "label": "ผลที่ได้",
+            "type": "number"
+          },
+          {
+            "key": "unit",
+            "label": "หน่วยวัด",
+            "type": "text"
+          },
+          {
+            "key": "note",
+            "label": "คำอธิบายผล",
+            "type": "textarea"
+          }
+        ],
+        "help": "ยกมาจาก Project Charter กรอกช่องผลที่ได้ ตัวชี้วัดบังคับและค่าเป้าหมายต้องคงไว้ เพิ่มตัวชี้วัดของหน่วยงานได้ ระบบจะเทียบผลกับเป้าหมายให้เมื่อส่งรายงาน"
+      },
+      {
+        "key": "issues",
+        "label": "ปัญหาอุปสรรค",
+        "type": "textarea",
+        "page": "m5"
+      },
+      {
+        "key": "remedy",
+        "label": "แนวทางแก้ไข",
+        "type": "textarea",
+        "page": "m5"
+      },
+      {
+        "key": "nextPlan",
+        "label": "แผนการดำเนินงานไตรมาสถัดไป",
+        "type": "textarea",
+        "page": "m5"
+      },
+      {
+        "key": "evidence",
+        "label": "เอกสารหลักฐาน",
+        "type": "file",
+        "page": "m5"
+      }
+    ],
+    "pages": [
+      {
+        "key": "m1",
+        "title": "1. ข้อมูลโครงการ"
+      },
+      {
+        "key": "m2",
+        "title": "2. ความก้าวหน้า"
+      },
+      {
+        "key": "m3",
+        "title": "3. การเบิกจ่าย"
+      },
+      {
+        "key": "m4",
+        "title": "4. ตัวชี้วัด"
+      },
+      {
+        "key": "m5",
+        "title": "5. ปัญหาและเอกสาร"
+      }
+    ]
+  }
+}
