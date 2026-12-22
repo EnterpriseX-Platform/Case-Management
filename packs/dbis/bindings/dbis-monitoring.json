@@ -1,0 +1,14 @@
+[
+  {
+    "nodeId": "verify",
+    "ui": "form",
+    "formKey": "dbis-progress-check",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "compile",
+    "ui": "form",
+    "formKey": "dbis-compile",
+    "screenKey": "dbis-review"
+  }
+]

@@ -1,0 +1,41 @@
+{
+  "key": "dbis-screening",
+  "name": "ผลการกลั่นกรองโครงการ",
+  "schema": {
+    "fields": [
+      {
+        "key": "screenResult",
+        "label": "ผลกลั่นกรอง",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "pass",
+            "label": "ผ่านการกลั่นกรอง"
+          },
+          {
+            "value": "revise",
+            "label": "ปรับแก้แล้วยื่นใหม่"
+          },
+          {
+            "value": "cancel",
+            "label": "ไม่ผ่าน — ยกเลิกคำขอ"
+          }
+        ]
+      },
+      {
+        "key": "screenScore",
+        "label": "คะแนนกลั่นกรอง (0-100)",
+        "type": "number",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "screenNote",
+        "label": "ความเห็นคณะทำงาน",
+        "type": "textarea",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "key": "dbis-compile",
+  "name": "รวบรวมจัดทำรายงานเสนอ",
+  "schema": {
+    "fields": [
+      {
+        "key": "reportFile",
+        "label": "รายงานสรุปผล",
+        "type": "file"
+      },
+      {
+        "key": "reportNote",
+        "label": "สรุปสำหรับผู้บริหาร (Executive Summary)",
+        "type": "textarea",
+        "required": true
+      }
+    ]
+  }
+}

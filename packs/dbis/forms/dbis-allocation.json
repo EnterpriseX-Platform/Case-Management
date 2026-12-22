@@ -1,0 +1,36 @@
+{
+  "key": "dbis-allocation",
+  "name": "ผลการพิจารณาจัดสรรงบประมาณ",
+  "schema": {
+    "fields": [
+      {
+        "key": "allocated",
+        "label": "ผลการพิจารณา",
+        "type": "radio",
+        "required": true,
+        "options": [
+          {
+            "value": "yes",
+            "label": "ได้รับจัดสรร"
+          },
+          {
+            "value": "no",
+            "label": "ไม่ได้รับจัดสรร"
+          }
+        ]
+      },
+      {
+        "key": "allocatedAmount",
+        "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
+        "type": "number",
+        "min": 0,
+        "visibleIf": "allocated == \"yes\""
+      },
+      {
+        "key": "allocationNote",
+        "label": "มติ / หมายเหตุ",
+        "type": "textarea"
+      }
+    ]
+  }
+}

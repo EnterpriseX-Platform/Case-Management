@@ -1,0 +1,43 @@
+{
+  "key": "dbis-adjust",
+  "name": "ปรับแก้ไขข้อมูลตามวงเงินที่ได้รับจัดสรร",
+  "schema": {
+    "fields": [
+      {
+        "key": "allocatedAmount",
+        "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
+        "type": "number",
+        "readOnly": true
+      },
+      {
+        "key": "adjustedCostItems",
+        "label": "รายการค่าใช้จ่ายที่ปรับแล้ว",
+        "type": "table",
+        "required": true,
+        "columns": [
+          {
+            "key": "item",
+            "label": "รายการ",
+            "type": "text"
+          },
+          {
+            "key": "amount",
+            "label": "จำนวนเงิน (ล้านบาท)",
+            "type": "number"
+          }
+        ]
+      },
+      {
+        "key": "adjustedCharter",
+        "label": "Project Charter ฉบับปรับแก้",
+        "type": "file",
+        "required": true
+      },
+      {
+        "key": "adjustNote",
+        "label": "สรุปการปรับแก้",
+        "type": "textarea"
+      }
+    ]
+  }
+}

@@ -1,0 +1,249 @@
+{
+  "stages": [
+    {
+      "key": "readiness",
+      "name": "ประเมินความพร้อม",
+      "kind": "primary",
+      "steps": [
+        "assess",
+        "gw_ready"
+      ]
+    },
+    {
+      "key": "proposal",
+      "name": "ยื่นคำของบประมาณ",
+      "kind": "primary",
+      "sla": "P21D",
+      "steps": [
+        "proposal",
+        "head_approve",
+        "gw_head"
+      ]
+    },
+    {
+      "key": "review",
+      "name": "ตรวจสอบและกลั่นกรอง",
+      "kind": "primary",
+      "sla": "P20D",
+      "steps": [
+        "dga_check",
+        "gw_check",
+        "screening",
+        "gw_screen",
+        "charter"
+      ]
+    },
+    {
+      "key": "allocation",
+      "name": "พิจารณาจัดสรร",
+      "kind": "primary",
+      "steps": [
+        "allocation",
+        "gw_alloc"
+      ]
+    },
+    {
+      "key": "finalize",
+      "name": "ปรับแก้ตามวงเงิน",
+      "kind": "primary",
+      "steps": [
+        "adjust",
+        "head_confirm",
+        "final_check",
+        "gw_final"
+      ]
+    },
+    {
+      "key": "closed",
+      "name": "ปิดคำขอ",
+      "kind": "resolution",
+      "steps": [
+        "end",
+        "not_ready",
+        "cancelled",
+        "not_allocated"
+      ]
+    }
+  ],
+  "data": [
+    {
+      "key": "projectName",
+      "label": "ชื่อโครงการ",
+      "type": "text",
+      "required": true,
+      "summary": true,
+      "searchable": true
+    },
+    {
+      "key": "agencyName",
+      "label": "หน่วยงาน",
+      "type": "text",
+      "summary": true,
+      "searchable": true
+    },
+    {
+      "key": "ministry",
+      "label": "กระทรวง",
+      "type": "enum",
+      "options": [
+        {
+          "value": "des",
+          "label": "กระทรวงดิจิทัลเพื่อเศรษฐกิจและสังคม"
+        },
+        {
+          "value": "moi",
+          "label": "กระทรวงมหาดไทย"
+        },
+        {
+          "value": "mof",
+          "label": "กระทรวงการคลัง"
+        },
+        {
+          "value": "moph",
+          "label": "กระทรวงสาธารณสุข"
+        },
+        {
+          "value": "moe",
+          "label": "กระทรวงศึกษาธิการ"
+        },
+        {
+          "value": "mol",
+          "label": "กระทรวงแรงงาน"
+        },
+        {
+          "value": "moac",
+          "label": "กระทรวงเกษตรและสหกรณ์"
+        },
+        {
+          "value": "opm",
+          "label": "สำนักนายกรัฐมนตรี"
+        },
+        {
+          "value": "other",
+          "label": "หน่วยงานอื่น"
+        }
+      ],
+      "summary": true,
+      "searchable": true
+    },
+    {
+      "key": "fiscalYear",
+      "label": "ปีงบประมาณ",
+      "type": "enum",
+      "options": [
+        {
+          "value": "2570",
+          "label": "ปีงบประมาณ 2570"
+        },
+        {
+          "value": "2569",
+          "label": "ปีงบประมาณ 2569"
+        },
+        {
+          "value": "2568",
+          "label": "ปีงบประมาณ 2568"
+        },
+        {
+          "value": "2567",
+          "label": "ปีงบประมาณ 2567"
+        },
+        {
+          "value": "2566",
+          "label": "ปีงบประมาณ 2566"
+        },
+        {
+          "value": "2565",
+          "label": "ปีงบประมาณ 2565"
+        },
+        {
+          "value": "2564",
+          "label": "ปีงบประมาณ 2564"
+        }
+      ]
+    },
+    {
+      "key": "readinessScore",
+      "label": "คะแนนความพร้อม (เต็ม 7)",
+      "type": "number",
+      "calc": "(q1 == \"1\" ? 1 : 0) + (q2 == \"1\" ? 1 : 0) + (q3 == \"1\" ? 1 : 0) + (q4 == \"1\" ? 1 : 0) + (q5 == \"1\" ? 1 : 0) + (q6 == \"1\" ? 1 : 0) + (q7 == \"1\" ? 1 : 0)",
+      "summary": true
+    },
+    {
+      "key": "requestedAmount",
+      "label": "งบประมาณที่ขอ (ล้านบาท)",
+      "type": "number",
+      "summary": true
+    },
+    {
+      "key": "allocatedAmount",
+      "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
+      "type": "number",
+      "summary": true
+    },
+    {
+      "key": "projectType",
+      "label": "ลักษณะโครงการ",
+      "type": "enum",
+      "options": [
+        {
+          "value": "new",
+          "label": "โครงการใหม่"
+        },
+        {
+          "value": "cont_plan",
+          "label": "โครงการต่อเนื่องภายใต้แผนงานบูรณาการฯ"
+        },
+        {
+          "value": "cont_agency",
+          "label": "โครงการต่อเนื่องจากการดำเนินงานของหน่วยงาน"
+        }
+      ]
+    },
+    {
+      "key": "strategies",
+      "label": "ยุทธศาสตร์",
+      "type": "list"
+    },
+    {
+      "key": "screenScore",
+      "label": "คะแนนกลั่นกรอง",
+      "type": "number"
+    }
+  ],
+  "rules": [
+    {
+      "when": "requestedAmount != nil && (opexAmount != nil || capexAmount != nil || subsidyAmount != nil || otherAmount != nil)",
+      "check": "abs(requestedAmount - ((opexAmount ?? 0) + (capexAmount ?? 0) + (subsidyAmount ?? 0) + (otherAmount ?? 0))) < 0.0001",
+      "message": "งบประมาณที่ขอรับจัดสรรต้องเท่ากับผลรวมของงบดำเนินงาน งบลงทุน งบอุดหนุน และงบรายจ่ายอื่น"
+    },
+    {
+      "when": "startDate != nil && endDate != nil",
+      "check": "endDate >= startDate",
+      "message": "วันที่สิ้นสุดโครงการต้องไม่ก่อนวันที่เริ่มดำเนินการ"
+    },
+    {
+      "when": "allocatedAmount != nil && requestedAmount != nil",
+      "check": "allocatedAmount <= requestedAmount",
+      "message": "วงเงินที่ได้รับจัดสรรต้องไม่เกินงบประมาณที่ขอ"
+    }
+  ],
+  "actions": [
+    {
+      "key": "monitor",
+      "label": "เปิดรายงานติดตามผล",
+      "kind": "child",
+      "target": "dbis-monitoring",
+      "formKey": "dbis-open-monitoring",
+      "stages": [
+        "finalize"
+      ],
+      "pass": [
+        "projectName",
+        "agencyName",
+        "ministry",
+        "fiscalYear",
+        "allocatedAmount"
+      ]
+    }
+  ]
+}

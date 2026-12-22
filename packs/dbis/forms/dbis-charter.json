@@ -1,0 +1,20 @@
+{
+  "key": "dbis-charter",
+  "name": "เอกสาร Project Charter",
+  "schema": {
+    "fields": [
+      {
+        "key": "charterFile",
+        "label": "ไฟล์ Project Charter",
+        "type": "file",
+        "required": true
+      },
+      {
+        "key": "charterSummary",
+        "label": "สรุปสาระสำคัญ",
+        "type": "textarea",
+        "required": true
+      }
+    ]
+  }
+}

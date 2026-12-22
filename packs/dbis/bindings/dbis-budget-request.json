@@ -1,0 +1,38 @@
+[
+  {
+    "nodeId": "head_approve",
+    "ui": "form",
+    "formKey": "dbis-head-approval",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "dga_check",
+    "ui": "form",
+    "formKey": "dbis-dga-check",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "screening",
+    "ui": "form",
+    "formKey": "dbis-screening",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "allocation",
+    "ui": "form",
+    "formKey": "dbis-allocation",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "head_confirm",
+    "ui": "form",
+    "formKey": "dbis-head-approval",
+    "screenKey": "dbis-review"
+  },
+  {
+    "nodeId": "final_check",
+    "ui": "form",
+    "formKey": "dbis-dga-check",
+    "screenKey": "dbis-review"
+  }
+]

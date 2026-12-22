@@ -1,0 +1,172 @@
+{
+  "stages": [
+    {
+      "key": "report",
+      "name": "รายงานผล",
+      "kind": "primary",
+      "sla": "P15D",
+      "steps": [
+        "report"
+      ]
+    },
+    {
+      "key": "verify",
+      "name": "ตรวจสอบ",
+      "kind": "primary",
+      "steps": [
+        "verify",
+        "gw_verify"
+      ]
+    },
+    {
+      "key": "compile",
+      "name": "จัดทำรายงานเสนอ",
+      "kind": "primary",
+      "steps": [
+        "compile"
+      ]
+    },
+    {
+      "key": "closed",
+      "name": "ปิด",
+      "kind": "resolution",
+      "steps": [
+        "end"
+      ]
+    }
+  ],
+  "data": [
+    {
+      "key": "projectName",
+      "label": "ชื่อโครงการ",
+      "type": "text",
+      "required": true,
+      "summary": true,
+      "searchable": true
+    },
+    {
+      "key": "ministry",
+      "label": "กระทรวง",
+      "type": "enum",
+      "options": [
+        {
+          "value": "des",
+          "label": "กระทรวงดิจิทัลเพื่อเศรษฐกิจและสังคม"
+        },
+        {
+          "value": "moi",
+          "label": "กระทรวงมหาดไทย"
+        },
+        {
+          "value": "mof",
+          "label": "กระทรวงการคลัง"
+        },
+        {
+          "value": "moph",
+          "label": "กระทรวงสาธารณสุข"
+        },
+        {
+          "value": "moe",
+          "label": "กระทรวงศึกษาธิการ"
+        },
+        {
+          "value": "mol",
+          "label": "กระทรวงแรงงาน"
+        },
+        {
+          "value": "moac",
+          "label": "กระทรวงเกษตรและสหกรณ์"
+        },
+        {
+          "value": "opm",
+          "label": "สำนักนายกรัฐมนตรี"
+        },
+        {
+          "value": "other",
+          "label": "หน่วยงานอื่น"
+        }
+      ],
+      "summary": true
+    },
+    {
+      "key": "quarter",
+      "label": "ไตรมาส",
+      "type": "enum",
+      "summary": true,
+      "options": [
+        {
+          "value": "q1",
+          "label": "ไตรมาส 1"
+        },
+        {
+          "value": "q2",
+          "label": "ไตรมาส 2"
+        },
+        {
+          "value": "q3",
+          "label": "ไตรมาส 3"
+        },
+        {
+          "value": "q4",
+          "label": "ไตรมาส 4"
+        }
+      ]
+    },
+    {
+      "key": "allocatedAmount",
+      "label": "วงเงินที่ได้รับจัดสรร (ล้านบาท)",
+      "type": "number",
+      "summary": true
+    },
+    {
+      "key": "disbursed",
+      "label": "เบิกจ่ายสะสม (ล้านบาท)",
+      "type": "number",
+      "summary": true
+    },
+    {
+      "key": "disbursedPct",
+      "label": "ร้อยละการเบิกจ่าย",
+      "type": "number",
+      "calc": "allocatedAmount != nil && allocatedAmount > 0 && disbursed != nil ? disbursed * 100 / allocatedAmount : nil"
+    },
+    {
+      "key": "progressPct",
+      "label": "ความก้าวหน้า (ร้อยละ)",
+      "type": "number",
+      "summary": true
+    },
+    {
+      "key": "projectStatus",
+      "label": "สถานะโครงการ",
+      "type": "enum",
+      "summary": true,
+      "options": [
+        {
+          "value": "on_track",
+          "label": "เป็นไปตามแผน"
+        },
+        {
+          "value": "delayed",
+          "label": "ล่าช้ากว่าแผน"
+        },
+        {
+          "value": "done",
+          "label": "แล้วเสร็จ"
+        },
+        {
+          "value": "stopped",
+          "label": "ยุติโครงการ"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "when": "disbursed != nil && allocatedAmount != nil",
+      "check": "disbursed <= allocatedAmount",
+      "message": "ผลการเบิกจ่ายต้องไม่เกินวงเงินที่ได้รับจัดสรร"
+    }
+  ],
+  "actions": []
+}

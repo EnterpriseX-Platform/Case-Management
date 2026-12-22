@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_dbis_budget_request" targetNamespace="http://enterprisex.io/cm/packs">
+  <process id="dbis_budget_request" name="คำของบประมาณบูรณาการรัฐบาลดิจิทัล" isExecutable="true">
+    <startEvent id="start" name="หน่วยงานเริ่มยื่นคำขอ"></startEvent>
+    <userTask id="assess" name="ประเมินความพร้อมเบื้องต้น" cm:role="agency" cm:form="dbis-readiness" cm:sla="P3D"></userTask>
+    <exclusiveGateway id="gw_ready" name="ผ่านเกณฑ์ 5 คะแนน?" default="r_no"></exclusiveGateway>
+    <endEvent id="not_ready" name="ยังไม่พร้อม — กลับไปทบทวน"></endEvent>
+    <userTask id="proposal" name="กรอกแบบฟอร์มคำของบประมาณ (e-Form)" cm:role="agency" cm:form="dbis-proposal" cm:sla="P14D"></userTask>
+    <userTask id="head_approve" name="หัวหน้าส่วนราชการพิจารณาคำขอ" cm:role="agency-head" cm:form="dbis-head-approval" cm:sla="P3D"></userTask>
+    <exclusiveGateway id="gw_head" name="อนุมัติส่งคำขอ?" default="h_back"></exclusiveGateway>
+    <userTask id="dga_check" name="สพร. ตรวจสอบความครบถ้วน" cm:role="dga-officer" cm:form="dbis-dga-check" cm:sla="P5D"></userTask>
+    <exclusiveGateway id="gw_check" name="ครบถ้วน?" default="c_back"></exclusiveGateway>
+    <userTask id="screening" name="กลั่นกรองโครงการ (คณะทำงาน + สพร.)" cm:role="dga-officer" cm:form="dbis-screening" cm:sla="P10D"></userTask>
+    <exclusiveGateway id="gw_screen" name="ผลกลั่นกรอง" default="s_cancel"></exclusiveGateway>
+    <endEvent id="cancelled" name="ยกเลิกคำขอ"></endEvent>
+    <userTask id="charter" name="หน่วยงานจัดเตรียมเอกสาร Project Charter" cm:role="agency" cm:form="dbis-charter" cm:sla="P7D"></userTask>
+    <userTask id="allocation" name="บันทึกผลพิจารณาจัดสรรงบประมาณ" cm:role="dga-officer" cm:form="dbis-allocation" cm:sla="P30D"></userTask>
+    <exclusiveGateway id="gw_alloc" name="ได้รับจัดสรร?" default="a_no"></exclusiveGateway>
+    <endEvent id="not_allocated" name="ไม่ได้รับจัดสรร"></endEvent>
+    <userTask id="adjust" name="ปรับแก้ไขข้อมูลตามวงเงินที่ได้รับ (Project Charter)" cm:role="agency" cm:form="dbis-adjust" cm:sla="P7D"></userTask>
+    <userTask id="head_confirm" name="หัวหน้าส่วนราชการอนุมัติการปรับแก้ไข" cm:role="agency-head" cm:form="dbis-head-approval" cm:sla="P3D"></userTask>
+    <userTask id="final_check" name="สพร. ตรวจสอบข้อมูลครั้งสุดท้าย" cm:role="dga-officer" cm:form="dbis-dga-check" cm:sla="P5D"></userTask>
+    <exclusiveGateway id="gw_final" name="ถูกต้อง?" default="fc_back"></exclusiveGateway>
+    <endEvent id="end" name="ได้รับจัดสรร — เข้าสู่การติดตาม"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="assess"/>
+    <sequenceFlow id="f2" sourceRef="assess" targetRef="gw_ready"/>
+    <sequenceFlow id="r_yes" sourceRef="gw_ready" targetRef="proposal"><conditionExpression>${readinessScore &gt;= 5}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="r_no" sourceRef="gw_ready" targetRef="not_ready"/>
+    <sequenceFlow id="f3" sourceRef="proposal" targetRef="head_approve"/>
+    <sequenceFlow id="f4" sourceRef="head_approve" targetRef="gw_head"/>
+    <sequenceFlow id="h_ok" sourceRef="gw_head" targetRef="dga_check"><conditionExpression>${headDecision == "approve"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="h_back" sourceRef="gw_head" targetRef="proposal"/>
+    <sequenceFlow id="f5" sourceRef="dga_check" targetRef="gw_check"/>
+    <sequenceFlow id="c_ok" sourceRef="gw_check" targetRef="screening"><conditionExpression>${checkResult == "complete"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="c_back" sourceRef="gw_check" targetRef="proposal"/>
+    <sequenceFlow id="f6" sourceRef="screening" targetRef="gw_screen"/>
+    <sequenceFlow id="s_pass" sourceRef="gw_screen" targetRef="charter"><conditionExpression>${screenResult == "pass"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="s_rev" sourceRef="gw_screen" targetRef="proposal"><conditionExpression>${screenResult == "revise"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="s_cancel" sourceRef="gw_screen" targetRef="cancelled"/>
+    <sequenceFlow id="f7" sourceRef="charter" targetRef="allocation"/>
+    <sequenceFlow id="f8" sourceRef="allocation" targetRef="gw_alloc"/>
+    <sequenceFlow id="a_yes" sourceRef="gw_alloc" targetRef="adjust"><conditionExpression>${allocated == "yes"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="a_no" sourceRef="gw_alloc" targetRef="not_allocated"/>
+    <sequenceFlow id="f9" sourceRef="adjust" targetRef="head_confirm"/>
+    <sequenceFlow id="f10" sourceRef="head_confirm" targetRef="final_check"/>
+    <sequenceFlow id="f11" sourceRef="final_check" targetRef="gw_final"/>
+    <sequenceFlow id="fc_ok" sourceRef="gw_final" targetRef="end"><conditionExpression>${checkResult == "complete"}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="fc_back" sourceRef="gw_final" targetRef="adjust"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia_dbis_budget_request"><bpmndi:BPMNPlane id="plane_dbis_budget_request" bpmnElement="dbis_budget_request">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="42" y="122" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="assess_di" bpmnElement="assess"><dc:Bounds x="170" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_ready_di" bpmnElement="gw_ready" isMarkerVisible="true"><dc:Bounds x="375" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="not_ready_di" bpmnElement="not_ready"><dc:Bounds x="382" y="322" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="proposal_di" bpmnElement="proposal"><dc:Bounds x="510" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="head_approve_di" bpmnElement="head_approve"><dc:Bounds x="680" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_head_di" bpmnElement="gw_head" isMarkerVisible="true"><dc:Bounds x="885" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="dga_check_di" bpmnElement="dga_check"><dc:Bounds x="1020" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_check_di" bpmnElement="gw_check" isMarkerVisible="true"><dc:Bounds x="1225" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="screening_di" bpmnElement="screening"><dc:Bounds x="1360" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_screen_di" bpmnElement="gw_screen" isMarkerVisible="true"><dc:Bounds x="1565" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="cancelled_di" bpmnElement="cancelled"><dc:Bounds x="1572" y="322" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="charter_di" bpmnElement="charter"><dc:Bounds x="1700" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="allocation_di" bpmnElement="allocation"><dc:Bounds x="1870" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_alloc_di" bpmnElement="gw_alloc" isMarkerVisible="true"><dc:Bounds x="2075" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="not_allocated_di" bpmnElement="not_allocated"><dc:Bounds x="2082" y="322" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="adjust_di" bpmnElement="adjust"><dc:Bounds x="2210" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="head_confirm_di" bpmnElement="head_confirm"><dc:Bounds x="2380" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="final_check_di" bpmnElement="final_check"><dc:Bounds x="2550" y="100" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="gw_final_di" bpmnElement="gw_final" isMarkerVisible="true"><dc:Bounds x="2755" y="115" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="2932" y="122" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="78" y="140"/><di:waypoint x="170" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="140"/><di:waypoint x="375" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="r_yes_di" bpmnElement="r_yes"><di:waypoint x="425" y="140"/><di:waypoint x="510" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="r_no_di" bpmnElement="r_no"><di:waypoint x="400" y="165"/><di:waypoint x="400" y="398"/><di:waypoint x="400" y="398"/><di:waypoint x="400" y="358"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="630" y="140"/><di:waypoint x="680" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="800" y="140"/><di:waypoint x="885" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="h_ok_di" bpmnElement="h_ok"><di:waypoint x="935" y="140"/><di:waypoint x="1020" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="h_back_di" bpmnElement="h_back"><di:waypoint x="910" y="165"/><di:waypoint x="910" y="220"/><di:waypoint x="570" y="220"/><di:waypoint x="570" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="1140" y="140"/><di:waypoint x="1225" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="c_ok_di" bpmnElement="c_ok"><di:waypoint x="1275" y="140"/><di:waypoint x="1360" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="c_back_di" bpmnElement="c_back"><di:waypoint x="1250" y="165"/><di:waypoint x="1250" y="220"/><di:waypoint x="570" y="220"/><di:waypoint x="570" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="1480" y="140"/><di:waypoint x="1565" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="s_pass_di" bpmnElement="s_pass"><di:waypoint x="1615" y="140"/><di:waypoint x="1700" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="s_rev_di" bpmnElement="s_rev"><di:waypoint x="1590" y="165"/><di:waypoint x="1590" y="220"/><di:waypoint x="570" y="220"/><di:waypoint x="570" y="180"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="s_cancel_di" bpmnElement="s_cancel"><di:waypoint x="1590" y="165"/><di:waypoint x="1590" y="398"/><di:waypoint x="1590" y="398"/><di:waypoint x="1590" y="358"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1820" y="140"/><di:waypoint x="1870" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f8_di" bpmnElement="f8"><di:waypoint x="1990" y="140"/><di:waypoint x="2075" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="a_yes_di" bpmnElement="a_yes"><di:waypoint x="2125" y="140"/><di:waypoint x="2210" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="a_no_di" bpmnElement="a_no"><di:waypoint x="2100" y="165"/><di:waypoint x="2100" y="398"/><di:waypoint x="2100" y="398"/><di:waypoint x="2100" y="358"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f9_di" bpmnElement="f9"><di:waypoint x="2330" y="140"/><di:waypoint x="2380" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f10_di" bpmnElement="f10"><di:waypoint x="2500" y="140"/><di:waypoint x="2550" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f11_di" bpmnElement="f11"><di:waypoint x="2670" y="140"/><di:waypoint x="2755" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fc_ok_di" bpmnElement="fc_ok"><di:waypoint x="2805" y="140"/><di:waypoint x="2932" y="140"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fc_back_di" bpmnElement="fc_back"><di:waypoint x="2780" y="165"/><di:waypoint x="2780" y="220"/><di:waypoint x="2270" y="220"/><di:waypoint x="2270" y="180"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>
