@@ -42,6 +42,8 @@
 //	RATE_LIMIT     requests per second per user (default 30, burst 2x; 0 = off)
 //	EVENTS_NATS_URL     publish case events to NATS (JetStream when available), subjects <tenant>.cm.<event>
 //	DATABASE_READ_URL   read replica for reports and monitoring (optional)
+//	TZ             time of the office, e.g. Asia/Bangkok: days, reports and deadlines follow it.
+//	               Without it a machine that runs in UTC, as containers do, counts as +07.
 //	CM_ARCHIVE_AFTER_DAYS  move cases closed this many days ago to the archive (0 = off)
 package main
 
@@ -69,7 +71,17 @@ import (
 	"github.com/EnterpriseX-Platform/Case-Management/backend/migrations"
 )
 
+// officeTime: a container without a time zone runs in UTC. There midnight in
+// Thailand, as other systems send a date, would be the day before.
+func officeTime(tz string, now time.Time) *time.Location {
+	if _, off := now.Zone(); tz == "" && off == 0 {
+		return time.FixedZone("+07", 7*3600)
+	}
+	return now.Location()
+}
+
 func main() {
+	time.Local = officeTime(os.Getenv("TZ"), time.Now())
 	api.SetupLogging()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

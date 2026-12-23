@@ -18,6 +18,8 @@ kind: ConfigMap
 metadata:
   name: cm-config
 data:
+  # the time of the office: the day of a date, reports and deadlines follow it
+  TZ: "Asia/Bangkok"
   PUBLIC_URL: "https://cases.example.com"
   # where people open the system: links in e-mails and for a forgotten password
   PUBLIC_WEB_URL: "https://cases.example.com"
