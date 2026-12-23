@@ -25,7 +25,7 @@ function history(): string[] { try { return JSON.parse(localStorage.getItem(HKEY
 function remember(q: string) { try { localStorage.setItem(HKEY, JSON.stringify([q, ...history().filter((x) => x !== q)].slice(0, 50))); } catch { /* storage off */ } }
 
 /** Adds a label matcher or a field filter to a log or metric query. */
-export async function addFilter(query: string, key: string, value: string, op: "=" | "!=", isLabel: boolean): Promise<string> {
+async function addFilter(query: string, key: string, value: string, op: "=" | "!=", isLabel: boolean): Promise<string> {
   const q: Query = await parseQuery(query);
   const patch = (lq: LogQuery): LogQuery => {
     if (isLabel) return { ...lq, matchers: [...lq.matchers.filter((m) => !(m.name === key && m.op === op)), { name: key, op, value }] };
@@ -309,6 +309,7 @@ function AddToDashboard({ queries, logs, range, onClose, onDone }: { queries: Q[
     try {
       const panel = { type: "query", title, w: 12, viz: logs ? "logs" : "timeseries", queries: queries.map((q) => ({ ref: q.ref, expr: q.expr, legend: q.legend, source: q.source })), pos: { x: 0, y: 999, w: 24, h: 8 } };
       let d: any = pick === "new" ? { name: "New dashboard", widgets: [], from: range.from, to: range.to } : await api.get(`/api/dashboards/${pick}`);
+      if (d.draft) d = { ...d.draft.content, rev: d.rev }; // an official one: onto the change that is being made
       d = { ...d, widgets: [...(d.widgets ?? []), panel] };
       const saved = await api.put<{ id: string }>(`/api/dashboards/${pick === "new" ? "new" : pick}`, d);
       onDone(saved.id);

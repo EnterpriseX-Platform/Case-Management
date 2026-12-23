@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
@@ -45,21 +46,22 @@ type ProcessDef struct {
 }
 
 type Version struct {
-	ID            string        `json:"id"`
-	ProcessKey    string        `json:"processKey"`
-	No            int           `json:"no"`
-	Status        VersionStatus `json:"status"`
-	FiscalYear    int           `json:"fiscalYear,omitempty"`
-	EffectiveFrom *time.Time    `json:"effectiveFrom,omitempty"`
-	BPMN          string        `json:"bpmn"`
-	Checksum      string        `json:"checksum"`
-	Note          string        `json:"note,omitempty"`
-	ClonedFrom    string        `json:"clonedFrom,omitempty"`
-	Model         *CaseModel    `json:"model,omitempty"`
-	CreatedBy     string        `json:"createdBy"`
-	ApprovedBy    string        `json:"approvedBy,omitempty"`
-	PublishedAt   *time.Time    `json:"publishedAt,omitempty"`
-	CreatedAt     time.Time     `json:"createdAt"`
+	ID            string         `json:"id"`
+	ProcessKey    string         `json:"processKey"`
+	No            int            `json:"no"`
+	Status        VersionStatus  `json:"status"`
+	FiscalYear    int            `json:"fiscalYear,omitempty"`
+	EffectiveFrom *time.Time     `json:"effectiveFrom,omitempty"`
+	BPMN          string         `json:"bpmn"`
+	Checksum      string         `json:"checksum"`
+	Note          string         `json:"note,omitempty"`
+	ClonedFrom    string         `json:"clonedFrom,omitempty"`
+	Model         *CaseModel     `json:"model,omitempty"`
+	FormRevs      map[string]int `json:"formRevs,omitempty"` // forms kept at publishing: key -> revision
+	CreatedBy     string         `json:"createdBy"`
+	ApprovedBy    string         `json:"approvedBy,omitempty"`
+	PublishedAt   *time.Time     `json:"publishedAt,omitempty"`
+	CreatedAt     time.Time      `json:"createdAt"`
 }
 
 // Binding maps a flow step (BPMN node) to how it is presented and who does it.
@@ -81,6 +83,7 @@ type Binding struct {
 	Goal      string        `json:"goal,omitempty"`    // goal duration (warning before the SLA deadline)
 	Urgency   int           `json:"urgency,omitempty"` // base urgency 0-100
 	Escalate  []Escalation  `json:"escalate,omitempty"`
+	Confirm   bool          `json:"confirm,omitempty"` // whoever sends it proves again who they are
 }
 
 // Form is a low-code form definition (JSON schema + layout).
@@ -103,6 +106,9 @@ type Screen struct {
 	Roles     []string       `json:"roles,omitempty"`
 	Layout    map[string]any `json:"layout"`
 	UpdatedAt time.Time      `json:"updatedAt"`
+	UpdatedBy string         `json:"updatedBy,omitempty"`
+	Rev       int            `json:"rev,omitempty"`     // counts the saves: an older copy may not overwrite a newer one
+	Process   string         `json:"process,omitempty"` // kind case: the case type whose cases show this page
 }
 
 type Case struct {
@@ -117,6 +123,7 @@ type Case struct {
 	Status       string           `json:"status"`
 	Instance     *engine.Instance `json:"instance"`
 	Revision     int              `json:"revision"`       // optimistic lock, bumped by every PutCase
+	App          string           `json:"app,omitempty"`  // the app it was opened in
 	Test         bool             `json:"test,omitempty"` // studio test run, hidden from work lists and reports
 	Stage        string           `json:"stage,omitempty"`
 	StageHistory []StageEntry     `json:"stageHistory,omitempty"`
@@ -127,6 +134,8 @@ type Case struct {
 	Organization string           `json:"organization,omitempty"` // requester's organisation code
 	CreatedAt    time.Time        `json:"createdAt"`
 	UpdatedAt    time.Time        `json:"updatedAt"`
+	Hold         *Hold            `json:"hold,omitempty"`   // must not be destroyed
+	Erased       *Erasure         `json:"erased,omitempty"` // its data is gone, this record stays
 }
 
 type WorkStatus string
@@ -153,6 +162,7 @@ type Work struct {
 	ScreenKey     string     `json:"screenKey,omitempty"`
 	Decision      string     `json:"decision,omitempty"` // yes/no field this approval step sets (Approve = true)
 	// Draft is form input saved before the step is completed ("Save draft").
+	App         string         `json:"app,omitempty"` // the app of its case
 	Draft       map[string]any `json:"draft,omitempty"`
 	DraftAt     *time.Time     `json:"draftAt,omitempty"`
 	Test        bool           `json:"test,omitempty"`
@@ -167,17 +177,11 @@ type WorkFilter struct {
 	Roles    []string
 	Assignee string
 	CaseID   string
+	CaseIDs  []string // of these cases (a page of the case list)
 	Status   []WorkStatus
-	Limit    int // 0 = no limit
-}
-
-type Audit struct {
-	At     time.Time      `json:"at"`
-	Actor  string         `json:"actor"`
-	Action string         `json:"action"`
-	Entity string         `json:"entity"`
-	Ref    string         `json:"ref"`
-	Data   map[string]any `json:"data,omitempty"`
+	App      string // only of this app
+	Held     bool   // taken by somebody else in one of Roles (Assignee is who asks)
+	Limit    int    // 0 = no limit
 }
 
 type ImportJob struct {
@@ -189,6 +193,27 @@ type ImportJob struct {
 	Issues    []string       `json:"issues,omitempty"`
 	CreatedBy string         `json:"createdBy"`
 	CreatedAt time.Time      `json:"createdAt"`
+}
+
+// CaseFilter picks cases, newest first. Empty fields do not filter.
+type CaseFilter struct {
+	ProcessKey, VersionID, ParentID, Number string
+	Status, CreatedBy, Stage                string
+	App                                     string // only of this app
+	FiscalYear                              int
+	Test                                    *bool
+	// Before continues after an earlier page: its last case.
+	BeforeAt time.Time
+	BeforeID string
+	Limit    int // 0 = every one
+}
+
+func (f CaseFilter) match(c *Case) bool {
+	return (f.ProcessKey == "" || c.ProcessKey == f.ProcessKey) && (f.VersionID == "" || c.VersionID == f.VersionID) &&
+		(f.ParentID == "" || c.ParentID == f.ParentID) && (f.Number == "" || strings.EqualFold(c.Number, f.Number)) &&
+		(f.Status == "" || c.Status == f.Status) && (f.Stage == "" || c.Stage == f.Stage) && (f.CreatedBy == "" || c.CreatedBy == f.CreatedBy) &&
+		(f.App == "" || c.App == f.App) && (f.FiscalYear == 0 || c.FiscalYear == f.FiscalYear) && (f.Test == nil || c.Test == *f.Test) &&
+		(f.BeforeID == "" || c.CreatedAt.Before(f.BeforeAt) || (c.CreatedAt.Equal(f.BeforeAt) && c.ID < f.BeforeID))
 }
 
 type Store interface {
@@ -213,10 +238,16 @@ type Store interface {
 
 	PutCase(ctx context.Context, c *Case) error
 	GetCase(ctx context.Context, id string) (*Case, error)
+	// ListCases returns the newest cases first; limit 0 returns every one.
 	ListCases(ctx context.Context, processKey string, versionID string, limit int) ([]*Case, error)
+	FindCases(ctx context.Context, f CaseFilter) ([]*Case, error)
 	NextCaseNumber(ctx context.Context, prefix string) (int, error)
 
 	PutWork(ctx context.Context, w *Work) error
+	// PutWorkDraft keeps unfinished input on a work item that is still open;
+	// only the draft is written, so a step completed meanwhile stays completed
+	// (ErrNotFound).
+	PutWorkDraft(ctx context.Context, id string, draft map[string]any, at time.Time) error
 	GetWork(ctx context.Context, id string) (*Work, error)
 	ListWork(ctx context.Context, f WorkFilter) ([]*Work, error)
 
@@ -236,6 +267,12 @@ type Store interface {
 	WorkOps
 	LogStore
 	IdentityStore
+	AppStore
+	NewsStore
+	AuditTrail
+	TrafficLog
+	DocStore
+	PrivacyStore
 
 	// Tx runs fn atomically (Memory: global lock; Postgres: transaction).
 	Tx(ctx context.Context, fn func(ctx context.Context) error) error

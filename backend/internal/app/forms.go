@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"regexp"
 	"strings"
@@ -19,10 +20,12 @@ import (
 //	  "sections": [ { "title":"...", "fields":["amount", ...] } ] }
 //
 // Field types: text, textarea, number, money, date, select, multiselect,
-// checkbox, radio, file, table (rows of sub-fields), user, org, display.
+// checkbox, radio, file, table (rows of sub-fields), user, org, consent (yes or
+// no to a purpose of the register), case (one of another case type, whose
+// values "copy" brings along), display.
 var fieldTypes = map[string]bool{"text": true, "textarea": true, "number": true, "money": true, "date": true,
 	"select": true, "multiselect": true, "checkbox": true, "radio": true, "file": true, "table": true,
-	"user": true, "org": true, "display": true, "section": true}
+	"user": true, "org": true, "display": true, "section": true, "consent": true, "case": true}
 
 var keyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -37,9 +40,11 @@ func fields(f *store.Form) []map[string]any {
 	return out
 }
 
-func CheckFormSchema(f *store.Form) error {
+func CheckFormSchema(f *store.Form) error { return checkFields(fields(f), 0) }
+
+func checkFields(fs []map[string]any, depth int) error {
 	seen := map[string]bool{}
-	for i, fd := range fields(f) {
+	for i, fd := range fs {
 		k, _ := fd["key"].(string)
 		t, _ := fd["type"].(string)
 		if !keyRe.MatchString(k) {
@@ -52,25 +57,37 @@ func CheckFormSchema(f *store.Form) error {
 		if !fieldTypes[t] {
 			return invalid("field %s: unknown type %q", k, t)
 		}
+		if t == "consent" {
+			if p, _ := fd["purpose"].(string); p == "" || depth > 0 {
+				return invalid("field %s: a question for consent needs a purpose of the register, and stands outside tables", k)
+			}
+		}
+		if t == "case" {
+			if p, _ := fd["process"].(string); p == "" || depth > 0 {
+				return invalid("field %s: choose the case type to pick from; it stands outside tables", k)
+			}
+		}
+		if t == "table" {
+			if depth >= 2 {
+				return invalid("field %s: a table inside a table inside a table is too deep", k)
+			}
+			if err := checkFields(subFields(fd, "columns"), depth+1); err != nil {
+				return fmt.Errorf("%v: %w", fd["label"], err)
+			}
+		}
 	}
 	return nil
 }
 
 // ValidateForm checks submitted data against required / type rules.
-func ValidateForm(f *store.Form, data map[string]any) error {
+func ValidateForm(f *store.Form, data map[string]any) error { return validateForm(f, data, nil) }
+
+// validateForm checks the answers; conditions may also ask for what the case holds.
+func validateForm(f *store.Form, data, held map[string]any) error {
+	all := layer(held, data)
 	var errs []string
 	// pages skipped by their condition are not filled in, so not checked
-	skipped := map[string]bool{}
-	pages, _ := f.Schema["pages"].([]any)
-	for _, pg := range pages {
-		if m, ok := pg.(map[string]any); ok {
-			if cond, _ := m["skipIf"].(string); cond != "" {
-				if yes, err := evalVisible(cond, data); err == nil && yes {
-					skipped[fmt.Sprint(m["key"])] = true
-				}
-			}
-		}
-	}
+	skipped := skippedPages(f, all)
 	for _, fd := range fields(f) {
 		k, _ := fd["key"].(string)
 		t, _ := fd["type"].(string)
@@ -79,13 +96,11 @@ func ValidateForm(f *store.Form, data map[string]any) error {
 		if pg, _ := fd["page"].(string); pg != "" && skipped[pg] {
 			continue
 		}
-		if cond, _ := fd["visibleIf"].(string); cond != "" {
-			if ok, err := evalVisible(cond, data); err == nil && !ok {
-				continue
-			}
+		if !visibleNow(fd, all) {
+			continue
 		}
 		if req, _ := fd["required"].(bool); req && t != "display" {
-			if !present || v == nil || fmt.Sprint(v) == "" {
+			if !present || emptyValue(v) {
 				errs = append(errs, label+": required")
 				continue
 			}
@@ -114,36 +129,42 @@ func ValidateForm(f *store.Form, data map[string]any) error {
 			}
 		}
 		switch t {
+		case "consent": // yes and no are both an answer
+			if _, ok := v.(bool); !ok {
+				errs = append(errs, label+": must be yes or no")
+			}
 		case "number", "money":
 			n, ok := v.(float64)
 			if !ok {
 				errs = append(errs, label+": must be a number")
 				continue
 			}
-			if mn, ok := fd["min"].(float64); ok && n < mn {
-				errs = append(errs, fmt.Sprintf("%s: must be ≥ %v", label, mn))
-			}
-			if mx, ok := fd["max"].(float64); ok && n > mx {
-				errs = append(errs, fmt.Sprintf("%s: must be ≤ %v", label, mx))
+			if e := outsideLimits(fd, n); e != "" {
+				errs = append(errs, label+": "+e)
 			}
 		case "select", "radio":
-			if opts, ok := fd["options"].([]any); ok && len(opts) > 0 {
-				found := false
-				for _, o := range opts {
-					if om, ok := o.(map[string]any); ok && fmt.Sprint(om["value"]) == fmt.Sprint(v) {
-						found = true
-					}
-				}
-				if !found {
-					errs = append(errs, label+": not an allowed option")
-				}
+			if !allowedOption(fd, v) {
+				errs = append(errs, label+": not an allowed option")
 			}
+		case "table":
+			errs = append(errs, checkTable(fd, label, v, 0)...)
 		}
 	}
 	if len(errs) > 0 {
 		return invalid("%s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// outsideLimits says when a number is under the least or over the most allowed.
+func outsideLimits(fd map[string]any, n float64) string {
+	if mn, ok := fd["min"].(float64); ok && n < mn {
+		return fmt.Sprintf("must be ≥ %v", mn)
+	}
+	if mx, ok := fd["max"].(float64); ok && n > mx {
+		return fmt.Sprintf("must be ≤ %v", mx)
+	}
+	return ""
 }
 
 func evalVisible(cond string, data map[string]any) (bool, error) {
@@ -156,6 +177,9 @@ func (s *Service) PutForm(ctx context.Context, by Actor, f store.Form) (*store.F
 	}
 	if f.Key == "" || f.Name == "" {
 		return nil, invalid("key and name are required")
+	}
+	if strings.Contains(f.Key, revMark) {
+		return nil, invalid("key %q must not contain %s", f.Key, revMark)
 	}
 	if f.Schema == nil {
 		f.Schema = map[string]any{"fields": []any{}}
@@ -170,8 +194,7 @@ func (s *Service) PutForm(ctx context.Context, by Actor, f store.Form) (*store.F
 		f.ID, f.Version = id.New(), 1
 	}
 	f.UpdatedAt = s.Now()
-	s.audit(ctx, by, "form.save", "form", f.Key, map[string]any{"version": f.Version})
-	return &f, s.S.PutForm(ctx, &f)
+	return &f, s.record(ctx, by, "form.save", "form", f.Key, map[string]any{"version": f.Version}, func(ctx context.Context) error { return s.S.PutForm(ctx, &f) })
 }
 
 // Screen layout (stored in Screen.Layout):
@@ -180,11 +203,15 @@ func (s *Service) PutForm(ctx context.Context, by Actor, f store.Form) (*store.F
 //	                         { "width":4, "widget":"caseInfo" } ] },
 //	            { "cols": [ { "width":12, "widget":"history" } ] } ] }
 //
-// Widgets: form, caseInfo, history, attachments, relatedCases, subCases,
-// comments, iframe(url), markdown(text), kpi(metric), worklist, chart.
+// Widgets of a work page: form, caseInfo, history, attachments, relatedCases,
+// subCases, flow; of other pages: worklist, myCases, newCase, kpi, news,
+// dashboard(ref), image(image, text), links(items), faq(items),
+// contact(items), heading(text); of both: markdown(text), iframe(url).
+// comments and chart are of old layouts and show nothing useful any more.
 var widgets = map[string]bool{"form": true, "caseInfo": true, "history": true, "attachments": true,
 	"relatedCases": true, "subCases": true, "comments": true, "iframe": true, "markdown": true,
-	"kpi": true, "worklist": true, "chart": true, "flow": true, "myCases": true, "newCase": true}
+	"kpi": true, "worklist": true, "chart": true, "flow": true, "myCases": true, "newCase": true,
+	"news": true, "dashboard": true, "image": true, "links": true, "faq": true, "contact": true, "heading": true}
 
 func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*store.Screen, error) {
 	if !by.Has(RoleDesigner) {
@@ -196,6 +223,7 @@ func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*st
 	if sc.Kind == "" {
 		sc.Kind = "task"
 	}
+	var pictures []store.FileRef
 	rows, _ := sc.Layout["rows"].([]any)
 	for _, r := range rows {
 		rm, _ := r.(map[string]any)
@@ -204,6 +232,37 @@ func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*st
 			cm, _ := c.(map[string]any)
 			if w, _ := cm["widget"].(string); !widgets[w] {
 				return nil, invalid("unknown widget %q", w)
+			}
+			links := []any{cm["url"]}
+			items, _ := cm["items"].([]any)
+			for _, it := range items {
+				if m, ok := it.(map[string]any); ok {
+					links = append(links, m["url"])
+				}
+			}
+			for _, l := range links {
+				if l, _ := l.(string); !safeLink(l) {
+					return nil, invalid("the address %q must start with https:// or /", l)
+				}
+			}
+			if m, ok := cm["image"].(map[string]any); ok {
+				r := store.FileRef{}
+				if b64, ok := m["data"].(string); ok { // from a pack: the picture itself
+					name, _ := m["name"].(string)
+					data, err := base64.StdEncoding.DecodeString(b64)
+					if err != nil {
+						return nil, invalid("the picture %q cannot be read", name)
+					}
+					f, err := s.UploadFile(ctx, by, "", name, data)
+					if err != nil {
+						return nil, err
+					}
+					m = map[string]any{"id": f.ID, "name": f.Name, "size": f.Size}
+					cm["image"] = m
+				}
+				r.ID, _ = m["id"].(string)
+				r.Name, _ = m["name"].(string)
+				pictures = append(pictures, r)
 			}
 		}
 	}
@@ -214,6 +273,10 @@ func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*st
 		sc.ID = id.New()
 	}
 	sc.UpdatedAt = s.Now()
-	s.audit(ctx, by, "screen.save", "screen", sc.Key, nil)
-	return &sc, s.S.PutScreen(ctx, &sc)
+	return &sc, s.record(ctx, by, "screen.save", "screen", sc.Key, nil, func(ctx context.Context) error {
+		if err := s.ownFiles(ctx, by, "page:"+sc.Key, pictures); err != nil {
+			return err
+		}
+		return s.S.PutScreen(ctx, &sc)
+	})
 }

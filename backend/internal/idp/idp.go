@@ -229,6 +229,18 @@ func (p *Provider) sign(typ string, claims map[string]any) string {
 
 // verify checks a token this provider signed and returns its claims.
 func (p *Provider) verify(tok, typ string) (map[string]any, error) {
+	c, err := p.signed(tok, typ)
+	if err != nil {
+		return nil, err
+	}
+	if exp, ok := c["exp"].(float64); !ok || float64(p.cfg.Now().Unix()) > exp {
+		return nil, errors.New("expired")
+	}
+	return c, nil
+}
+
+// signed checks the signature and the issuer, not the expiry.
+func (p *Provider) signed(tok, typ string) (map[string]any, error) {
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
 		return nil, errors.New("malformed token")
@@ -256,9 +268,6 @@ func (p *Provider) verify(tok, typ string) (map[string]any, error) {
 	var c map[string]any
 	if err := json.Unmarshal(bb, &c); err != nil {
 		return nil, err
-	}
-	if exp, ok := c["exp"].(float64); !ok || float64(p.cfg.Now().Unix()) > exp {
-		return nil, errors.New("expired")
 	}
 	if c["iss"] != p.cfg.Issuer {
 		return nil, errors.New("wrong issuer")

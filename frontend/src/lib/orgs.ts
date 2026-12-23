@@ -13,6 +13,9 @@ export function loadOrgs() {
   return loading;
 }
 
+/** Every organisation, to choose from. */
+export const orgOptions = async () => { await loadOrgs(); return Object.entries(orgNames).map(([value, label]) => ({ value, label })); };
+
 /** Re-renders the caller once organisation names are known. */
 export function useOrgNames() {
   const [, set] = useState(0);

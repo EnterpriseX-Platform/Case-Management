@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,38 @@ type Actor struct {
 	ID    string   `json:"id"`
 	Name  string   `json:"name"`
 	Roles []string `json:"roles"`
+	// Preview: an administrator looks at the system as somebody with Roles;
+	// what they may do by name does not count.
+	Preview bool `json:"-"`
+	// system: the server itself (a timer, a job, a signed call). Never set
+	// from what somebody signed in with: see SystemActor.
+	system bool
+	// web: somebody without an account, known by what they sent in. Set only
+	// in public.go; such an actor reaches nothing but its own case.
+	web bool
+	// only: another system, which works in this app and nowhere else. Set
+	// only in svcaccounts.go.
+	only string
+}
+
+const systemPrefix = "system:"
+
+// SystemActor is the server acting on its own, for example "timer".
+func SystemActor(name string, roles ...string) Actor {
+	return Actor{ID: systemPrefix + name, Roles: roles, system: true}
+}
+
+// SystemID reports whether an id is one of the server's own. Nobody may sign
+// in with one.
+func SystemID(id string) bool {
+	return strings.HasPrefix(id, systemPrefix)
+}
+
+// Reserved reports whether nobody may sign in with an id: the server's own
+// names, those of people who sent something in without an account, and those
+// of other systems.
+func Reserved(id string) bool {
+	return SystemID(id) || strings.HasPrefix(id, webPrefix) || strings.HasPrefix(id, svcPrefix)
 }
 
 func (a Actor) Has(role string) bool {
@@ -53,6 +86,7 @@ const (
 	RoleDesigner   = "cm:designer"   // case types, flows, forms, screens
 	RoleApprover   = "cm:approver"   // approves / publishes versions
 	RoleSupervisor = "cm:supervisor" // queues, reassign, move, dashboards
+	RoleAuditor    = "cm:auditor"    // reads the whole audit trail, changes nothing
 )
 
 type Service struct {
@@ -61,27 +95,39 @@ type Service struct {
 	Secret []byte // signs external-screen callback tokens
 	// PlatformAdmins are home-tenant administrators (by e-mail) who manage tenants.
 	PlatformAdmins []string
-	Now    func() time.Time
+	Now            func() time.Time
 
 	Broker Broker      // optional message broker for events
 	R      store.Store // optional read replica for reports and monitoring
 
 	mu       sync.Mutex
 	cache    map[string]*bpmn.Process // published versions only (immutable)
-	hooks    hookCache
-	rules    ruleCache
-	access   accessCache
-	sysroles sysRoleCache
+	hooks    tenantCache[[]*store.Webhook]
+	rules    tenantCache[[]*store.AssignRule]
+	access   tenantCache[[]*store.AccessPolicy]
+	sysroles tenantCache[map[string][]string]
+	apps     tenantCache[map[string]*liveApp]
 	alerts   alertStates
+	seen     often
+	traffic  trafficNotes
+	icons    iconStore
 }
 
 func New(s store.Store, h engine.Handlers, secret []byte) *Service {
 	e := engine.New(h, id.New)
-	return &Service{S: s, E: e, Secret: secret, Now: time.Now, cache: map[string]*bpmn.Process{}}
+	svc := &Service{S: s, E: e, Secret: secret, Now: time.Now, cache: map[string]*bpmn.Process{}}
+	e.Members = svc.members
+	return svc
 }
 
-func (s *Service) audit(ctx context.Context, by Actor, action, entity, ref string, data map[string]any) {
-	_ = s.S.AddAudit(ctx, &store.Audit{At: s.Now(), Actor: by.ID, Action: action, Entity: entity, Ref: ref, Data: data})
+// record makes a change and its audit entry together: both or neither.
+func (s *Service) record(ctx context.Context, by Actor, action, entity, ref string, data map[string]any, change func(ctx context.Context) error) error {
+	return s.S.Tx(ctx, func(ctx context.Context) error {
+		if err := change(ctx); err != nil {
+			return err
+		}
+		return s.audit(ctx, by, action, entity, ref, data)
+	})
 }
 
 // Process returns the parsed BPMN of a version.
@@ -125,6 +171,8 @@ type StartInput struct {
 	Vars       map[string]any `json:"vars"`
 	ParentID   string         `json:"parentId,omitempty"`
 	Test       bool           `json:"test,omitempty"` // studio test run
+	testParent bool           // the parent is a test run: so is this case
+	fromParent bool           // an action of the parent case opens it: its own rights were checked
 	number     string         // pre-allocated outside the transaction
 	RelatedIDs []string       `json:"relatedIds,omitempty"`
 }
@@ -133,19 +181,54 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 	// Allocate the case number in its own short statement: the per-type
 	// counter row would otherwise stay locked for the whole transaction and
 	// serialise every case creation of that type (numbers may skip on rollback).
+	if in.ParentID != "" && !in.fromParent && !isSystem(by) {
+		p, err := s.parentFor(ctx, by, in.ParentID)
+		if err != nil {
+			return nil, err
+		}
+		in.testParent = p.Test
+	}
+	for _, rid := range in.RelatedIDs { // related cases exchange messages
+		if _, err := s.viewCase(ctx, by, rid); err != nil && !isSystem(by) {
+			return nil, fmt.Errorf("%w: a related case was not found or is not yours to see", ErrForbidden)
+		}
+	}
+	app, err := s.startApp(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if app == "" && in.ParentID == "" && !in.Test && !isSystem(by) {
+		// asked for outside every app: it belongs to the app the person opens such cases in
+		key := in.ProcessKey
+		if in.VersionID != "" {
+			v, err := s.S.GetVersion(ctx, in.VersionID)
+			if err != nil {
+				return nil, err
+			}
+			key = v.ProcessKey
+		}
+		switch in := s.opensIn(ctx, by, key); len(in) {
+		case 0:
+		case 1:
+			app = in[0]
+		default:
+			return nil, invalid("open the case in one of the apps: %s", strings.Join(in, ", "))
+		}
+	}
+	ctx = engine.WithApp(ctx, app)
 	if in.VersionID == "" {
-		if v, err := s.ResolveVersion(ctx, in.ProcessKey, in.FiscalYear); err == nil {
+		if v, err := s.versionFor(ctx, in.ProcessKey, in.FiscalYear); err == nil {
 			fy := in.FiscalYear
 			if fy == 0 {
 				fy = v.FiscalYear
 			}
-			if n, _, err := s.caseNumber(ctx, v.ProcessKey, s.numberYear(ctx, fy), in.Test); err == nil {
+			if n, _, err := s.caseNumber(ctx, v.ProcessKey, s.numberYear(ctx, fy), in.Test || in.testParent); err == nil {
 				in.number = n
 			}
 		}
 	}
 	var out *store.Case
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
+	err = s.S.Tx(ctx, func(ctx context.Context) error {
 		c, err := s.startCase(ctx, by, in, "")
 		out = c
 		return err
@@ -154,21 +237,36 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 }
 
 func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parentToken string) (*store.Case, error) {
+	app, err := s.startApp(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	ctx = engine.WithApp(ctx, app)
 	vid := in.VersionID
 	if vid == "" {
-		v, err := s.ResolveVersion(ctx, in.ProcessKey, in.FiscalYear)
+		v, err := s.versionFor(ctx, in.ProcessKey, in.FiscalYear)
 		if err != nil {
 			return nil, err
 		}
 		vid = v.ID
-	} else if !by.Has(RoleDesigner) && !strings.HasPrefix(by.ID, "system") {
-		if v, err := s.S.GetVersion(ctx, vid); err != nil || v.Status != store.Published {
+	} else if !by.Has(RoleDesigner) && !isSystem(by) {
+		v, err := s.S.GetVersion(ctx, vid)
+		if err != nil {
+			return nil, err
+		}
+		if pin := s.pinned(ctx, app, v.ProcessKey); v.Status != store.Published && (pin == nil || pin.VersionID != vid) {
 			return nil, fmt.Errorf("%w: only designers can run unpublished versions", ErrForbidden)
 		}
 	}
 	p, v, err := s.Process(ctx, vid)
 	if err != nil {
 		return nil, err
+	}
+	if in.Test && !by.Has(RoleDesigner) && !isSystem(by) {
+		return nil, fmt.Errorf("%w: only designers run tests", ErrForbidden)
+	}
+	if pin := s.pinned(ctx, app, v.ProcessKey); pin != nil && pin.VersionID != v.ID && !in.Test && !in.testParent && !superuser(by) && !isSystem(by) {
+		return nil, fmt.Errorf("%w: the app uses version %d of %s", ErrForbidden, pin.VersionNo, v.ProcessKey)
 	}
 	fy := in.FiscalYear
 	if fy == 0 {
@@ -177,22 +275,23 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	n := in.number
 	if n == "" {
 		var err error
-		if n, _, err = s.caseNumber(ctx, v.ProcessKey, s.numberYear(ctx, fy), in.Test); err != nil {
+		if n, _, err = s.caseNumber(ctx, v.ProcessKey, s.numberYear(ctx, fy), in.Test || in.testParent); err != nil {
 			return nil, err
 		}
 	}
 	now := s.Now()
 	c := &store.Case{ID: id.New(), Number: n,
-		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID,
-		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now, Test: in.Test}
-	if !strings.HasPrefix(by.ID, "system") {
+		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID, App: app,
+		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now, Test: in.Test || in.testParent}
+	if !isSystem(by) {
 		c.Organization = s.orgOf(ctx, by.ID) // the requester's organisation, for organisation access
-	} else if in.ParentID != "" {
+	}
+	if in.ParentID != "" && c.Organization == "" {
 		if p, err := s.S.GetCase(ctx, in.ParentID); err == nil {
 			c.Organization = p.Organization
 		}
 	}
-	if !in.Test && in.ParentID == "" && !strings.HasPrefix(by.ID, "system:") {
+	if !in.Test && !in.fromParent && !isSystem(by) && !by.web {
 		if a := s.TypeAccess(ctx, by, v.ProcessKey); !a.Can("work") || !a.Allows("create") {
 			return nil, fmt.Errorf("%w: you cannot open %s cases", ErrForbidden, v.ProcessKey)
 		}
@@ -207,6 +306,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	}
 	vars := map[string]any{"fiscalYear": fy, "caseNumber": c.Number, "initiator": by.ID}
 	for k, val := range in.Vars {
+		if k == "caseNumber" || k == "initiator" && !isSystem(by) {
+			continue // the number is the case's own, and nobody opens a case in another name
+		}
 		vars[k] = val
 	}
 	inst, fx, err := s.E.Start(ctx, p, c.ID, v.ID, in.StartEvent, vars)
@@ -217,14 +319,32 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 		inst.ParentID, inst.ParentToken = in.ParentID, parentToken
 	}
 	c.Instance = inst
-	s.audit(ctx, by, "case.start", "case", c.ID, map[string]any{"version": v.No, "number": c.Number})
+	began := map[string]any{"version": v.No, "number": c.Number}
+	if len(in.Vars) > 0 {
+		began["data"] = maps.Clone(in.Vars)
+	}
+	if err := s.auditCase(ctx, by, "case.start", c, began); err != nil {
+		return nil, err
+	}
 	s.emit(ctx, c, "case.started", map[string]any{"by": by.ID})
 	return c, s.apply(ctx, by, c, p, fx)
+}
+
+// versionFor is the version a new case runs on: the one its app uses, else
+// the published one.
+func (s *Service) versionFor(ctx context.Context, key string, fy int) (*store.Version, error) {
+	if p := s.pinned(ctx, engine.AppOf(ctx), key); p != nil {
+		return s.S.GetVersion(ctx, p.VersionID)
+	}
+	return s.ResolveVersion(ctx, key, fy)
 }
 
 // ResolveVersion picks the published version for a fiscal year; with no
 // fiscal year (or none published for it) the latest published version.
 func (s *Service) ResolveVersion(ctx context.Context, key string, fy int) (*store.Version, error) {
+	if key == "" { // every version of every case type would match
+		return nil, invalid("no case type was chosen")
+	}
 	vs, err := s.S.ListVersions(ctx, key)
 	if err != nil {
 		return nil, err
@@ -316,9 +436,18 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 	}
 	var skipped *engine.Effects
 	for _, wi := range fx.NewWork {
-		w := &store.Work{WorkItem: wi, CaseID: c.ID, CaseNumber: c.Number, CaseTitle: c.Title, Status: store.WorkOpen, CreatedAt: now, Test: c.Test}
+		w := &store.Work{WorkItem: wi, CaseID: c.ID, CaseNumber: c.Number, CaseTitle: c.Title, Status: store.WorkOpen, CreatedAt: now, Test: c.Test, App: c.App}
 		w.Decision = decisionField(p, wi.Node)
-		if b, ok := bmap[wi.Node]; ok {
+		if k := engine.RowsOf(p, wi.Node); k != "" && w.Input != nil { // which row this one is for
+			if x := s.rowLabel(ctx, c, k, w.Input); x != "" {
+				w.Input["loopLabel"] = x
+			}
+		}
+		b, bound := bmap[wi.Node]
+		if pn, _ := engine.PanelOf(p.Nodes[wi.Node]); pn != nil {
+			b.Role, b.Route = "", nil // the group itself says who answers
+		}
+		if bound {
 			if b.UI != "" {
 				w.UI = b.UI
 			}
@@ -339,14 +468,21 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 				if err != nil {
 					return nil, err
 				}
-				s.audit(ctx, by, "step.skip", "case", c.ID, map[string]any{"node": wi.Node})
+				if err := s.audit(ctx, by, "step.skip", "case", c.ID, map[string]any{"node": wi.Node}); err != nil {
+					return nil, err
+				}
 				skipped = mergeFx(skipped, ef)
 				continue
 			}
 		}
-		b := bmap[wi.Node]
+		w.Role = s.appRole(ctx, c.App, w.Role)
 		if err := s.prepareWork(ctx, w, &b, c, in.Vars, now); err != nil {
 			return nil, err
+		}
+		if w.Fixed {
+			if err := s.fixedWork(ctx, w, c, fx.NewWork); err != nil {
+				return nil, err
+			}
 		}
 		if w.DueAt == nil { // no step deadline: the step is due when its stage is
 			w.DueAt = s.stageDue(ctx, c, wi.Node, now)
@@ -356,9 +492,9 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 		}
 		s.emit(ctx, c, "work.created", map[string]any{"work": map[string]any{"id": w.ID, "step": w.Node, "name": w.Name, "role": w.Role, "queue": w.Queue, "assignee": w.Assignee}})
 		if w.Assignee != "" && !w.Test {
-			s.notify(ctx, w.Assignee, "assigned", w.CaseNumber+" · "+w.Name, "/work/"+w.ID)
+			s.notify(ctx, w.Assignee, "assigned", w.CaseNumber+" · "+w.Name, workLink(w))
 		} else if !w.Test {
-			s.notifyQueue(ctx, w)
+			s.notifyQueue(ctx, w, c)
 		}
 	}
 
@@ -369,16 +505,25 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 	}
 
 	for _, sc := range fx.StartChildren {
-		_, err := s.startCase(ctx, Actor{ID: "system:call", Roles: by.Roles}, StartInput{ProcessKey: sc.ProcessKey,
-			FiscalYear: c.FiscalYear, Title: c.Title + " / " + sc.ProcessKey, Vars: sc.Vars, ParentID: c.ID}, sc.ParentToken)
+		title := c.Title + " / " + s.typeName(ctx, sc.ProcessKey)
+		if sc.Row != "" {
+			if x := s.rowLabel(ctx, c, sc.Row, sc.Vars); x != "" {
+				title += ": " + x
+			}
+		}
+		_, err := s.startCase(ctx, SystemActor("call", by.Roles...), StartInput{ProcessKey: sc.ProcessKey,
+			FiscalYear: c.FiscalYear, Title: title, Vars: sc.Vars, ParentID: c.ID, testParent: c.Test, fromParent: true}, sc.ParentToken)
 		if err != nil {
 			return nil, fmt.Errorf("call activity %s: %w", sc.ProcessKey, err)
 		}
 	}
 	for _, pt := range fx.CancelChild {
-		kids, _ := s.S.ListCases(ctx, "", "", 0)
+		kids, err := s.children(ctx, c.ID)
+		if err != nil {
+			return nil, err
+		}
 		for _, k := range kids {
-			if k.ParentID == c.ID && k.Instance != nil && k.Instance.ParentToken == pt && k.Instance.Status == engine.Running {
+			if k.Instance != nil && k.Instance.ParentToken == pt && k.Instance.Status == engine.Running {
 				kp, _, err := s.Process(ctx, k.VersionID)
 				if err == nil {
 					_ = s.apply(ctx, by, k, kp, s.E.Cancel(ctx, kp, k.Instance, by.ID))
@@ -510,22 +655,28 @@ func (s *Service) deliver(ctx context.Context, by Actor, from *store.Case, ob en
 
 // ---------------------------------------------------------------- work
 
-func (s *Service) canWork(by Actor, w *store.Work) bool {
-	if by.Has(RoleSupervisor) || strings.HasPrefix(by.ID, "system") || (w.Test && by.Has(RoleDesigner)) {
+func (s *Service) canWork(ctx context.Context, by Actor, w *store.Work) bool {
+	if by.web {
+		return w.Assignee == by.ID
+	}
+	if by.Has(RoleSupervisor) || isSystem(by) || (w.Test && by.Has(RoleDesigner)) {
 		return true
+	}
+	if !s.mayWorkIn(ctx, by, w.App) { // who left the app does not keep its work
+		return false
 	}
 	if w.Assignee != "" {
 		return w.Assignee == by.ID
 	}
 	if strings.HasPrefix(w.Role, queuePrefix) {
-		return contains(s.effectiveRoles(context.Background(), by), w.Role)
+		return contains(s.effectiveRoles(ctx, by), w.Role)
 	}
 	return w.Role == "" || by.Has(w.Role)
 }
 
 func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work, error) {
 	// most urgent first; the worklist is paged (get-next-work in Phase 3)
-	f := store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}, Limit: 200}
+	f := store.WorkFilter{App: engine.AppOf(ctx), Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}, Limit: 200}
 	if !(all && by.Has(RoleSupervisor)) {
 		f.Assignee, f.Roles = by.ID, by.Roles
 	}
@@ -536,6 +687,9 @@ func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work,
 	ws, err := s.S.ListWork(ctx, f)
 	out := ws[:0]
 	for _, w := range ws {
+		if w.Assignee == "" && !all && s.barred(ctx, by.ID, w, nil) {
+			continue // kept from who asked for it, or did a step before
+		}
 		if !w.Test && s.poolAllowed(ctx, by, w) { // studio test runs never show in real work lists
 			out = append(out, w)
 		}
@@ -554,12 +708,98 @@ func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Wo
 		if w.Status != store.WorkOpen && w.Assignee != by.ID {
 			return conflict("work item already %s by %s", w.Status, w.Assignee)
 		}
-		if !s.canWork(by, w) || !s.poolAllowed(ctx, by, w) {
+		if !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden
+		}
+		if s.barred(ctx, by.ID, w, nil) {
+			return errBarred
 		}
 		w.Assignee, w.Status = by.ID, store.WorkClaimed
 		out = w
-		s.audit(ctx, by, "work.claim", "case", w.CaseID, map[string]any{"work": w.ID})
+		if err := s.audit(ctx, by, "work.claim", "case", w.CaseID, map[string]any{"work": w.ID}); err != nil {
+			return err
+		}
+		return s.S.PutWork(ctx, w)
+	})
+	return out, err
+}
+
+// Release gives work back to the role or queue it came from. The draft stays
+// with the work, so the next person continues where this one stopped.
+func (s *Service) Release(ctx context.Context, by Actor, workID string) (*store.Work, error) {
+	var out *store.Work
+	err := s.S.Tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.GetWork(ctx, workID)
+		if err != nil {
+			return err
+		}
+		if w.Status != store.WorkClaimed || w.Assignee != by.ID {
+			return conflict("this work is not yours")
+		}
+		if w.Role == "" || w.Fixed {
+			return conflict("this work was given to you by name; ask a supervisor to give it to someone else")
+		}
+		w.Assignee, w.Status = "", store.WorkOpen
+		out = w
+		if err := s.audit(ctx, by, "work.release", "case", w.CaseID, map[string]any{"work": w.ID}); err != nil {
+			return err
+		}
+		return s.S.PutWork(ctx, w)
+	})
+	return out, err
+}
+
+// canTake: somebody else holds work that by could have picked up when it was
+// open. Work given to a person by name is not for colleagues to take.
+func (s *Service) canTake(ctx context.Context, by Actor, w *store.Work) bool {
+	if w.Status != store.WorkClaimed || w.Assignee == "" || w.Assignee == by.ID || w.Role == "" || w.Fixed || w.Test {
+		return false
+	}
+	free := *w
+	free.Assignee, free.Status = "", store.WorkOpen
+	return s.canWork(ctx, by, &free) && s.poolAllowed(ctx, by, &free) && !s.barred(ctx, by.ID, w, nil)
+}
+
+// Held is the work colleagues in the same roles or queues are holding.
+func (s *Service) Held(ctx context.Context, by Actor) ([]*store.Work, error) {
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkClaimed}, Held: true, App: engine.AppOf(ctx), Assignee: by.ID, Roles: s.effectiveRoles(ctx, by), Limit: 200})
+	out := make([]*store.Work, 0, len(ws))
+	for _, w := range ws {
+		if s.canTake(ctx, by, w) {
+			w.Draft, w.DraftAt = nil, nil // unfinished answers stay with who writes them
+			out = append(out, w)
+		}
+	}
+	sortWork(out)
+	return out, err
+}
+
+// TakeOver moves work from a colleague who holds it to by. What was filled in
+// so far comes along, and the colleague is told.
+func (s *Service) TakeOver(ctx context.Context, by Actor, workID string) (*store.Work, error) {
+	var out *store.Work
+	err := s.S.Tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.GetWork(ctx, workID)
+		if err != nil {
+			return err
+		}
+		if w.Status != store.WorkClaimed {
+			return conflict("this work is not held by anybody")
+		}
+		if w.Assignee == by.ID {
+			out = w
+			return nil
+		}
+		if !s.canTake(ctx, by, w) {
+			return ErrForbidden
+		}
+		from := w.Assignee
+		w.Assignee = by.ID
+		out = w
+		if err := s.audit(ctx, by, "work.take", "case", w.CaseID, map[string]any{"work": w.ID, "from": from}); err != nil {
+			return err
+		}
+		s.notify(ctx, from, "taken", w.CaseNumber+" · "+w.Name, workLink(w))
 		return s.S.PutWork(ctx, w)
 	})
 	return out, err
@@ -578,18 +818,27 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 		if err != nil {
 			return err
 		}
+		if assignee != "" {
+			if err := s.handTo(ctx, assignee, w); err != nil {
+				return err
+			}
+		} else if w.Fixed && w.Role == "" && role == "" {
+			return invalid("this work belongs to one person; give it to somebody else by name")
+		}
 		w.Assignee = assignee
 		if role != "" {
-			w.Role = role
+			w.Role = s.appRole(ctx, w.App, role)
 		}
 		w.Status = store.WorkOpen
 		if assignee != "" {
 			w.Status = store.WorkClaimed
 		}
 		out = w
-		s.audit(ctx, by, "work.reassign", "case", w.CaseID, map[string]any{"work": w.ID, "to": assignee, "role": role})
+		if err := s.audit(ctx, by, "work.reassign", "case", w.CaseID, map[string]any{"work": w.ID, "to": assignee, "role": role}); err != nil {
+			return err
+		}
 		if assignee != "" && assignee != by.ID { // the new assignee should know
-			s.notify(ctx, assignee, "assigned", w.CaseNumber+" · "+w.Name, "/work/"+w.ID)
+			s.notify(ctx, assignee, "assigned", w.CaseNumber+" · "+w.Name, workLink(w))
 		}
 		return s.S.PutWork(ctx, w)
 	})
@@ -609,13 +858,18 @@ func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data m
 		if w.Status == store.WorkDone || w.Status == store.WorkCancelled {
 			return conflict("work item is %s", w.Status)
 		}
-		if !s.canWork(by, w) || !s.poolAllowed(ctx, by, w) {
+		if !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden
 		}
 		now := s.Now()
+		if err := s.S.PutWorkDraft(ctx, w.ID, data, now); errors.Is(err, store.ErrNotFound) {
+			return conflict("work item was already completed")
+		} else if err != nil {
+			return err
+		}
 		w.Draft, w.DraftAt = data, &now
 		out = w
-		return s.S.PutWork(ctx, w)
+		return nil
 	})
 	return out, err
 }
@@ -630,17 +884,20 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if w.Status == store.WorkDone || w.Status == store.WorkCancelled {
 			return conflict("work item is %s", w.Status)
 		}
-		if !s.canWork(by, w) || !s.poolAllowed(ctx, by, w) {
+		if !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden
 		}
-		if w.FormKey != "" {
-			if f, err := s.S.GetForm(ctx, w.FormKey); err == nil {
-				if err := ValidateForm(f, data); err != nil {
-					return err
-				}
-			}
+		if w.Fixed && w.Role == "" && !w.Test && by.ID != w.Assignee {
+			return ErrForbidden // a vote belongs to the member, whatever rights somebody else has
 		}
 		c, err := s.S.GetCase(ctx, w.CaseID)
+		if err != nil {
+			return err
+		}
+		if s.barred(ctx, by.ID, w, c) {
+			return errBarred
+		}
+		proof, err := s.confirmed(ctx, by, w, c)
 		if err != nil {
 			return err
 		}
@@ -648,11 +905,29 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if err != nil {
 			return err
 		}
-		if err := s.checkWritable(ctx, by, c, w.FormKey, data); err != nil {
-			return err
+		decision := firstNonEmpty(w.Decision, decisionField(p, w.Node))
+		if data == nil {
+			data = map[string]any{}
+		}
+		var asked *store.Form // with questions for consent, perhaps
+		if w.FormKey != "" {
+			if f, err := s.FormOf(ctx, c.VersionID, w.FormKey); err == nil {
+				asked = f
+				if err := s.taken(ctx, by, c, f, data, w.Input, decision); err != nil {
+					return err
+				}
+			}
+		}
+		if asked == nil {
+			if err := s.checkWritable(ctx, by, c, w.FormKey, data); err != nil {
+				return err
+			}
+			for k := range systemVars {
+				delete(data, k)
+			}
 		}
 		// an approval must say approve or reject; without it the case silently took the "no" path
-		if f := firstNonEmpty(w.Decision, decisionField(p, w.Node)); f != "" {
+		if f := decision; f != "" {
 			if v, ok := data[f].(bool); !ok {
 				return invalid("choose Approve or Reject")
 			} else {
@@ -664,6 +939,7 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 				return err
 			}
 		}
+		before := changed(c.Instance.Vars, data)
 		fx, err := s.E.CompleteTask(ctx, p, c.Instance, w.TokenID, by.ID, data)
 		if errors.Is(err, engine.ErrNotWaiting) {
 			// someone else completed (or moved) this step a moment earlier
@@ -674,14 +950,26 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		}
 		now := s.Now()
 		w.Status, w.CompletedBy, w.CompletedAt = store.WorkDone, by.ID, &now
+		w.Draft, w.DraftAt = nil, nil // the answer is on the case now
 		if err := s.S.PutWork(ctx, w); err != nil {
 			return err
 		}
 		ad := map[string]any{"work": w.ID, "node": w.Node, "name": w.Name, "data": data}
-		if f := firstNonEmpty(w.Decision, decisionField(p, w.Node)); f != "" {
-			ad["approved"] = data[f]
+		if len(before) > 0 {
+			ad["before"] = before
 		}
-		s.audit(ctx, by, "work.complete", "case", c.ID, ad)
+		if decision != "" {
+			ad["approved"] = data[decision]
+		}
+		if proof != nil {
+			ad["confirmed"] = proof
+		}
+		if err := s.audit(ctx, by, "work.complete", "case", c.ID, ad); err != nil {
+			return err
+		}
+		if err := s.formConsents(ctx, by, c, asked, data); err != nil {
+			return err
+		}
 		s.emit(ctx, c, "work.completed", map[string]any{"work": map[string]any{"id": w.ID, "step": w.Node, "name": w.Name}, "by": by.ID})
 		out = c
 		return s.apply(ctx, by, c, p, fx)
@@ -701,7 +989,7 @@ func (s *Service) CompleteByCallback(ctx context.Context, workID, token string, 
 	if !hmac.Equal([]byte(token), []byte(s.CallbackToken(workID))) {
 		return nil, ErrForbidden
 	}
-	return s.Complete(ctx, Actor{ID: "system:callback"}, workID, data)
+	return s.Complete(ctx, SystemActor("callback"), workID, data)
 }
 
 // ---------------------------------------------------------------- case ops
@@ -732,7 +1020,9 @@ func (s *Service) Cancel(ctx context.Context, by Actor, caseID, reason string) (
 		return nil, err
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
-		s.audit(ctx, by, "case.cancel", "case", c.ID, map[string]any{"reason": reason})
+		if err := s.audit(ctx, by, "case.cancel", "case", c.ID, map[string]any{"reason": reason}); err != nil {
+			return nil, err
+		}
 		fx := s.E.Cancel(ctx, p, c.Instance, by.ID)
 		return fx, nil
 	}, by)
@@ -744,19 +1034,30 @@ func (s *Service) Move(ctx context.Context, by Actor, caseID, tokenID, toNode, r
 		return nil, err
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
-		s.audit(ctx, by, "case.move", "case", c.ID, map[string]any{"token": tokenID, "to": toNode, "reason": reason})
+		if err := s.audit(ctx, by, "case.move", "case", c.ID, map[string]any{"token": tokenID, "to": toNode, "reason": reason}); err != nil {
+			return nil, err
+		}
 		return s.E.MoveToken(ctx, p, c.Instance, tokenID, toNode, by.ID)
 	}, by)
 }
 
 // Message correlates a message to one case (caseID) or, when empty, to every
 // running case whose variable correlationKey matches.
+//
+// A message moves a case on and writes its data. A person needs the right to
+// work on the case, and only those who run the system may reach every case.
 func (s *Service) Message(ctx context.Context, by Actor, caseID, name, correlationKey string, vars map[string]any) (int, error) {
+	if caseID == "" && !superuser(by) && !isSystem(by) {
+		return 0, fmt.Errorf("%w: say which case the message is for", ErrForbidden)
+	}
 	cases := []*store.Case{}
 	if caseID != "" {
 		c, err := s.S.GetCase(ctx, caseID)
 		if err != nil {
 			return 0, err
+		}
+		if !isSystem(by) && !(c.Test && by.Has(RoleDesigner)) && !s.Access(ctx, by, c).Can("work") {
+			return 0, ErrForbidden
 		}
 		cases = append(cases, c)
 	} else {
@@ -795,7 +1096,11 @@ func (s *Service) Message(ctx context.Context, by Actor, caseID, name, correlati
 	return total, nil
 }
 
+// Signal reaches every running case that waits for it.
 func (s *Service) Signal(ctx context.Context, by Actor, name string, vars map[string]any) error {
+	if !superuser(by) && !isSystem(by) {
+		return ErrForbidden
+	}
 	return s.S.Tx(ctx, func(ctx context.Context) error {
 		return s.deliver(ctx, by, &store.Case{ID: "-"}, engine.Outbound{Kind: "signal", Name: name, Vars: vars})
 	})
@@ -828,7 +1133,7 @@ func (s *Service) RunTimers(ctx context.Context) (int, error) {
 				if err != nil {
 					return err
 				}
-				if err := s.apply(ctx, Actor{ID: "system:timer"}, c, p, fx); err != nil {
+				if err := s.apply(ctx, SystemActor("timer"), c, p, fx); err != nil {
 					return err
 				}
 				fired++

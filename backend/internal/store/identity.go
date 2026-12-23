@@ -7,6 +7,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -47,13 +48,18 @@ type OrgSettings struct {
 
 // Security holds sign-in protection settings (built-in sign-in).
 type Security struct {
-	MFA            string         `json:"mfa,omitempty"`      // off | optional | required (default off)
-	MFARoles       []string       `json:"mfaRoles,omitempty"` // with required: only these roles (empty = everyone)
-	EmailCode      bool           `json:"emailCode,omitempty"`
-	IdleMinutes    int            `json:"idleMinutes,omitempty"`    // 0 = 30
-	SessionHours   int            `json:"sessionHours,omitempty"`   // absolute lifetime, 0 = 12
-	TrustedProxies []string       `json:"trustedProxies,omitempty"` // CIDRs whose X-Forwarded-For is believed
-	Password       PasswordPolicy `json:"password"`
+	MFA       string   `json:"mfa,omitempty"`      // off | optional | required (default off)
+	MFARoles  []string `json:"mfaRoles,omitempty"` // with required: only these roles (empty = everyone)
+	EmailCode bool     `json:"emailCode,omitempty"`
+	// TrustProviderMFA: people of an outside sign-in provider count as
+	// having used a second factor even when the provider does not say so.
+	TrustProviderMFA bool           `json:"trustProviderMfa,omitempty"`
+	IdleMinutes      int            `json:"idleMinutes,omitempty"`    // 0 = 30
+	SessionHours     int            `json:"sessionHours,omitempty"`   // absolute lifetime, 0 = 12
+	TrustedProxies   []string       `json:"trustedProxies,omitempty"` // CIDRs whose X-Forwarded-For is believed
+	Password         PasswordPolicy `json:"password"`
+	SignInDays       int            `json:"signInDays,omitempty"`  // how long the sign-in log is kept, 0 = 365, at least 90
+	TrafficDays      int            `json:"trafficDays,omitempty"` // how long computer traffic data is kept: 0 = 90, 90 to 730
 }
 
 type PasswordPolicy struct {
@@ -123,6 +129,7 @@ type SignInEvent struct {
 type SignInFilter struct {
 	From, To time.Time
 	Email    string // substring
+	User     string
 	Result   string
 	IP       string
 	Limit    int
@@ -135,7 +142,7 @@ func (f SignInFilter) match(e *SignInEvent) bool {
 	if f.Email != "" && !strings.Contains(strings.ToLower(e.Email), strings.ToLower(f.Email)) {
 		return false
 	}
-	if f.Result != "" && e.Result != f.Result {
+	if f.User != "" && e.User != f.User || f.Result != "" && e.Result != f.Result {
 		return false
 	}
 	return f.IP == "" || strings.HasPrefix(e.IP, f.IP)
@@ -160,6 +167,7 @@ type IdentityStore interface {
 
 	AddSignIn(ctx context.Context, e *SignInEvent) error
 	ListSignIns(ctx context.Context, f SignInFilter) ([]*SignInEvent, error)
+	PurgeSignIns(ctx context.Context, before time.Time) (int, error)
 }
 
 // ---- memory
@@ -229,26 +237,33 @@ func memDel(m *Memory, kind, key string) {
 
 func orgKey(code string) string { return strings.ToUpper(strings.TrimSpace(code)) }
 
-func (m *Memory) PutOrg(_ context.Context, o *Organization) error {
+func (m *Memory) PutOrg(ctx context.Context, o *Organization) error {
+	m = m.at(ctx)
 	return memPut(m, "org", orgKey(o.Code), o)
 }
-func (m *Memory) GetOrg(_ context.Context, code string) (*Organization, error) {
+func (m *Memory) GetOrg(ctx context.Context, code string) (*Organization, error) {
+	m = m.at(ctx)
 	return memGet[Organization](m, "org", orgKey(code))
 }
-func (m *Memory) ListOrgs(_ context.Context) ([]*Organization, error) {
+func (m *Memory) ListOrgs(ctx context.Context) ([]*Organization, error) {
+	m = m.at(ctx)
 	return memList[Organization](m, "org"), nil
 }
-func (m *Memory) DeleteOrg(_ context.Context, code string) error {
+func (m *Memory) DeleteOrg(ctx context.Context, code string) error {
+	m = m.at(ctx)
 	memDel(m, "org", orgKey(code))
 	return nil
 }
-func (m *Memory) PutSession(_ context.Context, s *Session) error {
+func (m *Memory) PutSession(ctx context.Context, s *Session) error {
+	m = m.at(ctx)
 	return memPut(m, "session", s.ID, s)
 }
-func (m *Memory) GetSession(_ context.Context, id string) (*Session, error) {
+func (m *Memory) GetSession(ctx context.Context, id string) (*Session, error) {
+	m = m.at(ctx)
 	return memGet[Session](m, "session", id)
 }
-func (m *Memory) DeleteExtSessions(_ context.Context, ext string) (int, error) {
+func (m *Memory) DeleteExtSessions(ctx context.Context, ext string) (int, error) {
+	m = m.at(ctx)
 	n := 0
 	for _, ss := range memList[Session](m, "session") {
 		if ext != "" && ss.Ext == ext {
@@ -258,21 +273,26 @@ func (m *Memory) DeleteExtSessions(_ context.Context, ext string) (int, error) {
 	}
 	return n, nil
 }
-func (m *Memory) DeleteSession(_ context.Context, id string) error {
+func (m *Memory) DeleteSession(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	memDel(m, "session", id)
 	return nil
 }
-func (m *Memory) PutRegistration(_ context.Context, r *Registration) error {
+func (m *Memory) PutRegistration(ctx context.Context, r *Registration) error {
+	m = m.at(ctx)
 	return memPut(m, "registration", credKey(r.Email), r)
 }
-func (m *Memory) GetRegistration(_ context.Context, email string) (*Registration, error) {
+func (m *Memory) GetRegistration(ctx context.Context, email string) (*Registration, error) {
+	m = m.at(ctx)
 	return memGet[Registration](m, "registration", credKey(email))
 }
-func (m *Memory) ListRegistrations(_ context.Context) ([]*Registration, error) {
+func (m *Memory) ListRegistrations(ctx context.Context) ([]*Registration, error) {
+	m = m.at(ctx)
 	return memList[Registration](m, "registration"), nil
 }
 
-func (m *Memory) AddSignIn(_ context.Context, e *SignInEvent) error {
+func (m *Memory) AddSignIn(ctx context.Context, e *SignInEvent) error {
+	m = m.at(ctx)
 	x := m.id()
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -282,7 +302,8 @@ func (m *Memory) AddSignIn(_ context.Context, e *SignInEvent) error {
 	return nil
 }
 
-func (m *Memory) ListSignIns(_ context.Context, f SignInFilter) ([]*SignInEvent, error) {
+func (m *Memory) ListSignIns(ctx context.Context, f SignInFilter) ([]*SignInEvent, error) {
+	m = m.at(ctx)
 	x := m.id()
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -299,49 +320,65 @@ func (m *Memory) ListSignIns(_ context.Context, f SignInFilter) ([]*SignInEvent,
 	return out, nil
 }
 
+// PurgeSignIns removes entries older than before.
+func (m *Memory) PurgeSignIns(ctx context.Context, before time.Time) (int, error) {
+	m = m.at(ctx)
+	x := m.id()
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	n := len(x.signins)
+	x.signins = slices.DeleteFunc(x.signins, func(e *SignInEvent) bool { return e.At.Before(before) })
+	return n - len(x.signins), nil
+}
+
 // ---- postgres
+
+func (p *Postgres) PurgeSignIns(ctx context.Context, before time.Time) (int, error) {
+	tag, err := p.q(ctx).Exec(ctx, `DELETE FROM cm_signin WHERE tenant_id=$1 AND at < $2`, p.tenant(ctx), before)
+	return int(tag.RowsAffected()), err
+}
 
 func (p *Postgres) PutOrg(ctx context.Context, o *Organization) error {
 	return p.putDoc(ctx, "org", orgKey(o.Code), o)
 }
 func (p *Postgres) GetOrg(ctx context.Context, code string) (*Organization, error) {
-	return one[Organization](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='org' AND key=$2`, p.Tenant, orgKey(code))
+	return one[Organization](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='org' AND key=$2`, p.tenant(ctx), orgKey(code))
 }
 func (p *Postgres) ListOrgs(ctx context.Context) ([]*Organization, error) {
-	return many[Organization](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='org' ORDER BY key`, p.Tenant)
+	return many[Organization](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='org' ORDER BY key`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteOrg(ctx context.Context, code string) error {
-	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='org' AND key=$2`, p.Tenant, orgKey(code))
+	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='org' AND key=$2`, p.tenant(ctx), orgKey(code))
 }
 func (p *Postgres) PutSession(ctx context.Context, s *Session) error {
 	return p.putDoc(ctx, "session", s.ID, s)
 }
 func (p *Postgres) GetSession(ctx context.Context, id string) (*Session, error) {
-	return one[Session](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND key=$2`, p.Tenant, id)
+	return one[Session](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND key=$2`, p.tenant(ctx), id)
 }
 func (p *Postgres) DeleteExtSessions(ctx context.Context, ext string) (int, error) {
 	if ext == "" {
 		return 0, nil
 	}
-	tag, err := p.q(ctx).Exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND data->>'ext'=$2`, p.Tenant, ext)
+	tag, err := p.q(ctx).Exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND data->>'ext'=$2`, p.tenant(ctx), ext)
 	return int(tag.RowsAffected()), err
 }
 func (p *Postgres) DeleteSession(ctx context.Context, id string) error {
-	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND key=$2`, p.Tenant, id)
+	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND key=$2`, p.tenant(ctx), id)
 }
 func (p *Postgres) PutRegistration(ctx context.Context, r *Registration) error {
 	return p.putDoc(ctx, "registration", credKey(r.Email), r)
 }
 func (p *Postgres) GetRegistration(ctx context.Context, email string) (*Registration, error) {
-	return one[Registration](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='registration' AND key=$2`, p.Tenant, credKey(email))
+	return one[Registration](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='registration' AND key=$2`, p.tenant(ctx), credKey(email))
 }
 func (p *Postgres) ListRegistrations(ctx context.Context) ([]*Registration, error) {
-	return many[Registration](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='registration' ORDER BY key`, p.Tenant)
+	return many[Registration](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='registration' ORDER BY key`, p.tenant(ctx))
 }
 
 func (p *Postgres) AddSignIn(ctx context.Context, e *SignInEvent) error {
 	return p.q(ctx).QueryRow(ctx, `INSERT INTO cm_signin(tenant_id,at,email,user_id,result,ip,agent) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		p.Tenant, e.At, e.Email, e.User, e.Result, e.IP, e.Agent).Scan(&e.ID)
+		p.tenant(ctx), e.At, e.Email, e.User, e.Result, e.IP, e.Agent).Scan(&e.ID)
 }
 
 func (p *Postgres) ListSignIns(ctx context.Context, f SignInFilter) ([]*SignInEvent, error) {
@@ -349,7 +386,7 @@ func (p *Postgres) ListSignIns(ctx context.Context, f SignInFilter) ([]*SignInEv
 		f.Limit = 500
 	}
 	sql := `SELECT id,at,email,user_id,result,ip,agent FROM cm_signin WHERE tenant_id=$1`
-	args := []any{p.Tenant}
+	args := []any{p.tenant(ctx)}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		sql += " AND " + strings.ReplaceAll(cond, "?", "$"+itoa(len(args)))
@@ -362,6 +399,9 @@ func (p *Postgres) ListSignIns(ctx context.Context, f SignInFilter) ([]*SignInEv
 	}
 	if f.Email != "" {
 		add("email ILIKE ?", "%"+strings.NewReplacer("%", `\%`, "_", `\_`).Replace(f.Email)+"%")
+	}
+	if f.User != "" {
+		add("user_id = ?", f.User)
 	}
 	if f.Result != "" {
 		add("result = ?", f.Result)

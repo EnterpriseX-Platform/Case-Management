@@ -217,7 +217,13 @@ func (s *Server) oidcRoutes(m *http.ServeMux) {
 			fail(w, r, "This account belongs to another organisation")
 			return
 		}
-		x := app.ExternalIdentity{Subject: str(claims["sub"]), Email: str(claims["email"]), Name: str(claims["name"]), Sid: str(claims["sid"])}
+		x := app.ExternalIdentity{Subject: str(claims["sub"]), Email: str(claims["email"]), Name: str(claims["name"]), Sid: str(claims["sid"]),
+			Issuer: str(claims["iss"]), EmailUnverified: claims["email_verified"] == false || claims["email_verified"] == "false"}
+		if ms, ok := claims["amr"].([]any); ok {
+			for _, m := range ms {
+				x.AMR = append(x.AMR, str(m))
+			}
+		}
 		if o.Options.SyncRoles {
 			x.Roles = o.verify.roles(claims)
 		}
@@ -226,8 +232,9 @@ func (s *Server) oidcRoutes(m *http.ServeMux) {
 			fail(w, r, strings.TrimPrefix(err.Error(), app.ErrForbidden.Error()+": "))
 			return
 		}
+		s.keepSession(w, r, res.Token, res.Expires)
 		u, _ := json.Marshal(res.User)
-		back(w, r, url.Values{"token": {res.Token}, "exp": {fmt.Sprint(res.Expires.Unix())}, "user": {string(u)}})
+		back(w, r, url.Values{"exp": {fmt.Sprint(res.Expires.Unix())}, "user": {string(u)}})
 	})
 	// The provider's back-channel sign-out: ends the sessions of its session.
 	m.HandleFunc("POST /api/auth/oidc/backchannel", func(w http.ResponseWriter, r *http.Request) {

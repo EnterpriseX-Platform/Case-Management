@@ -32,3 +32,23 @@ func TestApprovalStepHasDecisionField(t *testing.T) {
 		t.Fatalf("plain task decides %q, want nothing", got)
 	}
 }
+
+// The step's own outcome counts before a yes/no field another line asks.
+func TestDecisionFieldPrefersItsOwnOutcome(t *testing.T) {
+	read := func(first, second string) string {
+		ps, err := bpmn.ParseString(`<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="p"><startEvent id="s"/><userTask id="sign"/><exclusiveGateway id="g"/><endEvent id="a"/><endEvent id="b"/>
+<sequenceFlow id="f0" sourceRef="s" targetRef="sign"/><sequenceFlow id="f1" sourceRef="sign" targetRef="g"/>
+<sequenceFlow id="f2" sourceRef="g" targetRef="a"><conditionExpression>` + first + `</conditionExpression></sequenceFlow>
+<sequenceFlow id="f3" sourceRef="g" targetRef="b"><conditionExpression>` + second + `</conditionExpression></sequenceFlow></process></definitions>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decisionField(ps[0], "sign")
+	}
+	if got := read("${urgent == true}", "${sign_approved == false}"); got != "sign_approved" {
+		t.Fatalf("decides %q", got)
+	}
+	if got := read("${amount == 2}", "${ok == true}"); got != "ok" {
+		t.Fatalf("decides %q", got)
+	}
+}

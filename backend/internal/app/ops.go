@@ -20,10 +20,16 @@ var Metrics struct {
 	Steps, JobsDone, JobsRetried, JobsFailed, Incidents, Conflicts, TimersFired, MailSent, MailFailed, Archived atomic.Int64
 }
 
+type inTx struct{}
+
 // tx runs fn in a transaction and transparently re-runs it when another
 // writer changed the same case first (optimistic locking).
 func (s *Service) tx(ctx context.Context, fn func(ctx context.Context) error) error {
+	if ctx.Value(inTx{}) != nil {
+		return fn(ctx) // the outer transaction starts again as a whole
+	}
 	var err error
+	ctx = context.WithValue(ctx, inTx{}, true)
 	for attempt := 0; attempt < 5; attempt++ {
 		err = s.S.Tx(ctx, fn)
 		if !errors.Is(err, store.ErrStale) {
@@ -104,6 +110,9 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 			ev = "case.cancelled"
 		}
 		s.emit(ctx, c, ev, nil)
+		if strings.HasPrefix(c.CreatedBy, webPrefix) {
+			s.mailVisitor(ctx, c.CreatedBy, ev)
+		}
 	}
 	var open []*store.IncidentRec
 	if c.Incidents > 0 {
@@ -301,7 +310,7 @@ func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
 		if err := s.S.DeleteJob(ctx, j.ID); err != nil {
 			return err
 		}
-		return s.apply(ctx, Actor{ID: "system:job"}, c, p, fx)
+		return s.apply(ctx, SystemActor("job"), c, p, fx)
 	})
 	return err
 }
@@ -350,7 +359,9 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 		for k, v := range vars {
 			c.Instance.Vars[k] = v
 		}
-		s.audit(ctx, by, "incident."+action, "case", c.ID, map[string]any{"incident": inc.ID, "node": inc.Node, "to": toNode, "vars": vars, "note": note})
+		if err := s.audit(ctx, by, "incident."+action, "case", c.ID, map[string]any{"incident": inc.ID, "node": inc.Node, "to": toNode, "vars": vars, "note": note}); err != nil {
+			return nil, err
+		}
 		mark := func(res string) {
 			now := s.Now()
 			inc.Status, inc.ResolvedAt, inc.ResolvedBy, inc.Resolution = store.IncidentResolved, &now, by.ID, res

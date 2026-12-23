@@ -2,6 +2,7 @@
 // Visualisations for event-log queries: time series (lines, bars, area,
 // stacked), stat, gauge, bar gauge, pie, heat map, histogram and table.
 // Every chart has a hover read-out; time charts zoom by dragging.
+import { locale } from "@/lib/i18n";
 import { Fragment, useMemo, useRef, useState } from "react";
 import { fmtTime, fmtValue, SERIES_COLORS, Series } from "@/lib/logql";
 
@@ -147,7 +148,7 @@ export function TimeChart({ series, from, to, step, opts = {}, marks = [], onZoo
         </svg>
         {hover != null && !drag && (
           <div className="tip ob-tip" style={{ left: `${(x(hover) / W) * 100}%` }}>
-            <b>{new Date(hover).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</b>
+            <b>{new Date(hover).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</b>
             {shown.map((s) => <div key={s.name}><i style={{ background: s.color }} />{s.name}: {fmtValue(val(s, hover) ?? NaN, opts.unit, opts.decimals)}</div>)}
             {marks.filter((m) => Math.abs(m.t - hover) <= step / 2).map((m, i) => <div key={"m" + i} className="small">▲ {m.text}</div>)}
           </div>
@@ -281,7 +282,7 @@ export function Heatmap({ series, from, to, step, opts = {} }: { series: Named[]
         ])}
       </div>
       <div className="ob-hx small muted"><span>{fmtTime(from, to - from)}</span><span>{fmtTime(to, to - from)}</span></div>
-      {hv && <div className="small ob-hv"><b>{hv.s}</b> · {new Date(hv.t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}: {fmtValue(hv.v, opts.unit)}</div>}
+      {hv && <div className="small ob-hv"><b>{hv.s}</b> · {new Date(hv.t).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}: {fmtValue(hv.v, opts.unit)}</div>}
     </div>
   );
 }
@@ -311,7 +312,7 @@ export function SeriesTable({ series, opts = {}, mode = "series", onPick }: { se
   if (mode === "time") {
     const ts = Array.from(new Set(series.flatMap((s) => s.points.map((p) => p.t)))).sort((a, b) => b - a);
     return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr><th>Time</th>{series.map((s) => <th key={s.name} className="r">{s.name}</th>)}</tr></thead>
-      <tbody>{ts.map((t) => <tr key={t}><td>{new Date(t).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td>{series.map((s) => { const v = s.points.find((p) => p.t === t)?.v; return <td key={s.name} className="r" style={cellStyle(v, opts)}>{v == null ? "" : mapped(v, opts).text}</td>; })}</tr>)}</tbody></table></div>;
+      <tbody>{ts.map((t) => <tr key={t}><td>{new Date(t).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" })}</td>{series.map((s) => { const v = s.points.find((p) => p.t === t)?.v; return <td key={s.name} className="r" style={cellStyle(v, opts)}>{v == null ? "" : mapped(v, opts).text}</td>; })}</tr>)}</tbody></table></div>;
   }
   const keys = Array.from(new Set(series.flatMap((s) => Object.keys(s.labels)))).sort();
   const rows = series.map((s) => ({ s, value: reduceSeries(s, opts.reduce) }));

@@ -13,6 +13,9 @@ metadata:
 data:
   PUBLIC_URL: "https://cases.example.com"
   TENANT: "default"
+  # Sign-in is required: the server does not start with a database and no
+  # sign-in. Built-in accounts (AUTH: local) or your own provider (OIDC_*).
+  AUTH: "local"
   # OIDC_ISSUER: "https://sso.example.com/realms/main"
   # OIDC_AUDIENCE: "cm-web"
   # OIDC_ROLES_CLAIM: "realm_access.roles"

@@ -5,12 +5,21 @@
 // several pages; a page can be skipped by a condition, which is how pages
 // link and branch. The same schema renders task screens and exports to code.
 import { t } from "@/lib/i18n";
+import { usePurposes } from "@/lib/privacy";
+import { tx } from "@/lib/text";
 import { useParams } from "@/lib/nav";
 import { useEffect, useMemo, useState } from "react";
-import { api, CaseModel, Cond, CondRule, DataFieldDef, Field as F, Form, FormPage, ProcessDef, Version } from "@/lib/api";
+import { api, CaseModel, DataFieldDef, Field as F, Form, FormPage, ProcessDef, Version } from "@/lib/api";
 import Dropdown from "@/components/Dropdown";
+import { UsedIn } from "@/components/Kept";
 import FormRenderer, { Input, validate } from "@/components/FormRenderer";
-import { compileCond, OPS } from "@/lib/cond";
+import { compileCond } from "@/lib/cond";
+import { fieldFromData } from "@/lib/datafields";
+import { movePage } from "@/lib/formpages";
+import { useHistory } from "@/lib/useHistory";
+import { CondEditor, condWords, formPicks, FormulaPicker } from "@/components/Pickers";
+import { ColumnsEditor, Limits, OptionsEditor, Toggle } from "@/components/FieldParts";
+import { useUnsaved } from "@/components/useUnsaved";
 import { Err } from "@/components/ui";
 
 type Kind = { value: string; label: string; group: "input" | "layout" | "show" };
@@ -21,7 +30,8 @@ const KINDS: Kind[] = [
   { value: "multiselect", label: "Multi-select", group: "input" }, { value: "radio", label: "Choice", group: "input" },
   { value: "checkbox", label: "Checkbox", group: "input" }, { value: "user", label: "User", group: "input" },
   { value: "org", label: "Organisation", group: "input" }, { value: "file", label: "File upload", group: "input" },
-  { value: "table", label: "Table (rows)", group: "input" },
+  { value: "table", label: "Table (rows)", group: "input" }, { value: "case", label: "Case of another app", group: "input" },
+  { value: "consent", label: "Question for consent", group: "input" },
   { value: "section", label: "Section heading", group: "layout" },
   { value: "display", label: "Case value (read-only)", group: "show" },
 ];
@@ -37,18 +47,18 @@ const IC: Record<string, string> = {
   multiselect: "M4 5h4v4H4zM4 15h4v4H4zM11 7h9M11 17h9M5 7l1 1 2-2",
   radio: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   checkbox: "M4 4h16v16H4zM8 12l3 3 5-6",
+  consent: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6",
   org: "M4 21V7l8-4 8 4v14M9 21v-5h6v5M8 10h2M14 10h2",
   file: "M14 3H6v18h12V7zM14 3v4h4M12 11v6M9 14l3-3 3 3",
   table: "M3 5h18v14H3zM3 10h18M3 15h18M9 5v14",
+  case: "M4 7h6l2 2h8v10H4zM9 14h6M12 11v6",
   section: "M4 6h16M4 11h10M4 16h16",
   display: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   page: "M6 3h9l4 4v14H6zM15 3v4h4",
 };
 const Ic = ({ k }: { k: string }) => <svg className="fb-ic" viewBox="0 0 24 24" aria-hidden><path d={IC[k] ?? IC.text} /></svg>;
 const kindLabel = (k: string) => t(KINDS.find((x) => x.value === k)?.label ?? k);
-const FROM_DATA: Record<string, string> = { text: "text", longtext: "textarea", number: "number", money: "money", date: "date",
-  boolean: "checkbox", enum: "select", list: "multiselect", user: "user", org: "org", reference: "text" };
 const WIDTHS = [{ v: 3, l: "¼" }, { v: 4, l: "⅓" }, { v: 6, l: "½" }, { v: 8, l: "⅔" }, { v: 12, l: "1" }];
 const DEVICES = [{ v: "desktop", l: "Desktop" }, { v: "tablet", l: "Tablet" }, { v: "mobile", l: "Mobile" }];
 const ident = (s: string) => s.replace(/[^\w]/g, "").replace(/^(\d)/, "_$1");
@@ -59,10 +69,14 @@ const follows = (key: string, label: string) => { const b = camel(label); return
 
 export default function FormBuilder() {
   const { key } = useParams<{ key: string }>();
-  const [f, setF] = useState<Form>({ key, name: "", schema: { fields: [] } });
+  const hist = useHistory<Form>({ key, name: "", schema: { fields: [] } });
+  const { now: f, set: setF, undo, redo, load, stored } = hist;
+  const [version, setVersion] = useState<number>();
+  const unsaved = useUnsaved(hist.dirty);
   const [sel, setSel] = useState(-1);
   const [left, setLeft] = useState<"parts" | "data" | "layers">("parts");
   const [right, setRight] = useState<"props" | "rules" | "checks">("props");
+  const purposes = usePurposes();
   const [device, setDevice] = useState("desktop");
   const [mode, setMode] = useState<"design" | "try" | "code">("design");
   const [page, setPage] = useState<string | undefined>();
@@ -76,7 +90,18 @@ export default function FormBuilder() {
   const [copied, setCopied] = useState(false);
   // keys of fields already saved: stored data uses them, so renaming the label never renames them
   const [saved, setSaved] = useState<Set<string>>(new Set());
-  useEffect(() => { api.get<Form>(`/api/forms/${key}`).then((x) => { setF({ ...x, schema: { fields: x.schema?.fields ?? [], pages: x.schema?.pages } }); setSaved(new Set((x.schema?.fields ?? []).map((y) => y.key))); }).catch(() => {}); }, [key]);
+  useEffect(() => { api.get<Form>(`/api/forms/${key}`).then((x) => { load({ ...x, schema: { fields: x.schema?.fields ?? [], pages: x.schema?.pages } }); setVersion(x.version); setSaved(new Set((x.schema?.fields ?? []).map((y) => y.key))); }).catch(() => {}); }, [key, load]);
+  // the usual keys; inside a text box they undo the typing there
+  useEffect(() => {
+    const on = (ev: KeyboardEvent) => {
+      const k = ev.key.toLowerCase();
+      if (!(ev.ctrlKey || ev.metaKey) || (k !== "z" && k !== "y") || (ev.target as HTMLElement).closest?.("input, textarea, [role=dialog]")) return;
+      ev.preventDefault();
+      if (k === "y" || ev.shiftKey) redo(); else undo();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [undo, redo]);
 
   // case data of an app, to bind fields to
   const [apps, setApps] = useState<ProcessDef[]>([]);
@@ -93,10 +118,11 @@ export default function FormBuilder() {
   const pages = f.schema.pages ?? [];
   const curPage = pages.length ? (page && pages.some((p) => p.key === page) ? page : pages[0].key) : undefined;
   const onCur = (x: F) => !curPage || (x.page ?? pages[0].key) === curPage;
-  const setSchema = (p: Partial<Form["schema"]>) => { setF({ ...f, schema: { ...f.schema, ...p } }); setMsg(undefined); };
-  const setFields = (fs: F[]) => setSchema({ fields: fs });
+  // group: changes that are one step to undo, such as typing in one box
+  const setSchema = (p: Partial<Form["schema"]>, group?: string) => { setF({ ...f, schema: { ...f.schema, ...p } }, group); setMsg(undefined); };
+  const setFields = (fs: F[], group?: string) => setSchema({ fields: fs }, group);
   const cur = fields[sel];
-  const upd = (p: Partial<F>) => setFields(fields.map((x, i) => (i === sel ? { ...x, ...p } : x)));
+  const upd = (p: Partial<F>) => setFields(fields.map((x, i) => (i === sel ? { ...x, ...p } : x)), `${sel}:${Object.keys(p)[0]}`);
   const uniqKey = (base: string, skip = -1) => { let k = ident(base) || "field", n = 2; const b = k; while (fields.some((x, i) => i !== skip && x.key === k)) k = `${b}${n++}`; return k; };
   const relabel = (label: string) => {
     if (!cur) return;
@@ -104,10 +130,9 @@ export default function FormBuilder() {
     if (cur.type !== "section" && !saved.has(cur.key) && follows(cur.key, cur.label) && camel(label)) p.key = uniqKey(camel(label), sel);
     upd(p);
   };
-  const fromData = (d: DataFieldDef): F => ({ key: d.key, label: d.label, type: d.calc ? "display" : FROM_DATA[d.type] ?? "text", width: 6,
-    required: d.required && !d.requiredIn?.length ? true : undefined, options: d.options, help: d.help, readOnly: !!d.calc || undefined, page: curPage });
+  const fromData = (d: DataFieldDef): F => ({ ...fieldFromData(d), page: curPage });
   const newField = (kind: string): F => ({ key: uniqKey(camel(kindLabel(kind)) || kind), label: kindLabel(kind), type: kind,
-    width: kind === "section" || kind === "table" || kind === "textarea" ? 12 : 6, page: curPage,
+    width: kind === "section" || kind === "table" || kind === "textarea" || kind === "consent" ? 12 : 6, page: curPage,
     ...(["select", "multiselect", "radio"].includes(kind) ? { options: [{ value: "optionA", label: t("Option A") }, { value: "optionB", label: t("Option B") }] } : {}),
     ...(kind === "table" ? { columns: [{ key: "item", label: t("Item"), type: "text" }, { key: "qty", label: t("Qty"), type: "number" }] } : {}) });
   // index in the full list where an item dropped before visible position `at` goes
@@ -135,7 +160,9 @@ export default function FormBuilder() {
     setF({ ...f, schema: { fields: pages.length ? fields : fields.map((x) => ({ ...x, page: x.page ?? first })), pages: [...base, np] } });
     setPage(np.key); setSel(-1);
   };
-  const setPageP = (p: Partial<FormPage>) => setSchema({ pages: pages.map((x) => (x.key === curPage ? { ...x, ...p } : x)) });
+  const setPageP = (p: Partial<FormPage>) => setSchema({ pages: pages.map((x) => (x.key === curPage ? { ...x, ...p } : x)) }, `${curPage}:${Object.keys(p)[0]}`);
+  const pageAt = pages.findIndex((x) => x.key === curPage);
+  const shiftPage = (by: number) => { setF({ ...f, schema: movePage(f.schema, curPage!, by) }); setMsg(undefined); };
   const removePage = () => {
     if (pages.length < 2) return;
     const rest = pages.filter((p) => p.key !== curPage);
@@ -146,24 +173,31 @@ export default function FormBuilder() {
   const compiled = (): Form => ({
     ...f,
     schema: {
-      fields: fields.map((x) => ({ ...x, visibleIf: x.show?.rules?.length ? compileCond(x.show) : x.visibleIf })),
+      fields: fields.map((x) => ({ ...x, visibleIf: x.show?.rules?.length ? compileCond(x.show) : x.visibleIf, lockIf: compileCond(x.lock) })),
       pages: pages.length > 1 ? pages.map((p) => ({ ...p, skipIf: compileCond(p.skip) })) : undefined,
     },
   });
-  const save = () => api.put<Form>(`/api/forms/${key}`, compiled())
-    .then((x) => { setF({ ...x, schema: { fields: x.schema.fields ?? [], pages: x.schema.pages } }); setSaved(new Set((x.schema.fields ?? []).map((y) => y.key))); setMsg(`${t("Saved")} · ${t("revision")} ${x.version}`); setE(undefined); })
+  const save = () => api.put<Form>(`/api/forms/${key}`, { ...compiled(), version })
+    .then((x) => { stored(f); setVersion(x.version); setSaved(new Set((x.schema.fields ?? []).map((y) => y.key))); setMsg(`${t("Saved")} · ${t("revision")} ${x.version}`); setE(undefined); })
     .catch((x) => { setE(x.message); setMsg(undefined); });
   const code = useMemo(() => toTSX(compiled()), [f]); // eslint-disable-line react-hooks/exhaustive-deps
-  const others = fields.filter((x, i) => i !== sel && x.type !== "section").map((x) => ({ value: x.key, label: x.label, hint: x.key }));
-  const allFieldOpts = fields.filter((x) => x.type !== "section").map((x) => ({ value: x.key, label: x.label, hint: x.key }));
+  // conditions ask about this form and about the case it belongs to
+  const asks = formPicks(fields, { stages: [], actions: [], data });
+  const others = cur ? asks.filter((x) => x.value !== cur.key && !x.value.startsWith(`count:${cur.key}`) && !x.value.startsWith(`sum:${cur.key}.`)) : asks;
 
   return (
     <div className="fb">
+      {unsaved}
       <div className="fb-top">
-        <input className="fb-name" value={f.name} placeholder={t("Form name")} onChange={(x) => setF({ ...f, name: x.target.value })} aria-label={t("Form name")} />
-        <span className="muted small mono">{key}{f.version ? ` · ${t("revision")} ${f.version}` : ""}</span>
-        {msg && <span className="small fb-ok">{msg}</span>}
+        <input className="fb-name" value={f.name} placeholder={t("Form name")} onChange={(x) => { setF({ ...f, name: x.target.value }, "name"); setMsg(undefined); }} aria-label={t("Form name")} />
+        <span className="muted small mono">{key}{version ? ` · ${t("revision")} ${version}` : ""}</span>
+        {msg && !hist.dirty && <span className="small fb-ok">{msg}</span>}
+        {hist.dirty && <span className="small muted">{t("Not saved yet")}</span>}
         <span className="fb-sp" />
+        <div className="fb-seg" role="group" aria-label={t("Undo")}>
+          <button disabled={!hist.canUndo} onClick={undo}>{t("Undo")}</button>
+          <button disabled={!hist.canRedo} onClick={redo}>{t("Redo")}</button>
+        </div>
         <div className="fb-seg" role="group" aria-label="Device">{DEVICES.map((d) => <button key={d.v} className={device === d.v ? "on" : ""} onClick={() => setDevice(d.v)}>{d.l}</button>)}</div>
         <div className="fb-seg" role="group">
           <button className={mode === "design" ? "on" : ""} onClick={() => setMode("design")}>{t("Design")}</button>
@@ -272,7 +306,7 @@ export default function FormBuilder() {
                           <div className="fld-l">{x.label}{x.required && x.type !== "display" && <span className="req"> *</span>}</div>
                           <div className="fb-inert"><Input f={x} v={x.type === "display" ? "…" : undefined} set={() => {}} ro={x.type === "display"} /></div>
                           {x.help && <div className="muted small">{x.help}</div>}
-                          {!!x.show?.rules?.length && <div className="fb-cond-note">{t("Shown when")} {condText(x.show, fields)}</div>}
+                          {!!x.show?.rules?.length && <div className="fb-cond-note">{t("Shown when")} {condWords(x.show, asks)}</div>}
                         </>
                       )}
                     </div>
@@ -294,8 +328,12 @@ export default function FormBuilder() {
             <div className="fb-props">
               <h3>{t("Page")}</h3>
               <Prop label={t("Title")}><input value={pages.find((p) => p.key === curPage)?.title ?? ""} onChange={(x) => setPageP({ title: x.target.value })} /></Prop>
+              {pages.length > 1 && <div className="fb-move">
+                <button className="btn-s" disabled={pageAt === 0} onClick={() => shiftPage(-1)}>← {t("Move left")}</button>
+                <button className="btn-s" disabled={pageAt === pages.length - 1} onClick={() => shiftPage(1)}>{t("Move right")} →</button>
+              </div>}
               <h3>{t("Skip this page when")}</h3>
-              <CondEditor cond={pages.find((p) => p.key === curPage)?.skip} fields={allFieldOpts} formFields={fields} onChange={(c) => setPageP({ skip: c })} />
+              <CondEditor cond={pages.find((p) => p.key === curPage)?.skip} fields={asks} onChange={(c) => setPageP({ skip: c })} />
               <button className="btn-s danger mt" disabled={pages.length < 2} onClick={removePage}>{t("Remove page")}</button>
             </div>
           ) : cur ? (
@@ -320,32 +358,33 @@ export default function FormBuilder() {
                   {cur.type !== "section" && <>
                     <Prop label={t("Width")}><Widths value={cur.width ?? 12} onChange={(w) => upd({ width: w })} /></Prop>
                     <Prop label={t("Width on phones")}><Widths value={cur.widthSm ?? 12} onChange={(w) => upd({ widthSm: w === 12 ? undefined : w })} /></Prop>
+                    {["number", "money"].includes(cur.type) && <Prop label={t("Calculated from")}><FormulaPicker key={cur.key} expr={cur.calc} fields={others} onChange={(x) => upd({ calc: x, ...(x ? { required: undefined, min: undefined, max: undefined } : {}) })} /></Prop>}
+                    {cur.type === "consent" && <><Prop label={t("What is agreed to")}><Dropdown options={(purposes ?? []).filter((p) => p.basis === "consent" && (!p.off || p.key === cur.purpose)).map((p) => ({ value: p.key, label: tx(p.name) }))} value={cur.purpose} placeholder={t("Choose a purpose")} onChange={(v) => upd({ purpose: v })} /></Prop>
+                      <div className="small muted">{t("The text comes from the register of purposes. Both answers are accepted: nobody has to agree to go on.")}</div></>}
+                    {cur.type === "case" && <CaseProps f={cur} apps={apps} fields={fields} upd={upd} />}
                     <Toggle label={t("Required")} on={!!cur.required} set={(v) => upd({ required: v || undefined })} />
                     <Toggle label={t("Read-only")} on={!!cur.readOnly} set={(v) => upd({ readOnly: v || undefined })} />
                     {cur.type === "date"
                       ? <Prop label={t("Default value")}><Dropdown options={[{ value: "", label: "—" }, { value: "today", label: t("Today") }]} value={cur.default ?? ""} onChange={(v) => upd({ default: v || undefined })} /></Prop>
-                      : !["file", "table", "display", "multiselect"].includes(cur.type) && <Prop label={t("Default value")}><input value={cur.default ?? ""} onChange={(x) => upd({ default: x.target.value || undefined })} /></Prop>}
+                      : !["file", "table", "display", "multiselect", "consent"].includes(cur.type) && <Prop label={t("Default value")}><input value={cur.default ?? ""} onChange={(x) => upd({ default: x.target.value || undefined })} /></Prop>}
                     <Prop label={t("Helper text")}><input value={cur.help ?? ""} onChange={(x) => upd({ help: x.target.value || undefined })} /></Prop>
-                    {["select", "multiselect", "radio"].includes(cur.type) && <OptionsEditor options={cur.options ?? []} onChange={(o) => upd({ options: o })} />}
-                    {cur.type === "table" && <ColumnsEditor cols={cur.columns ?? []} onChange={(c) => upd({ columns: c })} />}
+                    {["select", "multiselect", "radio"].includes(cur.type) && <OptionsEditor key={cur.key} options={cur.options ?? []} onChange={(o) => upd({ options: o })} />}
+                    {cur.type === "table" && <ColumnsEditor key={cur.key} cols={cur.columns ?? []} above={others.filter((x) => !x.value.includes(":"))} onChange={(c) => upd({ columns: c })} />}
                     {cur.type === "table" && <Prop label={t("Rows come from the case (none added or removed)")}><button type="button" className={"check" + (cur.fixedRows ? " on" : "")} onClick={() => upd({ fixedRows: !cur.fixedRows })}>{cur.fixedRows ? "✓" : ""}</button></Prop>}
                   </>}
                   {pages.length > 1 && <Prop label={t("Page")}><Dropdown options={pages.map((p) => ({ value: p.key, label: p.title }))} value={cur.page ?? pages[0].key} onChange={(v) => { upd({ page: v }); setPage(v); }} /></Prop>}
                 </>}
                 {right === "rules" && <>
                   <h3>{t("Show this field when")}</h3>
-                  <CondEditor cond={cur.show} fields={others} formFields={fields} onChange={(c) => upd({ show: c, visibleIf: c ? undefined : cur.visibleIf })} />
+                  <CondEditor cond={cur.show} fields={others} onChange={(c) => upd({ show: c, visibleIf: undefined })} />
                   {cur.type !== "section" && <>
                     <h3>{t("Lock this field when")}</h3>
-                    <CondEditor cond={cur.lock} fields={others} formFields={fields} onChange={(c) => upd({ lock: c })} />
+                    <CondEditor cond={cur.lock} fields={others} onChange={(c) => upd({ lock: c })} />
                   </>}
                   {cur.visibleIf && !cur.show?.rules?.length && <div className="dev-only small mono muted mt">visibleIf: {cur.visibleIf}</div>}
                 </>}
                 {right === "checks" && <>
-                  {(cur.type === "number" || cur.type === "money") && <div className="fb-row2">
-                    <Prop label={t("Min")}><input inputMode="decimal" value={cur.min ?? ""} onChange={(x) => upd({ min: x.target.value === "" ? undefined : Number(x.target.value) })} /></Prop>
-                    <Prop label={t("Max")}><input inputMode="decimal" value={cur.max ?? ""} onChange={(x) => upd({ max: x.target.value === "" ? undefined : Number(x.target.value) })} /></Prop>
-                  </div>}
+                  {(cur.type === "number" || cur.type === "money") && !cur.calc && <Limits min={cur.min} max={cur.max} onChange={upd} />}
                   {(cur.type === "text" || cur.type === "textarea") && <>
                     <div className="fb-row2">
                       <Prop label={t("Min characters")}><input inputMode="numeric" value={cur.minLen ?? ""} onChange={(x) => upd({ minLen: x.target.value === "" ? undefined : Number(x.target.value) })} /></Prop>
@@ -369,6 +408,7 @@ export default function FormBuilder() {
               <div className="fb-stat"><span>{t("Pages")}</span><span>{Math.max(1, pages.length)}</span></div>
               <div className="fb-stat"><span>{t("Conditional fields")}</span><span>{fields.filter((x) => x.show?.rules?.length || x.visibleIf).length}</span></div>
               <button className="btn-s mt" onClick={addPage}>+ {t("Page")}</button>
+              <UsedIn kind="form" id={key} />
             </div>
           )}
         </aside>
@@ -389,96 +429,31 @@ const PATTERNS = [
 function Prop({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="fb-prop"><span>{label}</span>{children}</label>;
 }
-function Toggle({ label, on, set }: { label: string; on: boolean; set: (v: boolean) => void }) {
-  return <button type="button" className="fb-toggle" role="switch" aria-checked={on} onClick={() => set(!on)}><span>{label}</span><i className={on ? "on" : ""} /></button>;
-}
 function Widths({ value, onChange }: { value: number; onChange: (w: number) => void }) {
   return <div className="fb-seg fb-w">{WIDTHS.map((w) => <button type="button" key={w.v} className={value === w.v ? "on" : ""} onClick={() => onChange(w.v)}>{w.l}</button>)}</div>;
 }
-function OptionsEditor({ options, onChange }: { options: { value: string; label: string }[]; onChange: (o: { value: string; label: string }[]) => void }) {
-  const set = (i: number, p: Partial<{ value: string; label: string }>) => onChange(options.map((o, j) => (j === i ? { ...o, ...p } : o)));
-  // the stored value follows the label until someone edits the value itself
-  const relabel = (i: number, label: string) => {
-    const o = options[i];
-    if (!follows(o.value, o.label) && !(o.value.length === 1 && o.value.toLowerCase() === o.label.toLowerCase())) return set(i, { label });
-    const b = camel(label) || `option${i + 1}`;
-    let v = b, n = 2;
-    while (options.some((x, j) => j !== i && x.value === v)) v = `${b}${n++}`;
-    set(i, { label, value: v });
-  };
-  return (
-    <div className="fb-prop"><span>{t("Options")}</span>
-      <div className="fb-rows">
-        {options.map((o, i) => (
-          <div key={i} className="fb-orow">
-            <input value={o.label} placeholder={t("Label")} onChange={(x) => relabel(i, x.target.value)} />
-            <input className="mono dev-only-inline" value={o.value} placeholder="value" onChange={(x) => set(i, { value: x.target.value })} />
-            <button type="button" className="fb-x" aria-label={t("Remove")} onClick={() => onChange(options.filter((_, j) => j !== i))}>×</button>
-          </div>
-        ))}
-        <button type="button" className="link" onClick={() => { let n = options.length + 1; while (options.some((o) => o.value === `option${n}`)) n++; onChange([...options, { value: `option${n}`, label: `${t("Option")} ${n}` }]); }}>+ {t("Add option")}</button>
-      </div>
-    </div>
-  );
-}
-const OP_WORDS: Record<string, string> = { eq: "=", ne: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤", empty: "is empty", filled: "is filled" };
-/** A condition in words for the canvas: "Result = Incomplete". */
-function condText(c: Cond, fields: F[]) {
-  return c.rules.map((r) => {
-    const f = fields.find((x) => x.key === r.field);
-    const val = f?.options?.find((o) => o.value === r.value)?.label ?? r.value ?? "";
-    return `${f?.label ?? r.field} ${t(OP_WORDS[r.op] ?? r.op)}${r.op === "empty" || r.op === "filled" ? "" : ` ${val}`}`;
-  }).join(c.any ? ` ${t("or")} ` : ` ${t("and")} `);
-}
-
-function ColumnsEditor({ cols, onChange }: { cols: F[]; onChange: (c: F[]) => void }) {
-  const set = (i: number, p: Partial<F>) => onChange(cols.map((c, j) => (j === i ? { ...c, ...p } : c)));
-  const types = KINDS.filter((k) => ["text", "number", "money", "date", "select", "checkbox"].includes(k.value)).map((k) => ({ value: k.value, label: kindLabel(k.value) }));
-  return (
-    <div className="fb-prop"><span>{t("Columns")}</span>
-      <div className="fb-rows">
-        {cols.map((c, i) => (
-          <div key={i} className="fb-orow">
-            <input value={c.label} onChange={(x) => set(i, { label: x.target.value, key: c.key || ident(x.target.value) })} />
-            <Dropdown options={types} value={c.type} onChange={(v) => set(i, { type: v })} />
-            <button type="button" className={"check" + (c.readOnly ? " on" : "")} title={t("Read-only")} onClick={() => set(i, { readOnly: !c.readOnly })}>{c.readOnly ? "✓" : ""}</button>
-            <button type="button" className="fb-x" aria-label={t("Remove")} onClick={() => onChange(cols.filter((_, j) => j !== i))}>×</button>
-          </div>
-        ))}
-        <button type="button" className="link" onClick={() => onChange([...cols, { key: `col${cols.length + 1}`, label: `${t("Column")} ${cols.length + 1}`, type: "text" }])}>+ {t("Add column")}</button>
-      </div>
-    </div>
-  );
-}
-
-/** Builds a condition from dropdowns: field, comparison, value. */
-function CondEditor({ cond, fields, formFields, onChange }: { cond?: Cond; fields: { value: string; label: string }[]; formFields: F[]; onChange: (c?: Cond) => void }) {
-  const rules = cond?.rules ?? [];
-  const set = (rs: CondRule[], any = cond?.any) => onChange(rs.length ? { any, rules: rs } : undefined);
-  const setRule = (i: number, p: Partial<CondRule>) => set(rules.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  return (
-    <div className="fb-cond">
-      {rules.map((r, i) => {
-        const fld = formFields.find((x) => x.key === r.field);
-        const needs = OPS.find((o) => o.value === r.op)?.needsValue !== false;
-        const valOpts = fld?.type === "checkbox" ? [{ value: "true", label: t("Yes") }, { value: "false", label: t("No") }] : fld?.options?.map((o) => ({ value: String(o.value), label: o.label }));
-        return (
-          <div key={i}>
-            {i > 0 && <button type="button" className="fb-join" onClick={() => set(rules, !cond?.any)}>{cond?.any ? t("or") : t("and")}</button>}
-            <div className="fb-rule">
-              <Dropdown options={fields} value={r.field} onChange={(v) => setRule(i, { field: v, value: undefined })} placeholder={t("Field")} />
-              <Dropdown options={OPS.map((o) => ({ value: o.value, label: t(o.label) }))} value={r.op} onChange={(v) => setRule(i, { op: v as CondRule["op"] })} />
-              {needs ? (valOpts?.length
-                ? <Dropdown options={valOpts} value={r.value} onChange={(v) => setRule(i, { value: v })} placeholder={t("Value")} />
-                : <input value={r.value ?? ""} placeholder={t("Value")} onChange={(x) => setRule(i, { value: x.target.value })} />) : <span />}
-              <button type="button" className="fb-x" aria-label={t("Remove")} onClick={() => set(rules.filter((_, j) => j !== i))}>×</button>
-            </div>
-          </div>
-        );
-      })}
-      <button type="button" className="link" onClick={() => set([...rules, { field: fields[0]?.value ?? "", op: "eq" }])}>+ {t("Add condition")}</button>
-    </div>
-  );
+/** Which app the cases come from, and what is brought along from the chosen one. */
+function CaseProps({ f, apps, fields, upd }: { f: F; apps: ProcessDef[]; fields: F[]; upd: (p: Partial<F>) => void }) {
+  const [from, setFrom] = useState<DataFieldDef[]>([]);
+  useEffect(() => {
+    if (!f.process) { setFrom([]); return; }
+    api.get<Version[]>(`/api/processes/${f.process}/versions`).then((vs) => { const v = vs?.find((x) => x.status === "published") ?? vs?.[0]; return v && api.get<CaseModel>(`/api/versions/${v.id}/model`); })
+      .then((m) => setFrom(m?.data ?? [])).catch(() => setFrom([]));
+  }, [f.process]);
+  const pairs = Object.entries(f.copy ?? {});
+  const set = (xs: [string, string][]) => upd({ copy: xs.length ? Object.fromEntries(xs) : undefined });
+  const to = fields.filter((x) => x.key !== f.key && !["section", "display", "file"].includes(x.type)).map((x) => ({ value: x.key, label: x.label }));
+  return <>
+    <Prop label={t("Cases of the app")}><Dropdown options={apps.map((a) => ({ value: a.key, label: a.name }))} value={f.process} onChange={(v) => upd({ process: v || undefined, copy: undefined })} /></Prop>
+    {f.process && <Prop label={t("Bring along from the chosen case")}><div className="fb-rows">
+      {pairs.map(([a, b], i) => <div key={a} className="pk-term fc-copy">
+        <Dropdown options={from.map((x) => ({ value: x.key, label: x.label }))} value={a} onChange={(v) => v && set(pairs.map((p, j) => (j === i ? [v, p[1]] : p)))} />
+        <Dropdown options={to} value={b} placeholder={t("Into the field")} onChange={(v) => set(pairs.map((p, j) => (j === i ? [p[0], v] : p)))} />
+        <button type="button" className="pk-x" aria-label={t("Remove")} onClick={() => set(pairs.filter((_, j) => j !== i))}>×</button>
+      </div>)}
+      <button type="button" className="link" disabled={!to.length || pairs.length >= from.length} onClick={() => { const n = from.find((x) => !(x.key in (f.copy ?? {}))); if (n) set([...pairs, [n.key, to.find((x) => x.value === n.key)?.value ?? to[0].value]]); }}>+ {t("Add field")}</button>
+    </div></Prop>}
+  </>;
 }
 
 /** React code with the same layout and rules, for developers to take further. */

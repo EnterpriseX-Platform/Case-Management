@@ -13,7 +13,7 @@ import { Err, Field } from "@/components/ui";
 import { Page } from "@/components/ui";
 import { authConfig } from "@/lib/localAuth";
 
-const RIGHTS: Record<string, string> = { "cm:admin": "Administrator", "cm:supervisor": "Supervisor", "cm:designer": "App designer", "cm:approver": "Version approver", "cm:orgadmin": "Organisation administrator" };
+const RIGHTS: Record<string, string> = { "cm:admin": "Administrator", "cm:supervisor": "Supervisor", "cm:designer": "App designer", "cm:approver": "Version approver", "cm:orgadmin": "Organisation administrator", "cm:auditor": "Auditor" };
 // System rights held directly (shown read-only; kept when the row is saved).
 const rightsOf = (u: UserProfile) => (u.roles ?? []).filter((r) => RIGHTS[r]).map((r) => t(RIGHTS[r])).join(", ");
 
@@ -72,6 +72,7 @@ export default function UsersQueues() {
                 <td>{u.name}<div className="small muted mono">{u.id}</div>
                   {local && <button className="link small" onClick={() => { setPwFor(pwFor === u.id ? null : u.id); setPw(""); }}>{t("Set password")}</button>}
                   {local && <button className="link small" onClick={async () => (await dlg.confirm(`${t("Reset the second factor of")} ${u.name || u.id}?`, { ok: t("Reset"), danger: true })) && api.post(`/api/users/${encodeURIComponent(u.id)}/mfa-reset`).then(() => ok(`${u.id}: ${t("second factor reset")}`)).catch((x) => setE(x.message))}>{t("Reset second factor")}</button>}
+                  {local && <button className="link small" onClick={async () => (await dlg.confirm(`${t("Untie the single sign-on account of")} ${u.name || u.id}?`, { ok: t("Untie"), danger: true })) && api.post(`/api/users/${encodeURIComponent(u.id)}/external-reset`).then(() => ok(`${u.id}: ${t("single sign-on account untied")}`)).catch((x) => setE(x.message))}>{t("Untie single sign-on")}</button>}
                   {pwFor === u.id && <span className="pw-set"><input type="password" autoComplete="new-password" placeholder={t("Temporary password")} value={pw} onChange={(x) => setPw(x.target.value)} />
                     <button className="btn-s" disabled={pw.length < 8} onClick={() => api.put(`/api/users/${encodeURIComponent(u.id)}/password`, { password: pw, temporary: true }).then(() => { ok(`${u.id}: ${t("password set; it must be changed at the next sign-in")}`); setPwFor(null); setPw(""); }).catch((x) => setE(x.message))}>{t("Set")}</button></span>}</td>
                 <td>{rightsOf(u) && <div className="small muted">{rightsOf(u)}</div>}{local ? <Dropdown multiple allowCustom options={roles} value={(u.roles ?? []).filter((r) => !r.startsWith("cm:"))} onChange={(v) => setEdit({ ...edit, [u.id]: { ...u, roles: v } })} placeholder="—" /> : <span className="small">{(u.roles ?? []).filter((r) => !r.startsWith("cm:")).join(", ")}</span>}</td>

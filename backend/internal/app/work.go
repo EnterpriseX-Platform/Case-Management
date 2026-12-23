@@ -8,9 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/smtp"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -27,17 +25,17 @@ const queuePrefix = "queue:"
 
 const defaultUrgency = 10
 
-var seen sync.Map // user id -> last profile refresh
+var seen sync.Map // tenant and user id -> last profile refresh
 
 // TouchUser registers / refreshes the caller's profile (at most every 5 min).
 func (s *Service) TouchUser(ctx context.Context, a Actor) {
-	if a.ID == "" || strings.HasPrefix(a.ID, "system") {
+	if a.ID == "" || Reserved(a.ID) {
 		return
 	}
-	if t, ok := seen.Load(a.ID); ok && time.Since(t.(time.Time)) < 5*time.Minute {
+	if t, ok := seen.Load(s.tkey(ctx, a.ID)); ok && time.Since(t.(time.Time)) < 5*time.Minute {
 		return
 	}
-	seen.Store(a.ID, time.Now())
+	seen.Store(s.tkey(ctx, a.ID), time.Now())
 	u, err := s.S.GetUser(ctx, a.ID)
 	if err != nil {
 		u = &store.UserProfile{ID: a.ID, Active: true}
@@ -72,8 +70,9 @@ func (s *Service) inQueue(q *store.Queue, user string, roles []string) bool {
 	return false
 }
 
-// candidates returns active, present users of a queue (or a role).
-func (s *Service) candidates(ctx context.Context, queue, role, skill string) []*store.UserProfile {
+// candidates returns active, present users of a queue (or a role) who may do
+// the work w of case c (nil = nobody is ruled out).
+func (s *Service) candidates(ctx context.Context, w *store.Work, c *store.Case, queue, role, skill string) []*store.UserProfile {
 	users, _ := s.S.ListUsers(ctx)
 	var q *store.Queue
 	if queue != "" {
@@ -90,9 +89,9 @@ func (s *Service) candidates(ctx context.Context, queue, role, skill string) []*
 		case q != nil:
 			member = s.inQueue(q, u.ID, u.Roles)
 		case role != "":
-			member = contains(u.Roles, role)
+			member = s.holds(ctx, u, role)
 		}
-		if !member || (skill != "" && !contains(u.Skills, skill)) {
+		if !member || (skill != "" && !contains(u.Skills, skill)) || (w != nil && !s.mayGetAs(ctx, u, w, c)) {
 			continue
 		}
 		out = append(out, u)
@@ -121,6 +120,10 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 			w.GoalAt = &g
 		}
 	}
+	if w.Fixed { // for one person: see fixedWork
+		return nil
+	}
+	defer func() { s.standIn(ctx, w, c) }()
 	// organisation-wide distribution rules come first
 	var r *store.Routing
 	capPer := 0
@@ -130,8 +133,8 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 	if r == nil && b != nil {
 		r = b.Route
 	}
-	if r == nil || r.Mode == "role" {
-		return s.delegate(ctx, w)
+	if r == nil || r.Mode == "role" || r.Mode == "" {
+		return s.delegate(ctx, w, c)
 	}
 	pick := func(list []*store.UserProfile) string {
 		if len(list) == 0 {
@@ -151,7 +154,7 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 		}
 		return best
 	}
-	excluded := s.excludedPeople(ctx, r, c)
+	excluded := s.excludedPeople(ctx, r, c, w.Node)
 	ok := func(u string) bool { return u != "" && !excluded[u] }
 	if len(excluded) > 0 {
 		inner := pick
@@ -185,7 +188,7 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 			w.Assignee = fmt.Sprint(v)
 		}
 	case "workload", "skill":
-		w.Assignee = pick(s.candidates(ctx, r.Queue, w.Role, r.Skill))
+		w.Assignee = pick(s.candidates(ctx, w, c, r.Queue, w.Role, r.Skill))
 		if r.Queue != "" {
 			w.Queue = r.Queue
 			if w.Assignee == "" {
@@ -193,7 +196,7 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 			}
 		}
 	case "roundrobin":
-		list := s.candidates(ctx, r.Queue, w.Role, "")
+		list := s.candidates(ctx, w, c, r.Queue, w.Role, "")
 		if capPer > 0 {
 			counts, _ := s.S.OpenCounts(ctx)
 			kept := list[:0]
@@ -223,17 +226,24 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 	if w.Assignee != "" && excluded[w.Assignee] {
 		w.Assignee = "" // separation of duties: not someone who already acted on the case
 	}
+	outside := w.Assignee != "" && !s.mayGet(ctx, w.Assignee, w, c)
+	if outside {
+		w.Assignee = "" // could not even open it
+	}
 	if w.Assignee == "" && r.Mode != "queue" && (r.FallbackQueue != "" || r.FallbackRole != "") {
 		if r.FallbackQueue != "" {
 			w.Role, w.Queue = queuePrefix+r.FallbackQueue, r.FallbackQueue
 		} else {
-			w.Role = r.FallbackRole
+			w.Role = s.appRole(ctx, w.App, r.FallbackRole)
 		}
+	}
+	if outside && w.Role == "" { // meant for one person: not for everyone in the app
+		w.Role = RoleSupervisor
 	}
 	if w.Assignee != "" {
 		w.Status = store.WorkClaimed
 	}
-	return s.delegate(ctx, w)
+	return s.delegate(ctx, w, c)
 }
 
 // relatedPerson finds someone tied to the case: the requester, a user id
@@ -270,8 +280,9 @@ func (s *Service) relatedPerson(ctx context.Context, rel string, c *store.Case) 
 	return ""
 }
 
-// excludedPeople are those the routing keeps the work from (separation of duties).
-func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store.Case) map[string]bool {
+// excludedPeople are those the routing keeps the work from (separation of
+// duties). Who did this very step before may do it again when it comes back.
+func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store.Case, node string) map[string]bool {
 	out := map[string]bool{}
 	if c == nil {
 		return out
@@ -279,11 +290,11 @@ func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store
 	for _, k := range r.NotSame {
 		switch k {
 		case "requester":
-			out[c.CreatedBy] = true
+			out[c.CreatedBy], out[requesterOf(c)] = true, true
 		case "previous":
 			ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
 			for _, w := range ws {
-				if w.CompletedBy != "" {
+				if w.CompletedBy != "" && w.Node != node {
 					out[w.CompletedBy] = true
 				}
 			}
@@ -293,16 +304,23 @@ func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store
 }
 
 // delegate forwards work of an absent assignee to their delegate.
-func (s *Service) delegate(ctx context.Context, w *store.Work) error {
+func (s *Service) delegate(ctx context.Context, w *store.Work, c *store.Case) error {
 	for hop := 0; w.Assignee != "" && hop < 3; hop++ {
 		u, err := s.S.GetUser(ctx, w.Assignee)
 		if err != nil || !u.Away(s.Now()) || u.OOO.Delegate == "" {
 			return nil
 		}
+		d := s.deputy(ctx, u, w, c)
+		if d == "" { // the delegate may not do it: back to the role
+			if !w.Fixed && w.Role != "" {
+				w.Assignee, w.DelegatedFrom, w.Status = "", "", store.WorkOpen
+			}
+			return nil
+		}
 		if w.DelegatedFrom == "" {
 			w.DelegatedFrom = w.Assignee
 		}
-		w.Assignee = u.OOO.Delegate
+		w.Assignee = d
 	}
 	return nil
 }
@@ -335,6 +353,53 @@ func hm(s string, def int) int {
 		return def
 	}
 	return h*60 + m
+}
+
+func (b businessCal) working(t time.Time) bool {
+	return contains(intsToStr(b.c.Days), fmt.Sprint(int(t.Weekday()))) && !contains(b.c.Holidays, t.Format("2006-01-02"))
+}
+
+// Opening is t during working hours, else the next opening hour: what
+// arrives outside them counts as received then.
+func (b businessCal) Opening(t time.Time) time.Time {
+	if !b.c.Enabled || len(b.c.Days) == 0 {
+		return t
+	}
+	open, end := hm(b.c.Start, 8*60+30), hm(b.c.End, 16*60+30)
+	at := t.In(b.loc)
+	for i := 0; i < 400; i++ {
+		day := time.Date(at.Year(), at.Month(), at.Day()+i, 0, 0, 0, 0, b.loc)
+		o := day.Add(time.Duration(open) * time.Minute)
+		if !b.working(day) || i == 0 && !at.Before(day.Add(time.Duration(end)*time.Minute)) {
+			continue
+		}
+		if i == 0 && at.After(o) {
+			return t
+		}
+		return o
+	}
+	return t
+}
+
+// EndOf is the end of the n-th working day after the day of from (that day
+// itself does not count).
+func (b businessCal) EndOf(from time.Time, n int) time.Time {
+	at := from.In(b.loc)
+	on := b.c.Enabled && len(b.c.Days) > 0
+	end := 24*60 - 1
+	if on {
+		end = hm(b.c.End, 16*60+30)
+	}
+	for i := 1; i < 4000; i++ {
+		day := time.Date(at.Year(), at.Month(), at.Day()+i, 0, 0, 0, 0, b.loc)
+		if on && !b.working(day) || !on && (day.Weekday() == time.Saturday || day.Weekday() == time.Sunday) {
+			continue
+		}
+		if n--; n <= 0 {
+			return day.Add(time.Duration(end) * time.Minute)
+		}
+	}
+	return from
 }
 
 // Add returns start + d counted in working time (calendar on) or wall time.
@@ -444,7 +509,7 @@ func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
 		_ = s.S.AppendEvents(ctx, []store.EventRec{{CaseID: w.CaseID, At: now, Type: "sla." + at, Node: w.Node, Data: map[string]any{"work": w.ID}}})
 		if !c.Test {
 			s.writeLog(ctx, "sla."+at, fmt.Sprintf("Work item passed its %s: %s", at, w.Name), map[string]any{
-				"case_type": c.ProcessKey, "case": c.Number, "case_id": c.ID, "stage": c.Stage, "step": w.Node, "work": w.ID,
+				"app": c.App, "case_type": c.ProcessKey, "case": c.Number, "case_id": c.ID, "stage": c.Stage, "step": w.Node, "work": w.ID,
 				"assignee": w.Assignee, "queue": w.Queue})
 		}
 	}
@@ -474,13 +539,13 @@ func (s *Service) applyEscalation(ctx context.Context, w *store.Work, e store.Es
 		}
 	case "notify":
 		for _, u := range s.escalationTargets(ctx, w, e.Target) {
-			s.notify(ctx, u, "escalated", title+" — "+kind, "/work/"+w.ID)
+			s.notify(ctx, u, "escalated", title+" — "+kind, workLink(w))
 		}
 	case "reassign":
 		targets := s.escalationTargets(ctx, w, e.Target)
 		if len(targets) > 0 {
 			w.Assignee, w.Status = targets[0], store.WorkClaimed
-			s.notify(ctx, targets[0], "assigned", title+" — "+kind, "/work/"+w.ID)
+			s.notify(ctx, targets[0], "assigned", title+" — "+kind, workLink(w))
 		}
 	case "queue":
 		w.Assignee, w.Status = "", store.WorkOpen
@@ -489,13 +554,23 @@ func (s *Service) applyEscalation(ctx context.Context, w *store.Work, e store.Es
 }
 
 func (s *Service) escalationTargets(ctx context.Context, w *store.Work, target string) []string {
+	var out []string
+	for _, u := range s.escalationPeople(ctx, w, target) {
+		if s.mayGet(ctx, u, w, nil) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func (s *Service) escalationPeople(ctx context.Context, w *store.Work, target string) []string {
 	switch target {
 	case "", "assignee":
 		if w.Assignee != "" {
 			return []string{w.Assignee}
 		}
 		var out []string
-		for _, u := range s.candidates(ctx, w.Queue, strings.TrimPrefix(w.Role, queuePrefix), "") {
+		for _, u := range s.candidates(ctx, w, nil, w.Queue, strings.TrimPrefix(w.Role, queuePrefix), "") {
 			out = append(out, u.ID)
 		}
 		return out
@@ -506,7 +581,7 @@ func (s *Service) escalationTargets(ctx context.Context, w *store.Work, target s
 			}
 		}
 		var out []string
-		for _, u := range s.candidates(ctx, "", RoleSupervisor, "") {
+		for _, u := range s.candidates(ctx, nil, nil, "", RoleSupervisor, "") {
 			out = append(out, u.ID)
 		}
 		return out
@@ -570,17 +645,23 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 			if err != nil || (w.Status != store.WorkOpen && w.Status != store.WorkClaimed) {
 				return err
 			}
+			if w.Fixed && w.Role == "" && (op == "transfer" || op == "release") {
+				return invalid("this work belongs to one person; give it to somebody else by name")
+			}
 			switch op {
 			case "reassign":
+				if err := s.handTo(ctx, target, w); err != nil {
+					return err
+				}
 				w.Assignee, w.Status = target, store.WorkClaimed
-				_ = s.delegate(ctx, w)
-				s.notify(ctx, w.Assignee, "assigned", w.CaseNumber+" · "+w.Name, "/work/"+w.ID)
+				_ = s.delegate(ctx, w, nil)
+				s.notify(ctx, w.Assignee, "assigned", w.CaseNumber+" · "+w.Name, workLink(w))
 			case "transfer":
 				w.Assignee, w.Status = "", store.WorkOpen
 				if q, err := s.S.GetQueue(ctx, target); err == nil {
 					w.Role, w.Queue = queuePrefix+q.Key, q.Key
 				} else {
-					w.Role, w.Queue = target, ""
+					w.Role, w.Queue = s.appRole(ctx, w.App, target), ""
 				}
 			case "release":
 				w.Assignee, w.Status = "", store.WorkOpen
@@ -595,7 +676,9 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 			default:
 				return invalid("unknown bulk operation %q", op)
 			}
-			s.audit(ctx, by, "work.bulk."+op, "case", w.CaseID, map[string]any{"work": w.ID, "target": target})
+			if err := s.audit(ctx, by, "work.bulk."+op, "case", w.CaseID, map[string]any{"work": w.ID, "target": target}); err != nil {
+				return err
+			}
 			n++
 			return s.S.PutWork(ctx, w)
 		})
@@ -612,31 +695,25 @@ func (s *Service) notify(ctx context.Context, user, kind, title, link string) {
 	if user == "" {
 		return
 	}
+	if strings.HasPrefix(user, webPrefix) {
+		s.mailVisitor(ctx, user, kind)
+		return
+	}
 	n := &store.Notification{ID: id.New(), User: user, At: s.Now(), Kind: kind, Title: title, Link: link}
+	if x, ok := strings.CutPrefix(link, "/a/"); ok {
+		n.App, _, _ = strings.Cut(x, "/")
+	}
 	_ = s.S.AddNotification(ctx, n)
 	// e-mail goes through the outbox; the notify service delivers it with retries
 	if u, err := s.S.GetUser(ctx, user); err == nil && u.Email != "" {
-		now := s.Now()
-		_ = s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: u.Email, Subject: title,
-			Body: title + "\r\n" + os.Getenv("PUBLIC_WEB_URL") + link + "\r\n", Status: "pending", NextRunAt: now, CreatedAt: now})
+		if subject, body, ok := s.mailWords(ctx, mailKind(kind, "other"), "", map[string]string{"title": title, "link": s.webURL(ctx, link), "name": u.Name}); ok {
+			_ = s.queueMail(ctx, []string{u.Email}, subject, body, nil)
+		}
 	}
 }
 
-// Mailer sends one e-mail. The default uses SMTP_* settings; tests replace it.
-var Mailer = func(to, subject, body string) error {
-	host := os.Getenv("SMTP_HOST")
-	if host == "" {
-		return errNoMailer
-	}
-	from := firstNonEmpty(os.Getenv("SMTP_FROM"), "case-management@localhost")
-	port := firstNonEmpty(os.Getenv("SMTP_PORT"), "587")
-	var auth smtp.Auth
-	if u := os.Getenv("SMTP_USER"); u != "" {
-		auth = smtp.PlainAuth("", u, os.Getenv("SMTP_PASSWORD"), host)
-	}
-	msg := "From: " + from + "\r\nTo: " + to + "\r\nSubject: " + subject + "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body
-	return smtp.SendMail(host+":"+port, auth, from, []string{to}, []byte(msg))
-}
+// MailReady says whether e-mail can be sent at all; tests replace it.
+var MailReady = func() bool { return os.Getenv("SMTP_HOST") != "" }
 
 var errNoMailer = errors.New("SMTP_HOST not set")
 
@@ -660,11 +737,8 @@ func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
 				err = s.Broker.Publish(ctx, m.To, []byte(m.Body))
 			}
 		default:
-			if len(m.Attachments) > 0 {
-				err = MailerFiles(m.To, m.Subject, m.Body, m.Attachments)
-			} else {
-				err = Mailer(m.To, m.Subject, m.Body)
-			}
+			look := s.Theme(ctx)
+			err = Mailer(s.signed(ctx, Mail{ID: m.ID, To: m.To, Subject: m.Subject, Body: m.Body, HTML: mailPage(look, m.Subject, m.Body), Logo: look.Logo, Files: m.Attachments}))
 		}
 		switch {
 		case err == nil, errors.Is(err, errNoMailer):
@@ -701,12 +775,29 @@ func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfil
 	}
 	cur, err := s.S.GetUser(ctx, u.ID)
 	if err != nil {
-		cur = &store.UserProfile{ID: u.ID, Active: true}
+		if !isNotFound(err) {
+			return nil, err
+		}
+		cur = &store.UserProfile{ID: u.ID, Name: u.Name, Active: true}
 	}
-	if u.ID == by.ID && !by.Has(RoleAdmin) && !by.Has(RoleSupervisor) {
-		cur.OOO, cur.Email = u.OOO, u.Email // users manage their own absence and e-mail
-	} else {
+	leave := cur.OOO
+	switch {
+	case by.Has(RoleAdmin):
+		if !strings.EqualFold(u.Email, cur.Email) {
+			if u.ID != by.ID {
+				cur.EmailSelf, cur.EmailProof = false, ""
+			} else if !cur.EmailSelf {
+				cur.EmailSelf, cur.EmailProof = true, cur.Email
+			}
+		}
 		cur.Name, cur.Email, cur.Skills, cur.Capacity, cur.Active, cur.OOO = firstNonEmpty(u.Name, cur.Name), u.Email, u.Skills, u.Capacity, u.Active, u.OOO
+	case by.Has(RoleSupervisor): // the team's work: not who may sign in, nor where their messages go
+		if u.ID != by.ID && (u.Active != cur.Active || !strings.EqualFold(u.Email, cur.Email)) {
+			return nil, fmt.Errorf("%w: only administrators change e-mail addresses and active accounts", ErrForbidden)
+		}
+		cur.Name, cur.Skills, cur.Capacity, cur.OOO = firstNonEmpty(u.Name, cur.Name), u.Skills, u.Capacity, u.OOO
+	default: // people manage their own absence (their e-mail: RequestEmailChange)
+		cur.OOO = u.OOO
 	}
 	if by.Has(RoleAdmin) && u.Attributes != nil { // attributes drive access rules: admins only
 		cur.Attributes = u.Attributes
@@ -748,8 +839,21 @@ func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfil
 	if cur.OOO != nil && cur.OOO.Delegate == cur.ID {
 		return nil, invalid("cannot delegate to yourself")
 	}
-	s.audit(ctx, by, "user.update", "user", u.ID, map[string]any{"attributes": cur.Attributes, "roles": cur.Roles})
-	return cur, s.S.PutUser(ctx, cur)
+	if cur.OOO != nil {
+		cp := *cur.OOO
+		cp.Moved = leave != nil && leave.Moved && sameLeave(leave, &cp)
+		cur.OOO = &cp
+	}
+	if err := s.record(ctx, by, "user.update", "user", u.ID, map[string]any{"attributes": cur.Attributes, "roles": cur.Roles, "leave": cur.OOO}, func(ctx context.Context) error { return s.S.PutUser(ctx, cur) }); err != nil {
+		return nil, err
+	}
+	if cur.Away(s.Now()) && cur.OOO.Delegate != "" && !cur.OOO.Moved { // leave that starts later: RunStandIns
+		if _, err := s.handOver(ctx, cur.ID); err != nil {
+			return nil, err
+		}
+		return s.S.GetUser(ctx, cur.ID)
+	}
+	return cur, nil
 }
 
 func (s *Service) SaveQueue(ctx context.Context, by Actor, q *store.Queue) error {
@@ -762,16 +866,65 @@ func (s *Service) SaveQueue(ctx context.Context, by Actor, q *store.Queue) error
 	if old, err := s.S.GetQueue(ctx, q.Key); err == nil {
 		q.Cursor = old.Cursor
 	}
-	s.audit(ctx, by, "queue.save", "queue", q.Key, nil)
-	return s.S.PutQueue(ctx, q)
+	return s.record(ctx, by, "queue.save", "queue", q.Key, nil, func(ctx context.Context) error { return s.S.PutQueue(ctx, q) })
 }
 
-func (s *Service) SaveSettings(ctx context.Context, by Actor, st *store.Settings) error {
+// GeneralSettings are the parts of the settings saved through /api/settings;
+// a part that is not sent stays as it is. Every other part (security,
+// theme, roles, sign-up, ...) has its own page and its own rules.
+type GeneralSettings struct {
+	Calendar *store.Calendar     `json:"calendar,omitempty"`
+	Files    *store.FileSettings `json:"files,omitempty"`
+	// one person may ask for a release and approve it
+	SoloPublish *bool `json:"soloPublish,omitempty"`
+}
+
+func (s *Service) SaveSettings(ctx context.Context, by Actor, in GeneralSettings) (GeneralSettings, error) {
 	if !by.Has(RoleAdmin) {
-		return ErrForbidden
+		return in, ErrForbidden
 	}
-	s.audit(ctx, by, "settings.update", "settings", "main", nil)
-	return s.S.PutSettings(ctx, st)
+	parts := []string{}
+	if in.Calendar != nil {
+		parts = append(parts, "calendar")
+	}
+	if in.Files != nil {
+		parts = append(parts, "files")
+	}
+	detail := map[string]any{"parts": parts}
+	if in.SoloPublish != nil {
+		detail["parts"], detail["soloPublish"] = append(parts, "soloPublish"), *in.SoloPublish
+	}
+	err := s.record(ctx, by, "settings.update", "settings", "main", detail, func(ctx context.Context) error {
+		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
+			if in.Calendar != nil {
+				st.Calendar = *in.Calendar
+			}
+			if in.Files != nil {
+				st.Files = in.Files
+			}
+			if in.SoloPublish != nil {
+				st.SoloPublish = *in.SoloPublish
+			}
+			in.Calendar, in.Files, in.SoloPublish = &st.Calendar, st.Files, &st.SoloPublish
+			return nil
+		})
+	})
+	if err != nil {
+		return in, err
+	}
+	return in, nil
+}
+
+// GeneralSettings returns what the calendar and file pages show.
+func (s *Service) GeneralSettings(ctx context.Context) (GeneralSettings, error) {
+	st, err := s.S.GetSettings(ctx)
+	if err != nil {
+		return GeneralSettings{}, err
+	}
+	if st == nil {
+		st = &store.Settings{}
+	}
+	return GeneralSettings{Calendar: &st.Calendar, Files: st.Files, SoloPublish: &st.SoloPublish}, nil
 }
 
 // WorkableBy lists the ids of open work items the caller may do now
@@ -783,73 +936,12 @@ func (s *Service) WorkableBy(ctx context.Context, by Actor, ws []*store.Work) []
 		if w.Status != store.WorkOpen && w.Status != store.WorkClaimed {
 			continue
 		}
+		if s.barred(ctx, by.ID, w, nil) {
+			continue
+		}
 		if w.Assignee == by.ID || (w.Assignee == "" && (w.Role == "" || contains(roles, w.Role))) {
 			out = append(out, w.ID)
 		}
 	}
 	return out
-}
-
-var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-
-// Theme returns the organisation's theme (empty = product default).
-func (s *Service) Theme(ctx context.Context) *store.Theme {
-	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil || st.Theme == nil {
-		return &store.Theme{}
-	}
-	return st.Theme
-}
-
-// SaveTheme checks and stores the theme (admins only).
-func (s *Service) SaveTheme(ctx context.Context, by Actor, t *store.Theme) (*store.Theme, error) {
-	if !by.Has(RoleAdmin) {
-		return nil, ErrForbidden
-	}
-	for _, c := range []string{t.Accent, t.Header} {
-		if c != "" && !hexColor.MatchString(c) {
-			return nil, invalid("colours must look like #0f62fe")
-		}
-	}
-	if t.Logo != "" {
-		ok := false
-		for _, p := range []string{"data:image/png;base64,", "data:image/jpeg;base64,", "data:image/svg+xml;base64,", "data:image/webp;base64,"} {
-			ok = ok || strings.HasPrefix(t.Logo, p)
-		}
-		if !ok {
-			return nil, invalid("the logo must be a PNG, JPEG, WebP or SVG image")
-		}
-		if len(t.Logo) > 400_000 {
-			return nil, invalid("the logo is too large (keep it under 300 KB)")
-		}
-	}
-	if t.BaseSize != 0 && (t.BaseSize < 12 || t.BaseSize > 18) {
-		return nil, invalid("base text size must be between 12 and 18")
-	}
-	if t.Radius < 0 || t.Radius > 16 {
-		return nil, invalid("corner radius must be between 0 and 16")
-	}
-	switch t.Density {
-	case "", "compact", "normal", "comfortable":
-	default:
-		return nil, invalid("unknown density %q", t.Density)
-	}
-	switch t.Mode {
-	case "", "light", "dark", "system":
-	default:
-		return nil, invalid("unknown mode %q", t.Mode)
-	}
-	if len(t.Product) > 80 || len(t.Org) > 120 || len(t.Footer) > 300 || len(t.Font) > 60 {
-		return nil, invalid("text is too long")
-	}
-	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil {
-		st = &store.Settings{}
-	}
-	st.Theme = t
-	if err := s.S.PutSettings(ctx, st); err != nil {
-		return nil, err
-	}
-	s.audit(ctx, by, "theme.save", "settings", "theme", map[string]any{"product": t.Product, "accent": t.Accent})
-	return t, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -37,6 +38,9 @@ type Engine struct {
 	Now func() time.Time
 	// NewID generates unique ids (CUID in production).
 	NewID func() string
+	// Members finds the active people for a group step: everyone with the
+	// role, and those named who can still act. Without it only named people work.
+	Members func(ctx context.Context, role string, named []string) ([]string, error)
 }
 
 func New(h Handlers, newID func() string) *Engine {
@@ -61,7 +65,7 @@ var ErrNotWaiting = errors.New("engine: token is not waiting for this trigger")
 
 // Start creates a new instance at the given start event ("" = the none start).
 func (e *Engine) Start(ctx context.Context, p *bpmn.Process, id, versionID, startNode string, vars map[string]any) (*Instance, *Effects, error) {
-	in := &Instance{ID: id, ProcessID: p.ID, VersionID: versionID, Status: Running, Vars: map[string]any{}}
+	in := &Instance{ID: id, ProcessID: p.ID, VersionID: versionID, Status: Running, Vars: map[string]any{}, App: AppOf(ctx)}
 	for k, v := range vars {
 		in.Vars[k] = v
 	}
@@ -98,12 +102,19 @@ func (r *run) vars(t *Token) map[string]any {
 	if len(t.Locals) == 0 {
 		return r.in.Vars
 	}
-	m := make(map[string]any, len(r.in.Vars)+len(t.Locals))
+	_, _, row := r.rowOf(t)
+	m := make(map[string]any, len(r.in.Vars)+len(t.Locals)+len(row))
 	for k, v := range r.in.Vars {
 		m[k] = v
 	}
 	for k, v := range t.Locals {
 		m[k] = v
+	}
+	for k, v := range row { // inside a row its columns count, with what was answered so far
+		m[k] = v
+	}
+	if ev := r.elementVar(t); ev != "" && row != nil {
+		m[ev] = row
 	}
 	return m
 }
@@ -212,6 +223,13 @@ func (r *run) enter(t *Token) error {
 	}
 	r.log(n.ID, "enter", t.ID)
 
+	if !t.MIInner && n.Type == bpmn.UserTask {
+		if p, err := PanelOf(n); err != nil {
+			return err
+		} else if p != nil {
+			return r.enterPanel(t, n, p)
+		}
+	}
 	if n.MultiInstance != nil && !t.MIInner && bpmn.IsActivity(n.Type) {
 		return r.enterMulti(t, n)
 	}
@@ -256,7 +274,7 @@ func (r *run) enter(t *Token) error {
 		if err != nil {
 			return err
 		}
-		r.merge(out)
+		r.keep(t, out)
 		r.complete(t)
 
 	case bpmn.SubProcess, bpmn.Transaction, bpmn.AdHocSubProcess:
@@ -276,7 +294,7 @@ func (r *run) enter(t *Token) error {
 		r.addWaiting(t, WaitCall)
 		r.armBoundaries(t, n)
 		r.fx.StartChildren = append(r.fx.StartChildren, StartChild{ParentID: r.in.ID, ParentToken: t.ID,
-			ProcessKey: firstNonEmpty(n.CalledElem, n.Ext["processKey"]), Vars: copyVars(r.vars(t))})
+			ProcessKey: firstNonEmpty(n.CalledElem, n.Ext["processKey"]), Vars: r.childVars(t), Row: r.rowField(t)})
 
 	case bpmn.ExclusiveGateway:
 		return r.exclusive(t, n)
@@ -386,6 +404,15 @@ func (r *run) complete(t *Token) {
 		return
 	}
 	r.remove(t)
+	if k := len(t.Back); k > 0 { // opened again on request: return to who asked
+		b := t.Back[k-1]
+		r.log(t.Node, "leave", t.ID)
+		if b.Group {
+			b.By = "" // everyone in the group is asked again
+		}
+		r.q = append(r.q, &Token{ID: r.tid(), Node: b.Node, Scope: t.Scope, Locals: t.Locals, Back: t.Back[:k-1], Person: b.By})
+		return
+	}
 	r.leave(t)
 }
 
@@ -393,7 +420,7 @@ func (r *run) workItem(t *Token, n *bpmn.Node) WorkItem {
 	w := WorkItem{ID: r.e.NewID(), InstanceID: r.in.ID, TokenID: t.ID, Node: n.ID,
 		Name: firstNonEmpty(n.Name, n.ID), Role: n.Ext["role"], Assignee: n.Ext["assignee"],
 		UI: UIMode(firstNonEmpty(n.Ext["ui"], string(UIForm))), FormKey: n.Ext["form"], URL: n.Ext["url"],
-		SLA: n.Ext["sla"], Input: copyVars(t.Locals)}
+		SLA: n.Ext["sla"], Input: r.workInput(t)}
 	if w.Role == "" {
 		if l := r.p.LaneOf(n.ID); l != nil {
 			w.Role = firstNonEmpty(l.Role, l.Name)
@@ -403,6 +430,15 @@ func (r *run) workItem(t *Token, n *bpmn.Node) WorkItem {
 		if v, err := evalAny(w.Assignee, r.vars(t)); err == nil {
 			w.Assignee = fmt.Sprint(v)
 		}
+	}
+	if t.Person != "" {
+		w.Assignee, w.Fixed, w.Note = t.Person, true, t.Note
+		if t.Note != "" && len(t.Back) > 0 {
+			w.NoteBy = t.Back[len(t.Back)-1].By
+		}
+	}
+	if p, err := PanelOf(n); err == nil {
+		panelWork(t, p, &w)
 	}
 	if w.SLA != "" {
 		if d, err := ParseDuration(w.SLA); err == nil {
@@ -425,6 +461,7 @@ func (r *run) enterMulti(t *Token, n *bpmn.Node) error {
 			return err
 		}
 		switch x := v.(type) {
+		case nil: // a table nobody filled in has no rows
 		case []any:
 			items = x
 		case []string:
@@ -480,14 +517,17 @@ func (r *run) exclusive(t *Token, n *bpmn.Node) error {
 		r.take(t, n.Outgoing)
 		return nil
 	}
+	other := n.DefaultFlow
 	for _, fid := range n.Outgoing {
 		f := r.p.Flows[fid]
 		if fid == n.DefaultFlow {
 			continue
 		}
-		if f.Condition == "" {
-			r.take(t, []string{fid})
-			return nil
+		if f.Condition == "" { // the way for every other case, wherever it was drawn
+			if other == "" {
+				other = fid
+			}
+			continue
 		}
 		ok, err := evalBool(f.Condition, r.vars(t))
 		if err != nil {
@@ -498,8 +538,8 @@ func (r *run) exclusive(t *Token, n *bpmn.Node) error {
 			return nil
 		}
 	}
-	if n.DefaultFlow != "" {
-		r.take(t, []string{n.DefaultFlow})
+	if other != "" {
+		r.take(t, []string{other})
 		return nil
 	}
 	return fmt.Errorf("engine: exclusive gateway %s: no condition matched and no default flow", n.ID)
@@ -855,7 +895,7 @@ func (e *Engine) CompleteJob(ctx context.Context, p *bpmn.Process, in *Instance,
 	if t == nil || t.Wait != WaitJob {
 		return nil, ErrNotWaiting
 	}
-	r.merge(out)
+	r.keep(t, out)
 	r.complete(t)
 	return r.fx, r.drain()
 }
@@ -916,7 +956,17 @@ func (e *Engine) CompleteTask(ctx context.Context, p *bpmn.Process, in *Instance
 	if t == nil || t.Wait != WaitUser {
 		return nil, ErrNotWaiting
 	}
-	r.merge(out)
+	if n := p.Nodes[t.Node]; t.MIInner && n != nil {
+		if pn, err := PanelOf(n); err != nil {
+			return nil, err
+		} else if pn != nil {
+			if err := r.answerPanel(t, n, pn, by, out); err != nil {
+				return nil, err
+			}
+			return r.fx, r.drain()
+		}
+	}
+	r.keep(t, out)
 	r.complete(t)
 	return r.fx, r.drain()
 }
@@ -1037,7 +1087,11 @@ func (e *Engine) ChildCompleted(ctx context.Context, p *bpmn.Process, in *Instan
 	if t == nil || t.Wait != WaitCall {
 		return nil, ErrNotWaiting
 	}
-	r.merge(out)
+	out = maps.Clone(out)
+	for k := range SystemVars { // the number and the requester of the sub-case are its own
+		delete(out, k)
+	}
+	r.keep(t, out)
 	r.complete(t)
 	return r.fx, r.drain()
 }
@@ -1076,6 +1130,11 @@ func (e *Engine) MoveToken(ctx context.Context, p *bpmn.Process, in *Instance, t
 	t := r.findToken(tokenID)
 	if t == nil {
 		return nil, ErrNotWaiting
+	}
+	if t.MIInner { // one of several items: the whole step moves, not one person's part of it
+		if c := r.findToken(t.Scope); c != nil {
+			t = c
+		}
 	}
 	if p.Nodes[toNode] == nil {
 		return nil, fmt.Errorf("engine: unknown node %s", toNode)

@@ -12,11 +12,12 @@ import (
 type FileMeta struct {
 	ID           string     `json:"id"`
 	CaseID       string     `json:"caseId,omitempty"` // empty until the file is attached to a case
+	Owner        string     `json:"owner,omitempty"`  // of a file outside cases: "news:<id>" or "page:<key>"
 	Name         string     `json:"name"`
 	ContentType  string     `json:"contentType"`
 	Size         int64      `json:"size"`
 	SHA256       string     `json:"sha256"`
-	Storage      string     `json:"storage"` // db | dir
+	Storage      string     `json:"storage"` // db | dir | s3
 	UploadedBy   string     `json:"uploadedBy"`
 	UploadedAt   time.Time  `json:"uploadedAt"`
 	Deleted      bool       `json:"deleted,omitempty"`
@@ -24,6 +25,16 @@ type FileMeta struct {
 	DeletedAt    *time.Time `json:"deletedAt,omitempty"`
 	DeleteReason string     `json:"deleteReason,omitempty"`
 	Text         string     `json:"text,omitempty"`
+	// Doc is the first version of the document this file is a version of, No
+	// its number; both empty while there is only one.
+	Doc string `json:"doc,omitempty"`
+	No  int    `json:"no,omitempty"`
+	// Class is who it is meant for: "" (internal) | public | confidential.
+	Class string `json:"class,omitempty"`
+	// Scan is the state of the virus check: "" (none set up) | pending | clean.
+	Scan   string     `json:"scan,omitempty"`
+	ScanAt *time.Time `json:"scanAt,omitempty"`
+	Key    string     `json:"key,omitempty"` // the content's own key, encrypted; never leaves the server
 }
 
 // FileStore keeps file metadata and, for the database driver, the content.
@@ -32,6 +43,9 @@ type FileStore interface {
 	PutFile(ctx context.Context, f *FileMeta) error
 	GetFile(ctx context.Context, id string) (*FileMeta, error)
 	ListFiles(ctx context.Context, caseID string) ([]*FileMeta, error)
+	// UnscannedFiles lists files waiting for the virus check, oldest first.
+	UnscannedFiles(ctx context.Context, limit int) ([]*FileMeta, error)
+	DeleteBlob(ctx context.Context, id string) error
 	PutBlob(ctx context.Context, id string, data []byte) error
 	GetBlob(ctx context.Context, id string) ([]byte, error)
 }
@@ -82,13 +96,15 @@ func (m *Memory) fl() *memFiles {
 	return m.f
 }
 
-func (m *Memory) PutFile(_ context.Context, f *FileMeta) error {
+func (m *Memory) PutFile(ctx context.Context, f *FileMeta) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.fl().files[f.ID] = cp(f)
 	return nil
 }
-func (m *Memory) GetFile(_ context.Context, id string) (*FileMeta, error) {
+func (m *Memory) GetFile(ctx context.Context, id string) (*FileMeta, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if f, ok := m.fl().files[id]; ok {
@@ -96,7 +112,8 @@ func (m *Memory) GetFile(_ context.Context, id string) (*FileMeta, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListFiles(_ context.Context, caseID string) ([]*FileMeta, error) {
+func (m *Memory) ListFiles(ctx context.Context, caseID string) ([]*FileMeta, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*FileMeta
@@ -108,13 +125,35 @@ func (m *Memory) ListFiles(_ context.Context, caseID string) ([]*FileMeta, error
 	sort.Slice(out, func(i, j int) bool { return out[i].UploadedAt.Before(out[j].UploadedAt) })
 	return out, nil
 }
-func (m *Memory) PutBlob(_ context.Context, id string, data []byte) error {
+func (m *Memory) UnscannedFiles(ctx context.Context, limit int) ([]*FileMeta, error) {
+	m = m.at(ctx)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*FileMeta
+	for _, f := range m.fl().files {
+		if f.Scan == "pending" && !f.Deleted {
+			out = append(out, cp(f))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UploadedAt.Before(out[j].UploadedAt) })
+	return out[:min(limit, len(out))], nil
+}
+func (m *Memory) DeleteBlob(ctx context.Context, id string) error {
+	m = m.at(ctx)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.fl().blobs, id)
+	return nil
+}
+func (m *Memory) PutBlob(ctx context.Context, id string, data []byte) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.fl().blobs[id] = append([]byte(nil), data...)
 	return nil
 }
-func (m *Memory) GetBlob(_ context.Context, id string) ([]byte, error) {
+func (m *Memory) GetBlob(ctx context.Context, id string) ([]byte, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if b, ok := m.fl().blobs[id]; ok {
@@ -123,14 +162,16 @@ func (m *Memory) GetBlob(_ context.Context, id string) ([]byte, error) {
 	return nil, ErrNotFound
 }
 
-func (m *Memory) PutSearchDoc(_ context.Context, d *SearchDoc) error {
+func (m *Memory) PutSearchDoc(ctx context.Context, d *SearchDoc) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := *d
 	m.fl().docs[d.CaseID] = &c
 	return nil
 }
-func (m *Memory) MarkSearchStale(_ context.Context, caseID string) error {
+func (m *Memory) MarkSearchStale(ctx context.Context, caseID string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if d, ok := m.fl().docs[caseID]; ok {
@@ -138,7 +179,8 @@ func (m *Memory) MarkSearchStale(_ context.Context, caseID string) error {
 	}
 	return nil
 }
-func (m *Memory) StaleSearch(_ context.Context, limit int) ([]string, error) {
+func (m *Memory) StaleSearch(ctx context.Context, limit int) ([]string, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []string
@@ -155,7 +197,8 @@ func (m *Memory) StaleSearch(_ context.Context, limit int) ([]string, error) {
 }
 
 // SearchCases (memory): substring matching, ranked by matched terms then recency.
-func (m *Memory) SearchCases(_ context.Context, q SearchQuery) ([]*SearchDoc, error) {
+func (m *Memory) SearchCases(ctx context.Context, q SearchQuery) ([]*SearchDoc, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	type hit struct {

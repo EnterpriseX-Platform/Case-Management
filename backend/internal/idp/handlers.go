@@ -37,6 +37,7 @@ type authRequest struct {
 	Methods     []string `json:"methods,omitempty"`
 	Email       string   `json:"email,omitempty"`
 	ChangeFor   string   `json:"change,omitempty"` // the password must be changed before signing in
+	Coded       bool     `json:"coded,omitempty"`  // the second factor was given
 	Orgs        []Org    `json:"orgs,omitempty"`   // root mode: organisations to choose from (password checked)
 	Tenant      string   `json:"tenant,omitempty"` // root mode: the organisation (from the address, then the e-mail)
 }
@@ -49,6 +50,7 @@ type session struct {
 	Clients  []string `json:"clients"`
 	Exp      int64    `json:"exp"`
 	Tenant   string   `json:"tenant,omitempty"`
+	AMR      []string `json:"amr,omitempty"` // how the person was checked: pwd, otp
 }
 
 type authCode struct {
@@ -62,6 +64,7 @@ type authCode struct {
 	Sid         string   `json:"sid"`
 	Exp         int64    `json:"exp"`
 	Tenant      string   `json:"tenant,omitempty"`
+	AMR         []string `json:"amr,omitempty"`
 }
 
 func (p *Provider) secure() bool { return strings.HasPrefix(p.cfg.Issuer, "https:") }
@@ -82,6 +85,8 @@ func (p *Provider) Handler() http.Handler {
 	m.HandleFunc("GET "+b+"/auth", p.authorize)
 	m.HandleFunc("GET "+b+"/signin/{rid}", p.signinPage)
 	m.HandleFunc("POST "+b+"/signin/{rid}", p.signinPost)
+	m.HandleFunc("GET "+b+"/forgot", p.forgotPage)
+	m.HandleFunc("POST "+b+"/forgot", p.forgotPost)
 	m.HandleFunc("POST "+b+"/token", p.token)
 	m.HandleFunc("GET "+b+"/userinfo", p.userinfo)
 	m.HandleFunc("POST "+b+"/userinfo", p.userinfo)
@@ -114,7 +119,7 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 		"id_token_signing_alg_values_supported": []string{"RS256"}, "code_challenge_methods_supported": []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
 		"scopes_supported":                      []string{"openid", "profile", "email", "roles"},
-		"claims_supported":                      []string{"sub", "name", "email", "email_verified", "roles", "organization", "tenant", "auth_time", "sid", "nonce"},
+		"claims_supported":                      []string{"sub", "name", "email", "email_verified", "roles", "organization", "tenant", "auth_time", "amr", "sid", "nonce"},
 		"backchannel_logout_supported":          true, "backchannel_logout_session_supported": true,
 	})
 }
@@ -155,7 +160,8 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	prompt := strings.Fields(q.Get("prompt"))
 	maxAge, _ := strconv.Atoi(q.Get("max_age"))
 	if ss := p.currentSession(r); ss != nil && (rt == "" || ss.Tenant == rt) && !contains(prompt, "login") && (q.Get("max_age") == "" || p.cfg.Now().Unix()-ss.AuthTime <= int64(maxAge)) {
-		if u, err := p.cfg.Svc.S.GetUser(uctx(r.Context(), ss.Tenant), ss.User); err == nil && u != nil && u.Active {
+		if u, err := p.cfg.Svc.S.GetUser(uctx(r.Context(), ss.Tenant), ss.User); err == nil && u != nil && u.Active &&
+			(contains(ss.AMR, "otp") || !p.cfg.Svc.NeedsCode(uctx(r.Context(), ss.Tenant), u)) { // a second factor set up since: ask for it once
 			p.finish(w, r, ar, ss) // already signed in here: single sign-on
 			return
 		}
@@ -199,7 +205,38 @@ func (p *Provider) currentSession(r *http.Request) *session {
 	if p.cfg.Docs.GetIdP(r.Context(), "session", hash(c.Value), &ss) != nil || p.cfg.Now().Unix() > ss.Exp {
 		return nil
 	}
+	if p.cfg.Svc.PasswordSince(uctx(r.Context(), ss.Tenant), ss.User, time.Unix(ss.AuthTime+1, 0)) {
+		return nil // the password was replaced since: sign in again
+	}
 	return &ss
+}
+
+// forgotPage asks for the address the link for a new password goes to.
+func (p *Provider) forgotPage(w http.ResponseWriter, r *http.Request) {
+	if !p.cfg.Svc.ResetOpen() {
+		http.NotFound(w, r)
+		return
+	}
+	p.page(w, http.StatusOK, pageData{Title: "Forgot your password?", Forgot: true, Action: p.base + "/forgot", Token: p.mac("form", "forgot")})
+}
+
+func (p *Provider) forgotPost(w http.ResponseWriter, r *http.Request) {
+	if !p.cfg.Svc.ResetOpen() || r.ParseForm() != nil || !sameOrigin(r, p.cfg.Issuer) || !hmac.Equal([]byte(r.PostForm.Get("t")), []byte(p.mac("form", "forgot"))) {
+		p.page(w, http.StatusForbidden, pageData{Title: "Forgot your password?", Problem: "The form expired. Try again."})
+		return
+	}
+	email, ci := strings.TrimSpace(r.PostForm.Get("email")), app.ClientInfo{IP: p.clientIP(r), Agent: r.UserAgent()}
+	ctx := context.WithoutCancel(r.Context())
+	go func() { // the answer never waits: how long it took tells nothing
+		if p.cfg.TenantOf == nil {
+			p.cfg.Svc.ForgotPassword(ctx, email, ci)
+			return
+		}
+		for _, o := range p.cfg.TenantOf(ctx, email) {
+			p.cfg.Svc.ForgotPassword(uctx(ctx, o.Key), email, ci)
+		}
+	}()
+	p.page(w, http.StatusOK, pageData{Title: "Look in your e-mail", Done: "If this address has an account, a link to choose a new password is on its way. It works for 30 minutes."})
 }
 
 func (p *Provider) loadReq(ctx context.Context, rid string) (*authRequest, bool) {
@@ -225,7 +262,7 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, ar authRequest
 	}
 	code := rnd()
 	ac := authCode{ClientID: ar.ClientID, RedirectURI: ar.RedirectURI, User: ss.User, Scope: ar.Scope, Nonce: ar.Nonce,
-		Challenge: ar.Challenge, AuthTime: ss.AuthTime, Sid: ss.Sid, Exp: p.cfg.Now().Add(codeTTL).Unix(), Tenant: ss.Tenant}
+		Challenge: ar.Challenge, AuthTime: ss.AuthTime, Sid: ss.Sid, Exp: p.cfg.Now().Add(codeTTL).Unix(), Tenant: ss.Tenant, AMR: ss.AMR}
 	if err := p.cfg.Docs.PutIdP(ctx, "code", hash(code), ac); err != nil {
 		redirectErr(w, r, ar.RedirectURI, ar.State, "server_error", "")
 		return
@@ -271,6 +308,9 @@ func (p *Provider) form(w http.ResponseWriter, code int, rid string, ar *authReq
 	}
 	if ar.ChangeFor != "" {
 		d.Title, d.Change, d.Email = "Choose a new password", true, ar.ChangeFor
+	}
+	if !d.Code && !d.Change && p.cfg.Svc.ResetOpen() {
+		d.Reset = p.base + "/forgot"
 	}
 	p.page(w, code, d)
 }
@@ -328,7 +368,7 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 			for _, o := range cands {
 				if res, err := p.cfg.Svc.SignIn(uctx(ctx, o.Key), email, r.PostForm.Get("password"), ci); err == nil {
 					if res.Token != "" {
-						p.cfg.Svc.SignOut(uctx(ctx, o.Key), res.Token)
+						p.cfg.Svc.SignOut(uctx(ctx, o.Key), res.Token, ci)
 					}
 					fit = append(fit, o)
 				}
@@ -358,13 +398,15 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 			p.form(w, http.StatusBadRequest, rid, ar, "The new passwords are not the same.")
 			return
 		}
-		chk, err := p.cfg.Svc.SignIn(ctx, ar.ChangeFor, cur, ci)
-		if err != nil || chk.Token == "" {
+		chk, err := p.cfg.Svc.SignIn(ctx, ar.LoginHint, cur, ci)
+		if err != nil || (chk.Token == "" && !ar.Coded) {
 			p.form(w, http.StatusUnauthorized, rid, ar, "The current password is not right.")
 			return
 		}
-		p.cfg.Svc.SignOut(ctx, chk.Token)
-		res, err = p.cfg.Svc.ChangePassword(ctx, chk.User, cur, next)
+		if chk.Token != "" {
+			p.cfg.Svc.SignOut(ctx, chk.Token, app.ClientInfo{IP: p.clientIP(r), Agent: r.UserAgent()})
+		}
+		res, err = p.cfg.Svc.ChangePassword(ctx, app.Actor{ID: ar.ChangeFor}, cur, next)
 		if err != nil {
 			p.form(w, http.StatusBadRequest, rid, ar, strings.TrimPrefix(err.Error(), "invalid request: "))
 			return
@@ -380,6 +422,7 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 			p.form(w, http.StatusUnauthorized, rid, ar, "That code is not right. Try again.")
 			return
 		}
+		ar.Coded = true
 	} else {
 		email := strings.TrimSpace(r.PostForm.Get("email"))
 		ar.LoginHint = email
@@ -400,7 +443,7 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// the account checks passed: this sign-in is the provider's, not a session of the system itself
-	p.cfg.Svc.SignOut(ctx, res.Token)
+	p.cfg.Svc.SignOut(ctx, res.Token, app.ClientInfo{IP: p.clientIP(r), Agent: r.UserAgent()})
 	if res.MustChange {
 		ar.ChangeFor, ar.Ticket = res.User.ID, ""
 		_ = p.cfg.Docs.PutIdP(pctx, "req", hash(rid), ar)
@@ -417,7 +460,10 @@ func (p *Provider) signinPost(w http.ResponseWriter, r *http.Request) {
 		hours = 12
 	}
 	now := p.cfg.Now()
-	ss := &session{Sid: rnd(), User: res.User.ID, AuthTime: now.Unix(), Exp: now.Add(time.Duration(hours) * time.Hour).Unix(), Tenant: ar.Tenant}
+	ss := &session{Sid: rnd(), User: res.User.ID, AuthTime: now.Unix(), Exp: now.Add(time.Duration(hours) * time.Hour).Unix(), Tenant: ar.Tenant, AMR: []string{"pwd"}}
+	if ar.Coded {
+		ss.AMR = append(ss.AMR, "otp", "mfa")
+	}
 	if err := p.cfg.Docs.PutIdP(pctx, "session", hash(cookie), ss); err != nil {
 		p.page(w, http.StatusInternalServerError, pageData{Title: "Sign-in failed", Problem: "Something went wrong. Try again."})
 		return
@@ -523,7 +569,10 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	if ac.Nonce != "" {
 		id["nonce"] = ac.Nonce
 	}
-	for k, v := range p.claims(u, ac.Scope) {
+	if len(ac.AMR) > 0 {
+		id["amr"] = ac.AMR
+	}
+	for k, v := range p.claims(uctx(ctx, ac.Tenant), u, ac.Scope) {
 		id[k] = v
 	}
 	atc := map[string]any{"iss": p.cfg.Issuer, "sub": u.ID, "aud": p.cfg.Issuer + "/userinfo", "client_id": c.ID,
@@ -536,13 +585,15 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		"id_token": p.sign("JWT", id), "scope": strings.Join(ac.Scope, " ")})
 }
 
-func (p *Provider) claims(u *store.UserProfile, scope []string) map[string]any {
+func (p *Provider) claims(ctx context.Context, u *store.UserProfile, scope []string) map[string]any {
 	out := map[string]any{}
 	if contains(scope, "profile") {
 		out["name"] = u.Name
 	}
-	if contains(scope, "email") && u.Email != "" {
-		out["email"], out["email_verified"] = u.Email, true
+	if contains(scope, "email") { // the account's address, never the one typed on the profile
+		if e := p.cfg.Svc.SignInAddress(ctx, u); e != "" {
+			out["email"], out["email_verified"] = e, true
+		}
 	}
 	if contains(scope, "roles") {
 		out["roles"] = u.Roles
@@ -568,7 +619,7 @@ func (p *Provider) userinfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope, _ := c["scope"].(string)
-	out := p.claims(u, strings.Fields(scope))
+	out := p.claims(uctx(r.Context(), str(c["tenant"])), u, strings.Fields(scope))
 	out["sub"] = u.ID
 	if t := str(c["tenant"]); t != "" {
 		out["tenant"] = t
@@ -608,10 +659,7 @@ func okLogout(c Client, u string) bool { _, ok := matchURI(c.PostLogoutURIs, u);
 
 // verifyHint accepts an ID token of ours even when it has expired.
 func (p *Provider) verifyHint(tok string) (map[string]any, error) {
-	saved := p.cfg.Now
-	p.cfg.Now = func() time.Time { return time.Unix(0, 0) }
-	defer func() { p.cfg.Now = saved }()
-	return p.verify(tok, "JWT")
+	return p.signed(tok, "JWT")
 }
 
 func str(v any) string { s, _ := v.(string); return s }

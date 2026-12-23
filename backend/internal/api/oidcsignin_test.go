@@ -28,6 +28,7 @@ func TestOIDCSignInFlow(t *testing.T) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	var idp *httptest.Server
 	var nonce, challenge string
+	subject := "p1"
 	sign := func(c map[string]any) string {
 		h, b := seg(map[string]string{"alg": "RS256", "kid": "k1"}), seg(c)
 		sum := sha256.Sum256([]byte(h + "." + b))
@@ -54,7 +55,7 @@ func TestOIDCSignInFlow(t *testing.T) {
 				return
 			}
 			json.NewEncoder(w).Encode(map[string]string{"id_token": sign(map[string]any{"iss": idp.URL + "/idp", "aud": "cm",
-				"exp": time.Now().Add(time.Hour).Unix(), "sub": "p1", "email": email, "name": "Auditor", "nonce": nonce, "sid": "S1"})})
+				"exp": time.Now().Add(time.Hour).Unix(), "sub": subject, "email": email, "name": "Auditor", "nonce": nonce, "sid": "S1"})})
 		}
 	}))
 	defer idp.Close()
@@ -86,12 +87,18 @@ func TestOIDCSignInFlow(t *testing.T) {
 		frag, _ := url.ParseQuery(back.EscapedFragment())
 		return w2, frag
 	}
-	_, frag := run()
-	if frag.Get("token") == "" {
-		t.Fatalf("no session: %v", frag)
+	w1, frag := run()
+	var cookie *http.Cookie
+	for _, c := range w1.Result().Cookies() {
+		if c.Name == "__Host-cm_default" {
+			cookie = c
+		}
+	}
+	if cookie == nil || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode || frag.Get("token") != "" || frag.Get("exp") == "" {
+		t.Fatalf("session cookie %+v, hand-back %v", cookie, frag)
 	}
 	r := httptest.NewRequest("GET", "/api/me", nil)
-	r.Header.Set("Authorization", "Bearer "+frag.Get("token"))
+	r.AddCookie(cookie)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), email) {
@@ -116,8 +123,8 @@ func TestOIDCSignInFlow(t *testing.T) {
 		t.Fatal("forged state accepted")
 	}
 	// someone without an account here is refused
-	email = "stranger@example.org"
-	if w4, frag := run(); frag.Get("token") != "" || frag.Get("error") == "" {
+	email, subject = "stranger@example.org", "p2"
+	if w4, frag := run(); frag.Get("exp") != "" || frag.Get("error") == "" {
 		t.Fatalf("unknown person signed in: %v %d %s %s", frag, w4.Code, w4.Header().Get("Location"), w4.Body.String())
 	}
 }

@@ -24,6 +24,7 @@ services:
       PUBLIC_URL: http://localhost:8080
       SEED_PACK: /packs/purchase-request.cmpack
       MODE: api
+      AUTH: dev # trusts the X-User header: this computer only, never on a server
     volumes: ["./packs:/packs:ro"]
     ports: ["8080:8080"]
     depends_on:

@@ -3,6 +3,9 @@
 // its diagram section) and draws cards, curved connectors and lanes in the
 // product's own style. The BPMN stays the source of truth; nothing here edits it.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { dur } from "@/lib/format";
+import { t as tr } from "@/lib/i18n";
+import { panelWords } from "@/lib/panel";
 
 type Kind = "task" | "event" | "gateway" | "boundary";
 type Node = {
@@ -37,15 +40,6 @@ const ICONS: Record<string, string> = {
   or: '<circle cx="12" cy="12" r="6"/>', evg: '<path d="M12 6l5 4-2 6H9l-2-6z"/>', check: '<path d="M20 6 9 17l-5-5"/>',
 };
 const Icon = ({ k }: { k: string }) => <svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: ICONS[k] ?? ICONS.step }} />;
-
-/** "P2D" → "2 days", "PT4H" → "4 hours"; anything else as written. */
-function duration(iso: string): string {
-  const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/.exec(iso);
-  if (!m) return iso;
-  const [, d, h, mi] = m;
-  const p = (n: string | undefined, u: string) => (n ? `${n} ${u}${n === "1" ? "" : "s"}` : "");
-  return [p(d, "day"), p(h, "hour"), p(mi, "minute")].filter(Boolean).join(" ");
-}
 
 const local = (e: Element) => e.localName;
 const attr = (e: Element, name: string) => e.getAttribute(name) ?? e.getAttribute(`cm:${name}`) ?? "";
@@ -96,8 +90,8 @@ export function parseFlow(xml: string): Model | null {
       return;
     }
     const [label, icon, tone] = TASKS[t] ?? TASKS.task;
-    const role = attr(el, "role"), sla = attr(el, "sla"), form = attr(el, "form"), rule = attr(el, "rule");
-    const detail = [role || rule || form, sla && duration(sla)].filter(Boolean).join(" · ");
+    const role = panelWords(attr(el, "panel")) || attr(el, "role"), sla = attr(el, "sla"), form = attr(el, "form"), rule = attr(el, "rule");
+    const detail = [role || rule || form, sla && dur(sla)].filter(Boolean).join(" · ");
     nodes.push({ id, kind: "task", type: t, name: name || id, detail, icon, tone, x: cx(b) - CARD_W / 2, y: cy(b) - CARD_H / 2, w: CARD_W, h: CARD_H });
   });
 
@@ -199,7 +193,7 @@ export function FlowDiagram({ xml, done = [], active = [], labels = {}, heat = {
             if (n.kind === "task") return (
               <div key={n.id} className={`fd-card t-${n.tone}${st}${sel}${h ? ` heat-${h}` : ""}`} style={{ left: n.x, top: n.y }} onClick={click} title={n.name}>
                 <span className="fd-tile"><Icon k={n.icon} /></span>
-                <span className="fd-t"><small>{TASKS[n.type]?.[0] ?? "Step"}</small><b>{n.name}</b>{n.detail && <i>{n.detail}</i>}</span>
+                <span className="fd-t"><small>{tr(TASKS[n.type]?.[0] ?? "Step")}</small><b>{n.name}</b>{n.detail && <i>{n.detail}</i>}</span>
                 {doneSet.has(n.id) && <span className="fd-ok"><Icon k="check" /></span>}
                 {label && <span className={`fd-fig${h === 3 ? " hot" : ""}`}>{label}</span>}
               </div>
@@ -207,13 +201,13 @@ export function FlowDiagram({ xml, done = [], active = [], labels = {}, heat = {
             if (n.kind === "gateway") return (
               <div key={n.id} className="fd-gwbox" style={{ left: n.x, top: n.y }} onClick={click}>
                 <div className={`fd-gw${st}${sel}`}><Icon k={n.icon} /></div>
-                {n.name && <span className="fd-cap">{n.name}</span>}
+                {n.name && !model.nodes.some((x) => x.kind === "task" && `${x.name}?` === n.name) && <span className="fd-cap">{n.name}</span>}
               </div>
             );
             return (
               <div key={n.id} className="fd-evbox" style={{ left: n.x, top: n.y }} onClick={click}>
                 <div className={`fd-ev${n.start ? " start" : ""}${n.end ? " end" : ""}${n.kind === "boundary" || (!n.start && !n.end) ? " mid" : ""} t-${n.tone}${st}${sel}`} style={{ width: n.w, height: n.h }}><Icon k={n.icon} /></div>
-                {n.name && n.kind !== "boundary" && <span className="fd-cap">{n.name}</span>}
+                {n.name && n.kind !== "boundary" && <span className="fd-cap">{n.start || n.end ? tr(n.name) : n.name}</span>}
                 {label && <span className="fd-fig">{label}</span>}
               </div>
             );

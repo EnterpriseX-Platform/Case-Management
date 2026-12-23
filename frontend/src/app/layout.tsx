@@ -1,15 +1,14 @@
+import "./fonts.css";
 import "./globals.css";
+import { connection } from "next/server";
 import Shell from "@/components/Shell";
 
 export const metadata = { title: "Case Management", description: "Low-code case management" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  await connection(); // every answer has its own nonce, so no page is made in advance
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet" />
-      </head>
+    <html lang="en" suppressHydrationWarning>
       <body><Shell>{children}</Shell></body>
     </html>
   );

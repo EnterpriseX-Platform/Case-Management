@@ -1,5 +1,6 @@
 "use client";
 // Organisations people belong to, referred to by code. Import from CSV.
+import DateInput from "@/components/DateInput";
 import { t } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { api, Organization } from "@/lib/api";
@@ -46,8 +47,8 @@ export default function Organizations() {
             <Field label={t("Code")}><input className="mono" value={edit.code} disabled={!edit.isNew} onChange={(x) => setEdit({ ...edit, code: x.target.value.trim() })} /></Field>
             <Field label={t("Name")}><input value={edit.name} onChange={(x) => setEdit({ ...edit, name: x.target.value })} /></Field>
             <Field label={t("Type")}><Dropdown options={types.map((x) => ({ value: x, label: x }))} value={edit.type ?? ""} onChange={(v) => setEdit({ ...edit, type: v })} placeholder="—" /></Field>
-            <Field label={t("Effective from")}><input type="date" value={day(edit.effectiveFrom)} onChange={(x) => setEdit({ ...edit, effectiveFrom: toIso(x.target.value) })} /></Field>
-            <Field label={t("Effective to")}><input type="date" value={day(edit.effectiveTo)} onChange={(x) => setEdit({ ...edit, effectiveTo: toIso(x.target.value) })} /></Field>
+            <Field label={t("Effective from")}><DateInput value={day(edit.effectiveFrom)} onChange={(v) => setEdit({ ...edit, effectiveFrom: toIso(v) })} /></Field>
+            <Field label={t("Effective to")}><DateInput value={day(edit.effectiveTo)} onChange={(v) => setEdit({ ...edit, effectiveTo: toIso(v) })} /></Field>
             <Field label={t("Active")}><button className={"check" + (edit.active ? " on" : "")} onClick={() => setEdit({ ...edit, active: !edit.active })}>{edit.active ? "✓" : ""}</button></Field>
           </div>
           <div className="bar"><button className="btn" disabled={!edit.code || !edit.name} onClick={save}>{t("Save")}</button><button className="link" onClick={() => setEdit(undefined)}>{t("Cancel")}</button></div>

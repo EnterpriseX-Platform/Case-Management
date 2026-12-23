@@ -319,7 +319,8 @@
           {
             "key": "amount",
             "label": "จำนวนเงิน (ล้านบาท)",
-            "type": "number"
+            "type": "number",
+            "total": true
           }
         ]
       },

@@ -22,7 +22,9 @@ func unwrap(s string) string {
 func evalAny(src string, vars map[string]any) (any, error) {
 	env := map[string]any{}
 	for k, v := range vars {
-		env[k] = v
+		if v != nil { // an empty field is the same as one that was never filled in
+			env[k] = v
+		}
 	}
 	prog, err := expr.Compile(unwrap(src), expr.Env(env), expr.AllowUndefinedVariables())
 	if err != nil {

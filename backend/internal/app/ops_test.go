@@ -126,7 +126,7 @@ func TestJobRetryWithBackoff(t *testing.T) {
 		t.Fatalf("calls=%d vars=%v token=%v", h.calls.Load(), c.Instance.Vars, tk)
 	}
 	// message arrives through the subscription index
-	n, err := s.Message(ctx, clerk, "", "paid", "", nil)
+	n, err := s.Message(ctx, app.SystemActor("test"), "", "paid", "", nil)
 	if err != nil || n != 1 {
 		t.Fatalf("message: %d %v", n, err)
 	}

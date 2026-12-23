@@ -1,0 +1,173 @@
+{
+  "key": "dbis",
+  "content": {
+    "name": {
+      "th": "D-BIS แผนงานบูรณาการรัฐบาลดิจิทัล",
+      "en": "D-BIS Digital Budget Integration"
+    },
+    "description": "ยื่นคำของบประมาณ พิจารณา และติดตามผลโครงการ",
+    "parts": [
+      {
+        "process": "dbis-budget-request",
+        "prefix": "DBISREQ",
+        "rules": [
+          {
+            "role": "agency",
+            "create": true,
+            "see": "org"
+          },
+          {
+            "role": "agency-head",
+            "see": "org"
+          },
+          {
+            "role": "dga-officer",
+            "see": "all",
+            "manage": true
+          }
+        ]
+      },
+      {
+        "process": "dbis-monitoring",
+        "prefix": "DBISMON",
+        "rules": [
+          {
+            "role": "agency",
+            "see": "org"
+          },
+          {
+            "role": "agency-head",
+            "see": "org"
+          },
+          {
+            "role": "dga-officer",
+            "see": "all",
+            "manage": true
+          }
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "key": "agency",
+        "name": {
+          "th": "เจ้าหน้าที่หน่วยงาน",
+          "en": "Agency officer"
+        },
+        "roles": [
+          "agency"
+        ]
+      },
+      {
+        "key": "agency-head",
+        "name": {
+          "th": "หัวหน้าส่วนราชการ",
+          "en": "Head of agency"
+        },
+        "roles": [
+          "agency-head"
+        ]
+      },
+      {
+        "key": "dga-officer",
+        "name": {
+          "th": "เจ้าหน้าที่ สพร.",
+          "en": "DGA officer"
+        },
+        "roles": [
+          "dga-officer"
+        ]
+      }
+    ],
+    "menu": [
+      {
+        "key": "work",
+        "label": {
+          "th": "งานของฉัน",
+          "en": "My work"
+        },
+        "kind": "work"
+      },
+      {
+        "key": "new",
+        "label": {
+          "th": "ยื่นคำของบประมาณ",
+          "en": "New budget request"
+        },
+        "kind": "new",
+        "ref": "dbis-budget-request",
+        "roles": [
+          "agency"
+        ]
+      },
+      {
+        "key": "mine",
+        "label": {
+          "th": "คำขอและรายงานของหน่วยงาน",
+          "en": "Our requests and reports"
+        },
+        "kind": "cases",
+        "roles": [
+          "agency",
+          "agency-head"
+        ]
+      },
+      {
+        "key": "all",
+        "label": {
+          "th": "คำขอและรายงานทั้งหมด",
+          "en": "All requests and reports"
+        },
+        "kind": "cases",
+        "roles": [
+          "dga-officer"
+        ]
+      },
+      {
+        "key": "agency-figures",
+        "label": {
+          "th": "สรุปของหน่วยงาน",
+          "en": "Our figures"
+        },
+        "kind": "dashboard",
+        "ref": "dbis-agency",
+        "roles": [
+          "agency",
+          "agency-head"
+        ],
+        "group": {
+          "th": "ผลการดำเนินงาน",
+          "en": "Results"
+        }
+      },
+      {
+        "key": "figures",
+        "label": {
+          "th": "ภาพรวมแผนงาน",
+          "en": "Programme overview"
+        },
+        "kind": "dashboard",
+        "ref": "dbis-executive",
+        "roles": [
+          "dga-officer"
+        ],
+        "group": {
+          "th": "ผลการดำเนินงาน",
+          "en": "Results"
+        }
+      }
+    ],
+    "homes": [
+      {
+        "kind": "work"
+      }
+    ],
+    "notice": {
+      "title": {
+        "th": "ประกาศความเป็นส่วนตัว D-BIS",
+        "en": "D-BIS privacy notice"
+      },
+      "body": "ร่างจากข้อความ PDPA ในแบบคำขอของ TOR: สพร. ต้องตรวจและเติมส่วนใน [ ] ก่อนใช้งานจริง\n\nผู้ควบคุมข้อมูลส่วนบุคคล: สำนักงานพัฒนารัฐบาลดิจิทัล (องค์การมหาชน)\nข้อมูลที่เก็บ: ชื่อ-นามสกุล ตำแหน่ง เบอร์โทรศัพท์มือถือ และอีเมล ของเจ้าของโครงการ ผู้ประสานงาน หัวหน้าส่วนราชการ และผู้มีอำนาจลงนาม\nใช้เพื่อ: ติดต่อประสานงานที่เกี่ยวข้องกับกระบวนการจัดทำงบประมาณ\nเปิดเผยต่อ: หน่วยงาน และคณะทำงานที่เกี่ยวข้อง\nระยะเวลาเก็บ: ไม่เกิน 5 ปี นับจากวันที่หน่วยงานยื่นเสนอโครงการแล้วเสร็จ จากนั้นลบหรือทำลาย\nฐานทางกฎหมาย: [ระบุ]\nติดต่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล: [ระบุ]"
+    }
+  }
+}

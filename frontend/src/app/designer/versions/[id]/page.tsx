@@ -18,7 +18,7 @@ export default function FlowEditor() {
   if (v.status === "draft") return <DiagramEditor v={v} onSaved={setData} />;
   return (
     <Page title={t("BPMN flow")}>
-      <div className="warn">This version {v.status === "published" ? "is in use" : "is not a draft"} and cannot be edited. Copy it to a new version.</div>
+      <div className="warn">{t("This version cannot be edited. Copy it to a new version.")}</div>
       <Modeler xml={v.bpmn} readOnly />
     </Page>
   );

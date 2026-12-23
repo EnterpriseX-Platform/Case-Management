@@ -26,7 +26,7 @@ type ReportTemplate struct {
 	Where       []ViewRule `json:"where,omitempty"`
 	From        string     `json:"from,omitempty"` // relative ("now-7d") or RFC 3339; "" = 30 days
 	To          string     `json:"to,omitempty"`
-	DateField   string     `json:"dateField,omitempty"` // created (default) | updated: which date the period applies to
+	DateField   string     `json:"dateField,omitempty"` // created (default) | updated | closed | data.<date field>: which date the period applies to
 	Columns     []string   `json:"columns"`
 	GroupBy     string     `json:"groupBy,omitempty"` // created.day|week|month, closed.*, stage, status, caseType, assignee, organisation, data.<key>
 	Totals      []string   `json:"totals,omitempty"`  // numeric columns summed per group and overall
@@ -38,13 +38,14 @@ func (p *Postgres) PutReportTemplate(ctx context.Context, t *ReportTemplate) err
 	return p.putDoc(ctx, "report_template", t.ID, t)
 }
 func (p *Postgres) ListReportTemplates(ctx context.Context) ([]*ReportTemplate, error) {
-	return many[ReportTemplate](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='report_template' ORDER BY data->>'name'`, p.Tenant)
+	return many[ReportTemplate](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='report_template' ORDER BY data->>'name'`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteReportTemplate(ctx context.Context, id string) error {
-	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='report_template' AND key=$2`, p.Tenant, id)
+	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='report_template' AND key=$2`, p.tenant(ctx), id)
 }
 
-func (m *Memory) PutReportTemplate(_ context.Context, t *ReportTemplate) error {
+func (m *Memory) PutReportTemplate(ctx context.Context, t *ReportTemplate) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.wk().rtpl == nil {
@@ -53,7 +54,8 @@ func (m *Memory) PutReportTemplate(_ context.Context, t *ReportTemplate) error {
 	m.wk().rtpl[t.ID] = cp(t)
 	return nil
 }
-func (m *Memory) ListReportTemplates(context.Context) ([]*ReportTemplate, error) {
+func (m *Memory) ListReportTemplates(ctx context.Context) ([]*ReportTemplate, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*ReportTemplate
@@ -63,7 +65,8 @@ func (m *Memory) ListReportTemplates(context.Context) ([]*ReportTemplate, error)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
-func (m *Memory) DeleteReportTemplate(_ context.Context, id string) error {
+func (m *Memory) DeleteReportTemplate(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().rtpl, id)

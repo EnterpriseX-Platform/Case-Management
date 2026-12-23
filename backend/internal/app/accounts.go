@@ -38,8 +38,11 @@ var (
 	dummy     []byte
 )
 
+// PasswordCost is the bcrypt work factor (tests lower it).
+var PasswordCost = 12
+
 func dummyHash() []byte {
-	dummyOnce.Do(func() { dummy, _ = bcrypt.GenerateFromPassword([]byte("not-a-password"), 12) })
+	dummyOnce.Do(func() { dummy, _ = bcrypt.GenerateFromPassword([]byte("not-a-password"), PasswordCost) })
 	return dummy
 }
 
@@ -65,6 +68,7 @@ type tokenClaims struct {
 	MS  bool   `json:"ms,omitempty"`  // must set up a second factor
 	X   bool   `json:"x,omitempty"`   // signed in through an outside OpenID provider (no password here)
 	T   string `json:"t,omitempty"`   // tenant the session belongs to
+	E   string `json:"e,omitempty"`   // St "email": the address being confirmed
 }
 
 // tenantOf is the request's tenant (the home tenant when none is named).
@@ -127,15 +131,25 @@ func (s *Service) VerifySession(ctx context.Context, tok string) (Actor, TokenSt
 	if err != nil || u == nil || !u.Active {
 		return Actor{}, TokenState{}, ErrForbidden
 	}
-	if !c.X {
-		if cr, err := s.S.GetCredential(ctx, u.Email); err != nil || cr.ChangedAt.UnixNano() != c.V {
+	setup := c.MS
+	var changed time.Time
+	if c.X && !c.MS { // signed in elsewhere: there may be no password here
+		if cr, err := s.account(ctx, u); err == nil {
+			changed = cr.ChangedAt
+		} else if !isNotFound(err) {
+			return Actor{}, TokenState{}, err
+		}
+	} else {
+		cr, err := s.account(ctx, u)
+		if err != nil || (!c.X && cr.ChangedAt.UnixNano() != c.V) {
 			return Actor{}, TokenState{}, ErrForbidden // password changed or account removed
 		}
+		setup = c.MS && !enrolled(cr) // set up since: the session is complete
 	}
-	if err := s.touchSession(ctx, c.Sid, u.ID); err != nil {
+	if err := s.touchSession(ctx, c.Sid, u.ID, changed); err != nil {
 		return Actor{}, TokenState{}, err
 	}
-	return Actor{ID: u.ID, Name: u.Name, Roles: u.Roles}, TokenState{MustChange: c.MC, MFASetup: c.MS}, nil
+	return Actor{ID: u.ID, Name: u.Name, Roles: u.Roles}, TokenState{MustChange: c.MC, MFASetup: setup}, nil
 }
 
 func validPassword(p string) error {
@@ -154,17 +168,35 @@ func normEmail(e string) (string, error) {
 }
 
 func (s *Service) setPassword(ctx context.Context, email, userID, password string, mustChange bool) error {
-	h, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	h, err := bcrypt.GenerateFromPassword([]byte(password), PasswordCost)
 	if err != nil {
 		return err
 	}
-	n := &store.Credential{Email: email, UserID: userID, Hash: string(h), MustChange: mustChange, ChangedAt: s.Now()}
+	return s.S.Tx(ctx, func(ctx context.Context) error { return s.keepPassword(ctx, email, userID, string(h), mustChange) })
+}
+
+func (s *Service) keepPassword(ctx context.Context, email, userID, hash string, mustChange bool) error {
+	if err := s.S.Lock(ctx, "account "+email); err != nil {
+		return err
+	}
+	if old, err := s.S.GetCredential(ctx, email); err == nil && old.UserID != userID {
+		return invalid("%s is the sign-in address of another account", email)
+	} else if err != nil && !isNotFound(err) {
+		return err
+	}
+	n := &store.Credential{Email: email, UserID: userID, Hash: hash, MustChange: mustChange, ChangedAt: s.Now()}
 	if old, err := s.S.GetCredential(ctx, email); err == nil {
 		// keep the second factor, the reset marker and earlier hashes for the history rule
 		n.MFA, n.ResetID = old.MFA, old.ResetID
 		n.History = append([]string{old.Hash}, old.History...)
 		if len(n.History) > 24 {
 			n.History = n.History[:24]
+		}
+	}
+	if u, err := s.S.GetUser(ctx, userID); err == nil && u.Login != email {
+		u.Login = email
+		if err := s.S.PutUser(ctx, u); err != nil {
+			return err
 		}
 	}
 	return s.S.PutCredential(ctx, n)
@@ -195,16 +227,27 @@ func (s *Service) SignIn(ctx context.Context, email, password string, ci ...Clie
 		s.logSignIn(ctx, email, "", "failure", info)
 		return nil, ErrBadLogin
 	}
-	now := s.Now()
-	if cr.LockedUntil != nil && now.Before(*cr.LockedUntil) {
+	if cr.LockedUntil != nil && s.Now().Before(*cr.LockedUntil) {
 		s.logSignIn(ctx, email, cr.UserID, "locked", info)
-		return nil, fmt.Errorf("%w: too many attempts, try again after %s", ErrForbidden, cr.LockedUntil.Format("15:04"))
+		return nil, lockedOut(*cr.LockedUntil)
 	}
-	if bcrypt.CompareHashAndPassword([]byte(cr.Hash), []byte(password)) != nil {
-		s.failed(ctx, cr, now)
+	fits := bcrypt.CompareHashAndPassword([]byte(cr.Hash), []byte(password)) == nil
+	ok, err := s.try(ctx, cr, func(n *store.Credential, _ time.Time) bool {
+		if fits && !n.MustChange && s.passwordExpired(ctx, n) {
+			n.MustChange = true // the password expired: change it before anything else
+		}
+		return fits
+	})
+	if err != nil {
+		if errors.Is(err, ErrForbidden) {
+			s.logSignIn(ctx, email, cr.UserID, "locked", info)
+		}
+		return nil, err
+	}
+	if !ok {
 		s.writeLog(ctx, "signin.failed", "Sign-in failed for "+email, map[string]any{"level": "warn", "user": email})
 		res := "failure"
-		if cr.LockedUntil != nil && now.Before(*cr.LockedUntil) {
+		if cr.LockedUntil != nil && s.Now().Before(*cr.LockedUntil) {
 			res = "locked"
 		}
 		s.logSignIn(ctx, email, cr.UserID, res, info)
@@ -214,14 +257,6 @@ func (s *Service) SignIn(ctx context.Context, email, password string, ci ...Clie
 	if err != nil || u == nil || !u.Active {
 		s.logSignIn(ctx, email, cr.UserID, "inactive", info)
 		return nil, fmt.Errorf("%w: this account is not active", ErrForbidden)
-	}
-	dirty := cr.Failed > 0 || cr.LockedUntil != nil
-	cr.Failed, cr.LockedUntil = 0, nil
-	if !cr.MustChange && s.passwordExpired(ctx, cr) {
-		cr.MustChange, dirty = true, true // the password expired: change it before anything else
-	}
-	if dirty {
-		_ = s.S.PutCredential(ctx, cr)
 	}
 	if s.SecuritySettings(ctx).MFA != "off" && enrolled(cr) {
 		s.logSignIn(ctx, email, u.ID, "mfa_required", info)
@@ -235,14 +270,18 @@ func (s *Service) SignIn(ctx context.Context, email, password string, ci ...Clie
 // ChangePassword lets a signed-in person set a new password.
 func (s *Service) ChangePassword(ctx context.Context, by Actor, current, next string) (*SignInResult, error) {
 	u, err := s.S.GetUser(ctx, by.ID)
-	if err != nil || u == nil || u.Email == "" {
+	if err != nil || u == nil {
 		return nil, invalid("this account has no password")
 	}
-	cr, err := s.S.GetCredential(ctx, u.Email)
+	cr, err := s.account(ctx, u)
 	if err != nil {
 		return nil, invalid("this account has no password")
 	}
-	if bcrypt.CompareHashAndPassword([]byte(cr.Hash), []byte(current)) != nil {
+	// a stolen session must not try passwords here for ever
+	fits := bcrypt.CompareHashAndPassword([]byte(cr.Hash), []byte(current)) == nil
+	if ok, err := s.try(ctx, cr, func(*store.Credential, time.Time) bool { return fits }); err != nil {
+		return nil, err
+	} else if !ok {
 		return nil, invalid("the current password is not correct")
 	}
 	if current == next {
@@ -251,14 +290,14 @@ func (s *Service) ChangePassword(ctx context.Context, by Actor, current, next st
 	if err := s.checkPassword(ctx, next, cr); err != nil {
 		return nil, err
 	}
-	if current == next {
-		return nil, invalid("choose a password different from the current one")
-	}
-	if err := s.setPassword(ctx, u.Email, u.ID, next, false); err != nil {
+	if err := s.record(ctx, by, "password.change", "user", u.ID, nil, func(ctx context.Context) error {
+		return s.setPassword(ctx, cr.Email, u.ID, next, false)
+	}); err != nil {
 		return nil, err
 	}
-	cr, _ = s.S.GetCredential(ctx, u.Email)
-	s.audit(ctx, by, "password.change", "user", u.ID, nil)
+	if cr, err = s.S.GetCredential(ctx, cr.Email); err != nil {
+		return nil, err
+	}
 	return s.issue(ctx, u, cr, s.mfaNeeded(ctx, u) && !enrolled(cr))
 }
 
@@ -272,19 +311,19 @@ func (s *Service) SetUserPassword(ctx context.Context, by Actor, userID, passwor
 	if err != nil || u == nil {
 		return store.ErrNotFound
 	}
-	email, err := normEmail(u.Email)
-	if err != nil {
+	cur, _ := s.account(ctx, u)
+	email := ""
+	if cur != nil {
+		email = cur.Email
+	} else if email, err = normEmail(u.Email); err != nil {
 		return invalid("give this person an e-mail address first")
 	}
-	cur, _ := s.S.GetCredential(ctx, email)
 	if err := s.checkPassword(ctx, password, cur); err != nil {
 		return err
 	}
-	if err := s.setPassword(ctx, email, u.ID, password, temporary); err != nil {
-		return err
-	}
-	s.audit(ctx, by, "password.set", "user", u.ID, map[string]any{"temporary": temporary})
-	return nil
+	return s.record(ctx, by, "password.set", "user", u.ID, map[string]any{"temporary": temporary}, func(ctx context.Context) error {
+		return s.setPassword(ctx, email, u.ID, password, temporary)
+	})
 }
 
 func (s *Service) signUpSettings(ctx context.Context) store.SignUp {
@@ -308,10 +347,6 @@ func (s *Service) SaveSignUpSettings(ctx context.Context, by Actor, in store.Sig
 	if !by.Has(RoleAdmin) {
 		return in, ErrForbidden
 	}
-	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil {
-		st = &store.Settings{}
-	}
 	switch in.Approval {
 	case "", "auto", "approval":
 	default:
@@ -334,11 +369,14 @@ func (s *Service) SaveSignUpSettings(ctx context.Context, by Actor, in store.Sig
 			}
 		}
 	}
-	st.SignUp = &in
-	if err := s.S.PutSettings(ctx, st); err != nil {
+	if err := s.record(ctx, by, "signup.settings", "settings", "signup", map[string]any{"open": in.Open, "roles": in.Roles, "userTypes": in.UserTypes, "approval": in.Approval}, func(ctx context.Context) error {
+		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
+			st.SignUp = &in
+			return nil
+		})
+	}); err != nil {
 		return in, err
 	}
-	s.audit(ctx, by, "signup.settings", "settings", "signup", map[string]any{"open": in.Open, "roles": in.Roles, "userTypes": in.UserTypes, "approval": in.Approval})
 	return in, nil
 }
 

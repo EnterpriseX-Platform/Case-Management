@@ -1,0 +1,77 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+)
+
+// A published version keeps the forms it was published with: changing a form
+// in the builder changes drafts at once, and running work only when a new
+// version is published. The kept copies stand beside the forms as "key@rev".
+
+const revMark = "@"
+
+// FormOf is the form as a version uses it.
+func (s *Service) FormOf(ctx context.Context, versionID, key string) (*store.Form, error) {
+	if v, err := s.S.GetVersion(ctx, versionID); err == nil {
+		if rev := v.FormRevs[key]; rev > 0 {
+			if f, err := s.S.GetForm(ctx, fmt.Sprintf("%s%s%d", key, revMark, rev)); err == nil {
+				f.Key = key
+				return f, nil
+			}
+		}
+	}
+	return s.S.GetForm(ctx, key)
+}
+
+// keepForms copies the forms a version uses; it runs when the version is published.
+func (s *Service) keepForms(ctx context.Context, v *store.Version, p *bpmn.Process) error {
+	keys := map[string]bool{}
+	bs, err := s.S.GetBindings(ctx, v.ID)
+	if err != nil {
+		return err
+	}
+	for _, b := range bs {
+		keys[b.FormKey] = true
+	}
+	for _, n := range p.Nodes {
+		keys[n.Ext["form"]] = true
+	}
+	if v.Model != nil {
+		for _, a := range v.Model.Actions {
+			keys[a.FormKey] = true
+		}
+	}
+	delete(keys, "")
+	v.FormRevs = map[string]int{}
+	for k := range keys {
+		f, err := s.S.GetForm(ctx, k)
+		if err != nil { // checked before; a form named only in the drawing may be missing
+			continue
+		}
+		c := *f
+		c.Key = fmt.Sprintf("%s%s%d", k, revMark, f.Version)
+		c.ID = c.Key
+		if err := s.S.PutForm(ctx, &c); err != nil {
+			return err
+		}
+		v.FormRevs[k] = f.Version
+	}
+	return nil
+}
+
+// Forms lists the forms people edit, without the kept copies.
+func (s *Service) Forms(ctx context.Context) ([]*store.Form, error) {
+	fs, err := s.S.ListForms(ctx)
+	out := fs[:0:0]
+	for _, f := range fs {
+		if !strings.Contains(f.Key, revMark) {
+			out = append(out, f)
+		}
+	}
+	return out, err
+}

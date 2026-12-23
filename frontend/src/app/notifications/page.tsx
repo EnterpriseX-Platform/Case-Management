@@ -6,7 +6,8 @@ import { t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import { Empty, Page } from "@/components/ui";
 
-const KIND: Record<string, string> = { assigned: "Assigned to you", queue: "In your queue", escalated: "Escalated" };
+const KIND: Record<string, string> = { assigned: "Assigned to you", queue: "In your queue", escalated: "Escalated", taken: "A colleague took it over", "news-review": "News waits for your approval", "news-returned": "News returned for changes",
+  "privacy-request": "A question about personal data", "privacy-breach": "A breach of personal data", "privacy-late": "Soon late: personal data", "privacy-answer": "Answer about your personal data", "consent-withdrawn": "A consent was taken back", destruction: "Destroying data waits for approval", "file-infected": "A file with a virus was removed", audit: "Audit trail", "dashboard-review": "An official dashboard: a change waits for approval", dashboard: "An official dashboard: your change was looked at" };
 
 export default function Notifications() {
   const { data, reload } = useLoad(() => api.get<Notification[]>("/api/notifications"));

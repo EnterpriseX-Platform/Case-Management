@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -194,6 +195,19 @@ func TestSaveDraft(t *testing.T) {
 	if _, err := s.SaveDraft(ctx, app.Actor{ID: "x", Roles: []string{"other"}}, w.ID, nil); err == nil {
 		t.Fatal("someone without the work saved a draft")
 	}
+	// a draft that arrives late must not open the step again
+	if got, _ := s.S.GetWork(ctx, w.ID); got.Draft["amount"] != 5.0 {
+		t.Fatalf("draft not kept: %+v", got.Draft)
+	}
+	if _, err := s.Complete(ctx, clerk, w.ID, map[string]any{"amount": 5.0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.S.PutWorkDraft(ctx, w.ID, map[string]any{"amount": 9.0}, time.Now()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("late draft: %v", err)
+	}
+	if got, _ := s.S.GetWork(ctx, w.ID); got.Status != store.WorkDone || got.Draft != nil {
+		t.Fatalf("after completing: %s, draft %v", got.Status, got.Draft)
+	}
 }
 
 // Someone related to the case, a fallback when nobody is found, and
@@ -212,5 +226,102 @@ func TestRoutingRelatedFallbackSeparation(t *testing.T) {
 	w3 := wmSetup(t, store.Binding{Route: &store.Routing{Mode: "related", Related: "requester.manager", FallbackRole: "clerk"}})
 	if g := w3.start(t); g.Assignee != "" || g.Role != "clerk" {
 		t.Fatalf("no manager on file, fallback role: %+v", g)
+	}
+}
+
+// Giving work back: only the holder can, and the draft waits for the next person.
+func TestRelease(t *testing.T) {
+	s, ctx, _ := opsSetup(t, &flaky{})
+	ann, bob := app.Actor{ID: "ann", Roles: []string{"clerk"}}, app.Actor{ID: "bob", Roles: []string{"clerk"}}
+	c, err := s.StartCase(ctx, ann, app.StartInput{ProcessKey: "ops", FiscalYear: 2027})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := inbox(t, s, ctx, ann, c.ID)[0]
+	if _, err := s.Claim(ctx, ann, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveDraft(ctx, ann, w.ID, map[string]any{"amount": 5.0}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Release(ctx, bob, w.ID); err == nil {
+		t.Fatal("someone else gave the work back")
+	}
+	if got, err := s.Release(ctx, ann, w.ID); err != nil || got.Assignee != "" || got.Status != store.WorkOpen {
+		t.Fatalf("release: %+v %v", got, err)
+	}
+	got, _, can, _, err := s.OpenWork(ctx, bob, w.ID)
+	if err != nil || !can || got.Draft["amount"] != 5.0 {
+		t.Fatalf("the next person: %v %v %+v", can, err, got)
+	}
+}
+
+// A colleague of the same role sees held work and can take it over; others can not.
+func TestTakeOver(t *testing.T) {
+	s, ctx, _ := opsSetup(t, &flaky{})
+	ann, bob, eve := app.Actor{ID: "ann", Roles: []string{"clerk"}}, app.Actor{ID: "bob", Roles: []string{"clerk"}}, app.Actor{ID: "eve", Roles: []string{"guest"}}
+	c, err := s.StartCase(ctx, ann, app.StartInput{ProcessKey: "ops", FiscalYear: 2027})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := inbox(t, s, ctx, ann, c.ID)[0]
+	if _, err := s.TakeOver(ctx, bob, w.ID); err == nil {
+		t.Fatal("open work has nobody to take it from")
+	}
+	if _, err := s.Claim(ctx, ann, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveDraft(ctx, ann, w.ID, map[string]any{"amount": 5.0}); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := s.Held(ctx, bob); err != nil || len(held) != 1 || held[0].Assignee != "ann" || held[0].Draft != nil {
+		t.Fatalf("held by colleagues: %+v %v", held, err)
+	}
+	if held, _ := s.Held(ctx, ann); len(held) != 0 {
+		t.Fatal("one's own work is not a colleague's")
+	}
+	if held, _ := s.Held(ctx, eve); len(held) != 0 {
+		t.Fatal("another role sees the work")
+	}
+	if _, err := s.TakeOver(ctx, eve, w.ID); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("another role took it: %v", err)
+	}
+	if got, _, can, take, err := s.OpenWork(ctx, bob, w.ID); err != nil || can || !take || got.Draft != nil {
+		t.Fatalf("before taking over: can=%v take=%v %v", can, take, err)
+	}
+	if got, err := s.TakeOver(ctx, bob, w.ID); err != nil || got.Assignee != "bob" || got.Draft["amount"] != 5.0 {
+		t.Fatalf("take over: %+v %v", got, err)
+	}
+	if ns, _ := s.S.ListNotifications(ctx, "ann", 10); len(ns) == 0 || ns[0].Kind != "taken" {
+		t.Fatalf("ann was not told: %+v", ns)
+	}
+	if _, err := s.SaveDraft(ctx, ann, w.ID, map[string]any{"amount": 9.0}); err == nil {
+		t.Fatal("ann still writes into it")
+	}
+	got, _ := s.S.GetWork(ctx, w.ID)
+	got.Fixed = true
+	if err := s.S.PutWork(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TakeOver(ctx, ann, w.ID); !errors.Is(err, app.ErrForbidden) {
+		t.Fatal("work given by name was taken")
+	}
+}
+
+// Saving stages must never replace a flow that was drawn as a diagram.
+func TestStagesKeepADrawnFlow(t *testing.T) {
+	s, ctx, _ := opsSetup(t, &flaky{})
+	if _, err := s.CreateProcess(ctx, designer, store.ProcessDef{Key: "drawn", Name: "Drawn"}); err != nil {
+		t.Fatal(err)
+	}
+	v, _, err := s.CreateDraft(ctx, designer, "drawn", oneStep, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SaveLifecycle(ctx, designer, v.ID, &app.Lifecycle{}); err == nil {
+		t.Fatal("the drawn flow was replaced")
+	}
+	if got, _ := s.S.GetVersion(ctx, v.ID); got.BPMN != v.BPMN || got.Model != nil {
+		t.Fatal("the version changed")
 	}
 }

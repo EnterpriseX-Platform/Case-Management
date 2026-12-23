@@ -2,29 +2,29 @@
 import { Session, setSession } from "./api";
 import { tkey } from "./tenant";
 
-export const LOCAL_TOKEN_BASE = "cm.ltoken";
-const LOCAL_TOKEN_KEY = () => tkey(LOCAL_TOKEN_BASE);
-export type AuthConfig = { mode: "local" | "sso" | "dev"; signUpOpen: boolean; provider?: { name: string; start: string; logout?: string } };
+// when the session of this organisation ends; the session itself is in a cookie
+const UNTIL = () => tkey("cm.until");
+export type AuthConfig = { mode: "local" | "sso" | "dev"; signUpOpen: boolean; reset?: boolean; provider?: { name: string; start: string; logout?: string } };
 export type Challenge = { ticket: string; methods: string[]; sent?: boolean };
-export type Result = { token: string; expires: string; user: Session; mustChange?: boolean; mfaSetup?: boolean; mfa?: Challenge; status?: string; error?: string };
+export type Result = { expires: string; user: Session; mustChange?: boolean; mfaSetup?: boolean; mfa?: Challenge; status?: string; error?: string };
 
 export async function authConfig(): Promise<AuthConfig> {
   try { const r = await fetch("/api/auth/config"); if (r.ok) return await r.json(); } catch { /* offline */ }
   return { mode: "sso", signUpOpen: false };
 }
 
-/** Keeps the session handed back by the outside sign-in (/auth/sso#token=…). */
-export function keepProviderSession(token: string, exp: number, user: Session) {
-  keep({ token, expires: new Date(exp * 1000).toISOString(), user });
+/** Remembers who signed in through the outside sign-in (/auth/sso#exp=…). */
+export function keepProviderSession(exp: number, user: Session) {
+  keep({ expires: new Date(exp * 1000).toISOString(), user });
 }
 
 function keep(res: Result) {
-  try { localStorage.setItem(LOCAL_TOKEN_KEY(), JSON.stringify({ access: res.token, exp: Math.floor(new Date(res.expires).getTime() / 1000), mustChange: !!res.mustChange })); } catch { /* storage blocked */ }
+  try { localStorage.setItem(UNTIL(), JSON.stringify({ exp: Math.floor(new Date(res.expires).getTime() / 1000), mustChange: !!res.mustChange })); } catch { /* storage blocked */ }
   setSession({ id: res.user.id, name: res.user.name, roles: res.user.roles ?? [] });
 }
 
-async function post(path: string, body: unknown, token?: string): Promise<Result> {
-  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+async function post(path: string, body: unknown): Promise<Result> {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CM": "1" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error ?? r.statusText);
   return j as Result;
@@ -59,7 +59,7 @@ export async function signUpOptions(): Promise<SignUpOptions | null> {
 /** Registers; signs in at once when no e-mail verification is configured. */
 export async function localSignUp(reg: Registration) {
   const res = await post("/api/auth/signup", reg);
-  if (res.token) keep(res);
+  if (res.user?.id) keep(res);
   return res;
 }
 
@@ -70,9 +70,14 @@ export async function verifyEmail(token: string): Promise<string> {
   return j.status;
 }
 
-export function localToken(): { access: string; exp: number; mustChange?: boolean } | null {
+/** Asks for a link to choose a new password; the answer never says whether the address has an account. */
+export const askReset = (email: string) => post("/api/auth/forgot", { email });
+export const resetPassword = (token: string, password: string) => post("/api/auth/reset", { token, password });
+
+/** The session of the built-in sign-in, if one is open. */
+export function localSession(): { exp: number; mustChange?: boolean } | null {
   try {
-    const raw = localStorage.getItem(LOCAL_TOKEN_KEY());
+    const raw = localStorage.getItem(UNTIL());
     if (!raw) return null;
     const t = JSON.parse(raw);
     return t.exp * 1000 > Date.now() ? t : null;
@@ -80,13 +85,26 @@ export function localToken(): { access: string; exp: number; mustChange?: boolea
 }
 
 export async function changePassword(current: string, next: string) {
-  const res = await post("/api/auth/password", { current, new: next }, localToken()?.access);
+  const res = await post("/api/auth/password", { current, new: next });
   keep(res);
   return res;
 }
 
 export function clearLocal() {
-  try { localStorage.removeItem(LOCAL_TOKEN_KEY()); } catch { /* storage blocked */ }
+  try { localStorage.removeItem(UNTIL()); } catch { /* storage blocked */ }
 }
 
 export const lastEmail = () => { try { return localStorage.getItem("cm.lastEmail") ?? ""; } catch { return ""; } };
+
+// ---- where to go after signing in
+const NEXT = () => tkey("cm.next");
+/** The page asked for before the sign-in (?next=…): only an address inside this application. */
+export function nextPage(): string {
+  const n = new URLSearchParams(location.search).get("next") ?? "";
+  return /^\/(?![\/\\])/.test(n) && (n === "/auth/again" || !/^\/(login|auth|signup)(\/|\?|$)/.test(n)) ? n : "/";
+}
+/** Kept in this tab while the person is at the outside sign-in. */
+export function keepNext(path: string) { try { sessionStorage.setItem(NEXT(), path); } catch { /* storage blocked */ } }
+export function takeNext(): string {
+  try { const n = sessionStorage.getItem(NEXT()) ?? "/"; sessionStorage.removeItem(NEXT()); return n; } catch { return "/"; }
+}

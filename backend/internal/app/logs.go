@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/logql"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
@@ -72,13 +73,16 @@ func (s *Service) writeLog(ctx context.Context, event, msg string, fields map[st
 	if ct, ok := fields["case_type"]; ok {
 		line["case_type"] = ct
 	}
+	if a, ok := fields["app"]; ok && a != "" { // and so does the app
+		line["app"] = a
+	}
 	b, _ := json.Marshal(line)
 	_ = s.S.AddLogs(ctx, []*store.LogLine{{At: s.Now(), Labels: labels, Line: string(b)}})
 }
 
 // logCaseEvent turns an emitted case event into a line.
 func (s *Service) logCaseEvent(ctx context.Context, c *store.Case, event string, extra map[string]any) {
-	f := map[string]any{"case_type": c.ProcessKey, "case": c.Number, "case_id": c.ID, "stage": c.Stage, "status": c.Status}
+	f := map[string]any{"app": c.App, "case_type": c.ProcessKey, "case": c.Number, "case_id": c.ID, "stage": c.Stage, "status": c.Status}
 	if c.Number == "" {
 		f["case"] = c.ID
 	}
@@ -131,11 +135,12 @@ func (s *Service) logDelivery(ctx context.Context, m *store.OutboxMsg, err error
 	}
 	var body struct {
 		Case struct {
-			ID, Number, ProcessKey, Stage string
+			ID, Number, ProcessKey, Stage, App string
 		} `json:"case"`
 	}
 	if json.Unmarshal([]byte(m.Body), &body) == nil && body.Case.ProcessKey != "" {
 		f["case_type"], f["case"], f["case_id"], f["stage"] = body.Case.ProcessKey, body.Case.Number, body.Case.ID, body.Case.Stage
+		f["app"] = body.Case.App
 	}
 	switch {
 	case err == nil:
@@ -151,31 +156,50 @@ func (s *Service) logDelivery(ctx context.Context, m *store.OutboxMsg, err error
 
 // ---- querying
 
-// logAllow limits lines to case types the viewer may see.
+// logAllow limits lines to what the viewer may see: outside apps by case
+// type; of an app only for those who see every case of the case type there,
+// because a line says what happened in a case. Inside an app only its lines
+// are shown, to everybody.
 func (s *Service) logAllow(ctx context.Context, by Actor) func(*store.LogLine) bool {
-	if superuser(by) || by.Has(RoleSupervisor) {
+	in, all := engine.AppOf(ctx), superuser(by)
+	if all && in == "" {
 		return nil
 	}
-	cache := map[string]bool{}
+	outside := engine.WithApp(ctx, "")
+	cache := map[[2]string]bool{}
 	return func(l *store.LogLine) bool {
-		ct := l.Labels["case_type"]
-		if ct == "" {
-			var x struct {
-				CaseType string `json:"case_type"`
-			}
-			_ = json.Unmarshal([]byte(l.Line), &x)
-			ct = x.CaseType
+		app, ct := lineOf(l)
+		if in != "" && app != in {
+			return false
+		}
+		if all {
+			return true
 		}
 		if ct == "" {
 			return false // system lines: supervisors and administrators only
 		}
-		ok, seen := cache[ct]
+		k := [2]string{app, ct}
+		ok, seen := cache[k]
 		if !seen {
-			ok = levelRank[s.TypeAccess(ctx, by, ct).Level] >= levelRank["view"]
-			cache[ct] = ok
+			if app != "" {
+				ok = s.appSeesAll(ctx, by, app, ct)
+			} else {
+				ok = levelRank[s.TypeAccess(outside, by, ct).Level] >= levelRank["view"]
+			}
+			cache[k] = ok
 		}
 		return ok
 	}
+}
+
+// lineOf reads the app and the case type of a line.
+func lineOf(l *store.LogLine) (app, caseType string) {
+	var x struct {
+		App      string `json:"app"`
+		CaseType string `json:"case_type"`
+	}
+	_ = json.Unmarshal([]byte(l.Line), &x)
+	return firstNonEmpty(l.Labels["app"], x.App), firstNonEmpty(l.Labels["case_type"], x.CaseType)
 }
 
 func (s *Service) canExplore(ctx context.Context, by Actor) bool {
@@ -548,26 +572,25 @@ func (s *Service) SaveObservability(ctx context.Context, by Actor, in *store.Obs
 	if in.RetentionDays < 0 || in.RetentionDays > 3650 {
 		return nil, invalid("retention must be between 1 and 3650 days")
 	}
-	err := s.updateObservability(ctx, func(o *store.Observability) {
+	err := s.updateObservability(ctx, by, "observability.save", "observability", map[string]any{"labels": in.Labels, "exploreRoles": in.ExploreRoles, "retentionDays": in.RetentionDays}, func(o *store.Observability) {
 		o.Labels, o.RetentionDays, o.DerivedFields, o.ExploreRoles = in.Labels, in.RetentionDays, in.DerivedFields, in.ExploreRoles
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "observability.save", "settings", "observability", map[string]any{"labels": in.Labels, "exploreRoles": in.ExploreRoles})
 	return s.Observability(ctx, by)
 }
 
-func (s *Service) updateObservability(ctx context.Context, fn func(o *store.Observability)) error {
-	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil {
-		st = &store.Settings{}
-	}
-	if st.Observability == nil {
-		st.Observability = &store.Observability{}
-	}
-	fn(st.Observability)
-	return s.S.PutSettings(ctx, st)
+func (s *Service) updateObservability(ctx context.Context, by Actor, action, ref string, data map[string]any, fn func(o *store.Observability)) error {
+	return s.record(ctx, by, action, "settings", ref, data, func(ctx context.Context) error {
+		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
+			if st.Observability == nil {
+				st.Observability = &store.Observability{}
+			}
+			fn(st.Observability)
+			return nil
+		})
+	})
 }
 
 // RunLogRetention drops lines older than the retention period.

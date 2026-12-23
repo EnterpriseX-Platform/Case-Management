@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
 // ---- trace context
@@ -115,7 +116,7 @@ func (l *limiter) allow(key string, now time.Time) (bool, time.Duration) {
 	defer l.mu.Unlock()
 	if now.Sub(l.seen) > time.Minute { // forget idle clients
 		for k, b := range l.buckets {
-			if now.Sub(b.last) > 5*time.Minute {
+			if now.Sub(b.last) > 5*time.Minute && b.tokens+now.Sub(b.last).Seconds()*l.rate >= l.burst {
 				delete(l.buckets, k)
 			}
 		}
@@ -137,7 +138,7 @@ func (l *limiter) allow(key string, now time.Time) (bool, time.Duration) {
 
 func clientKey(r *http.Request, user string) string {
 	if user != "" {
-		return "u:" + user
+		return "u:" + store.TenantOf(r.Context()) + ":" + user
 	}
 	if f := r.Header.Get("X-Forwarded-For"); f != "" {
 		return "ip:" + strings.TrimSpace(strings.Split(f, ",")[0])

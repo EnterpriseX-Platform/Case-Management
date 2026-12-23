@@ -6,22 +6,16 @@ package app
 // field-level redaction all apply.
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"fmt"
 	"math"
-	"mime"
-	"mime/multipart"
-	"net/smtp"
-	"net/textproto"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/report"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -29,61 +23,6 @@ import (
 
 // MaxExportRows caps one export.
 const MaxExportRows = 20000
-
-// MailerFiles sends one e-mail with attachments. Tests replace it.
-var MailerFiles = func(to, subject, body string, files []store.MailFile) error {
-	host := os.Getenv("SMTP_HOST")
-	if host == "" {
-		return errNoMailer
-	}
-	from := firstNonEmpty(os.Getenv("SMTP_FROM"), "case-management@localhost")
-	port := firstNonEmpty(os.Getenv("SMTP_PORT"), "587")
-	var auth smtp.Auth
-	if u := os.Getenv("SMTP_USER"); u != "" {
-		auth = smtp.PlainAuth("", u, os.Getenv("SMTP_PASSWORD"), host)
-	}
-	msg, err := mimeMessage(from, to, subject, body, files)
-	if err != nil {
-		return err
-	}
-	return smtp.SendMail(host+":"+port, auth, from, []string{to}, msg)
-}
-
-func mimeMessage(from, to, subject, body string, files []store.MailFile) ([]byte, error) {
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	fmt.Fprintf(&buf, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=%s\r\n\r\n",
-		from, to, mime.QEncoding.Encode("utf-8", subject), mw.Boundary())
-	pw, err := mw.CreatePart(textproto.MIMEHeader{"Content-Type": {"text/plain; charset=utf-8"}, "Content-Transfer-Encoding": {"base64"}})
-	if err != nil {
-		return nil, err
-	}
-	writeB64(pw, []byte(body))
-	for _, f := range files {
-		h := textproto.MIMEHeader{}
-		h.Set("Content-Type", firstNonEmpty(f.Type, "application/octet-stream"))
-		h.Set("Content-Transfer-Encoding", "base64")
-		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
-		w, err := mw.CreatePart(h)
-		if err != nil {
-			return nil, err
-		}
-		writeB64(w, f.Data)
-	}
-	if err := mw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func writeB64(w interface{ Write([]byte) (int, error) }, b []byte) {
-	s := base64.StdEncoding.EncodeToString(b)
-	for len(s) > 76 {
-		w.Write([]byte(s[:76] + "\r\n"))
-		s = s[76:]
-	}
-	w.Write([]byte(s + "\r\n"))
-}
 
 // File is a generated download.
 type File struct {
@@ -164,8 +103,7 @@ type caseCtx struct {
 	s        *Service
 	by       Actor
 	now      time.Time
-	types    map[string]string
-	stages   map[string]string
+	names    dashNames
 	work     map[string][]*store.Work
 	users    map[string]string
 	orgKeys  []string
@@ -173,7 +111,7 @@ type caseCtx struct {
 }
 
 func (s *Service) newCaseCtx(ctx context.Context, by Actor, needVars bool) *caseCtx {
-	cc := &caseCtx{s: s, by: by, now: s.Now(), types: s.processNames(ctx), stages: s.stageNames(ctx, ""),
+	cc := &caseCtx{s: s, by: by, now: s.Now(), names: s.processNames(ctx),
 		work: map[string][]*store.Work{}, users: map[string]string{}, needVars: needVars}
 	if ws, err := s.reader().ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}}); err == nil {
 		for _, w := range ws {
@@ -232,9 +170,9 @@ func (cc *caseCtx) value(ctx context.Context, r *caseRec, key string) any {
 	c := r.c
 	switch key {
 	case "caseType", "processKey":
-		return firstNonEmpty(cc.types[c.ProcessKey], c.ProcessKey)
+		return firstNonEmpty(cc.names[c.ProcessKey], c.ProcessKey)
 	case "stage":
-		return firstNonEmpty(cc.stages[c.Stage], c.Stage)
+		return cc.names.label(c.ProcessKey, "stage", c.Stage)
 	case "createdAt":
 		return c.CreatedAt
 	case "updatedAt":
@@ -255,7 +193,7 @@ func (cc *caseCtx) value(ctx context.Context, r *caseRec, key string) any {
 	case "organisation":
 		for _, k := range cc.orgKeys {
 			if v, ok := r.vars[k]; ok && v != nil && v != "" {
-				return fmt.Sprint(v)
+				return cc.names.label(c.ProcessKey, "data."+k, v)
 			}
 		}
 		return nil
@@ -266,14 +204,45 @@ func (cc *caseCtx) value(ctx context.Context, r *caseRec, key string) any {
 		return nil
 	}
 	if strings.HasPrefix(key, "data.") {
-		v := r.vars[strings.TrimPrefix(key, "data.")]
+		v := cc.data(r, key)
 		switch x := v.(type) {
-		case map[string]any, []any:
+		case string:
+			if x == "" {
+				return x
+			}
+			return cc.names.label(c.ProcessKey, key, x)
+		case []any: // several choices
+			words := make([]string, len(x))
+			for i, o := range x {
+				if s, ok := o.(string); ok {
+					words[i] = cc.names.label(c.ProcessKey, key, s)
+				} else {
+					return report.Cell(fmt.Sprint(x))
+				}
+			}
+			return strings.Join(words, ", ")
+		case map[string]any:
 			return report.Cell(fmt.Sprint(x))
 		}
 		return v
 	}
 	return caseField(c, key, cc.now)
+}
+
+// data is a value of the case data as it is stored, or the month, quarter ...
+// of a date in it.
+func (cc *caseCtx) data(r *caseRec, key string) any {
+	if d, unit := timeField(key); unit != "" {
+		if t, ok := dateOf(cc.data(r, d)); ok {
+			return bucket(t, unit)
+		}
+		return nil
+	}
+	k := strings.TrimPrefix(key, "data.")
+	if table, col, inner := strings.Cut(k, "."); inner { // the total of a table, or its rows
+		return columnTotal(r.vars[table], col)
+	}
+	return r.vars[k]
 }
 
 func (cc *caseCtx) getter(ctx context.Context, r *caseRec) func(string) any {
@@ -285,6 +254,16 @@ func (cc *caseCtx) getter(ctx context.Context, r *caseRec) func(string) any {
 			return r.c.ProcessKey
 		case "stage":
 			return r.c.Stage
+		case "organisation":
+			for _, k := range cc.orgKeys {
+				if v := r.vars[k]; v != nil && v != "" {
+					return v
+				}
+			}
+			return nil
+		}
+		if strings.HasPrefix(f, "data.") { // rules hold what is stored, not the words for it
+			return cc.data(r, f)
 		}
 		return cc.value(ctx, r, f)
 	}
@@ -337,6 +316,9 @@ func (s *Service) CaseList(ctx context.Context, by Actor, f CaseListFilter) (*re
 	t := &report.Table{Title: firstNonEmpty(f.Title, "Cases"), Columns: columnLabels(ctx, s, cols)}
 	note := ""
 	for _, c := range cs {
+		if in := engine.AppOf(ctx); in != "" && c.App != in {
+			continue
+		}
 		if c.Test || f.Status != "" && c.Status != f.Status || f.Stage != "" && c.Stage != f.Stage ||
 			f.FiscalYear != 0 && c.FiscalYear != f.FiscalYear || f.Mine && c.CreatedBy != by.ID ||
 			f.From != nil && c.CreatedAt.Before(*f.From) || f.To != nil && c.CreatedAt.After(*f.To) {
@@ -383,6 +365,9 @@ func ruleFields(rs []store.ViewRule) []string {
 func (s *Service) ExportCases(ctx context.Context, by Actor, f CaseListFilter, format string) (*File, error) {
 	t, note, err := s.CaseList(ctx, by, f)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.audit(ctx, by, "export.cases", "export", f.Process, map[string]any{"format": format, "filter": caseFilterText(s, ctx, f), "rows": len(t.Rows)}); err != nil {
 		return nil, err
 	}
 	now := s.Now()
@@ -483,7 +468,7 @@ func (s *Service) ReportTemplate(ctx context.Context, by Actor, tid string) (*st
 	return nil, store.ErrNotFound
 }
 
-var groupUnits = map[string]bool{"created.day": true, "created.week": true, "created.month": true, "closed.day": true, "closed.week": true, "closed.month": true}
+func isTimeline(field string) bool { _, unit := timeField(field); return unit != "" }
 
 func validTemplate(t *store.ReportTemplate) error {
 	if strings.TrimSpace(t.Name) == "" {
@@ -492,16 +477,39 @@ func validTemplate(t *store.ReportTemplate) error {
 	if len(t.Columns) == 0 {
 		return invalid("choose at least one column")
 	}
-	if t.DateField != "" && t.DateField != "created" && t.DateField != "updated" {
-		return invalid("period applies to created or updated")
+	if !contains([]string{"", "created", "updated", "closed"}, t.DateField) && dataField(t.DateField) == "" {
+		return invalid("choose the date the period applies to")
 	}
 	return validReport(t.Schedule)
 }
 
-// SaveReportTemplate creates or updates a template (admins).
+// MayBuildReports: administrators, and whoever may build dashboards.
+func (s *Service) MayBuildReports(ctx context.Context, by Actor) bool {
+	return by.Has(RoleAdmin) || s.canBuildDashboards(ctx, by)
+}
+
+// ownReport reports whether a person may change a template that is there.
+func (s *Service) ownReport(ctx context.Context, by Actor, tid string) error {
+	if !s.MayBuildReports(ctx, by) {
+		return ErrForbidden
+	}
+	ts, err := s.S.ListReportTemplates(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range ts {
+		if t.ID == tid && t.Owner != by.ID && !by.Has(RoleAdmin) {
+			return ErrForbidden
+		}
+	}
+	return nil
+}
+
+// SaveReportTemplate creates a template, or changes one's own (administrators
+// every one).
 func (s *Service) SaveReportTemplate(ctx context.Context, by Actor, t *store.ReportTemplate) (*store.ReportTemplate, error) {
-	if !by.Has(RoleAdmin) {
-		return nil, ErrForbidden
+	if err := s.ownReport(ctx, by, t.ID); err != nil {
+		return nil, err
 	}
 	if err := validTemplate(t); err != nil {
 		return nil, err
@@ -512,32 +520,36 @@ func (s *Service) SaveReportTemplate(ctx context.Context, by Actor, t *store.Rep
 	} else if old, err := s.ReportTemplate(ctx, by, t.ID); err == nil {
 		t.Owner = firstNonEmpty(old.Owner, by.ID)
 		if t.Schedule != nil && old.Schedule != nil {
-			t.Schedule.LastSent = old.Schedule.LastSent
+			t.Schedule.LastSent, t.Schedule.App = old.Schedule.LastSent, old.Schedule.App
 		}
 	} else {
 		t.Owner = by.ID
 	}
+	if in := engine.AppOf(ctx); in != "" && t.Schedule != nil {
+		t.Schedule.App = in
+	}
 	t.UpdatedAt = s.Now()
-	if err := s.S.PutReportTemplate(ctx, t); err != nil {
+	if err := s.record(ctx, by, "report.save", "report", t.ID, map[string]any{"name": t.Name, "schedule": t.Schedule}, func(ctx context.Context) error { return s.S.PutReportTemplate(ctx, t) }); err != nil {
 		return nil, err
 	}
 	return t, nil
 }
 
-// DeleteReportTemplate removes a template (admins).
+// DeleteReportTemplate removes a template (its owner, administrators).
 func (s *Service) DeleteReportTemplate(ctx context.Context, by Actor, tid string) error {
-	if !by.Has(RoleAdmin) {
-		return ErrForbidden
+	if err := s.ownReport(ctx, by, tid); err != nil {
+		return err
 	}
-	return s.S.DeleteReportTemplate(ctx, tid)
+	return s.record(ctx, by, "report.delete", "report", tid, nil, func(ctx context.Context) error { return s.S.DeleteReportTemplate(ctx, tid) })
 }
 
 // ReportGroup is one group of a report run.
 type ReportGroup struct {
-	Key   string  `json:"key"`
-	Count int     `json:"count"`
-	Sums  []any   `json:"sums"`
-	Rows  [][]any `json:"rows"`
+	Key   string   `json:"key"`
+	Count int      `json:"count"`
+	Sums  []any    `json:"sums"`
+	Rows  [][]any  `json:"rows"`
+	IDs   []string `json:"ids"` // the case of each row
 }
 
 // ReportRun is a template worked out for one period.
@@ -548,6 +560,7 @@ type ReportRun struct {
 	GroupBy    string        `json:"groupBy,omitempty"`
 	GroupLabel string        `json:"groupLabel,omitempty"`
 	Columns    []string      `json:"columns"`
+	Keys       []string      `json:"keys"`   // what each column holds
 	Totals     []string      `json:"totals"` // labels of the summed columns
 	Groups     []ReportGroup `json:"groups"`
 	Count      int           `json:"count"`
@@ -557,19 +570,13 @@ type ReportRun struct {
 }
 
 func groupLabel(key string) string {
-	switch key {
-	case "created.day":
-		return "Created (day)"
-	case "created.week":
-		return "Created (week)"
-	case "created.month":
-		return "Created (month)"
-	case "closed.day":
-		return "Closed (day)"
-	case "closed.week":
-		return "Closed (week)"
-	case "closed.month":
-		return "Closed (month)"
+	switch d, unit := timeField(key); d {
+	case "created":
+		return "Created (" + unitWords[unit] + ")"
+	case "closed":
+		return "Closed (" + unitWords[unit] + ")"
+	case "fiscalYear":
+		return "Budget year"
 	}
 	for _, c := range builtinColumns {
 		if c.Key == key {
@@ -617,10 +624,12 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 	if !to.After(from) {
 		return nil, invalid("the period ends before it starts")
 	}
-	run := &ReportRun{Name: t.Name, From: from, To: to, GroupBy: t.GroupBy, Columns: columnLabels(ctx, s, t.Columns)}
+	run := &ReportRun{Name: t.Name, From: from, To: to, GroupBy: t.GroupBy, Columns: columnLabels(ctx, s, t.Columns), Keys: t.Columns}
 	if t.GroupBy != "" {
 		run.GroupLabel = groupLabel(t.GroupBy)
-		if lbl := columnLabels(ctx, s, []string{t.GroupBy})[0]; !groupUnits[t.GroupBy] && lbl != "" {
+		if d, unit := timeField(t.GroupBy); unit != "" && dataField(d) != "" {
+			run.GroupLabel = columnLabels(ctx, s, []string{d})[0] + " (" + unitWords[unit] + ")"
+		} else if lbl := columnLabels(ctx, s, []string{t.GroupBy})[0]; unit == "" && lbl != "" {
 			run.GroupLabel = lbl
 		}
 	}
@@ -630,35 +639,37 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 		}
 	}
 	run.Totals = columnLabels(ctx, s, run.totalKeys)
-	cs, err := s.reader().ListCases(ctx, t.Process, "", MaxExportRows*2)
+	var types, dates []string
+	if t.Process != "" {
+		types = []string{t.Process}
+	}
+	if k := dataField(t.DateField); k != "" {
+		dates = []string{k}
+	}
+	cs, err := s.reader().CasesSince(ctx, types, startOfDay(from), dates, MaxExportRows*2)
 	if err != nil {
 		return nil, err
 	}
-	cc := s.newCaseCtx(ctx, by, needsVars(t.Columns, []string{t.GroupBy}, ruleFields(t.Where)))
+	cc := s.newCaseCtx(ctx, by, needsVars(t.Columns, []string{t.GroupBy, t.DateField}, ruleFields(t.Where)))
 	groups := map[string]*ReportGroup{}
 	group := func(k string) *ReportGroup {
 		g, ok := groups[k]
 		if !ok {
-			g = &ReportGroup{Key: k, Rows: [][]any{}}
+			g = &ReportGroup{Key: k, Rows: [][]any{}, IDs: []string{}}
 			groups[k] = g
 		}
 		return g
 	}
-	if strings.HasPrefix(t.GroupBy, "created.") || strings.HasPrefix(t.GroupBy, "closed.") {
-		unit := t.GroupBy[strings.Index(t.GroupBy, ".")+1:]
+	if d, unit := timeField(t.GroupBy); d == "created" || d == "closed" {
 		for d := from; !d.After(to) && len(groups) < 1000; d = d.AddDate(0, 0, 1) {
 			group(bucket(d, unit))
 		}
 	}
 	for _, c := range cs {
-		if c.Test {
+		if in := engine.AppOf(ctx); c.Test || (in != "" && c.App != in) {
 			continue
 		}
-		at := c.CreatedAt
-		if t.DateField == "updated" {
-			at = c.UpdatedAt
-		}
-		if at.Before(from) || at.After(to) {
+		if t.DateField == "updated" && (c.UpdatedAt.Before(from) || c.UpdatedAt.After(to)) {
 			continue
 		}
 		if !s.Access(ctx, by, c).Can("view") {
@@ -666,6 +677,9 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 		}
 		r := cc.rec(ctx, c)
 		get := cc.getter(ctx, r)
+		if t.DateField != "updated" && !inPeriod(c, get, firstNonEmpty(t.DateField, "created"), from, to) {
+			continue
+		}
 		if !matchAll(t.Where, get) {
 			continue
 		}
@@ -682,7 +696,7 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 		for i, k := range t.Columns {
 			row[i] = cc.value(ctx, r, k)
 		}
-		g.Rows = append(g.Rows, row)
+		g.Rows, g.IDs = append(g.Rows, row), append(g.IDs, c.ID)
 		g.Count++
 		run.Count++
 	}
@@ -740,7 +754,7 @@ func (r *ReportRun) SummaryTable() report.Table {
 	cols := append([]string{firstNonEmpty(r.GroupLabel, "Group"), "Cases"}, r.Totals...)
 	t := report.Table{Title: "Summary", Columns: cols}
 	for _, g := range r.Groups {
-		t.Rows = append(t.Rows, append([]any{g.Key, float64(g.Count)}, g.Sums...))
+		t.Rows = append(t.Rows, append([]any{timeWords(r.GroupBy, g.Key), float64(g.Count)}, g.Sums...))
 	}
 	t.Totals = append([]any{"Total", float64(r.Count)}, r.Sums...)
 	return t
@@ -755,7 +769,7 @@ func (r *ReportRun) DetailTable() report.Table {
 	for _, g := range r.Groups {
 		for _, row := range g.Rows {
 			if r.GroupBy != "" {
-				row = append([]any{g.Key}, row...)
+				row = append([]any{timeWords(r.GroupBy, g.Key)}, row...)
 			}
 			t.Rows = append(t.Rows, row)
 		}
@@ -805,11 +819,11 @@ func (r *ReportRun) PDF(now time.Time) ([]byte, error) {
 	}
 	if r.GroupBy != "" && len(r.Groups) > 1 {
 		ch := report.Chart{Title: "Cases per " + strings.ToLower(r.GroupLabel), Kind: "bars", Series: []report.Series{{Name: "Cases"}}}
-		if groupUnits[r.GroupBy] {
+		if isTimeline(r.GroupBy) {
 			ch.Kind = "lines"
 		}
 		for _, g := range r.Groups {
-			ch.Labels = append(ch.Labels, g.Key)
+			ch.Labels = append(ch.Labels, timeWords(r.GroupBy, g.Key))
 			ch.Series[0].Values = append(ch.Series[0].Values, float64(g.Count))
 		}
 		d.Chart(ch)
@@ -821,7 +835,7 @@ func (r *ReportRun) PDF(now time.Time) ([]byte, error) {
 		}
 		t := report.Table{Title: "Cases", Columns: r.Columns, Rows: g.Rows}
 		if r.GroupBy != "" {
-			t.Title = fmt.Sprintf("%s: %s (%d)", r.GroupLabel, g.Key, g.Count)
+			t.Title = fmt.Sprintf("%s: %s (%d)", r.GroupLabel, timeWords(r.GroupBy, g.Key), g.Count)
 		}
 		if len(r.totalKeys) > 0 {
 			t.Totals = make([]any, len(r.Columns))
@@ -860,6 +874,7 @@ func (s *Service) SendReportTemplateNow(ctx context.Context, by Actor, tid strin
 }
 
 func (s *Service) sendTemplate(ctx context.Context, t *store.ReportTemplate) error {
+	ctx = engine.WithApp(ctx, s.reportApp(ctx, t.Schedule, ""))
 	by := s.ownerActor(ctx, t.Owner)
 	run, err := s.RunReportTemplate(ctx, by, t, "", "")
 	if err != nil {
@@ -878,11 +893,11 @@ func (s *Service) sendTemplate(ctx context.Context, t *store.ReportTemplate) err
 	fmt.Fprintf(&b, "%s\n%s to %s\n%d cases\n", t.Name, run.From.Format("2 Jan 2006 15:04"), run.To.Format("2 Jan 2006 15:04"), run.Count)
 	if run.GroupBy != "" {
 		for _, g := range run.Groups {
-			fmt.Fprintf(&b, "  %-30s %d\n", g.Key, g.Count)
+			fmt.Fprintf(&b, "  %-30s %d\n", timeWords(run.GroupBy, g.Key), g.Count)
 		}
 	}
-	if base := strings.TrimRight(os.Getenv("CM_PUBLIC_URL"), "/"); base != "" {
-		fmt.Fprintf(&b, "%s/dashboards/reports/%s\n", base, t.ID)
+	if base := webBase(); base != "" {
+		fmt.Fprintf(&b, "%s%s%s\n", base, s.TenantPath(ctx), appLink(engine.AppOf(ctx), "/dashboards/reports/"+t.ID))
 	}
 	subject := firstNonEmpty(t.Schedule.Subject, "Report: "+t.Name)
 	if err := s.queueMail(ctx, t.Schedule.Emails, subject, b.String(), files); err != nil {

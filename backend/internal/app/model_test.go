@@ -59,6 +59,7 @@ func TestStagesAndData(t *testing.T) {
 	if _, err := s.Complete(ctx, mgr, ap.ID, map[string]any{"approvedAmount": 5000.0, "remark": "x", "withinLimit": true}); err == nil {
 		t.Fatal("approved > requested accepted")
 	}
+	ruled(t, s, ctx, c.ID, "withinLimit", true)
 	do(t, s, ctx, mgr, c.ID, "approve", map[string]any{"approvedAmount": 900.0, "remark": "ok", "withinLimit": true})
 	if got := stageOf(t, s, ctx, c.ID); got != "fulfilment" {
 		t.Fatalf("stage %q", got)

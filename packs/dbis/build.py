@@ -333,13 +333,13 @@ proposal_fields = [
     # part 6
     F("costItems", "รายละเอียดจำแนกตามหมวดงบประมาณ", "table", required=True, page="p6", columns=[
         F("category", "หมวดงบ", "select", options=CATEGORIES), F("item", "รายการค่าใช้จ่ายตามหมวดในแบบคำขอ", "textarea"),
-        F("note", "รายละเอียดหรือที่มาของวงเงิน", "textarea"), F("amount", "จำนวนเงิน (ล้านบาท)", "number")],
+        F("note", "รายละเอียดหรือที่มาของวงเงิน", "textarea"), F("amount", "จำนวนเงิน (ล้านบาท)", "number", total=True)],
       help="ผลรวมแต่ละหมวดต้องเท่ากับงบประเภทนั้นในส่วนที่ 1 งบลงทุนและงบรายจ่ายอื่นต้องระบุรายละเอียด รายการที่ไม่ใช้เว้นว่างหรือลบได้"),
     F("usesCloud", "โครงการใช้บริการคลาวด์หรือไม่", "radio", required=True, options=opts(("yes", "ใช้"), ("no", "ไม่ใช้")), page="p6"),
     F("cloudItems", "สรุปรายการ งบประมาณ จำนวน และรูปแบบการใช้บริการคลาวด์ ภายใต้โครงการ GDCC", "table", required=True, page="p6", columns=[
         F("item", "รายการบริการคลาวด์", "select", options=CLOUD_ITEMS), F("spec", "รายละเอียดที่ต้องการจัดหา", "textarea"),
         F("qty", "จำนวน", "number"), F("unit", "หน่วยนับ", "text"), F("days", "จำนวนวัน", "number"),
-        F("unitPrice", "ราคาต่อหน่วย (บาท)", "money"), F("total", "รวมเงิน (บาท)", "money"), F("source", "ที่มาของราคากลาง", "text"),
+        F("unitPrice", "ราคาต่อหน่วย (บาท)", "money"), F("total", "รวมเงิน (บาท)", "money", total=True), F("source", "ที่มาของราคากลาง", "text"),
         F("provider", "ผู้จัดหา", "select", options=opts(("gdcc", "ให้ GDCC จัดหาให้"), ("self", "จัดหาเอง")))],
       help="ระบุเฉพาะรายการที่ต้องการจัดหา ยอดรวมควรตรงกับค่าใช้บริการคลาวด์ในข้อ 1.2.7 ทั้งนี้ การจัดหาเองจะต้องได้รับการพิจารณาจากคณะทำงานพิจารณากลั่นกรองโครงการฯ "
            "และคณะกรรมการพิจารณางบประมาณรายจ่ายแผนงานบูรณาการรัฐบาลดิจิทัลฯ หมายเหตุ: 1. มติที่ประชุมคณะกรรมการพัฒนารัฐบาลดิจิทัล ครั้งที่ 1/2568 เมื่อวันที่ 21 กรกฎาคม 2568 "
@@ -429,7 +429,7 @@ charter_fields = [
     F("milestones", "แผนงานหลัก (Milestones) และงวดงาน", "table", required=True, page="c3", columns=[
         F("milestone", "งวด / Milestone", "textarea"), F("output", "ผลงานที่ส่งมอบ", "textarea"), F("dueDate", "กำหนดแล้วเสร็จ", "date")]),
     F("charterCostItems", "งบประมาณโดยละเอียด", "table", required=True, page="c4", columns=[
-        F("category", "หมวดงบ", "select", options=CATEGORIES), F("item", "รายการ", "textarea"), F("amount", "จำนวนเงิน (ล้านบาท)", "number")]),
+        F("category", "หมวดงบ", "select", options=CATEGORIES), F("item", "รายการ", "textarea"), F("amount", "จำนวนเงิน (ล้านบาท)", "number", total=True)]),
     F("planSection", "แผนการใช้จ่ายงบประมาณรายไตรมาส (ล้านบาท) — ใช้เทียบกับผลเบิกจ่ายในการติดตามผล", "section", page="c4"),
     *[F(f"planQ{i}", f"ไตรมาส {i}", "number", required=True, min=0, page="c4", width=3) for i in range(1, 5)],
     F("charterKpis", "ตัวชี้วัดความสำเร็จ", "table", required=True, page="c5", columns=[
@@ -969,6 +969,52 @@ model_mon = {
 }
 
 
+# The whole application: both micro apps under one address with a menu, a
+# first page and rights for each role. Who may open it, and which roles of the
+# organisation have the roles below, is chosen where it is installed.
+def rule(role, create=False, see="", manage=False):
+    return {k: v for k, v in {"role": role, "create": create, "see": see, "manage": manage}.items() if v}
+
+
+def entry(key, th, en, kind, ref=None, roles=None, group=None):
+    m = {"key": key, "label": {"th": th, "en": en}, "kind": kind}
+    m.update({k: v for k, v in {"ref": ref, "roles": roles, "group": group}.items() if v})
+    return m
+
+
+DGA, AGENCY = ["dga-officer"], ["agency", "agency-head"]
+FIGURES = {"th": "ผลการดำเนินงาน", "en": "Results"}
+app = {"key": "dbis", "content": {
+    "name": {"th": "D-BIS แผนงานบูรณาการรัฐบาลดิจิทัล", "en": "D-BIS Digital Budget Integration"},
+    "description": "ยื่นคำของบประมาณ พิจารณา และติดตามผลโครงการ",
+    "parts": [
+        {"process": "dbis-budget-request", "prefix": "DBISREQ",
+         "rules": [rule("agency", create=True, see="org"), rule("agency-head", see="org"), rule("dga-officer", see="all", manage=True)]},
+        {"process": "dbis-monitoring", "prefix": "DBISMON",
+         "rules": [rule("agency", see="org"), rule("agency-head", see="org"), rule("dga-officer", see="all", manage=True)]}],
+    "roles": [{"key": "agency", "name": {"th": "เจ้าหน้าที่หน่วยงาน", "en": "Agency officer"}, "roles": ["agency"]},
+              {"key": "agency-head", "name": {"th": "หัวหน้าส่วนราชการ", "en": "Head of agency"}, "roles": ["agency-head"]},
+              {"key": "dga-officer", "name": {"th": "เจ้าหน้าที่ สพร.", "en": "DGA officer"}, "roles": ["dga-officer"]}],
+    "menu": [
+        entry("work", "งานของฉัน", "My work", "work"),
+        entry("new", "ยื่นคำของบประมาณ", "New budget request", "new", "dbis-budget-request", ["agency"]),
+        entry("mine", "คำขอและรายงานของหน่วยงาน", "Our requests and reports", "cases", roles=AGENCY),
+        entry("all", "คำขอและรายงานทั้งหมด", "All requests and reports", "cases", roles=DGA),
+        entry("agency-figures", "สรุปของหน่วยงาน", "Our figures", "dashboard", "dbis-agency", AGENCY, FIGURES),
+        entry("figures", "ภาพรวมแผนงาน", "Programme overview", "dashboard", "dbis-executive", DGA, FIGURES)],
+    "homes": [{"kind": "work"}],
+    "notice": {"title": {"th": "ประกาศความเป็นส่วนตัว D-BIS", "en": "D-BIS privacy notice"}, "body": (
+        "ร่างจากข้อความ PDPA ในแบบคำขอของ TOR: สพร. ต้องตรวจและเติมส่วนใน [ ] ก่อนใช้งานจริง\n\n"
+        "ผู้ควบคุมข้อมูลส่วนบุคคล: สำนักงานพัฒนารัฐบาลดิจิทัล (องค์การมหาชน)\n"
+        "ข้อมูลที่เก็บ: ชื่อ-นามสกุล ตำแหน่ง เบอร์โทรศัพท์มือถือ และอีเมล ของเจ้าของโครงการ ผู้ประสานงาน หัวหน้าส่วนราชการ และผู้มีอำนาจลงนาม\n"
+        "ใช้เพื่อ: ติดต่อประสานงานที่เกี่ยวข้องกับกระบวนการจัดทำงบประมาณ\n"
+        "เปิดเผยต่อ: หน่วยงาน และคณะทำงานที่เกี่ยวข้อง\n"
+        "ระยะเวลาเก็บ: ไม่เกิน 5 ปี นับจากวันที่หน่วยงานยื่นเสนอโครงการแล้วเสร็จ จากนั้นลบหรือทำลาย\n"
+        "ฐานทางกฎหมาย: [ระบุ]\n"
+        "ติดต่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล: [ระบุ]")},
+}}
+
+
 def main():
     files = {
         "flows/dbis-budget-request.bpmn": bpmn("dbis_budget_request", "คำของบประมาณบูรณาการรัฐบาลดิจิทัล", req_nodes, req_flows),
@@ -978,6 +1024,10 @@ def main():
         "models/dbis-budget-request.json": json.dumps(model_req, ensure_ascii=False, indent=2),
         "models/dbis-monitoring.json": json.dumps(model_mon, ensure_ascii=False, indent=2),
     }
+    files["app.json"] = json.dumps(app, ensure_ascii=False, indent=2)
+    for name in os.listdir(os.path.join(HERE, "dashboards")):  # edited by hand; the file name is the id
+        with open(os.path.join(HERE, "dashboards", name), encoding="utf-8") as f:
+            files["dashboards/" + name] = f.read()
     for k, spec in forms.items():
         name, fields = spec[0], spec[1]
         schema = {"fields": fields}
@@ -987,15 +1037,15 @@ def main():
     for k, s in screens.items():
         files[f"screens/{k}.json"] = json.dumps(dict(key=k, **s), ensure_ascii=False, indent=2)
     files["manifest.json"] = json.dumps({
-        "name": "D-BIS (DGA Digital Budget Integration System)", "version": "1.1.0",
+        "name": "D-BIS (DGA Digital Budget Integration System)", "version": "1.2.0", "app": "app.json",
         "processes": [
-            {"key": "dbis-budget-request", "name": "คำของบประมาณบูรณาการรัฐบาลดิจิทัล", "category": "budget",
+            {"key": "dbis-budget-request", "name": "คำของบประมาณบูรณาการรัฐบาลดิจิทัล", "category": "budget", "numberPrefix": "DBISREQ",
              "bpmn": "flows/dbis-budget-request.bpmn", "bindings": "bindings/dbis-budget-request.json",
              "model": "models/dbis-budget-request.json"},
-            {"key": "dbis-monitoring", "name": "ติดตามผลโครงการบูรณาการรัฐบาลดิจิทัล", "category": "budget",
+            {"key": "dbis-monitoring", "name": "ติดตามผลโครงการบูรณาการรัฐบาลดิจิทัล", "category": "budget", "numberPrefix": "DBISMON",
              "bpmn": "flows/dbis-monitoring.bpmn", "bindings": "bindings/dbis-monitoring.json",
              "model": "models/dbis-monitoring.json"}],
-        "forms": ["forms/*.json"], "screens": ["screens/*.json"]}, ensure_ascii=False, indent=2)
+        "forms": ["forms/*.json"], "screens": ["screens/*.json"], "dashboards": ["dashboards/*.json"]}, ensure_ascii=False, indent=2)
     for d in ("forms", "screens"):  # a form taken out here leaves no file behind
         for old in os.listdir(os.path.join(HERE, d)) if os.path.isdir(os.path.join(HERE, d)) else []:
             if f"{d}/{old}" not in files:

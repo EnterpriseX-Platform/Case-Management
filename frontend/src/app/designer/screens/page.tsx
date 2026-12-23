@@ -9,20 +9,20 @@ import { useLoad } from "@/lib/useLoad";
 import NewItem from "@/components/NewItem";
 import { Empty, Err, Page } from "@/components/ui";
 
-const KIND: Record<string, string> = { task: "Task screen", case: "Case overview", portal: "Home page by role", dashboard: "Dashboard" };
+const KIND: Record<string, string> = { task: "Work page of a step", case: "First tab of a case", portal: "Page (home page or information)", dashboard: "Dashboard" };
 
 export default function Screens() {
   const r = useRouter();
   const { data, error } = useLoad(() => api.get<Screen[]>("/api/screens"));
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"task" | "portal" | "case">();
   const [e, setE] = useState<string>();
   const create = (key: string, name: string) =>
-    api.put(`/api/screens/${key}`, { key, name, kind: "task", layout: { rows: [{ cols: [{ width: 8, widget: "form" }, { width: 4, widget: "caseInfo" }] }] } })
+    api.put(`/api/screens/${key}`, { key, name, kind: creating, layout: { rows: creating === "portal" ? [] : creating === "case" ? [{ cols: [{ width: 12, widget: "caseInfo" }] }] : [{ cols: [{ width: 12, widget: "form" }] }, { cols: [{ width: 12, widget: "caseInfo" }] }] } })
       .then(() => r.push(`/designer/screens/${key}`)).catch((x) => setE(x.message));
   return (
-    <Page title={t("Screens")} actions={!creating && <button className="btn" onClick={() => setCreating(true)}>{t("New screen")}</button>}>
+    <Page title={t("Screens")} actions={!creating && <><button className="btn-o" onClick={() => setCreating("task")}>{t("New work page")}</button><button className="btn-o" onClick={() => setCreating("case")}>{t("New case page")}</button><button className="btn" onClick={() => setCreating("portal")}>{t("New page")}</button></>}>
       <Err e={error ?? e} />
-      {creating && <NewItem label={t("New screen")} onCreate={create} onCancel={() => setCreating(false)} />}
+      {creating && <NewItem label={t(creating === "portal" ? "New page" : creating === "case" ? "New case page" : "New work page")} onCreate={create} onCancel={() => setCreating(undefined)} />}
       {data?.length ? (
         <table className="tbl">
           <thead><tr><th>{t("Screen")}</th><th>{t("Used for")}</th><th>{t("Roles")}</th></tr></thead>

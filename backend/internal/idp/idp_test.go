@@ -121,9 +121,22 @@ func TestIdentityRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	f := frag()
-	if f.Get("token") == "" {
-		t.Fatalf("no session: %v", f)
+	// the page learns who signed in, never the token: that is in the cookie
+	session := func() string {
+		if frag().Get("token") != "" || frag().Get("exp") == "" {
+			t.Fatalf("hand-back: %v", frag())
+		}
+		u, _ := url.Parse(ts.URL)
+		for _, c := range browser.Jar.Cookies(u) {
+			if c.Name == "cm_default" {
+				return c.Value
+			}
+		}
+		return ""
+	}
+	f := session()
+	if f == "" {
+		t.Fatalf("no session: %v", frag())
 	}
 	me := func(token string) int {
 		r := httptest.NewRequest("GET", "/api/me", nil)
@@ -132,13 +145,13 @@ func TestIdentityRound(t *testing.T) {
 		appH.ServeHTTP(w, r)
 		return w.Code
 	}
-	if c := me(f.Get("token")); c != 200 {
+	if c := me(f); c != 200 {
 		t.Fatalf("session does not work: %d", c)
 	}
 	// 3. single sign-on: a second start needs no form
 	last = nil
 	get(ts.URL + "/api/auth/oidc/start")
-	second := frag().Get("token")
+	second := session()
 	if second == "" {
 		t.Fatal("single sign-on asked again")
 	}
@@ -148,7 +161,7 @@ func TestIdentityRound(t *testing.T) {
 	for me(second) == 200 && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if me(second) != 401 || me(f.Get("token")) != 401 {
+	if me(second) != 401 || me(f) != 401 {
 		t.Fatal("the provider's sign-out did not end the application's sessions")
 	}
 	// and the next start asks for the password again
@@ -240,4 +253,83 @@ func TestTokenEndpointRules(t *testing.T) {
 func sha256b64(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return base64.RawURLEncoding.EncodeToString(h[:])
+}
+
+// The provider tells the address of the account, whatever the profile
+// shows; it says how the person was checked; and signing out never moves
+// the clock that checks other people's tokens.
+func TestClaimsAndSignOutClock(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemory()
+	svc := app.New(st, nil, []byte("secret"))
+	email := "eve@example.org"
+	_ = st.PutUser(ctx, &store.UserProfile{ID: email, Email: email, Name: "Eve", Active: true})
+	_ = svc.SetUserPassword(ctx, app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}, email, "Correct-Horse-9", false)
+	u, _ := st.GetUser(ctx, email)
+	u.Email = "boss@example.org" // saved before the fix
+	_ = st.PutUser(ctx, u)
+	mux := http.NewServeMux()
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	cb := ts.URL + "/cb"
+	clients, _ := idp.ParseClients([]byte(`[{"client_id":"c1","redirect_uris":["`+cb+`"]}]`), []byte(`{"c1":"`+secret+`"}`))
+	p, err := idp.New(ctx, idp.Config{Issuer: ts.URL + "/idp", Clients: clients, Docs: st, Svc: svc, FormKey: []byte("k")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux.Handle("/idp/", p.Handler())
+	jar, _ := cookiejar.New(nil)
+	code := ""
+	br := &http.Client{Jar: jar, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if strings.HasPrefix(r.URL.String(), cb) {
+			code = r.URL.Query().Get("code")
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	verifier := strings.Repeat("v", 43)
+	q := url.Values{"client_id": {"c1"}, "redirect_uri": {cb}, "response_type": {"code"}, "scope": {"openid email"},
+		"code_challenge": {sha256b64(verifier)}, "code_challenge_method": {"S256"}}
+	res, _ := br.Get(ts.URL + "/idp/auth?" + q.Encode())
+	b, _ := io.ReadAll(res.Body)
+	tok := regexp.MustCompile(`name="t" value="([^"]+)"`).FindStringSubmatch(string(b))[1]
+	_, _ = br.PostForm(res.Request.URL.String(), url.Values{"t": {tok}, "email": {email}, "password": {"Correct-Horse-9"}})
+	rq, _ := http.NewRequest("POST", ts.URL+"/idp/token", strings.NewReader(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {cb}, "code_verifier": {verifier}}.Encode()))
+	rq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rq.SetBasicAuth("c1", secret)
+	res, err = http.DefaultClient.Do(rq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		ID     string `json:"id_token"`
+		Access string `json:"access_token"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	raw, _ := base64.RawURLEncoding.DecodeString(strings.Split(out.ID, ".")[1])
+	var c map[string]any
+	_ = json.Unmarshal(raw, &c)
+	if c["email"] != email || !strings.Contains(string(raw), `"amr":["pwd"]`) {
+		t.Fatalf("claims: %s", raw)
+	}
+	done := make(chan struct{})
+	for i := 0; i < 8; i++ {
+		go func() {
+			for j := 0; j < 20; j++ {
+				if r, err := http.Get(ts.URL + "/idp/logout?id_token_hint=" + out.ID); err == nil {
+					r.Body.Close()
+				}
+			}
+			done <- struct{}{}
+		}()
+	}
+	for i := 0; i < 8; i++ {
+		<-done
+	}
+	// a request that starts and expires by the clock still works
+	res, _ = http.Get(ts.URL + "/idp/auth?" + q.Encode())
+	b, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 200 || !strings.Contains(string(b), `name="password"`) {
+		t.Fatalf("sign-in after many sign-outs: %d", res.StatusCode)
+	}
 }

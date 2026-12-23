@@ -5,18 +5,22 @@ package app
 // cases or work items, grouped by time or any field and split by a second
 // field. Each viewer only counts the cases their access allows (case types
 // and scopes). Up to MaxDashboardCases cases of the period are aggregated per
-// query, newest first; open cases are always included.
+// query, newest first; dashtime.go says which date the period applies to, and
+// dashgroup.go works out the figures.
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
@@ -24,7 +28,7 @@ import (
 const MaxDashboardCases = 50000
 
 var widgetTypes = map[string]bool{"chart": true, "figures": true, "pivot": true, "cases": true, "work": true, "sla": true, "text": true, "query": true}
-var aggs = map[string]bool{"count": true, "sum": true, "avg": true, "median": true, "p90": true, "min": true, "max": true}
+var aggs = map[string]bool{"count": true, "sum": true, "avg": true, "median": true, "p90": true, "min": true, "max": true, Calc: true}
 
 // ---- storage and sharing
 
@@ -58,10 +62,7 @@ func DefaultDashboard() *store.Dashboard {
 // installation that has none.
 func (s *Service) EnsureDefaultDashboard(ctx context.Context) {
 	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil {
-		st = &store.Settings{}
-	}
-	if st.DashboardsSeeded {
+	if err != nil || (st != nil && st.DashboardsSeeded) {
 		return
 	}
 	if ds, err := s.S.ListDashboards(ctx); err != nil {
@@ -76,20 +77,32 @@ func (s *Service) EnsureDefaultDashboard(ctx context.Context) {
 			return
 		}
 	}
-	st.DashboardsSeeded = true
-	_ = s.S.PutSettings(ctx, st)
+	if err := s.S.UpdateSettings(ctx, func(st *store.Settings) error {
+		st.DashboardsSeeded = true
+		return nil
+	}); err != nil {
+		slog.Error("default dashboard", "err", err)
+	}
 }
 
 func (s *Service) Dashboards(ctx context.Context, by Actor) ([]*store.Dashboard, error) {
+	if la := s.appContent(ctx); la != nil {
+		return s.appDashboards(ctx, by, la)
+	}
 	if !s.AreaAllowed(ctx, by, "dashboards", "view") {
 		return nil, ErrForbidden
 	}
 	ds, err := s.S.ListDashboards(ctx)
 	out := []*store.Dashboard{}
 	for _, d := range ds {
-		if dashVisible(d, by) {
-			out = append(out, d)
+		approve := d.Draft != nil && s.mayApproveDashboard(ctx, by, d)
+		if !dashVisible(d, by) && !(approve && d.Draft.Status == "sent") {
+			continue
 		}
+		if !approve && ownsDashboard(by)(d) != nil {
+			d.Draft = nil // not for readers yet
+		}
+		out = append(out, d)
 	}
 	return out, err
 }
@@ -107,17 +120,58 @@ func (s *Service) Dashboard(ctx context.Context, by Actor, dashID string) (*stor
 	return nil, store.ErrNotFound
 }
 
-func (s *Service) SaveDashboard(ctx context.Context, by Actor, d *store.Dashboard) (*store.Dashboard, error) {
-	if !s.canBuildDashboards(ctx, by) {
-		return nil, ErrForbidden
+// checkMeasures refuses a measure that cannot be worked out: a calculated one
+// needs two others of the same widget, and may not go round in circles.
+func checkMeasures(w *store.Widget) error {
+	title := firstNonEmpty(w.Title, w.Type)
+	seen := map[string]bool{}
+	for _, m := range w.Measures {
+		if !aggs[m.Agg] {
+			return invalid("unknown measure %q", m.Agg)
+		}
+		if m.ID != "" && seen[m.ID] {
+			return invalid("%s: two measures are named %q", title, m.ID)
+		}
+		seen[m.ID] = true
+		if m.Agg == Calc && !calcOps[m.Op] {
+			return invalid("%s: choose how %q is calculated", title, m.Label)
+		}
 	}
+	var loops func(i int, way []int) bool
+	loops = func(i int, way []int) bool {
+		if i < 0 || w.Measures[i].Agg != Calc {
+			return false
+		}
+		if slices.Contains(way, i) {
+			return true
+		}
+		way = append(slices.Clone(way), i)
+		return loops(measureNo(w.Measures, w.Measures[i].A), way) || loops(measureNo(w.Measures, w.Measures[i].B), way)
+	}
+	for i, m := range w.Measures {
+		if m.Agg == Calc && (measureNo(w.Measures, m.A) < 0 || measureNo(w.Measures, m.B) < 0) {
+			return invalid("%s: choose the two figures %q is calculated from", title, m.Label)
+		}
+		if m.GoalFrom != "" && measureNo(w.Measures, m.GoalFrom) < 0 {
+			return invalid("%s: the target of %q is not there any more", title, m.Label)
+		}
+		if loops(i, nil) {
+			return invalid("%s: %q is calculated from itself", title, m.Label)
+		}
+	}
+	return nil
+}
+
+// checkDashboard refuses content that cannot be shown and fills in what is
+// left out.
+func checkDashboard(d *store.Dashboard) error {
 	if strings.TrimSpace(d.Name) == "" {
-		return nil, invalid("a dashboard needs a name")
+		return invalid("a dashboard needs a name")
 	}
 	for i := range d.Widgets {
 		w := &d.Widgets[i]
 		if !widgetTypes[w.Type] {
-			return nil, invalid("unknown widget type %q", w.Type)
+			return invalid("unknown widget type %q", w.Type)
 		}
 		if w.ID == "" {
 			w.ID = id.New()
@@ -125,37 +179,11 @@ func (s *Service) SaveDashboard(ctx context.Context, by Actor, d *store.Dashboar
 		if w.W < 1 || w.W > 12 {
 			w.W = 6
 		}
-		for _, m := range w.Measures {
-			if !aggs[m.Agg] {
-				return nil, invalid("unknown measure %q", m.Agg)
-			}
+		if err := checkMeasures(w); err != nil {
+			return err
 		}
 	}
-	if err := validReport(d.Report); err != nil {
-		return nil, err
-	}
-	if d.ID == "" {
-		d.ID, d.Owner = id.New(), by.ID
-	} else {
-		ds, _ := s.S.ListDashboards(ctx)
-		for _, x := range ds {
-			if x.ID == d.ID {
-				if x.Owner != by.ID && !by.Has(RoleAdmin) {
-					return nil, ErrForbidden
-				}
-				d.Owner = x.Owner
-			}
-		}
-		if d.Owner == "" {
-			d.Owner = by.ID
-		}
-	}
-	d.UpdatedAt = s.Now()
-	if err := s.S.PutDashboard(ctx, d); err != nil {
-		return nil, err
-	}
-	s.audit(ctx, by, "dashboard.save", "dashboard", d.ID, map[string]any{"name": d.Name, "roles": d.Roles})
-	return d, nil
+	return validReport(d.Report)
 }
 
 func (s *Service) DeleteDashboard(ctx context.Context, by Actor, dashID string) error {
@@ -165,7 +193,29 @@ func (s *Service) DeleteDashboard(ctx context.Context, by Actor, dashID string) 
 			if d.Owner != by.ID && !by.Has(RoleAdmin) {
 				return ErrForbidden
 			}
-			return s.S.DeleteDashboard(ctx, dashID)
+			us, err := s.uses(ctx, "dashboard", dashID)
+			if err != nil {
+				return err
+			}
+			if len(us) > 0 {
+				names := make([]string, len(us))
+				for i, u := range us {
+					names[i] = u.Name
+				}
+				return conflict("this dashboard is shown in %s: take it out there first", strings.Join(names, ", "))
+			}
+			return s.record(ctx, by, "dashboard.delete", "dashboard", dashID, map[string]any{"name": d.Name}, func(ctx context.Context) error {
+				ks, err := s.S.ListKept(ctx, "dashboard", dashID)
+				if err != nil {
+					return err
+				}
+				for _, k := range ks {
+					if err := s.S.DeleteKept(ctx, "dashboard", dashID, k.Rev); err != nil {
+						return err
+					}
+				}
+				return s.S.DeleteDashboard(ctx, dashID)
+			})
 		}
 	}
 	return store.ErrNotFound
@@ -178,6 +228,42 @@ type DashFilter struct {
 	Days    int              `json:"days"`
 	Process string           `json:"process,omitempty"`
 	Where   []store.ViewRule `json:"where,omitempty"`
+	// From and To name the period exactly; without them it is the last Days.
+	From *time.Time `json:"from,omitempty"`
+	To   *time.Time `json:"to,omitempty"`
+	// Match are conditions of the page the dashboard stands on ("only for this
+	// case"): unlike those of Where they also leave out the case types that do
+	// not have the field.
+	Match []store.ViewRule `json:"match,omitempty"`
+}
+
+// period is the time a dashboard looks at.
+func (f DashFilter) period(now time.Time) (from, to time.Time) {
+	defer func() { from, to = from.In(now.Location()), to.In(now.Location()) }()
+	if f.From != nil && f.To != nil && f.From.After(now) && f.To.After(*f.From) { // what is planned
+		return *f.From, minTime(*f.To, f.From.AddDate(0, 0, 3660))
+	}
+	to = now
+	if f.To != nil && f.To.Before(now) {
+		to = *f.To
+	}
+	if f.From != nil && f.From.Before(to) {
+		if from = *f.From; to.Sub(from) > 3660*24*time.Hour {
+			from = to.AddDate(0, 0, -3660)
+		}
+		return from, to
+	}
+	if f.Days <= 0 || f.Days > 3660 {
+		f.Days = 30
+	}
+	return time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, to.Location()).AddDate(0, 0, -f.Days+1), to
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
 }
 
 // Result is a table: the first column is the group, then one column per
@@ -186,6 +272,16 @@ type Result struct {
 	Columns []string `json:"columns"`
 	Rows    [][]any  `json:"rows"`
 	Note    string   `json:"note,omitempty"`
+	Total   int      `json:"total,omitempty"` // of a table: how many there are, also when fewer are listed
+	Cols    []Column `json:"cols,omitempty"`  // what each column after the first holds; of key figures each row
+	// Skipped are filters of the page that some case types have no field for.
+	Skipped []SkippedFilter `json:"skipped,omitempty"`
+}
+
+// SkippedFilter is a page filter that was not applied to a case type.
+type SkippedFilter struct {
+	Field string `json:"field"`
+	Type  string `json:"type"`
 }
 
 // MarshalJSON writes an empty result as [] rather than null: the web
@@ -201,26 +297,44 @@ func (r Result) MarshalJSON() ([]byte, error) {
 	return json.Marshal(plain(r))
 }
 
-type caseRow struct {
-	c   *store.Case
-	get func(string) any
+// Plain is the table without the column that only serves links.
+func (r *Result) Plain() *Result {
+	n := len(r.Columns) - 1
+	if n < 0 || r.Columns[n] != "_id" {
+		return r
+	}
+	out := &Result{Columns: r.Columns[:n], Note: r.Note, Total: r.Total, Skipped: r.Skipped}
+	for _, row := range r.Rows {
+		out.Rows = append(out.Rows, row[:n])
+	}
+	return out
 }
 
-// loadCases returns the cases the person may see for the filter period.
-func (s *Service) loadCases(ctx context.Context, by Actor, f DashFilter, from time.Time) ([]caseRow, string, error) {
-	var keys []string
-	if f.Process != "" {
-		keys = []string{f.Process}
+// loadCases returns the cases the person may see that match the filter of the
+// page and may have one of the dates since a time.
+func (s *Service) loadCases(ctx context.Context, by Actor, w store.Widget, page *pageFilter, process string, dates []string, since time.Time) ([]caseRow, string, error) {
+	var keys, dataDates []string
+	if process != "" {
+		keys = []string{process}
+	} else { // every measure about one case type: the others are not needed
+		for _, m := range w.Measures {
+			if m.Process == "" && m.Agg != Calc {
+				keys = nil
+				break
+			}
+			if m.Process != "" {
+				keys = append(keys, m.Process)
+			}
+		}
 	}
-	var cs []*store.Case
-	var err error
-	if q, ok := s.reader().(interface {
-		CasesSince(context.Context, []string, time.Time, int) ([]*store.Case, error)
-	}); ok {
-		cs, err = q.CasesSince(ctx, keys, from, MaxDashboardCases+1)
-	} else {
-		cs, err = s.reader().ListCases(ctx, f.Process, "", MaxDashboardCases+1)
+	for _, d := range dates {
+		if k := dataField(d); k != "" {
+			dataDates = append(dataDates, k)
+		} else if d == "any" {
+			since = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
+		}
 	}
+	cs, err := s.reader().CasesSince(ctx, keys, startOfDay(since), dataDates, MaxDashboardCases+1)
 	if err != nil {
 		return nil, "", err
 	}
@@ -231,27 +345,35 @@ func (s *Service) loadCases(ctx context.Context, by Actor, f DashFilter, from ti
 	now := s.Now()
 	user, _ := s.S.GetUser(ctx, by.ID)
 	types := map[string]CaseAccess{}
+	view := s.Viewer(by)
 	var out []caseRow
 	for _, c := range cs {
-		if c.Test || (c.CreatedAt.Before(from) && c.Status != "running") {
+		if c.Test || !s.reportSees(ctx, by, user, c, types) {
 			continue
 		}
-		ta, ok := types[c.ProcessKey]
-		if !ok {
-			ta = s.TypeAccess(ctx, by, c.ProcessKey)
-			types[c.ProcessKey] = ta
-		}
-		if !ta.Can("view") || !s.scopeAllows(ctx, by, user, c) {
-			continue
-		}
-		c := c
-		row := caseRow{c: c}
-		row.get = func(field string) any { return caseField(c, field, now) }
-		if matchAll(f.Where, row.get) {
+		row := caseRow{c: c, get: func(field string) any { return view.caseField(ctx, c, field, now) }}
+		if page.ok(c.ProcessKey, row.get) && matchAll(w.Where, row.get) {
 			out = append(out, row)
 		}
 	}
 	return out, note, nil
+}
+
+// reportSees reports whether a report counts a case for a person: a case of
+// the app they are in (all of them outside every app) that their rights cover.
+func (s *Service) reportSees(ctx context.Context, by Actor, user *store.UserProfile, c *store.Case, types map[string]CaseAccess) bool {
+	if in := engine.AppOf(ctx); in != "" && c.App != in {
+		return false
+	}
+	if c.App != "" {
+		return superuser(by) || s.appSees(ctx, by, c) != "none"
+	}
+	ta, ok := types[c.ProcessKey]
+	if !ok {
+		ta = s.TypeAccess(ctx, by, c.ProcessKey)
+		types[c.ProcessKey] = ta
+	}
+	return ta.Can("view") && s.scopeAllows(ctx, by, user, c)
 }
 
 // scopeAllows applies case scopes without the participant lookup (reports
@@ -265,6 +387,55 @@ func (s *Service) scopeAllows(ctx context.Context, by Actor, user *store.UserPro
 		return true
 	}
 	return merge(es, func(e store.AccessEntry) bool { return !scoped(e) || scopeMatches(e, c, by, user) }).Can("view") || c.CreatedBy == by.ID
+}
+
+// caseField is a column or filter value as the person may see it: grouping
+// or filtering by a hidden field shows nothing about it.
+func (v *Viewer) caseField(ctx context.Context, c *store.Case, field string, now time.Time) any {
+	if k, ok := strings.CutPrefix(field, "data."); ok {
+		if d, unit := timeField(field); unit != "" {
+			if t, ok := dateOf(v.caseField(ctx, c, d, now)); ok {
+				return bucket(t, unit)
+			}
+			return nil
+		}
+		if table, col, inner := strings.Cut(k, "."); inner {
+			return columnTotal(v.Field(ctx, c, table), col)
+		}
+		return v.Field(ctx, c, k)
+	}
+	return caseField(c, field, now)
+}
+
+// columnTotal is the total of a column of a table, or its number of rows
+// ("#"). A table inside a table is reached as "<column>.<column>". A column no
+// row has is nothing, not zero.
+func columnTotal(v any, col string) any {
+	rows, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	if col == "#" {
+		return float64(len(rows))
+	}
+	inner, rest, deeper := strings.Cut(col, ".")
+	t, found := 0.0, len(rows) == 0
+	for _, r := range rows {
+		m, _ := r.(map[string]any)
+		x, has := m[inner]
+		if deeper {
+			x = columnTotal(x, rest)
+			has = x != nil
+		}
+		found = found || has
+		if n, ok := num(x); ok {
+			t += n
+		}
+	}
+	if !found {
+		return nil
+	}
+	return round(t)
 }
 
 func caseField(c *store.Case, field string, now time.Time) any {
@@ -303,11 +474,17 @@ func caseField(c *store.Case, field string, now time.Time) any {
 			return now.Sub(c.CreatedAt).Hours() / 24
 		}
 		return nil
-	case "created.day", "created.week", "created.month":
-		return bucket(c.CreatedAt, strings.TrimPrefix(field, "created."))
-	case "closed.day", "closed.week", "closed.month":
-		if c.Status == "completed" || c.Status == "cancelled" {
-			return bucket(c.UpdatedAt, strings.TrimPrefix(field, "closed."))
+	case "fiscalYear":
+		if c.FiscalYear > 0 {
+			return c.FiscalYear
+		}
+		return nil
+	}
+	if d, unit := timeField(field); unit != "" {
+		if d == "created" {
+			return bucket(c.CreatedAt.In(time.Local), unit)
+		} else if d == "closed" && isClosed(c) {
+			return bucket(c.UpdatedAt.In(time.Local), unit)
 		}
 		return nil
 	}
@@ -317,18 +494,7 @@ func caseField(c *store.Case, field string, now time.Time) any {
 	return nil
 }
 
-func bucket(t time.Time, unit string) string {
-	switch unit {
-	case "week":
-		y, w := t.ISOWeek()
-		return fmt.Sprintf("%d-W%02d", y, w)
-	case "month":
-		return t.Format("2006-01")
-	}
-	return t.Format("2006-01-02")
-}
-
-func matchAll(rules []store.ViewRule, get func(string) any) bool {
+func matchAll(rules []store.ViewRule, get getter) bool {
 	for _, r := range rules {
 		if r.Field == "" {
 			continue
@@ -353,12 +519,20 @@ func num(v any) (float64, bool) {
 	return 0, false
 }
 
+// counts reports whether a measure takes this row in.
+func counts(m store.Measure, get getter) bool {
+	if m.Process != "" && get("processKey") != m.Process || m.DateField != "" && get(inPeriodOf+m.DateField) != true {
+		return false
+	}
+	return matchAll(m.Where, get)
+}
+
 // aggregate computes one measure over rows.
-func aggregate(m store.Measure, rows []func(string) any) any {
+func aggregate(m store.Measure, rows []getter) any {
 	var vals []float64
 	n := 0
 	for _, get := range rows {
-		if !matchAll(m.Where, get) {
+		if !counts(m, get) {
 			continue
 		}
 		n++
@@ -413,79 +587,238 @@ func groupKey(v any) string {
 	return fmt.Sprint(v)
 }
 
+// Drill names one place of a widget: a bar, a cell or a figure.
+type Drill struct {
+	Row     string `json:"row"`
+	Col     string `json:"col,omitempty"`     // the split value, on a widget that has one
+	Measure int    `json:"measure,omitempty"` // which figure or series
+	Earlier bool   `json:"earlier,omitempty"` // of the period it is compared with
+}
+
+// DrillDown lists what stands behind one place of a widget, with the same
+// filters and the same access as the widget itself.
+func (s *Service) DrillDown(ctx context.Context, by Actor, w store.Widget, f DashFilter, d Drill) (*Result, error) {
+	return s.query(ctx, by, w, f, &d)
+}
+
+// behind keeps the rows one place of a widget counted; what stands behind a
+// calculated figure are the rows of the figures it is made of.
+func behind(gets []getter, w store.Widget, d Drill, move func(string) string, names dashNames) []int {
+	var out []int
+	ms := w.Measures
+	if len(ms) == 0 {
+		ms = []store.Measure{{Agg: "count"}}
+	}
+	if d.Measure < 0 || d.Measure >= len(ms) {
+		return nil
+	}
+	of := plainOf(ms, d.Measure)
+	for i, g := range gets {
+		if w.Type == "sla" && g("sla") != d.Row {
+			continue
+		}
+		if w.SplitBy != "" && d.Col != "" && names.of(g, w.SplitBy) != d.Col {
+			continue
+		}
+		if slices.ContainsFunc(of, func(n int) bool {
+			if !counts(ms[n], g) {
+				return false
+			}
+			if w.Type == "sla" || w.Type == "figures" || w.GroupBy == "" {
+				return true
+			}
+			k, ok := place(w, ms[n], g, names)
+			return ok && move(k) == d.Row
+		}) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // Query runs one widget for the person.
 func (s *Service) Query(ctx context.Context, by Actor, w store.Widget, f DashFilter) (*Result, error) {
-	if !s.AreaAllowed(ctx, by, "dashboards", "view") {
+	return s.query(ctx, by, w, f, nil)
+}
+
+func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFilter, d *Drill) (*Result, error) {
+	// in an app the menu says who gets figures, and they count only its cases
+	if engine.AppOf(ctx) == "" && !s.AreaAllowed(ctx, by, "dashboards", "view") {
 		return nil, ErrForbidden
 	}
-	if f.Days <= 0 || f.Days > 3660 {
-		f.Days = 30
-	}
-	now := s.Now()
-	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -f.Days+1)
-	if w.Source == "work" || w.Type == "work" || w.Type == "sla" {
-		return s.queryWork(ctx, by, w, f)
+	if w.Process != "" {
+		f.Process = w.Process
 	}
 	if w.Type == "text" {
 		return &Result{}, nil
 	}
-	if w.Type == "figures" && w.Compare {
-		// previous period for comparison
-		cur, err := s.figures(ctx, by, w, f, from, now)
-		if err != nil {
-			return nil, err
+	names := s.processNames(ctx)
+	page := s.pageFilter(ctx, f, names)
+	w.Measures = slices.Clone(w.Measures) // the dates are filled in below
+	if w.Source == "work" || w.Type == "work" || w.Type == "sla" {
+		r, err := s.queryWork(ctx, by, w, f, d, page, names)
+		if err == nil {
+			r.Skipped = page.left()
 		}
-		prev, err := s.figures(ctx, by, w, f, from.AddDate(0, 0, -f.Days), from)
-		if err != nil {
-			return nil, err
-		}
-		cur.Columns = append(cur.Columns, "Previous period")
-		for i := range cur.Rows {
-			cur.Rows[i] = append(cur.Rows[i], prev.Rows[i][1])
-		}
-		return cur, nil
+		return r, err
 	}
-	if w.Type == "figures" {
-		return s.figures(ctx, by, w, f, from, now)
+	from, to := f.period(s.Now())
+	if len(w.Measures) == 0 {
+		w.Measures = []store.Measure{{Label: "Cases", Agg: "count"}}
 	}
-	rows, note, err := s.loadCases(ctx, by, f, from)
+	var dates []string
+	for i, m := range w.Measures {
+		if m.Agg != Calc {
+			w.Measures[i].DateField = periodDate(w, m, f.Where)
+			if !contains(dates, w.Measures[i].DateField) {
+				dates = append(dates, w.Measures[i].DateField)
+			}
+		}
+	}
+	// "open" already says which cases are in progress, also for a period that
+	// is over: the rule about their status now would lose those closed since
+	for i, m := range w.Measures {
+		if m.DateField == "open" {
+			w.Measures[i].Where = withoutRunning(m.Where)
+		}
+	}
+	if contains(dates, "open") {
+		var kept []store.ViewRule // still asked of what is counted by another date
+		for _, l := range []*[]store.ViewRule{&w.Where, &page.rules, &page.match} {
+			for _, x := range *l {
+				if statusSays([]store.ViewRule{x}) == "open" {
+					kept = append(kept, x)
+				}
+			}
+			*l = withoutRunning(*l)
+		}
+		for i, m := range w.Measures {
+			if m.Agg != Calc && m.DateField != "open" {
+				w.Measures[i].Where = slices.Concat(m.Where, kept)
+			}
+		}
+	}
+	since, pf, pt, was := from, from, to, ""
+	if w.Compare && (w.Type == "figures" || w.Type == "chart") || d != nil && d.Earlier {
+		if to.Sub(from) > 24*time.Hour { // whole days, or a date of the first one is in both periods
+			from = startOfDay(from)
+		}
+		pf, pt, was = earlier(w, from, to)
+		since = pf
+	} else if f.To != nil && f.To.After(to) { // planned dates may lie ahead
+		to = f.To.In(to.Location())
+	}
+	rows, note, err := s.loadCases(ctx, by, w, page, f.Process, dates, since)
 	if err != nil {
 		return nil, err
 	}
-	var gets []func(string) any
-	for _, r := range rows {
-		if matchAll(w.Where, r.get) {
-			gets = append(gets, r.get)
+	move := func(k string) string { return k }
+	if _, unit := timeField(w.GroupBy); unit != "" && was != "" {
+		// by their last days: a month before March ends in February, though 31
+		// days before it start in January
+		n := bucketsBetween(pt, to.Add(-time.Nanosecond), unit)
+		move = func(k string) string { return moveBucket(k, unit, n) }
+	}
+	gets := within(rows, dates, from, to)
+	var r *Result
+	switch {
+	case d != nil:
+		if d.Earlier {
+			gets = within(rows, dates, pf, pt)
+		} else {
+			move = func(k string) string { return k }
 		}
+		idx := behind(gets, w, *d, move, names)
+		kept := make([]getter, len(idx))
+		for i, x := range idx {
+			kept[i] = gets[x]
+		}
+		// the figures that were added up are worth columns of their own
+		for _, n := range plainOf(w.Measures, d.Measure) {
+			if m := w.Measures[n]; m.Field != "" && !contains(w.Columns, m.Field) {
+				if len(w.Columns) == 0 {
+					w.Columns = []string{"stage", "status"}
+				}
+				w.Columns = append(slices.Clone(w.Columns), m.Field)
+			}
+		}
+		w.Limit = drillLimit
+		r = casesTable(kept, w, note, names)
+	case w.Type == "cases":
+		r = casesTable(gets, w, note, names)
+	case w.Type == "figures":
+		var before []getter
+		if was != "" {
+			before = within(rows, dates, pf, pt)
+		}
+		r = figures(gets, before, was, w, note)
+	default:
+		var before []getter
+		if was != "" {
+			before = within(rows, dates, pf, pt)
+		}
+		r = groupTable(gets, before, was, move, w, note, names)
 	}
-	if w.Type == "cases" {
-		return casesTable(gets, w, note), nil
-	}
-	return groupTable(gets, w, note, s.processNames(ctx)), nil
+	r.Skipped = page.left()
+	return r, nil
 }
 
-func (s *Service) figures(ctx context.Context, by Actor, w store.Widget, f DashFilter, from, to time.Time) (*Result, error) {
-	rows, note, err := s.loadCases(ctx, by, f, from)
-	if err != nil {
-		return nil, err
-	}
-	var gets []func(string) any
-	for _, r := range rows {
-		if !r.c.CreatedAt.After(to) && matchAll(w.Where, r.get) {
-			gets = append(gets, r.get)
-		}
-	}
+// figures is one row per key figure, with the one before when it is compared.
+func figures(gets, before []getter, was string, w store.Widget, note string) *Result {
+	now := evaluate(w.Measures, func(int) []getter { return gets })
 	out := &Result{Columns: []string{"Figure", "Value"}, Note: note}
-	for _, m := range w.Measures {
-		out.Rows = append(out.Rows, []any{m.Label, aggregate(m, gets)})
+	var then []any
+	if was != "" {
+		out.Columns = append(out.Columns, was)
+		then = evaluate(w.Measures, func(int) []getter { return before })
 	}
-	return out, nil
+	for _, i := range shown(w.Measures) {
+		m := w.Measures[i]
+		row := []any{m.Label, now[i]}
+		if was != "" {
+			row = append(row, then[i])
+		}
+		out.Rows = append(out.Rows, row)
+		out.Cols = append(out.Cols, Column{Measure: i, Format: formatOf(m), Goal: goalOf(w.Measures, now, i)})
+	}
+	return out
 }
 
-func (s *Service) processNames(ctx context.Context) map[string]string {
-	out := map[string]string{}
-	for k, v := range s.stageNames(ctx, "") {
-		out["stage:"+k] = v
+const drillLimit = 200
+
+// dashNames holds the words for the keys a dashboard groups by: case types by
+// their key, everything else per case type ("<type>|stage:<key>",
+// "<type>|data.<field>:<value>"), because two case types may use one key for
+// different things.
+type dashNames map[string]string
+
+// of is the group a row falls in, in words. Equal words of two case types are
+// one group.
+func (names dashNames) of(g getter, field string) string {
+	process, _ := g("processKey").(string)
+	return names.label(process, field, g(field))
+}
+
+func (names dashNames) label(process, field string, v any) string {
+	k := groupKey(v)
+	if (field == "processKey" || field == "caseType") && names[k] != "" {
+		return names[k]
+	}
+	if n := names[process+"|"+field+":"+k]; n != "" {
+		return n
+	}
+	if names["orgfield:"+process+"|"+field] != "" && names["org:"+k] != "" {
+		return names["org:"+k]
+	}
+	return k
+}
+
+func (s *Service) processNames(ctx context.Context) dashNames {
+	out := dashNames{}
+	put := func(k, v string) { // versions come newest first: their words win
+		if out[k] == "" {
+			out[k] = v
+		}
 	}
 	orgFields := false
 	if ps, err := s.S.ListProcesses(ctx); err == nil {
@@ -496,12 +829,17 @@ func (s *Service) processNames(ctx context.Context) map[string]string {
 				if v.Model == nil {
 					continue
 				}
+				for _, st := range v.Model.Stages {
+					put(p.Key+"|stage:"+st.Key, st.Name)
+				}
 				for _, f := range v.Model.Data {
+					put("field:data."+f.Key, f.Label)
+					eachColumn(f, func(path, label, _ string) { put("field:data."+path, label) })
 					for _, o := range f.Options { // option labels for data.<field> groups
-						out["data."+f.Key+":"+o.Value] = o.Label
+						put(p.Key+"|data."+f.Key+":"+o.Value, o.Label)
 					}
 					if f.Type == "org" {
-						out["orgfield:data."+f.Key] = "1"
+						out["orgfield:"+p.Key+"|data."+f.Key] = "1"
 						orgFields = true
 					}
 				}
@@ -518,131 +856,57 @@ func (s *Service) processNames(ctx context.Context) map[string]string {
 	return out
 }
 
-// groupTable groups rows by w.GroupBy (and w.SplitBy) and computes measures.
-func groupTable(gets []func(string) any, w store.Widget, note string, names map[string]string) *Result {
-	label := func(field string, v any) string {
-		k := groupKey(v)
-		if (field == "processKey" || field == "caseType") && names[k] != "" {
-			return names[k]
-		}
-		if field == "stage" && names["stage:"+k] != "" {
-			return names["stage:"+k]
-		}
-		if names[field+":"+k] != "" {
-			return names[field+":"+k]
-		}
-		if names["orgfield:"+field] != "" && names["org:"+k] != "" {
-			return names["org:"+k]
-		}
-		return k
-	}
-	ms := w.Measures
-	if len(ms) == 0 {
-		ms = []store.Measure{{Label: "Cases", Agg: "count"}}
-	}
-	if w.GroupBy == "" {
-		r := &Result{Columns: []string{""}, Note: note}
-		row := []any{"All"}
-		for _, m := range ms {
-			r.Columns = append(r.Columns, m.Label)
-			row = append(row, aggregate(m, gets))
-		}
-		r.Rows = [][]any{row}
-		return r
-	}
-	groups := map[string][]func(string) any{}
-	var order []string
-	splits := map[string]bool{}
-	for _, g := range gets {
-		v := g(w.GroupBy)
-		if v == nil && strings.HasPrefix(w.GroupBy, "closed.") {
-			continue // not closed: no place on a "closed" timeline
-		}
-		k := label(w.GroupBy, v)
-		if _, ok := groups[k]; !ok {
-			order = append(order, k)
-		}
-		groups[k] = append(groups[k], g)
-		if w.SplitBy != "" {
-			splits[label(w.SplitBy, g(w.SplitBy))] = true
-		}
-	}
-	timeline := strings.Contains(w.GroupBy, ".day") || strings.Contains(w.GroupBy, ".week") || strings.Contains(w.GroupBy, ".month")
-	sort.SliceStable(order, func(i, j int) bool {
-		if timeline {
-			return order[i] < order[j]
-		}
-		return len(groups[order[i]]) > len(groups[order[j]])
-	})
-	limit := w.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	if !timeline && len(order) > limit {
-		order = order[:limit]
-	}
-	r := &Result{Columns: []string{w.GroupBy}, Note: note}
-	if w.SplitBy != "" {
-		var sv []string
-		for k := range splits {
-			sv = append(sv, k)
-		}
-		sort.Strings(sv)
-		m := ms[0]
-		r.Columns = append(r.Columns, sv...)
-		for _, k := range order {
-			row := []any{k}
-			for _, v := range sv {
-				var sub []func(string) any
-				for _, g := range groups[k] {
-					if label(w.SplitBy, g(w.SplitBy)) == v {
-						sub = append(sub, g)
-					}
-				}
-				row = append(row, aggregate(m, sub))
-			}
-			r.Rows = append(r.Rows, row)
-		}
-		return r
-	}
-	for _, m := range ms {
-		r.Columns = append(r.Columns, m.Label)
-	}
-	for _, k := range order {
-		row := []any{k}
-		for _, m := range ms {
-			row = append(row, aggregate(m, groups[k]))
-		}
-		r.Rows = append(r.Rows, row)
-	}
-	return r
-}
+var caseColumns = map[string]string{"stage": "Stage", "status": "Status", "processKey": "Case type", "createdBy": "Opened by",
+	"cycleDays": "Days to close", "ageDays": "Age of open cases (days)", "created.day": "Opened", "closed.day": "Closed", "fiscalYear": "Budget year"}
 
-func casesTable(gets []func(string) any, w store.Widget, note string) *Result {
+func casesTable(gets []getter, w store.Widget, note string, names dashNames) *Result {
 	limit := w.Limit
 	if limit <= 0 || limit > 200 {
 		limit = 20
 	}
-	r := &Result{Columns: []string{"Case", "Title", "Stage", "Status", "_id"}, Note: note}
+	cols := w.Columns
+	if len(cols) == 0 {
+		cols = []string{"stage", "status"}
+	}
+	r := &Result{Columns: []string{"Case", "Title"}, Note: note, Total: len(gets)}
+	for _, c := range cols {
+		r.Columns = append(r.Columns, firstNonEmpty(caseColumns[c], names["field:"+c], c))
+	}
+	r.Columns = append(r.Columns, "_id")
 	for i, g := range gets {
 		if i >= limit {
 			break
 		}
-		r.Rows = append(r.Rows, []any{g("number"), g("title"), g("stage"), g("status"), g("id")})
+		row := []any{g("number"), g("title")}
+		for _, c := range cols {
+			v := g(c)
+			if n, ok := v.(float64); ok {
+				v = round(n)
+			} else if v != nil {
+				v = names.of(g, c)
+			}
+			row = append(row, v)
+		}
+		r.Rows = append(r.Rows, append(row, g("id")))
 	}
 	return r
 }
 
 // queryWork: open work items (table, SLA bar or grouped counts).
-func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f DashFilter) (*Result, error) {
-	ws, err := s.reader().ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f DashFilter, d *Drill, page *pageFilter, names dashNames) (*Result, error) {
+	for i := range w.Measures { // open work has no period
+		w.Measures[i].DateField = ""
+	}
+	ws, err := s.reader().ListWork(ctx, store.WorkFilter{App: engine.AppOf(ctx), Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
 	if err != nil {
 		return nil, err
 	}
 	now := s.Now()
 	cases := map[string]*store.Case{}
+	types := map[string]CaseAccess{}
+	view := s.Viewer(by)
 	user, _ := s.S.GetUser(ctx, by.ID)
-	var gets []func(string) any
+	var gets []getter
 	var items []*store.Work
 	for _, wk := range ws {
 		if wk.Test {
@@ -653,7 +917,7 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 			c, _ = s.reader().GetCase(ctx, wk.CaseID)
 			cases[wk.CaseID] = c
 		}
-		if c == nil || (f.Process != "" && c.ProcessKey != f.Process) || !s.TypeAccess(ctx, by, c.ProcessKey).Can("view") || !s.scopeAllows(ctx, by, user, c) {
+		if c == nil || (f.Process != "" && c.ProcessKey != f.Process) || !s.reportSees(ctx, by, user, c, types) {
 			continue
 		}
 		wk, c := wk, c
@@ -667,7 +931,7 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 				if wk.Queue != "" {
 					return "queue " + wk.Queue
 				}
-				return wk.Role
+				return plainRole(wk.Role)
 			case "sla":
 				switch {
 				case wk.DueAt != nil && wk.DueAt.Before(now):
@@ -688,11 +952,19 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 			case "ageHours":
 				return now.Sub(wk.CreatedAt).Hours()
 			}
-			return caseField(c, field, now)
+			return view.caseField(ctx, c, field, now)
 		}
-		if matchAll(f.Where, get) && matchAll(w.Where, get) {
+		if page.ok(c.ProcessKey, get) && matchAll(w.Where, get) {
 			gets, items = append(gets, get), append(items, wk)
 		}
+	}
+	if d != nil {
+		idx := behind(gets, w, *d, func(k string) string { return k }, names)
+		kg, ki := make([]getter, len(idx)), make([]*store.Work, len(idx))
+		for i, x := range idx {
+			kg[i], ki[i] = gets[x], items[x]
+		}
+		gets, items, w.Type, w.Limit = kg, ki, "work", drillLimit
 	}
 	switch w.Type {
 	case "sla":
@@ -721,7 +993,7 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 		if limit <= 0 || limit > 200 {
 			limit = 20
 		}
-		r := &Result{Columns: []string{"Case", "Step", "Assignee", "Days late", "_id"}}
+		r := &Result{Columns: []string{"Case", "Step", "Assignee", "Days late", "_id"}, Total: len(items)}
 		for n, i := range idx {
 			if n >= limit {
 				break
@@ -731,5 +1003,5 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 		}
 		return r, nil
 	}
-	return groupTable(gets, w, "", s.processNames(ctx)), nil
+	return groupTable(gets, nil, "", nil, w, "", names), nil
 }

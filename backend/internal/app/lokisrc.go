@@ -71,10 +71,9 @@ func (s *Service) SaveSources(ctx context.Context, by Actor, in []store.LogSourc
 			x.ID = id.New()
 		}
 	}
-	if err := s.updateObservability(ctx, func(o *store.Observability) { o.Sources = in }); err != nil {
+	if err := s.updateObservability(ctx, by, "observability.sources", "sources", map[string]any{"count": len(in)}, func(o *store.Observability) { o.Sources = in }); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "observability.sources", "settings", "sources", map[string]any{"count": len(in)})
 	return in, nil
 }
 

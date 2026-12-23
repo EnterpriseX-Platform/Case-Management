@@ -1,6 +1,7 @@
 // Query language helpers shared by Explore, dashboard panels and alert
 // rules: the query tree returned by the server, a serialiser back to text,
 // time ranges ("now-7d"), variable substitution and value formatting.
+import { locale, t } from "@/lib/i18n";
 import { api } from "./api";
 
 export type Matcher = { name: string; op: string; value: string };
@@ -98,7 +99,7 @@ export const RELATIVE = [
   { from: "now-7d", label: "Last 7 days" }, { from: "now-30d", label: "Last 30 days" }, { from: "now-90d", label: "Last 90 days" },
   { from: "now/d", label: "Today", to: "now" }, { from: "now-1d/d", label: "Yesterday", to: "now/d" },
   { from: "now/w", label: "This week", to: "now" }, { from: "now/M", label: "This month", to: "now" },
-  { from: "now-1M/M", label: "Previous month", to: "now/M" }, { from: "now/y", label: "This year", to: "now" },
+  { from: "now-1M/M", label: "Previous month", to: "now/M" }, { from: "now/y", label: "This year", to: "now" }, { from: "now/f", label: "This budget year", to: "now" }, { from: "now-1y/f", label: "Last budget year", to: "now/f" },
 ];
 const UNIT: Record<string, number> = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 6048e5 };
 
@@ -108,7 +109,7 @@ export function resolveTime(s: string, now = new Date()): Date {
     const d = new Date(s.includes("T") || s.length > 10 ? s.replace(" ", "T") : s);
     return isNaN(+d) ? now : d;
   }
-  const m = /^now(?:([+-])(\d+)([smhdwMy]))?(?:\/([smhdwMy]))?$/.exec(s);
+  const m = /^now(?:([+-])(\d+)([smhdwMy]))?(?:\/([smhdwMyf]))?$/.exec(s);
   if (!m) return now;
   let d = new Date(now);
   if (m[2]) {
@@ -123,14 +124,17 @@ export function resolveTime(s: string, now = new Date()): Date {
     case "M": d.setHours(0, 0, 0, 0); d.setDate(1); break;
     case "y": d.setHours(0, 0, 0, 0); d.setMonth(0, 1); break;
     case "h": d.setMinutes(0, 0, 0); break;
+    case "f": { const y = d.getFullYear() - (d.getMonth() < 9 ? 1 : 0); d.setHours(0, 0, 0, 0); d.setFullYear(y, 9, 1); break; } // budget year: from 1 October
   }
   return d;
 }
 
 export function rangeLabel(r: TimeRange) {
   const rel = RELATIVE.find((x) => x.from === r.from && (x.to ?? "now") === r.to);
-  if (rel) return rel.label;
-  const f = (s: string) => (s.startsWith("now") ? s : resolveTime(s).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }));
+  if (rel) return t(rel.label);
+  const n = r.to === "now" ? Number(/^now-(\d+)d$/.exec(r.from)?.[1]) : NaN;
+  if (n) return t(n >= 360 ? "Last {n} years" : "Last {n} days").replace("{n}", String(n >= 360 ? Math.round(n / 365) || 1 : n));
+  const f = (s: string) => (s.startsWith("now") ? s : resolveTime(s).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }));
   return `${f(r.from)} → ${f(r.to)}`;
 }
 
@@ -138,9 +142,9 @@ export const resolved = (r: TimeRange) => ({ from: resolveTime(r.from), to: reso
 
 export function fmtTime(t: number | string | Date, spanMs: number) {
   const d = new Date(t);
-  if (spanMs <= 2 * 864e5) return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  if (spanMs <= 120 * 864e5) return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return d.toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
+  if (spanMs <= 2 * 864e5) return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  if (spanMs <= 120 * 864e5) return d.toLocaleDateString(locale(), { day: "numeric", month: "short" });
+  return d.toLocaleDateString(locale(), { month: "short", year: "2-digit" });
 }
 
 // ---- variables

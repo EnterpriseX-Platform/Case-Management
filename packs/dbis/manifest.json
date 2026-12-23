@@ -1,11 +1,13 @@
 {
   "name": "D-BIS (DGA Digital Budget Integration System)",
-  "version": "1.1.0",
+  "version": "1.2.0",
+  "app": "app.json",
   "processes": [
     {
       "key": "dbis-budget-request",
       "name": "คำของบประมาณบูรณาการรัฐบาลดิจิทัล",
       "category": "budget",
+      "numberPrefix": "DBISREQ",
       "bpmn": "flows/dbis-budget-request.bpmn",
       "bindings": "bindings/dbis-budget-request.json",
       "model": "models/dbis-budget-request.json"
@@ -14,6 +16,7 @@
       "key": "dbis-monitoring",
       "name": "ติดตามผลโครงการบูรณาการรัฐบาลดิจิทัล",
       "category": "budget",
+      "numberPrefix": "DBISMON",
       "bpmn": "flows/dbis-monitoring.bpmn",
       "bindings": "bindings/dbis-monitoring.json",
       "model": "models/dbis-monitoring.json"
@@ -24,5 +27,8 @@
   ],
   "screens": [
     "screens/*.json"
+  ],
+  "dashboards": [
+    "dashboards/*.json"
   ]
 }

@@ -1,5 +1,5 @@
 "use client";
-import { t } from "@/lib/i18n";
+import { fiscal, t } from "@/lib/i18n";
 import { useDialog } from "@/components/useDialog";
 import Link from "@/components/TLink";
 import { useParams, useRouter } from "@/lib/nav";
@@ -8,7 +8,7 @@ import { api, ProcessDef, Version } from "@/lib/api";
 import { dt } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import { has, useSession } from "@/lib/useSession";
-import { EMPTY } from "@/components/Bpmn";
+import { BLANK, DIAGRAM } from "@/lib/flowxml";
 import Dropdown from "@/components/Dropdown";
 import DropZone from "@/components/DropZone";
 import { Err, Page, Status } from "@/components/ui";
@@ -42,7 +42,7 @@ export default function Versions() {
   const [a, setA] = useState(""), [b, setB] = useState("");
   const [diff, setDiff] = useState<Diff>();
   const act = (p: Promise<unknown>) => p.then(reload).catch((x) => setE(x.message));
-  const opts = (data ?? []).map((v) => ({ value: v.id, label: `v${v.no} · ${v.fiscalYear ? v.fiscalYear : "-"} · ${v.status}` }));
+  const opts = (data ?? []).map((v) => ({ value: v.id, label: `v${v.no} · ${fiscal(v.fiscalYear)} · ${v.status}` }));
 
   const newDraft = async (xml: string, note: string) => {
     try {
@@ -52,8 +52,21 @@ export default function Versions() {
     } catch (x: any) { setE(x.message); }
   };
 
+  const copy = async (v: Version) => {
+    // case types versioned by fiscal year pick the year; others just get a new revision
+    let fy = 0;
+    if (v.fiscalYear) {
+      const y = await dlg.prompt(t("New version"), t("Fiscal year of the new version"), String(v.fiscalYear + 1), { ok: t("Create") });
+      if (!y) return;
+      fy = Number(y);
+    }
+    act(api.post<Version>(`/api/versions/${v.id}/clone`, { fiscalYear: fy }).then((n) => r.push(`/studio/${key}/${n.id}/lifecycle`)));
+  };
+  // a new version goes on from the latest one; only an app without any starts empty
+  const next = () => (data?.length ? copy(data.reduce((a, b) => (b.no > a.no ? b : a))) : newDraft(p?.flowType === "diagram" ? DIAGRAM : BLANK, ""));
+
   return (
-    <Page title={inStudio ? t("Versions") : p?.name ?? key} actions={has(s, "cm:designer") && <button className="btn" onClick={() => newDraft(EMPTY, "")}>{t("New version")}</button>}>
+    <Page title={inStudio ? t("Versions") : p?.name ?? key} actions={has(s, "cm:designer") && <button className="btn" disabled={!data || !p} onClick={next}>{t("New version")}</button>}>
       {dlg.node}
       <Err e={error ?? e} />
       {warn.map((w) => <div key={w} className="warn">{w}</div>)}
@@ -63,7 +76,7 @@ export default function Versions() {
           {(data ?? []).map((v) => (
             <tr key={v.id}>
               <td><Link href={`/studio/${key}/${v.id}/lifecycle`}>v{v.no}</Link></td>
-              <td>{v.fiscalYear ? v.fiscalYear : "-"}</td>
+              <td>{fiscal(v.fiscalYear)}</td>
               <td><Status s={v.status} /></td>
               <td>{v.note}</td><td>{v.createdBy}</td><td>{v.approvedBy ?? "-"}</td><td className="nw">{dt(v.publishedAt)}</td>
               <td className="nw">
@@ -72,16 +85,7 @@ export default function Versions() {
                   <button key={x.a} className="link" onClick={() => act(api.post(`/api/versions/${v.id}/${x.a}`))}>{x.label}</button>
                 ))}
                 {has(s, "cm:designer") && (
-                  <button className="link" onClick={async () => {
-                    // case types versioned by fiscal year pick the year; others just get a new revision
-                    let fy = 0;
-                    if (v.fiscalYear) {
-                      const y = await dlg.prompt(t("New version"), t("Fiscal year of the new version"), String(v.fiscalYear + 1), { ok: t("Create") });
-                      if (!y) return;
-                      fy = Number(y);
-                    }
-                    act(api.post<Version>(`/api/versions/${v.id}/clone`, { fiscalYear: fy }).then((n) => r.push(`/studio/${key}/${n.id}/lifecycle`)));
-                  }}>{t(v.fiscalYear ? "Copy for next year" : "New version")}</button>
+                  <button className="link" onClick={() => copy(v)}>{t(v.fiscalYear ? "Copy for next year" : "New version")}</button>
                 )}
               </td>
             </tr>

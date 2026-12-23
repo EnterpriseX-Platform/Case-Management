@@ -7,6 +7,19 @@ info:
     token (`Authorization: Bearer …`). In development the server may accept
     `X-User` / `X-Roles` headers instead. PUT requests may be sent as POST with
     `X-HTTP-Method-Override: PUT`. All ids are CUIDs.
+
+    With the built-in sign-in, programs sign in at `POST /api/auth/login` and send
+    the token they get. The application's own pages send `X-CM: 1` and get a
+    cookie instead that scripts cannot read; changes made with the cookie need
+    that header too.
+
+    Another system that works in one app gets its own secret (App > Who uses it >
+    Other systems) and sends it as the bearer token. It reaches `/api/cases`,
+    `/api/work` and `/api/files` of that app as its roles allow, nothing else.
+
+    Requests made inside an app carry `X-App: <key of the app>`: lists show only
+    the cases of that app and new cases belong to it. Rights on a case always
+    come from the app the case is in, with or without the header.
 servers:
   - url: /
 security:
@@ -16,10 +29,26 @@ tags:
   - name: Work
   - name: Events
   - name: Design
+  - name: Apps
   - name: Operations
+  - name: Files
+  - name: News
+  - name: Audit
+  - name: Personal data
+  - name: Public
 paths:
   /api/me:
     get: { tags: [Cases], summary: Current user, responses: { "200": { description: Actor, content: { application/json: { schema: { $ref: "#/components/schemas/Actor" } } } } } }
+  /api/me/email/confirm:
+    post: { tags: [Cases], summary: Confirm a new e-mail address with the token of the link sent to it, requestBody: { content: { application/json: { schema: { type: object, properties: { token: { type: string } } } } } }, responses: { "200": { description: The profile } } }
+  /api/auth/login:
+    post: { tags: [Cases], summary: Sign in with e-mail and password (AUTH=local), security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { email: { type: string }, password: { type: string } } } } } }, responses: { "200": { description: "{token, expires, user}, or {mfa} when a code is needed to finish" } } }
+  /api/settings:
+    get: { tags: [Operations], summary: Working calendar, file rules and the approval of apps, responses: { "200": { description: "{calendar, files, soloPublish}" } } }
+    put: { tags: [Operations], summary: Save the calendar, the file rules or soloPublish; only the parts sent change, responses: { "200": { description: "{calendar, files}" } } }
+  /api/users/{id}/external-reset:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Operations], summary: Untie a person from their account at the outside sign-in, responses: { "200": { description: Done } } }
   /api/processes:
     get: { tags: [Design], summary: List case types, responses: { "200": { description: Case types, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProcessDef" } } } } } } }
     post:
@@ -90,9 +119,13 @@ paths:
         - { name: version, in: query, schema: { type: string } }
         - { name: fiscalYear, in: query, schema: { type: integer } }
         - { name: status, in: query, schema: { type: string } }
+        - { name: stage, in: query, schema: { type: string }, description: Key of the stage the case is in }
         - { name: mine, in: query, schema: { type: string, enum: ["1"] } }
         - { name: test, in: query, schema: { type: string, enum: ["1"] }, description: Studio test runs only }
-      responses: { "200": { description: Cases, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Case" } } } } } }
+        - { name: pick, in: query, schema: { type: string, enum: ["1"] }, description: "Cases a field of a form may refer to (with process), as {id, number, title}" }
+        - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 500 } }
+        - { name: before, in: query, schema: { type: string }, description: "Id of the last case of the page before: gives the next, older page" }
+      responses: { "200": { description: "Newest first. The header `X-More: 1` says that older cases follow.", headers: { X-More: { schema: { type: string } } }, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Case" } } } } } }
     post:
       tags: [Cases]
       summary: Start a case
@@ -131,6 +164,23 @@ paths:
   /api/work/{id}/complete:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post: { tags: [Work], summary: Complete a work item with form data, requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: Case } } }
+  /api/work/{id}/draft:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put: { tags: [Work], summary: "Keep what is filled in so far; only for who holds the work", requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: Work } } }
+  /api/work/{id}/take:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Work], summary: "Take over work a colleague in the same role or queue holds; the draft comes along and the colleague is told", responses: { "200": { description: Work } } }
+  /api/work/{id}/release:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Work], summary: "Give work back to its role or queue; the draft is kept", responses: { "200": { description: Work } } }
+  /api/work/{id}/send-back:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [Work]
+      summary: Ask for a change at an earlier step
+      description: The step opens again for the person who did it, and the work returns to who asked. When a member of a group step asks, everyone in the group is asked again afterwards. The steps that can be chosen are `sendBack` of GET /api/work/{id}.
+      requestBody: { content: { application/json: { schema: { type: object, required: [to, reason], properties: { to: { type: string, description: Node id of the earlier step }, reason: { type: string } } } } } }
+      responses: { "200": { description: Case }, "409": { description: The work was done or cancelled already } }
   /api/work/{id}/reassign:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post: { tags: [Work], summary: "Reassign ({assignee, role}) — supervisor", responses: { "200": { description: Work } } }
@@ -148,6 +198,29 @@ paths:
     post: { tags: [Operations], summary: "Resolve an incident ({to, vars, note})", responses: { "200": { description: Incident } } }
   /api/jobs:
     get: { tags: [Operations], summary: Pending jobs, responses: { "200": { description: Jobs } } }
+  /api/dashboards/fields:
+    get: { tags: [Dashboards], summary: "What can be counted: the case types the caller may see, their stages and fields. A column of a table is `<table>.<column>` (its total), the number of its rows `<table>.#`", responses: { "200": { description: "[{key, name, stages, fields}]" } } }
+  /api/dashboards/{id}/versions:
+    get: { tags: [Dashboards], summary: "Earlier versions of a dashboard, the newest first", responses: { "200": { description: "[{rev, name, by, at, note}]" } } }
+  /api/dashboards/{id}/back:
+    post: { tags: [Dashboards], summary: "Bring an earlier version back ({rev: the one there now, to: the one to bring back})", responses: { "200": { description: Dashboard }, "409": { description: Changed in the meantime } } }
+  /api/dashboards/{id}/draft:
+    post: { tags: [Dashboards], summary: "A step of the change of an official dashboard ({do: send|approve|return|drop, rev, note, reason})", responses: { "200": { description: Dashboard }, "409": { description: Changed in the meantime } } }
+  /api/screens/{key}/versions:
+    get: { tags: [Apps], summary: "Earlier versions of a page, the newest first", responses: { "200": { description: "[{rev, name, by, at, note}]" } } }
+  /api/screens/{key}/back:
+    post: { tags: [Apps], summary: "Bring an earlier version of a page back ({rev, to})", responses: { "200": { description: Page }, "409": { description: Changed in the meantime } } }
+  /api/uses/{kind}/{key}:
+    get: { tags: [Apps], summary: "Where a dashboard, screen, form, process or field (`<process>.<field>`) is used", responses: { "200": { description: "[{kind, key, name, part}]" } } }
+  /api/cases/{id}/page:
+    get: { tags: [Cases], summary: "The page its case type shows for a case (null: none)", responses: { "200": { description: Page } } }
+  /api/dashboards/query:
+    post:
+      tags: [Dashboards]
+      summary: Numbers of one widget, or the cases behind one number
+      description: Counts only what the caller may see. `widget.process` and `measures[].process` limit a widget or one measure to a case type, so one chart can compare several. With `drill` the answer is the list of cases or work behind that place, at most 200, with `total`.
+      requestBody: { content: { application/json: { schema: { type: object, required: [widget], properties: { widget: { type: object }, filter: { type: object, properties: { days: { type: integer }, from: { type: string, format: date-time }, to: { type: string, format: date-time }, process: { type: string }, where: { type: array, items: { type: object } } } }, drill: { type: object, properties: { row: { type: string }, col: { type: string }, measure: { type: integer } } } } } } } }
+      responses: { "200": { description: "{columns, rows, note, total}" } }
   /api/dashboard:
     get: { tags: [Operations], summary: Supervisor dashboard figures, responses: { "200": { description: Figures } } }
   /api/migrations:
@@ -156,9 +229,246 @@ paths:
     get: { tags: [Operations], summary: Import history, responses: { "200": { description: Jobs } } }
     post: { tags: [Operations], summary: "Import BPMN / pack / form / CSV / XLSX (multipart: file, kind, processKey, fiscalYear, commit)", responses: { "200": { description: Preview or import job } } }
   /api/audit:
-    get: { tags: [Operations], summary: Audit log (admin), responses: { "200": { description: Entries } } }
+    get: { tags: [Audit], summary: "Audit log, newest first (admin, auditor; owners, auditors and data protection officers of an app: that app)", parameters: [{ name: from, in: query, description: "yyyy-mm-dd", schema: { type: string } }, { name: to, in: query, description: "yyyy-mm-dd, inclusive", schema: { type: string } }, { name: actor, in: query, description: "Person", schema: { type: string } }, { name: action, in: query, description: "Start of the action, such as case. or file.", schema: { type: string } }, { name: ref, in: query, description: "Case number or id", schema: { type: string } }, { name: app, in: query, description: "Key of an app", schema: { type: string } }, { name: denied, in: query, description: "1: only what was refused", schema: { type: string } }, { name: before, in: query, description: "seq of the oldest entry already read", schema: { type: string } }], responses: { "200": { description: "Entries with the names of people and cases" } } }
+  /api/audit/export:
+    get: { tags: [Audit], summary: "The same entries as an Excel file", parameters: [{ name: from, in: query, description: "yyyy-mm-dd", schema: { type: string } }, { name: to, in: query, description: "yyyy-mm-dd, inclusive", schema: { type: string } }, { name: actor, in: query, description: "Person", schema: { type: string } }, { name: action, in: query, description: "Start of the action, such as case. or file.", schema: { type: string } }, { name: ref, in: query, description: "Case number or id", schema: { type: string } }, { name: app, in: query, description: "Key of an app", schema: { type: string } }, { name: denied, in: query, description: "1: only what was refused", schema: { type: string } }], responses: { "200": { description: "XLSX" } } }
+  /api/audit/check:
+    get: { tags: [Audit], summary: "Result of the last check of the chain", responses: { "200": { description: "{at, sealed, problems}" } } }
+    post: { tags: [Audit], summary: "Check now that no entry was changed, removed or put in later", responses: { "200": { description: "{at, sealed, problems}" } } }
+  /api/theme:
+    get: { tags: [Operations], summary: "Look of the organisation", responses: { "200": { description: "Theme" } } }
+    put: { tags: [Operations], summary: "Save the look: colours, logo, fonts. Colours that cannot be read on each other are refused", responses: { "200": { description: "Theme" } } }
+  /api/traffic:
+    get: { tags: [Audit], summary: "Computer traffic data: who called what, when and from where", parameters: [{ name: from, in: query, description: "yyyy-mm-dd", schema: { type: string } }, { name: to, in: query, description: "yyyy-mm-dd, inclusive", schema: { type: string } }, { name: user, in: query, schema: { type: string } }, { name: ip, in: query, schema: { type: string } }], responses: { "200": { description: "{items, people, more}" } } }
+  /api/traffic/export:
+    get: { tags: [Audit], summary: "The same entries as an Excel file", responses: { "200": { description: "XLSX" } } }
+  /api/traffic/check:
+    post: { tags: [Audit], summary: "Check that the traffic data is as it was written", responses: { "200": { description: "{at, batches, headNo, problems}" } } }
+  /api/evidence:
+    get: { tags: [Audit], summary: "Evidence for assessments: what the system finds, what people say, the organisation's own list", responses: { "200": { description: "{at, found, said, own, people, edit}" } } }
+    put: { tags: [Audit], summary: "Answer a line that only people can answer", requestBody: { content: { application/json: { schema: { type: object, required: [key, state], properties: { key: { type: string }, state: { type: string, enum: ["", done, partly, no, na] }, note: { type: string }, where: { type: string }, check: { type: string }, again: { type: string, description: "yyyy-mm-dd" } } } } } }, responses: { "200": { description: "Answer" } } }
+  /api/evidence/list:
+    post: { tags: [Audit], summary: "Read in the checklist of a standard: standard, number and question in each row", parameters: [{ name: name, in: query, required: true, description: "File name, .csv or .xlsx", schema: { type: string } }], requestBody: { content: { application/octet-stream: { schema: { type: string, format: binary } } } }, responses: { "200": { description: "{rows}" } } }
+  /api/evidence/export:
+    get: { tags: [Audit], summary: "The whole set as an Excel file", responses: { "200": { description: "XLSX" } } }
+  /api/mail:
+    get: { tags: [Operations], summary: "Sender and words of the organisation's e-mails", responses: { "200": { description: "Settings, the kinds with their usual words, and what the platform allows" } } }
+    put: { tags: [Operations], summary: "Save the sender and the words", requestBody: { content: { application/json: { schema: { type: object, properties: { fromName: { type: string }, from: { type: string }, replyTo: { type: string }, kinds: { type: object } } } } } }, responses: { "200": { description: "Settings" } } }
+  /api/mail/try:
+    post: { tags: [Operations], summary: "Send one kind of e-mail, with made-up contents, to oneself", requestBody: { content: { application/json: { schema: { type: object, properties: { kind: { type: string }, lang: { type: string, enum: [th, en] } } } } } }, responses: { "200": { description: "{to}" } } }
+  /api/apps/{key}/manifest:
+    parameters: [{ name: key, in: path, required: true, schema: { type: string } }]
+    get: { tags: [Apps], summary: "What a browser needs to put the app on a home screen", responses: { "200": { description: "Web app manifest" } } }
+  /api/public/manifest:
+    get: { tags: [Public], security: [], summary: "The same for the site of the organisation", responses: { "200": { description: "Web app manifest" } } }
+  /api/public/icon:
+    get: { tags: [Public], security: [], summary: "Picture for the home screen", parameters: [{ name: size, in: query, schema: { type: integer, minimum: 48, maximum: 512 } }, { name: colour, in: query, description: "#rrggbb", schema: { type: string } }], responses: { "200": { description: "PNG" } } }
+  /api/work/{id}/confirm:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Work], summary: "Prove again who one is, for a step that asks for it (428 at /complete). The ticket goes with /complete in the header X-Confirm and holds for 5 minutes, for this work only", requestBody: { content: { application/json: { schema: { type: object, properties: { password: { type: string }, code: { type: string, description: "From the authenticator app or the e-mail" } } } } } }, responses: { "200": { description: "{ticket}" } } }
+  /api/work/{id}/confirm-code:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Work], summary: "E-mail a code to somebody who has no password here", responses: { "200": { description: "{sent}" } } }
+  /api/theme/times:
+    get: { tags: [Operations], summary: "Looks for some days", responses: { "200": { description: "List" } } }
+    put: { tags: [Operations], summary: "Save the looks for some days", responses: { "200": { description: "List" } } }
+  /api/news:
+    get: { tags: [News], summary: "Published news the person may read", responses: { "200": { description: "{items, urgent, unread}" } } }
+  /api/news/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get: { tags: [News], summary: "One item", responses: { "200": { description: "Item" } } }
+  /api/news/{id}/ack:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post: { tags: [News], summary: "Confirm an item that has to be read", responses: { "200": { description: "Done" } } }
+  /api/news-drafts:
+    get: { tags: [News], summary: "Items the person may write or approve", responses: { "200": { description: "List" } } }
+    post: { tags: [News], summary: "Write an item", requestBody: { content: { application/json: { schema: { type: object, properties: { content: { type: object } } } } } }, responses: { "200": { description: "Draft" } } }
+  /api/news-drafts/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get: { tags: [News], summary: "One draft with its history", responses: { "200": { description: "Draft" } } }
+    put: { tags: [News], summary: "Change a draft", requestBody: { content: { application/json: { schema: { type: object, properties: { content: { type: object }, rev: { type: integer } } } } } }, responses: { "200": { description: "Draft" } } }
+  /api/news-drafts/{id}/{step}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: step, in: path, required: true, schema: { type: string } }]
+    post: { tags: [News], summary: "submit, approve, return, withdraw … Nobody approves what they wrote", requestBody: { content: { application/json: { schema: { type: object, properties: { comment: { type: string } } } } } }, responses: { "200": { description: "Draft" } } }
+  /api/news-drafts/{id}/report:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get: { tags: [News], summary: "Who read and who confirmed an item", responses: { "200": { description: "List" } } }
+  /api/files/{id}/version:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Files], summary: "A newer version of a file of a case (the body is the file). Earlier versions stay", parameters: [{ name: name, in: query, description: "File name", schema: { type: string } }], responses: { "200": { description: "File" } } }
+  /api/files/{id}/class:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    put: { tags: [Files], summary: "Internal (empty), public or confidential", requestBody: { content: { application/json: { schema: { type: object, properties: { class: { type: string } } } } } }, responses: { "200": { description: "File" } } }
+  /api/cases/{id}/hold:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    put: { tags: [Personal data], summary: "Legal hold: a case on hold is never destroyed", requestBody: { content: { application/json: { schema: { type: object, properties: { on: { type: boolean }, reason: { type: string } } } } } }, responses: { "200": { description: "Done" } } }
+  /api/notice:
+    get: { tags: [Personal data], summary: "Privacy notice of the app, or of the organisation, and when the person confirmed it", responses: { "200": { description: "{notice, sum, acked}" } } }
+  /api/notice/ack:
+    post: { tags: [Personal data], summary: "Confirm the notice that was read", requestBody: { content: { application/json: { schema: { type: object, properties: { sum: { type: string }, lang: { type: string } } } } } }, responses: { "200": { description: "Notice" } } }
+  /api/purposes:
+    get: { tags: [Personal data], summary: "Register of purposes", responses: { "200": { description: "List" } } }
+  /api/purposes/{key}:
+    parameters: [{ name: key, in: path, required: true, schema: { type: string } }]
+    put: { tags: [Personal data], summary: "Save a purpose. A new wording gets a new number; older consents keep what was read", requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: object }, text: { type: object }, basis: { type: string }, law: { type: string }, onWithdraw: { type: string } } } } } }, responses: { "200": { description: "Purpose" } } }
+  /api/my/data:
+    get: { tags: [Personal data], summary: "What is kept about the person: consents, confirmed notices, cases", responses: { "200": { description: "My data" } } }
+  /api/my/data/copy:
+    get: { tags: [Personal data], summary: "The same with the values, as a file", responses: { "200": { description: "JSON file" } } }
+  /api/my/consents/{purpose}:
+    parameters: [{ name: purpose, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Personal data], summary: "Give or take back a consent, for all cases in which it was asked", requestBody: { content: { application/json: { schema: { type: object, properties: { app: { type: string }, given: { type: boolean } } } } } }, responses: { "200": { description: "Consent" } } }
+  /api/my/requests:
+    get: { tags: [Personal data], summary: "Own requests and their answers", responses: { "200": { description: "List" } } }
+    post: { tags: [Personal data], summary: "Ask: access, copy, correct, erase, object or restrict. Answer due in 30 days", requestBody: { content: { application/json: { schema: { type: object, properties: { kind: { type: string }, text: { type: string }, app: { type: string } } } } } }, responses: { "200": { description: "Request" } } }
+  /api/privacy/notice:
+    get: { tags: [Personal data], summary: "Notice of the organisation", responses: { "200": { description: "{notice}" } } }
+    put: { tags: [Personal data], summary: "Save it; everybody is asked to read it again", requestBody: { content: { application/json: { schema: { type: object, properties: { title: { type: object }, body: { type: object }, url: { type: string } } } } } }, responses: { "200": { description: "{notice}" } } }
+  /api/privacy/register:
+    get: { tags: [Personal data], summary: "Record of processing activities, made from the fields marked as personal", parameters: [{ name: format, in: query, description: "xlsx", schema: { type: string } }], responses: { "200": { description: "{columns, rows} or XLSX" } } }
+  /api/privacy/requests:
+    get: { tags: [Personal data], summary: "Requests and breaches, open and late ones first", responses: { "200": { description: "List" } } }
+  /api/privacy/requests/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Personal data], summary: "Note, answer (open: the person reads it), close or refuse", requestBody: { content: { application/json: { schema: { type: object, properties: { text: { type: string }, open: { type: boolean }, state: { type: string }, risk: { type: string }, people: { type: integer }, reported: { type: boolean }, told: { type: boolean } } } } } }, responses: { "200": { description: "Request" } } }
+  /api/privacy/breaches:
+    post: { tags: [Personal data], summary: "Report a breach. Due in 72 hours", requestBody: { content: { application/json: { schema: { type: object, properties: { text: { type: string }, risk: { type: string }, people: { type: integer }, since: { type: string } } } } } }, responses: { "200": { description: "Breach" } } }
+  /api/privacy/retention:
+    get: { tags: [Personal data], summary: "How long closed cases are kept, by case type", responses: { "200": { description: "Map" } } }
+  /api/privacy/retention/{process}:
+    parameters: [{ name: process, in: path, required: true, schema: { type: string } }]
+    put: { tags: [Personal data], summary: "Change it (admin); 0 years: no limit", requestBody: { content: { application/json: { schema: { type: object, properties: { years: { type: integer }, law: { type: string } } } } } }, responses: { "200": { description: "Done" } } }
+  /api/privacy/due/{process}:
+    parameters: [{ name: process, in: path, required: true, schema: { type: string } }]
+    get: { tags: [Personal data], summary: "Closed cases past their time", responses: { "200": { description: "Cases" } } }
+  /api/privacy/destructions:
+    get: { tags: [Personal data], summary: "Register of destruction", responses: { "200": { description: "List" } } }
+    post: { tags: [Personal data], summary: "Ask to destroy the data of cases: all that are due of one type, or named ones", requestBody: { content: { application/json: { schema: { type: object, properties: { process: { type: string }, cases: { type: array, items: { type: string } }, reason: { type: string } } } } } }, responses: { "200": { description: "Destruction" } } }
+  /api/privacy/destructions/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Personal data], summary: "Approve or refuse. Never by who asked", requestBody: { content: { application/json: { schema: { type: object, properties: { approve: { type: boolean }, answer: { type: string } } } } } }, responses: { "200": { description: "Destruction" } } }
   /metrics:
     get: { tags: [Operations], summary: Prometheus metrics, security: [], responses: { "200": { description: Text exposition } } }
+  /api/app:
+    get: { tags: [Apps], summary: "The app of the request (X-App) as the person sees it: menu, first page, roles, notice", parameters: [{ name: as, in: query, description: "In a preview: roles to look at it as, separated by commas", schema: { type: string } }], responses: { "200": { description: App } } }
+  /api/my/apps:
+    get: { tags: [Apps], summary: "Apps the person can open, with the work waiting in each", responses: { "200": { description: "List" } } }
+  /api/apps:
+    get: { tags: [Apps], summary: "Apps the person looks after", responses: { "200": { description: "List" } } }
+    post: { tags: [Apps], summary: "Start an app", requestBody: { content: { application/json: { schema: { type: object, properties: { key: { type: string }, name: { description: "A text, or {th, en}" } } } } } }, responses: { "200": { description: "The draft" } } }
+  /api/apps/{key}:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    get: { tags: [Apps], summary: "Draft, access, team, releases and what is left to do", responses: { "200": { description: "The app" } } }
+    put: { tags: [Apps], summary: "Save the draft, who may open the app, or who looks after it; only the parts sent change. rev is the number last read: another number is refused with 409", requestBody: { content: { application/json: { schema: { type: object, properties: { rev: { type: integer }, draft: { type: object }, access: { type: object }, team: { type: array, items: { type: object } } } } } } }, responses: { "200": { description: "The app with its new rev" } } }
+    delete: { tags: [Apps], summary: "Delete an app that was never published", responses: { "200": { description: "Done" } } }
+  /api/apps/{key}/export:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    get: { tags: [Apps], summary: "The whole app with its micro apps, forms, pages and dashboards in one .cmpack file; import it at /api/imports", responses: { "200": { description: "ZIP file" } } }
+  /api/apps/{key}/state:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    post: { tags: [Apps], summary: "Close an app or open it again", requestBody: { content: { application/json: { schema: { type: object, properties: { paused: { type: boolean } } } } } }, responses: { "200": { description: "The app" } } }
+  /api/apps/{key}/adopt:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    post: { tags: [Apps], summary: "Move the cases of a case type that are in no app into this one", requestBody: { content: { application/json: { schema: { type: object, properties: { process: { type: string } } } } } }, responses: { "200": { description: "{cases}" } } }
+  /api/apps/{key}/releases:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    post: { tags: [Apps], summary: "Send the draft for approval; draft versions of its micro apps go with it", requestBody: { content: { application/json: { schema: { type: object, properties: { note: { type: string } } } } } }, responses: { "200": { description: "The release" } } }
+  /api/apps/{key}/releases/{no}:
+    parameters: [{ $ref: "#/components/parameters/key" }, { name: no, in: path, required: true, schema: { type: integer } }]
+    get: { tags: [Apps], summary: "A release with its frozen content", responses: { "200": { description: "The release" } } }
+  /api/apps/{key}/releases/{no}/approve:
+    parameters: [{ $ref: "#/components/parameters/key" }, { name: no, in: path, required: true, schema: { type: integer } }]
+    post: { tags: [Apps], summary: "Approve a release and put it in use, by somebody other than who asked", requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "200": { description: "The release" } } }
+  /api/apps/{key}/releases/{no}/refuse:
+    parameters: [{ $ref: "#/components/parameters/key" }, { name: no, in: path, required: true, schema: { type: integer } }]
+    post: { tags: [Apps], summary: "Send a release back with a reason, or withdraw your own", requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "200": { description: "The release" } } }
+  /api/apps/{key}/releases/{no}/back:
+    parameters: [{ $ref: "#/components/parameters/key" }, { name: no, in: path, required: true, schema: { type: integer } }]
+    post: { tags: [Apps], summary: "Put an earlier release in use again", requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "200": { description: "The release" } } }
+  /api/versions/{id}/needs:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Apps], summary: "Roles, screens and case types a version asks for", responses: { "200": { description: "{roles, children, screens}" } } }
+  /api/processes/{key}/uses:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    get: { tags: [Apps], summary: "Apps that use a case type", responses: { "200": { description: "List" } } }
+  /api/apps/{key}/review:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    post: { tags: [Apps], summary: "The owner has gone through who may use the app, as it was at rev", requestBody: { content: { application/json: { schema: { type: object, properties: { rev: { type: integer } } } } } }, responses: { "200": { description: App }, "409": { description: "The list changed in the meantime" } } }
+  /api/apps/{key}/systems:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    get: { tags: [Apps], summary: "Other systems that work in the app (owner). Never with their secrets", responses: { "200": { description: "List of {id, name, roles, expires, lastUsed, revoked}" } } }
+    post: { tags: [Apps], summary: "Let another system in; the answer holds its secret, once", requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: string }, roles: { type: array, items: { type: string } }, days: { type: integer, maximum: 366 } } } } } }, responses: { "200": { description: "{id, name, roles, expires, secret}" } } }
+  /api/apps/{key}/systems/{id}:
+    parameters: [{ $ref: "#/components/parameters/key" }, { $ref: "#/components/parameters/id" }]
+    delete: { tags: [Apps], summary: "End the access of a system at once", responses: { "200": { description: "Done" } } }
+  /api/versions/{id}/problems:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Design], summary: "What keeps a version from running, each with the place to put it right. Submitting, approving or publishing with problems is refused with {error, problems}", responses: { "200": { description: "List of problems" } } }
+  /api/auth/forgot:
+    post: { tags: [Cases], summary: "Ask for a link to choose a new password. The answer is the same whether the address is known or not", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { email: { type: string } } } } } }, responses: { "200": { description: "Accepted" } } }
+  /api/auth/reset:
+    post: { tags: [Cases], summary: "Choose a new password with the token of the link; every session of the person ends", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { token: { type: string }, password: { type: string } } } } } }, responses: { "200": { description: "Done" } } }
+  /api/files:
+    post:
+      tags: [Files]
+      summary: "Add files, to a case or to be named in an answer"
+      requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { caseId: { type: string }, file: { type: array, items: { type: string, format: binary } } } } } } }
+      responses: { "200": { description: "List of files" } }
+  /api/files/limits:
+    get: { tags: [Files], summary: "Largest size and the kinds that are taken", responses: { "200": { description: "Limits" } } }
+  /api/files/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Files], summary: "The file itself. Written in the audit trail", responses: { "200": { description: "The file" } } }
+  /api/files/{id}/info:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Files], summary: "Name, size, kind, earlier versions", responses: { "200": { description: "File" } } }
+  /api/files/{id}/delete:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Files], summary: "Delete a file of a case", responses: { "200": { description: "Done" } } }
+  /api/cases/{id}/files:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Files], summary: "Files of a case that the caller may see", responses: { "200": { description: "List of files" } } }
+  /api/public:
+    get: { tags: [Public], summary: "First page for people without an account: services and news", security: [], responses: { "200": { description: "{services, news, …}" } } }
+  /api/public/news/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Public], summary: "One item of public news", security: [], responses: { "200": { description: "News" } } }
+  /api/public/news.rss:
+    get: { tags: [Public], summary: "Public news as RSS", security: [], responses: { "200": { description: "RSS 2.0" } } }
+  /api/public/files/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Public], summary: "A picture or file of public news", security: [], responses: { "200": { description: "The file" } } }
+  /api/public/services/{app}/{process}:
+    parameters: [{ name: app, in: path, required: true, schema: { type: string } }, { name: process, in: path, required: true, schema: { type: string } }]
+    get: { tags: [Public], summary: "The form of a public service, its privacy notice and a ticket for sending it", security: [], responses: { "200": { description: "{form, notice, ticket, rules, …}" } } }
+    post: { tags: [Public], summary: "Send the form in. Limited per address (60 an hour)", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { ticket: { type: string }, notice: { type: string }, data: { type: object, additionalProperties: true } } } } } }, responses: { "200": { description: "{number, code}: the code follows the case; it is shown once" } } }
+  /api/public/services/{app}/{process}/files:
+    parameters: [{ name: app, in: path, required: true, schema: { type: string } }, { name: process, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Public], summary: "A file for the form. The body is the file, the ticket stands in X-Ticket", security: [], parameters: [{ name: name, in: query, schema: { type: string } }, { name: X-Ticket, in: header, required: true, schema: { type: string } }], responses: { "200": { description: "File" } } }
+  /api/public/track:
+    post: { tags: [Public], summary: "Where a case is, by its code. Wrong codes are limited per address", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/public/track/send:
+    post: { tags: [Public], summary: "Answer what the sender was asked for", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string }, work: { type: string }, data: { type: object, additionalProperties: true } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/public/track/files:
+    post: { tags: [Public], summary: "A file for an answer. The body is the file, the code stands in X-Code", security: [], parameters: [{ name: name, in: query, schema: { type: string } }, { name: X-Code, in: header, required: true, schema: { type: string } }], responses: { "200": { description: "File" } } }
+  /api/public/track/file:
+    post: { tags: [Public], summary: "A file that was sent in, or a result", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string }, file: { type: string } } } } } }, responses: { "200": { description: "The file" } } }
+  /api/public/track/consent:
+    post: { tags: [Public], summary: "Give a consent or take it back", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string }, purpose: { type: string }, given: { type: boolean } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/public/track/ask:
+    post: { tags: [Public], summary: "Ask about the personal data in the case", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string }, kind: { type: string }, text: { type: string } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/cases/{id}/letters:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Cases], summary: "Letters issued in a case, and the templates that can be issued now with what is still missing", responses: { "200": { description: "{issued, offer}" } } }
+  /api/cases/{id}/letters/{letter}:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: letter, in: path, required: true, schema: { type: string } }]
+    get: { tags: [Cases], summary: "An issued letter (letter = its id)", responses: { "200": { description: "Letter with its text and values" } } }
+    post: { tags: [Cases], summary: "Issue a letter from a template (letter = key of the template)", responses: { "200": { description: Letter } } }
+  /api/cases/{id}/letters/{letter}/end:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: letter, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Cases], summary: "Withdraw a letter; the check of its code says so from then on", requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "200": { description: Done } } }
+  /api/public/letter:
+    post: { tags: [Public], summary: "Is a letter real? Asked with the code on it", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string } } } } } }, responses: { "200": { description: "{no, name, office, at, ended, shows}" }, "404": { description: "No letter has the code" } } }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }

@@ -4,7 +4,7 @@
 import Link from "@/components/TLink";
 import { useState } from "react";
 import { api, ProcessDef } from "@/lib/api";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import Dropdown from "@/components/Dropdown";
 import { GroupedBars, StackBar } from "@/components/Charts";
@@ -19,7 +19,7 @@ type Overview = {
 };
 
 const hours = (h: number) => (h === 0 ? "-" : h < 24 ? `${h.toFixed(1)} ${t("h")}` : `${(h / 24).toFixed(1)} ${t("d")}`);
-const dayLabel = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const dayLabel = (d: string) => new Date(d).toLocaleDateString(locale(), { day: "numeric", month: "short" });
 
 export default function Overview() {
   const [proc, setProc] = useState("");

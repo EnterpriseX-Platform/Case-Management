@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
@@ -162,10 +163,16 @@ func (s *Service) caseText(ctx context.Context, c *store.Case, by *Actor) string
 	}
 	if fs, err := s.files(); err == nil {
 		files, _ := fs.ListFiles(ctx, c.ID)
+		var hidden map[string]bool
+		if by != nil {
+			hidden = s.hiddenFiles(ctx, *by, c)
+		}
 		for _, f := range files {
-			if !f.Deleted {
+			if !f.Deleted && (!hidden[f.ID] || f.UploadedBy == by.ID) {
 				add(f.Name)
-				add(f.Text)
+				if f.Class != "confidential" {
+					add(f.Text)
+				}
 			}
 		}
 	}
@@ -273,7 +280,7 @@ func (s *Service) Search(ctx context.Context, by Actor, in SearchInput) ([]Searc
 			break
 		}
 		c, err := s.S.GetCase(ctx, d.CaseID)
-		if err != nil || c.Test || !s.Access(ctx, by, c).Can("view") {
+		if app := engine.AppOf(ctx); err != nil || (app != "" && c.App != app) || c.Test || !s.Access(ctx, by, c).Can("view") {
 			continue
 		}
 		text := s.caseText(ctx, c, &by)

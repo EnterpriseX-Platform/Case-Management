@@ -14,10 +14,10 @@ func (p *Postgres) PutJob(ctx context.Context, j *JobRec) error {
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (tenant_id,id) DO UPDATE SET status=EXCLUDED.status, next_run_at=EXCLUDED.next_run_at,
 		lease_until=EXCLUDED.lease_until, data=EXCLUDED.data, queue=EXCLUDED.queue`,
-		p.Tenant, j.ID, j.CaseID, j.InstanceID, j.TokenID, j.Status, j.NextRunAt, j.LeaseUntil, js(j), q)
+		p.tenant(ctx), j.ID, j.CaseID, j.InstanceID, j.TokenID, j.Status, j.NextRunAt, j.LeaseUntil, js(j), q)
 }
 func (p *Postgres) GetJob(ctx context.Context, id string) (*JobRec, error) {
-	return one[JobRec](ctx, p.q(ctx), `SELECT data FROM cm_job WHERE tenant_id=$1 AND id=$2`, p.Tenant, id)
+	return one[JobRec](ctx, p.q(ctx), `SELECT data FROM cm_job WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id)
 }
 
 // LeaseJobs claims due jobs (or jobs whose lease expired because a worker
@@ -34,29 +34,29 @@ func (p *Postgres) LeaseJobs(ctx context.Context, worker string, queues []string
 		  ORDER BY next_run_at LIMIT $3 FOR UPDATE SKIP LOCKED)
 		UPDATE cm_job j SET status='running', lease_until=$4,
 		  data = j.data || jsonb_build_object('status','running','leaseUntil',to_jsonb($4::timestamptz),'leasedBy',$5::text)
-		FROM due WHERE j.tenant_id=$1 AND j.id=due.id RETURNING j.data`, p.Tenant, now, limit, until, worker, queues)
+		FROM due WHERE j.tenant_id=$1 AND j.id=due.id RETURNING j.data`, p.tenant(ctx), now, limit, until, worker, queues)
 }
 func (p *Postgres) DeleteJob(ctx context.Context, id string) error {
-	return p.exec(ctx, `DELETE FROM cm_job WHERE tenant_id=$1 AND id=$2`, p.Tenant, id)
+	return p.exec(ctx, `DELETE FROM cm_job WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id)
 }
 func (p *Postgres) DeleteJobsByToken(ctx context.Context, iid, tid string) error {
-	return p.exec(ctx, `DELETE FROM cm_job WHERE tenant_id=$1 AND instance_id=$2 AND token_id=$3`, p.Tenant, iid, tid)
+	return p.exec(ctx, `DELETE FROM cm_job WHERE tenant_id=$1 AND instance_id=$2 AND token_id=$3`, p.tenant(ctx), iid, tid)
 }
 func (p *Postgres) ListJobs(ctx context.Context, caseID string) ([]*JobRec, error) {
-	return many[JobRec](ctx, p.q(ctx), `SELECT data FROM cm_job WHERE tenant_id=$1 AND ($2='' OR case_id=$2) ORDER BY next_run_at LIMIT 1000`, p.Tenant, caseID)
+	return many[JobRec](ctx, p.q(ctx), `SELECT data FROM cm_job WHERE tenant_id=$1 AND ($2='' OR case_id=$2) ORDER BY next_run_at LIMIT 1000`, p.tenant(ctx), caseID)
 }
 
 func (p *Postgres) PutIncident(ctx context.Context, i *IncidentRec) error {
 	return p.exec(ctx, `INSERT INTO cm_incident(tenant_id,id,case_id,status,created_at,data) VALUES($1,$2,$3,$4,$5,$6)
 		ON CONFLICT (tenant_id,id) DO UPDATE SET status=EXCLUDED.status, data=EXCLUDED.data`,
-		p.Tenant, i.ID, i.CaseID, i.Status, i.CreatedAt, js(i))
+		p.tenant(ctx), i.ID, i.CaseID, i.Status, i.CreatedAt, js(i))
 }
 func (p *Postgres) GetIncident(ctx context.Context, id string) (*IncidentRec, error) {
-	return one[IncidentRec](ctx, p.q(ctx), `SELECT data FROM cm_incident WHERE tenant_id=$1 AND id=$2`, p.Tenant, id)
+	return one[IncidentRec](ctx, p.q(ctx), `SELECT data FROM cm_incident WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id)
 }
 func (p *Postgres) ListIncidents(ctx context.Context, st IncidentStatus, caseID string) ([]*IncidentRec, error) {
 	return many[IncidentRec](ctx, p.q(ctx), `SELECT data FROM cm_incident WHERE tenant_id=$1 AND ($2='' OR status=$2)
-		AND ($3='' OR case_id=$3) ORDER BY created_at DESC LIMIT 1000`, p.Tenant, st, caseID)
+		AND ($3='' OR case_id=$3) ORDER BY created_at DESC LIMIT 1000`, p.tenant(ctx), st, caseID)
 }
 
 func (p *Postgres) AppendEvents(ctx context.Context, ev []EventRec) error {
@@ -66,7 +66,7 @@ func (p *Postgres) AppendEvents(ctx context.Context, ev []EventRec) error {
 	// one round trip for the whole batch
 	return p.exec(ctx, `INSERT INTO cm_event(tenant_id,case_id,at,type,node,data)
 		SELECT $1, e->>'caseId', (e->>'at')::timestamptz, e->>'type', NULLIF(e->>'node',''), e
-		FROM jsonb_array_elements($2::jsonb) e`, p.Tenant, js(ev))
+		FROM jsonb_array_elements($2::jsonb) e`, p.tenant(ctx), js(ev))
 }
 
 func (p *Postgres) ListEvents(ctx context.Context, caseID string, limit int) ([]*EventRec, error) {
@@ -76,7 +76,7 @@ func (p *Postgres) ListEvents(ctx context.Context, caseID string, limit int) ([]
 	q := func(table string) ([]*EventRec, error) {
 		return many[EventRec](ctx, p.q(ctx), `SELECT data || jsonb_build_object('seq',seq) FROM (
 		SELECT seq, data FROM `+table+` WHERE tenant_id=$1 AND ($2='' OR case_id=$2) ORDER BY seq DESC LIMIT $3) x ORDER BY seq`,
-			p.Tenant, caseID, limit)
+			p.tenant(ctx), caseID, limit)
 	}
 	rows, err := q("cm_event")
 	if err == nil && len(rows) == 0 && caseID != "" {
@@ -92,11 +92,11 @@ func (p *Postgres) ReplaceSubscriptions(ctx context.Context, caseID string, subs
 	return p.exec(ctx, `WITH d AS (DELETE FROM cm_subscription WHERE tenant_id=$1 AND case_id=$2)
 		INSERT INTO cm_subscription(tenant_id,case_id,token_id,kind,name)
 		SELECT DISTINCT $1, $2, s->>'tokenId', s->>'kind', s->>'name' FROM jsonb_array_elements($3::jsonb) s
-		ON CONFLICT DO NOTHING`, p.Tenant, caseID, js(subs))
+		ON CONFLICT DO NOTHING`, p.tenant(ctx), caseID, js(subs))
 }
 
 func (p *Postgres) FindSubscriptions(ctx context.Context, kind, name string) ([]Subscription, error) {
-	rows, err := p.q(ctx).Query(ctx, `SELECT case_id, token_id, kind, name FROM cm_subscription WHERE tenant_id=$1 AND kind=$2 AND name=$3`, p.Tenant, kind, name)
+	rows, err := p.q(ctx).Query(ctx, `SELECT case_id, token_id, kind, name FROM cm_subscription WHERE tenant_id=$1 AND kind=$2 AND name=$3`, p.tenant(ctx), kind, name)
 	if err != nil {
 		return nil, err
 	}

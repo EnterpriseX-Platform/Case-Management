@@ -1,17 +1,22 @@
 "use client";
+// One piece of work: what it is about, the form, and the answer. Everything
+// that only informs (all case details, the history) is folded away below.
 import { t } from "@/lib/i18n";
+import Link from "@/components/TLink";
 import { useParams, useRouter } from "@/lib/nav";
-import { useEffect, useState } from "react";
-import { api, Audit, Case, DataFieldDef, Form, Screen, Version, Work, workChanged } from "@/lib/api";
+import { useEffect, useMemo, useState } from "react";
+import { api, Audit, BackStep, Case, DataFieldDef, DataRuleDef, Form, GroupState, Screen, Version, Work, workChanged } from "@/lib/api";
+import { useDialog } from "@/components/useDialog";
 import CaseData from "@/components/CaseData";
-import { doneText } from "@/components/InlineTask";
+import { dt, overdue } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import { useSession } from "@/lib/useSession";
-import FormRenderer, { validate } from "@/components/FormRenderer";
 import ScreenRenderer from "@/components/ScreenRenderer";
+import TaskForm, { TaskFacts } from "@/components/TaskForm";
+import { readQueue, writeQueue } from "@/lib/workQueue";
 import { Err, Page, Status } from "@/components/ui";
 
-type WorkView = { work: Work; form?: Form; screen?: Screen; vars?: Record<string, any>; callback?: string; fields?: DataFieldDef[] | null };
+type WorkView = { work: Work; canTake?: boolean; form?: Form; screen?: Screen; vars?: Record<string, any>; callback?: string; fields?: DataFieldDef[] | null; rules?: DataRuleDef[] | null; sendBack?: BackStep[] | null; group?: GroupState | null };
 type CaseView = { case: Case; audit: Audit[]; version: Version; children: Case[]; people?: Record<string, string> | null };
 
 export default function TaskPage() {
@@ -20,47 +25,36 @@ export default function TaskPage() {
   const s = useSession();
   const { data, error, reload } = useLoad(() => api.get<WorkView>(`/api/work/${id}`), [id]);
   const [cv, setCv] = useState<CaseView>();
-  const [d, setD] = useState<Record<string, any>>({});
-  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [flash, setFlash] = useState("");
   const [e, setE] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const dlg = useDialog();
+  useEffect(() => { try { setFlash(sessionStorage.getItem("cm.flash") ?? ""); sessionStorage.removeItem("cm.flash"); } catch { /* storage blocked */ } }, [id]);
+  const caseId = data?.work.caseId;
+  useEffect(() => { if (caseId) api.get<CaseView>(`/api/cases/${caseId}`).then(setCv).catch(() => {}); }, [caseId]);
+  // the form shows these itself
+  const asked = useMemo(() => new Set((data?.form?.schema.fields ?? []).filter((f) => !f.readOnly).map((f) => f.key)), [data?.form]);
 
-  useEffect(() => {
-    if (!data) return;
-    api.get<CaseView>(`/api/cases/${data.work.caseId}`).then(setCv).catch(() => {});
-    // prefill with current case values for fields of this form
-    const pre: Record<string, any> = { ...(data.work.input ?? {}) };
-    if (!("loopCounter" in pre)) for (const f of data.form?.schema.fields ?? []) if (data.vars && f.key in data.vars && !(f.key in pre)) pre[f.key] = data.vars[f.key];
-    setD(pre);
-  }, [data]);
-
-  if (!data) return <Page title="Task"><Err e={error} /></Page>;
+  if (!data) return <Page title={t("Work")}><Err e={error} /></Page>;
   const w = data.work;
   const done = w.status === "done" || w.status === "cancelled";
-  const mine = w.assignee === s?.id;
-  const fields = data.form?.schema.fields ?? [];
-  // case data shows beside the form (caseInfo widget) or, on screens without it, above the form
-  const hasInfo = !data.screen || data.screen.layout.rows.some((row) => row.cols.some((c) => c.widget === "caseInfo"));
 
-  const submit = async (approve?: boolean) => {
-    const v = validate(fields, d, data.form?.schema.pages);
-    setErrs(v);
-    if (Object.keys(v).length) return;
-    setBusy(true);
-    try {
-      if (!mine) await api.post(`/api/work/${w.id}/claim`);
-      const out = { ...d };
-      for (const f of fields) if (f.type === "display" || f.type === "section") delete out[f.key];
-      if (w.decision && approve !== undefined) out[w.decision] = approve;
-      await api.post(`/api/work/${w.id}/complete`, out);
-      workChanged();
-      try { sessionStorage.setItem("cm.flash", `${w.caseNumber} · ${doneText(w, w.decision ? approve : undefined)}`); } catch { /* storage blocked */ }
-      r.push("/work");
-    } catch (x: any) {
-      setE(x.message);
-    } finally {
-      setBusy(false);
-    }
+  // somebody else is on it: say who before anything is typed
+  const taken = !done && !!w.assignee && w.assignee !== s?.id;
+  // the list this was opened from: finishing one piece of work opens the next
+  const queue = readQueue();
+  const at = queue ? queue.indexOf(w.id) : -1;
+  const near = (step: number) => (queue && at >= 0 ? queue[at + step] : undefined);
+  const finished = (m: string) => {
+    try { sessionStorage.setItem("cm.flash", m); } catch { /* storage blocked */ }
+    const next = near(1) ?? near(-1);
+    writeQueue((queue ?? []).filter((x) => x !== w.id));
+    r.push(next ? `/work/${next}` : "/home");
+  };
+
+  const holder = cv?.people?.[w.assignee ?? ""] ?? w.assignee ?? "";
+  const takeOver = async () => {
+    if (!(await dlg.confirm(t("Take over this work?"), { ok: t("Take over"), body: <p>{t("It moves from {name} to you, with what was filled in so far. {name} is told.").replaceAll("{name}", holder)}</p> }))) return;
+    api.post(`/api/work/${w.id}/take`).then(() => { setE(undefined); workChanged(); reload(); }).catch((x) => setE(x.message));
   };
 
   let body: React.ReactNode;
@@ -68,36 +62,54 @@ export default function TaskPage() {
     const src = w.url ? `${w.url}${w.url.includes("?") ? "&" : "?"}callback=${encodeURIComponent(data.callback ?? "")}&case=${w.caseNumber}` : "";
     body = (
       <div>
-        <h3>{w.name}</h3>
-        {w.embed ? <iframe className="ext" src={src} />
+        {w.embed ? <iframe className="ext" src={src} title={w.name} />
           : <a className="btn" href={src} target="_blank" rel="noreferrer">{t("Open external screen")}</a>}
         <div className="muted small">{t("This step completes when the external system calls back")}</div>
         {!done && <div className="bar"><button className="btn-s" onClick={reload}>{t("Refresh status")}</button></div>}
       </div>
     );
   } else {
+    // a step without fields to read still needs the case in front of the person
+    const bare = !(data.form?.schema.fields ?? []).length;
     body = (
-      <div>
-        <h3>{w.name}</h3>
-        {!hasInfo && <CaseData fields={data.fields} vars={data.vars} skip={fields.map((f) => f.key)} />}
-        {data.form ? <FormRenderer fields={fields} pages={data.form.schema.pages} data={d} onChange={setD} readOnly={done} errors={errs} />
-          : <div className="muted">{t("This step has no form")}</div>}
-        <Err e={e} />
-        {!done && (
-          <div className="bar">
-            {w.decision ? <><button className="btn" disabled={busy} onClick={() => submit(true)}>{t("Approve")}</button><button className="btn-o danger" disabled={busy} onClick={() => submit(false)}>{t("Reject")}</button></>
-              : <button className="btn" disabled={busy} onClick={() => submit()}>{t(w.ui === "none" ? "Mark as done" : "Submit")}</button>}
-            {!mine && !w.assignee && <button className="btn-o" onClick={() => api.post(`/api/work/${w.id}/claim`).then(() => { reload(); workChanged(); }).catch((x) => setE(x.message))}>{t("Claim")}</button>}
-          </div>
-        )}
-      </div>
+      <>
+        {bare && <CaseData fields={data.fields} vars={data.vars} />}
+        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.vars} rules={data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined}
+          onHeld={(mine) => { if (!mine) r.push(queue ? "/work" : "/home"); }} onDone={(m) => finished(`${w.caseTitle || w.caseNumber} · ${m}`)} />
+      </>
     );
   }
 
   return (
-    <Page title={`${w.caseNumber} · ${w.name}`} actions={<Status s={w.status} />}>
-      <ScreenRenderer screen={data.screen ?? undefined}
+    <Page kind="task" title={w.name} crumb={{ href: queue ? "/work" : "/home", label: `← ${t("Back to my work")}` }}
+      actions={<>{queue && at >= 0 && queue.length > 1 && <span className="tf-nth small">
+          <button className="link" disabled={!near(-1)} onClick={() => r.push(`/work/${near(-1)}`)} aria-label={t("Previous work")}>‹</button>
+          {at + 1}/{queue.length}
+          <button className="link" disabled={!near(1)} onClick={() => r.push(`/work/${near(1)}`)} aria-label={t("Next work")}>›</button></span>}
+        {w.dueAt && !done && <span className={"small" + (overdue(w.dueAt) ? " late-t" : " muted")}>{t("Due")} {dt(w.dueAt)}</span>}{(done || taken) && <Status s={w.status} />}</>}>
+      {flash && <div className="ok" role="status">{flash}</div>}
+      {dlg.node}<Err e={e} />
+      {taken && <div className="warn tf-taken"><span>{holder} {t("is working on this")}</span>{data.canTake && <button className="btn-o" onClick={takeOver}>{t("Take over")}</button>}</div>}
+      {w.note && !done && <div className="tf-asked"><b>{cv?.people?.[w.noteBy ?? ""] ?? w.noteBy} {t("sent this back to be changed")}</b><p>{w.note}</p>
+        <span className="small muted">{t("When you submit, it returns straight to them.")}</span></div>}
+      {data.group && !done && <GroupLine g={data.group} at={Number((w.input as any)?.loopCounter ?? 0)} />}
+      <TaskFacts title={w.caseTitle} fields={data.fields} vars={data.vars} skip={asked} />
+      <ScreenRenderer screen={data.screen ?? undefined} fold
         ctx={{ form: body, c: cv?.case, version: cv?.version, audit: cv?.audit ?? [], children: cv?.children ?? [], vars: data.vars, fields: data.fields, people: cv?.people ?? {} }} />
+      <div className="small"><Link href={`/cases/${w.caseId}`}>{t("Open the whole case")} {w.caseNumber}</Link></div>
     </Page>
+  );
+}
+
+/** Where a group step stands: a vote says how many answered, levels show who said what before. */
+function GroupLine({ g, at }: { g: GroupState; at: number }) {
+  const said = (g.before ?? []).map((a, i) => <div key={i} className="small"><b>{a.level ?? a.who}</b> {a.level && a.level !== a.who ? a.who : ""} · {t(a.approved === false ? "Rejected" : "Approved")}{a.text ? ` · “${a.text}”` : ""}{a.at ? <span className="muted"> · {dt(a.at)}</span> : null}</div>);
+  if (g.done) return <div className="tf-group"><b>{g.step}</b> {t("Approved")} {(g.before ?? []).filter((a) => a.approved !== false).length}/{g.total}{said}</div>;
+  if (g.kind === "vote") return <div className="tf-group"><b>{t("Committee")}</b> {t("Answered")} {g.answered}/{g.total}<span className="small muted">{t("Nobody sees your answer until the vote is over.")}</span></div>;
+  return (
+    <div className="tf-group">
+      {(g.levels?.length ?? 0) > 1 && <ol className="tf-levels">{g.levels!.map((l, i) => <li key={i} className={i < at ? "done" : i === at ? "on" : ""} aria-current={i === at ? "step" : undefined}>{l}</li>)}</ol>}
+      {said}
+    </div>
   );
 }

@@ -31,7 +31,7 @@ func TestOutboxRetries(t *testing.T) {
 	calls := 0
 	old := app.Mailer
 	defer func() { app.Mailer = old }()
-	app.Mailer = func(to, subject, body string) error {
+	app.Mailer = func(m app.Mail) error {
 		calls++
 		if calls == 1 {
 			return errors.New("mail server down")
@@ -77,7 +77,7 @@ func TestReassignNotifies(t *testing.T) {
 	sent := ""
 	old := app.Mailer
 	defer func() { app.Mailer = old }()
-	app.Mailer = func(to, subject, body string) error { sent = to; return nil }
+	app.Mailer = func(m app.Mail) error { sent = m.To; return nil }
 	if n, err := s.RunOutbox(ctx, 10); err != nil || n != 1 || sent != "c2@example.test" {
 		t.Fatalf("outbox: n=%d sent=%q err=%v", n, sent, err)
 	}
@@ -162,13 +162,13 @@ func TestTheme(t *testing.T) {
 	if _, err := s.SaveTheme(ctx, app.Actor{ID: "u"}, &store.Theme{Accent: "#00539c"}); err == nil {
 		t.Fatal("non-admin changed the theme")
 	}
-	for _, bad := range []store.Theme{{Accent: "blue"}, {Logo: "javascript:alert(1)"}, {Radius: 40}, {Mode: "neon"}} {
+	for _, bad := range []store.Theme{{Accent: "blue"}, {Logo: "javascript:alert(1)"}, {Radius: new(40)}, {Mode: "neon"}} {
 		b := bad
 		if _, err := s.SaveTheme(ctx, admin, &b); err == nil {
 			t.Fatalf("accepted %+v", bad)
 		}
 	}
-	if _, err := s.SaveTheme(ctx, admin, &store.Theme{Product: "Case Tracking", Accent: "#00539c", Header: "#00305e", Radius: 4, Mode: "dark"}); err != nil {
+	if _, err := s.SaveTheme(ctx, admin, &store.Theme{Product: "Case Tracking", Accent: "#00539c", Header: "#00305e", Radius: new(4), Mode: "dark"}); err != nil {
 		t.Fatal(err)
 	}
 	if th := s.Theme(ctx); th.Accent != "#00539c" || th.Product != "Case Tracking" {

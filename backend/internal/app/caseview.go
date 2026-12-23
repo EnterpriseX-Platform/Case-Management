@@ -48,7 +48,7 @@ func (s *Service) stageDue(ctx context.Context, c *store.Case, node string, now 
 }
 
 // notifyQueue tells the members of a role or queue that work is waiting for them.
-func (s *Service) notifyQueue(ctx context.Context, w *store.Work) {
+func (s *Service) notifyQueue(ctx context.Context, w *store.Work, c *store.Case) {
 	role := w.Role
 	if w.Queue != "" || strings.HasPrefix(role, queuePrefix) {
 		role = ""
@@ -56,13 +56,13 @@ func (s *Service) notifyQueue(ctx context.Context, w *store.Work) {
 	if w.Queue == "" && role == "" {
 		return
 	}
-	for _, u := range s.candidates(ctx, w.Queue, role, "") {
-		s.notify(ctx, u.ID, "queue", w.CaseNumber+" · "+w.Name, "/work/"+w.ID)
+	for _, u := range s.candidates(ctx, w, c, w.Queue, role, "") {
+		s.notify(ctx, u.ID, "queue", w.CaseNumber+" · "+w.Name, workLink(w))
 	}
 }
 
 // systemVars are set by the platform on every case and are not case data.
-var systemVars = map[string]bool{"caseNumber": true, "number": true, "initiator": true, "fiscalYear": true, "loopCounter": true}
+var systemVars = engine.SystemVars
 
 // CaseFields describes a case's data for display: the case model's fields, or,
 // for a case type without a data model, the fields of the forms its steps use.
@@ -96,7 +96,7 @@ func (s *Service) CaseFields(ctx context.Context, v *store.Version) []store.Data
 			continue
 		}
 		done[k] = true
-		f, err := s.S.GetForm(ctx, k)
+		f, err := s.FormOf(ctx, v.ID, k)
 		if err != nil {
 			continue
 		}
@@ -125,6 +125,10 @@ func formFieldDefs(f *store.Form) []store.DataField {
 			label = key
 		}
 		fd := store.DataField{Key: key, Label: label, Type: typ}
+		if cols, ok := m["columns"].([]any); ok {
+			fd.Columns = formFieldDefs(&store.Form{Schema: map[string]any{"fields": cols}})
+		}
+		fd.Total, _ = m["total"].(bool)
 		if opts, ok := m["options"].([]any); ok {
 			for _, o := range opts {
 				switch ov := o.(type) {
@@ -146,10 +150,16 @@ func formFieldDefs(f *store.Form) []store.DataField {
 func (s *Service) People(ctx context.Context, ids ...string) map[string]string {
 	out := map[string]string{}
 	for _, id := range ids {
-		if id == "" || out[id] != "" || strings.HasPrefix(id, "system") {
+		if id == "" || out[id] != "" || SystemID(id) {
 			continue
 		}
-		if u, err := s.S.GetUser(ctx, id); err == nil && u.Name != "" {
+		if strings.HasPrefix(id, webPrefix) {
+			out[id] = map[bool]string{true: "Sent in on the web", false: "ผู้ยื่นทางเว็บไซต์"}[langOf(ctx) == "en"]
+			continue
+		}
+		if x := s.svcName(ctx, id); x != "" {
+			out[id] = x
+		} else if u, err := s.S.GetUser(ctx, id); err == nil && u.Name != "" {
 			out[id] = u.Name
 		}
 	}

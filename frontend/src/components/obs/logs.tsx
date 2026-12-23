@@ -2,6 +2,7 @@
 // Log lines: time, level colour, line; expand a line for its labels and
 // fields with filter-for / filter-out / show-as-column actions, derived
 // links and surrounding lines.
+import { locale } from "@/lib/i18n";
 import { Fragment, useMemo, useState } from "react";
 import { tp } from "@/lib/tenant";
 import { api } from "@/lib/api";
@@ -108,7 +109,7 @@ export default function LogsView({ rows, opts, setOpts, derived = [], onFilter, 
                   {ctx?.i === i && (
                     <div className="ob-ctx">
                       {!ctx.rows.length && <span className="small muted">No other lines for this item.</span>}
-                      {ctx.rows.map((c, k) => <div key={k} className={c.at === r.at && c.line === r.line ? "cur" : ""}><span className="ob-t">{new Date(c.at).toLocaleTimeString("en-GB")}</span> {show(c)}</div>)}
+                      {ctx.rows.map((c, k) => <div key={k} className={c.at === r.at && c.line === r.line ? "cur" : ""}><span className="ob-t">{new Date(c.at).toLocaleTimeString(locale())}</span> {show(c)}</div>)}
                     </div>
                   )}
                 </div>

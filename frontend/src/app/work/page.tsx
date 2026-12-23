@@ -2,14 +2,16 @@
 // Work list with saved views: pick columns (including case data), filter,
 // group, sort, density and highlight rules. Views are personal, or shared by
 // a supervisor with roles (optionally as their default).
+import { roleText } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { useOrgNames } from "@/lib/orgs";
 import Link from "@/components/TLink";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@/lib/nav";
 import { api, DataFieldDef, ProcessDef, Work, workChanged } from "@/lib/api";
 import { dt, fieldValue, loopLabel, overdue } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
+import { writeQueue } from "@/lib/workQueue";
 import { has, useSession } from "@/lib/useSession";
 import { useDialog } from "@/components/useDialog";
 import Dropdown from "@/components/Dropdown";
@@ -21,7 +23,7 @@ type View = {
   columns: string[]; filters?: Rule[]; groupBy?: string; sortBy?: string; sortDesc?: boolean; density?: string;
   highlight?: { when: Rule[]; color: string }[]; builtin?: boolean;
 };
-type Row = { work: Work; data: Record<string, any> | null };
+type Row = { work: Work; who?: string; data: Record<string, any> | null };
 
 const COLS: { key: string; label: string; num?: boolean }[] = [
   { key: "urgency", label: "Urgency" }, { key: "caseNumber", label: "Case no." }, { key: "caseTitle", label: "Case" },
@@ -31,10 +33,12 @@ const COLS: { key: string; label: string; num?: boolean }[] = [
 ];
 // urgency is a number for sorting; people read it as a band
 const urgencyLabel = (n: number) => t(n >= 60 ? "Urgent" : n >= 30 ? "High" : n >= 10 ? "Normal" : "Low");
-const DEFAULT_COLS = ["urgency", "caseNumber", "caseTitle", "step", "role", "received", "due", "status"];
+// enough to choose the next piece of work; everything else is a click away
+const DEFAULT_COLS = ["step", "caseTitle", "due"];
 const BUILTIN: View[] = [
   { id: "builtin:mine", name: "My work", scope: "mine", columns: DEFAULT_COLS, builtin: true },
-  { id: "builtin:queue", name: "Role queue", scope: "queue", columns: DEFAULT_COLS, builtin: true },
+  { id: "builtin:queue", name: "Waiting in my team", scope: "queue", columns: DEFAULT_COLS, builtin: true },
+  { id: "builtin:held", name: "Held by colleagues", scope: "held", columns: ["step", "caseTitle", "assignee", "due"], builtin: true },
   { id: "builtin:all", name: "Everything I can see", scope: "all", columns: DEFAULT_COLS, builtin: true },
 ];
 const OPS = [
@@ -56,6 +60,7 @@ export default function Inbox() {
   const [dirty, setDirty] = useState(false);
   const [panel, setPanel] = useState<"" | "columns" | "filter" | "highlight" | "share">("");
   const [q, setQ] = useState("");
+  const [tools, setTools] = useState(false); // filter, group, sort, columns ...
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   // confirmation handed over by the task screen after submitting
@@ -68,10 +73,18 @@ export default function Inbox() {
     setView(BUILTIN.find((b) => b.id === `builtin:${asked}`) ?? saved.find((v) => v.shared && v.default) ?? BUILTIN[0]);
   }, [saved, view]);
   const v = view ?? BUILTIN[0];
+  // nothing of one's own: start with what waits for the team
+  const chose = useRef(false);
+  useEffect(() => {
+    if (chose.current || !view || !rows) return;
+    chose.current = true;
+    const asked = new URLSearchParams(location.search).get("view");
+    if (!asked && view.id === "builtin:mine" && !rows.some((x) => x.work.assignee === s?.id) && rows.some((x) => !x.work.assignee)) setView(BUILTIN.find((b) => b.id === "builtin:queue")!);
+  });
   const dataCols = v.columns.filter((c) => c.startsWith("data.")).map((c) => c.slice(5));
   const filterData = (v.filters ?? []).map((f) => f.field).filter((f) => f.startsWith("data.")).map((f) => f.slice(5));
   const wantFields = Array.from(new Set([...dataCols, ...filterData, ...(v.highlight ?? []).flatMap((h) => h.when.map((w) => w.field)).filter((f) => f.startsWith("data.")).map((f) => f.slice(5))])).sort().join(",");
-  const { data: rows, error, reload } = useLoad(() => api.get<Row[]>(`/api/worklist?fields=${encodeURIComponent(wantFields)}${v.scope === "all" && sup ? "&all=1" : ""}`), [s?.id, wantFields, v.scope]);
+  const { data: rows, error, reload } = useLoad(() => api.get<Row[]>(`/api/worklist?fields=${encodeURIComponent(wantFields)}${v.scope === "all" && sup ? "&all=1" : v.scope === "held" ? "&held=1" : ""}`), [s?.id, wantFields, v.scope]);
 
   const set = (p: Partial<View>) => { setView({ ...v, ...p }); setDirty(true); setMsg(undefined); };
   const fieldDef = (k: string) => dataFields?.find((f) => f.key === k);
@@ -88,8 +101,8 @@ export default function Inbox() {
       case "step": return w.name;
       case "caseType": return procName(row.data?._processKey);
       case "stage": return row.data?._stage ?? "";
-      case "role": return w.queue ? `${t("Queue")} ${w.queue}` : w.role ?? "";
-      case "assignee": return w.assignee ?? "";
+      case "role": return w.queue ? `${t("Queue")} ${w.queue}` : roleText(w.role);
+      case "assignee": return row.who || (w.assignee === s?.id ? s?.name : w.assignee) || "";
       case "received": return w.createdAt;
       case "due": return w.dueAt ?? "";
       case "status": return w.status;
@@ -112,7 +125,7 @@ export default function Inbox() {
   };
 
   const list = useMemo(() => {
-    let l = (rows ?? []).filter((row) => v.scope === "mine" ? row.work.assignee === s?.id : v.scope === "queue" ? !row.work.assignee : true);
+    let l = (rows ?? []).filter((row) => v.scope === "mine" ? row.work.assignee === s?.id : v.scope === "queue" ? !row.work.assignee : v.scope === "held" ? !!row.work.assignee && row.work.assignee !== s?.id : true);
     l = l.filter((row) => (v.filters ?? []).every((f) => !f.field || test(row, f)));
     if (q.trim()) { const n = q.toLowerCase(); l = l.filter((row) => [row.work.caseNumber, row.work.caseTitle, row.work.name, ...dataCols.map((c) => row.data?.[c])].some((x) => String(x ?? "").toLowerCase().includes(n))); }
     if (v.sortBy) {
@@ -129,6 +142,7 @@ export default function Inbox() {
     return Array.from(m, ([key, rows]) => ({ key, rows }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list, v.groupBy]);
+  const keep = () => writeQueue(groups.flatMap((g) => g.rows.map((x) => x.work.id))); // the order the work page follows
   function cell(c: string, row: Row) {
     const x = val(row, c);
     if (c === "received" || c === "due") return dt(x || undefined);
@@ -174,33 +188,36 @@ export default function Inbox() {
   };
   const mineViews = (saved ?? []).filter((x) => !x.shared);
   const teamViews = (saved ?? []).filter((x) => x.shared);
+  const waiting = (rows ?? []).filter((row) => !row.work.assignee).length;
+  const count = (x: View) => !rows || (v.scope === "all" && sup) || v.scope === "held" ? undefined : x.id === "builtin:mine" ? rows.filter((row) => row.work.assignee === s?.id).length : x.id === "builtin:queue" ? waiting : undefined;
   const canEdit = !v.builtin && (!v.shared || sup);
 
   return (
     <div className="wq">
       {dlg.node}
-      <aside className="wq-side">
-        <div className="wq-grp">{t("Views")}</div>
-        <ul className="wq-views">{BUILTIN.map((x) => <ViewItem key={x.id} v={x} on={v.id === x.id} pick={() => { setView(x); setDirty(false); }} />)}</ul>
-        {mineViews.length > 0 && <><div className="wq-grp">{t("My views")}</div>
-          <ul className="wq-views">{mineViews.map((x) => <ViewItem key={x.id} v={x} on={v.id === x.id} pick={() => { setView(x); setDirty(false); }} />)}</ul></>}
-        {teamViews.length > 0 && <><div className="wq-grp">{t("Team views")}</div>
-          <ul className="wq-views">{teamViews.map((x) => <ViewItem key={x.id} v={x} on={v.id === x.id} pick={() => { setView(x); setDirty(false); }} />)}</ul></>}
-      </aside>
-
-      <main className="wq-main">
+      <div className="wq-main">
         <div className="wq-head">
-          <h1>{t(v.name)}{dirty && <span className="muted small"> · {t("changed")}</span>}</h1>
+          <h1>{t("My work")}{dirty && <span className="muted small"> · {t("view changed")}</span>}</h1>
           <span className="wq-sp" />
           {msg && <span className="small wq-ok">{msg}</span>}
           {dirty && canEdit && <button className="btn" onClick={() => save(false)}>{t("Save view")}</button>}
-          {(dirty || v.builtin) && <button className="btn-o" onClick={() => save(true)}>{t("Save as new view")}</button>}
+          {dirty && <button className="btn-o" onClick={() => save(true)}>{t("Save as new view")}</button>}
           <button className="btn" onClick={() => api.post<Work>("/api/work/next").then((w) => r.push(`/work/${w.id}`)).catch((x) => setE(x.status === 404 ? t("No work waiting in your queues") : x.message))}>{t("Get next work")}</button>
         </div>
         <Err e={error ?? e} />
 
-        <div className="wq-tools">
+        <div className="wq-nav">
+          <div className="wq-views" role="tablist" aria-label={t("Views")}>
+            {[...BUILTIN, ...mineViews, ...teamViews].map((x) => (
+              <button key={x.id} role="tab" aria-selected={v.id === x.id} className={v.id === x.id ? "on" : ""} title={x.shared ? t("Team view") : undefined}
+                onClick={() => { setView(x); setDirty(false); setPanel(""); }}>{t(x.name)}{count(x) !== undefined && <span className="wq-n">{count(x)}</span>}</button>
+            ))}
+          </div>
           <input className="wq-search" value={q} onChange={(x) => setQ(x.target.value)} placeholder={t("Search case no., title, step")} aria-label={t("Search")} />
+          <button className={"btn-s" + (tools ? " on" : "")} aria-expanded={tools} onClick={() => { setTools(!tools); setPanel(""); }}>{t("Adjust list")}</button>
+        </div>
+
+        {tools && <div className="wq-tools">
           <button className={"btn-s" + (panel === "filter" ? " on" : "")} onClick={() => setPanel(panel === "filter" ? "" : "filter")}>+ {t("Filter")}</button>
           <div className="wq-pick"><span className="small muted">{t("Group by")}</span>
             <Dropdown options={[{ value: "", label: "—" }, ...allFields.filter((f) => !["received", "due", "urgency"].includes(f.value))]} value={v.groupBy ?? ""} onChange={(x) => set({ groupBy: x || undefined })} /></div>
@@ -212,7 +229,7 @@ export default function Inbox() {
           <button className={"btn-s" + (panel === "columns" ? " on" : "")} onClick={() => setPanel(panel === "columns" ? "" : "columns")}>{t("Columns")}</button>
           <button className={"btn-s" + (panel === "highlight" ? " on" : "")} onClick={() => setPanel(panel === "highlight" ? "" : "highlight")}>{t("Highlight")}</button>
           {!v.builtin && (sup || !v.shared) && <button className={"btn-s" + (panel === "share" ? " on" : "")} onClick={() => setPanel(panel === "share" ? "" : "share")}>{t("Sharing")}</button>}
-        </div>
+        </div>}
 
         {(v.filters ?? []).length > 0 && (
           <div className="wq-chips">
@@ -271,7 +288,7 @@ export default function Inbox() {
               <thead><tr>{v.columns.map((c) => (
                 <th key={c} className={`wq-c-${c.replace(/\W/g, "_")} ` + (COLS.find((x) => x.key === c)?.num || fieldDef(c.slice(5))?.type === "money" || fieldDef(c.slice(5))?.type === "number" ? "r" : "")}>
                   <button className="wq-th" onClick={() => set(v.sortBy === c ? { sortDesc: !v.sortDesc } : { sortBy: c, sortDesc: false })}>{colLabel(c)}{v.sortBy === c ? (v.sortDesc ? " ↓" : " ↑") : ""}</button>
-                </th>))}<th /></tr></thead>
+                </th>))}<th className="wq-act"><span className="sr">{t("Action")}</span></th></tr></thead>
               <tbody>
                 {groups.map((g) => [
                   g.key ? <tr key={"g" + g.key} className="wq-g"><td colSpan={v.columns.length + 1}>{g.key} · {g.rows.length}</td></tr> : null,
@@ -281,31 +298,29 @@ export default function Inbox() {
                         const num = COLS.find((x) => x.key === c)?.num || ["money", "number"].includes(fieldDef(c.slice(5))?.type ?? "");
                         return (
                           <td key={c} className={`wq-c-${c.replace(/\W/g, "_")} ` + (num ? "r " : "") + (c === "caseTitle" || c === "step" ? "" : "nw")}>
-                            {c === "step" ? <><Link href={`/work/${row.work.id}`}>{row.work.name}</Link><span className="muted">{loopLabel(row.work.input)}</span></>
+                            {c === "step" ? <><Link href={`/work/${row.work.id}`} onClick={keep}>{row.work.name}</Link><span className="muted">{loopLabel(row.work.input)}</span>
+                                {(row.work.urgency ?? 0) >= 60 && !v.columns.includes("urgency") && <span className="wq-urg">{t("Urgent")}</span>}</>
+                              : c === "caseTitle" ? <>{row.work.caseTitle}{!v.columns.includes("caseNumber") && <div className="small muted">{row.work.caseNumber}</div>}</>
                               : c === "status" ? <Status s={row.work.status} />
                               : c === "due" ? <>{cell(c, row)}{overdue(row.work.dueAt) && <span className="late-t"> {t("Overdue")}</span>}</>
                               : cell(c, row)}
                           </td>
                         );
                       })}
-                      <td className="nw">{!row.work.assignee
-                        ? <button className="btn-s" onClick={() => api.post(`/api/work/${row.work.id}/claim`).then(() => { reload(); workChanged(); }).catch((x) => setE(x.message))}>{t("Claim")}</button>
-                        : <Link className="btn-s" href={`/work/${row.work.id}`}>{t("Open")}</Link>}</td>
+                      <td className="nw wq-act"><Link className="btn-s" href={`/work/${row.work.id}`} onClick={keep}>{t("Open")}</Link></td>
                     </tr>
                   )),
                 ])}
               </tbody>
             </table>
           </div>
-        ) : rows && <div className="wq-empty">{t("No work items")}</div>}
-        <div className="small muted mt">{list.length} {t("items")}</div>
-      </main>
+        ) : rows && <div className="wq-empty">{q || v.filters?.length ? t("Nothing matches. Clear the search or the filters.")
+          : v.scope === "mine" && waiting ? <>{t("Nothing is assigned to you.")} <button className="link" onClick={() => setView(BUILTIN[1])}>{waiting} {t("waiting in my team")}</button></>
+          : t("No work right now")}</div>}
+        {list.length > 8 && <div className="small muted mt">{list.length} {t("items")}</div>}
+      </div>
     </div>
   );
-}
-
-function ViewItem({ v, on, pick }: { v: View; on: boolean; pick: () => void }) {
-  return <li><button className={on ? "on" : ""} onClick={pick}>{t(v.name)}{v.default ? <span className="small muted"> · {t("default")}</span> : null}</button></li>;
 }
 
 function RulePanel({ title, fields, valueOpts, onAdd, withColor }: {

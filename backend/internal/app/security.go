@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"strings"
 	"time"
@@ -66,6 +67,12 @@ func (s *Service) SaveSecuritySettings(ctx context.Context, by Actor, in store.S
 	if in.IdleMinutes < 0 || in.IdleMinutes > 24*60 {
 		return in, invalid("idle timeout must be between 1 and 1440 minutes")
 	}
+	if in.SignInDays != 0 && (in.SignInDays < 90 || in.SignInDays > 3650) {
+		return in, invalid("keep the sign-in log for 90 days to 10 years")
+	}
+	if in.TrafficDays != 0 && (in.TrafficDays < trafficDays || in.TrafficDays > trafficMost) {
+		return in, invalid("keep computer traffic data for 90 days to 2 years")
+	}
 	if in.SessionHours < 0 || in.SessionHours > 24*30 {
 		return in, invalid("session lifetime must be between 1 and 720 hours")
 	}
@@ -81,16 +88,15 @@ func (s *Service) SaveSecuritySettings(ctx context.Context, by Actor, in store.S
 			return in, invalid("%q is not an address or CIDR range", c)
 		}
 	}
-	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil {
-		st = &store.Settings{}
-	}
-	st.Security = &in
-	if err := s.S.PutSettings(ctx, st); err != nil {
+	if err := s.record(ctx, by, "security.settings", "settings", "security", map[string]any{"mfa": in.MFA, "mfaRoles": in.MFARoles,
+		"emailCode": in.EmailCode, "idleMinutes": in.IdleMinutes, "sessionHours": in.SessionHours, "trafficDays": in.TrafficDays, "password": in.Password}, func(ctx context.Context) error {
+		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
+			st.Security = &in
+			return nil
+		})
+	}); err != nil {
 		return in, err
 	}
-	s.audit(ctx, by, "security.settings", "settings", "security", map[string]any{"mfa": in.MFA, "mfaRoles": in.MFARoles,
-		"emailCode": in.EmailCode, "idleMinutes": in.IdleMinutes, "sessionHours": in.SessionHours, "password": in.Password})
 	return s.SecuritySettings(ctx), nil
 }
 
@@ -196,9 +202,9 @@ func (s *Service) newSession(ctx context.Context, userID string) (*store.Session
 }
 
 // touchSession applies the idle timeout and absolute lifetime.
-func (s *Service) touchSession(ctx context.Context, sid, user string) error {
+func (s *Service) touchSession(ctx context.Context, sid, user string, changed time.Time) error {
 	ss, err := s.S.GetSession(ctx, sid)
-	if err != nil || ss.User != user {
+	if err != nil || ss.User != user || changed.After(ss.Created) { // a new password ends every session
 		return ErrForbidden
 	}
 	now := s.Now()
@@ -215,9 +221,17 @@ func (s *Service) touchSession(ctx context.Context, sid, user string) error {
 }
 
 // SignOut ends the session of a token.
-func (s *Service) SignOut(ctx context.Context, tok string) {
+func (s *Service) SignOut(ctx context.Context, tok string, ci ClientInfo) {
 	if c, ok := s.parseToken(tok); ok && c.Sid != "" {
+		ss, err := s.S.GetSession(ctx, c.Sid)
 		_ = s.S.DeleteSession(ctx, c.Sid)
+		if err == nil { // a session signs out once
+			email := ""
+			if u, err := s.S.GetUser(ctx, ss.User); err == nil {
+				email = u.Email
+			}
+			s.logSignIn(ctx, email, ss.User, "signout", ci)
+		}
 	}
 }
 
@@ -228,11 +242,13 @@ func (s *Service) logSignIn(ctx context.Context, email, user, result string, ci 
 	if len(agent) > 400 {
 		agent = agent[:400]
 	}
-	_ = s.S.AddSignIn(ctx, &store.SignInEvent{At: s.Now(), Email: email, User: user, Result: result, IP: ci.IP, Agent: agent})
+	if err := s.S.AddSignIn(ctx, &store.SignInEvent{At: s.Now(), Email: email, User: user, Result: result, IP: ci.IP, Agent: agent}); err != nil {
+		slog.Error("the sign-in log cannot be written", "error", err)
+	}
 }
 
 func (s *Service) SignIns(ctx context.Context, by Actor, f store.SignInFilter) ([]*store.SignInEvent, error) {
-	if !isAdmin(by) {
+	if !isAdmin(by) && !by.Has(RoleAuditor) {
 		return nil, ErrForbidden
 	}
 	return s.S.ListSignIns(ctx, f)

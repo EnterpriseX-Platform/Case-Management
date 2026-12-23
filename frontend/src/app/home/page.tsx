@@ -1,5 +1,6 @@
 "use client";
 // Persona home: the portal screen designed for the user's roles.
+import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/nav";
 import { api, ProcessDef, Screen, Work } from "@/lib/api";
 import { canCreate, useMyAccess } from "@/lib/access";
@@ -7,6 +8,8 @@ import { overdue } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import { useSession } from "@/lib/useSession";
+import { menuHref, MyApp, tx, useApp } from "@/lib/app";
+import { withTenant } from "@/lib/tenant";
 import ScreenRenderer from "@/components/ScreenRenderer";
 import { Page } from "@/components/ui";
 
@@ -39,20 +42,27 @@ export default function Home() {
   const { data: work } = useLoad(() => api.get<Work[]>("/api/work"), [s?.id]);
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes").catch(() => [] as ProcessDef[]), [s?.id]);
   const acc = useMyAccess();
-  if (!s || data === undefined || procs === undefined) return null;
+  const [flash, setFlash] = useState(""); // what was just finished
+  useEffect(() => { try { setFlash(sessionStorage.getItem("cm.flash") ?? ""); sessionStorage.removeItem("cm.flash"); } catch { /* storage blocked */ } }, []);
+  // an app says itself where people start; outside every app: the apps one can open
+  const { inApp, app } = useApp(!!s);
+  const { data: apps } = useLoad(() => (inApp ? Promise.resolve([] as MyApp[]) : api.get<MyApp[]>("/api/my/apps").catch(() => [] as MyApp[])), [s?.id, inApp]);
+  const first = app?.home;
+  const elsewhere = first && first.kind !== "page" ? menuHref({ key: "", label: "", kind: first.kind, ref: first.ref }) : "";
+  useEffect(() => { if (elsewhere) r.replace(elsewhere); }, [elsewhere, r]);
+  const { data: page } = useLoad(() => (first?.kind === "page" ? api.get<Screen>(`/api/screens/${encodeURIComponent(first.ref ?? "")}`) : Promise.resolve(null)), [first?.kind, first?.ref]);
+  if (!s || data === undefined || procs === undefined || elsewhere || (inApp && !app) || (first?.kind === "page" && !page)) return null;
   const creatable = (procs ?? []).some((p) => canCreate(acc, p.key));
-  const screen = withoutEmpty(portalFor(data ?? [], s.roles) ?? DEFAULT_HOME, new Set(creatable ? [] : ["newCase"]));
+  const screen = withoutEmpty(page ?? (inApp ? undefined : portalFor(data ?? [], s.roles)) ?? DEFAULT_HOME, new Set(creatable ? [] : ["newCase"]));
   const w = work ?? [];
   const late = w.filter((x) => overdue(x.dueAt)).length;
   const next = () => api.post<Work>("/api/work/next").then((x) => r.push(`/work/${x.id}`)).catch(() => r.push("/work"));
   return (
-    <Page title={`${t("Hello")} ${s.name}`}>
-      {w.length > 0 && (
-        <div className={"callout" + (late ? " warn-l" : "")}>
-          <span>{t("Work waiting for you")}: <b>{w.length}</b>{late ? <> · {t("overdue")} <b className="late-t">{late}</b></> : null}</span>
-          <button className="btn-s" onClick={next}>{t("Get next work")}</button>
-        </div>
-      )}
+    <Page title={!work ? `${t("Hello")} ${s.name}` : w.length ? `${t("Work waiting for you")} ${w.length} ${t("items")}` : t("No work right now")}
+      actions={<>{late > 0 && <span className="late-t small">{t("Overdue")} {late}</span>}{w.length > 0 && <button className="btn" onClick={next}>{t("Get next work")}</button>}</>}>
+      {flash && <div className="ok" role="status">{flash}</div>}
+      {(apps ?? []).length > 0 && <nav className="tiles my-apps" aria-label={t("Apps")}>{apps!.map((a) => (
+        <a key={a.key} className="tile" href={withTenant(`/a/${a.key}/home`)}><b>{tx(a.name)}</b>{a.work > 0 && <span className="small muted">{t("Work waiting for you")} {a.work}</span>}</a>))}</nav>}
       <ScreenRenderer screen={screen} ctx={{}} />
     </Page>
   );

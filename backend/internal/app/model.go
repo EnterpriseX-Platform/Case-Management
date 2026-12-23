@@ -82,21 +82,8 @@ func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 	if len(m.Stages) > 0 && primary == 0 {
 		return invalid("at least one primary stage is required")
 	}
-	fields := map[string]bool{}
-	for i, f := range m.Data {
-		if !fieldPattern.MatchString(f.Key) {
-			return invalid("field #%d: key %q must be an identifier", i+1, f.Key)
-		}
-		if fields[f.Key] {
-			return invalid("field %q is duplicated", f.Key)
-		}
-		fields[f.Key] = true
-		if !dataTypes[f.Type] {
-			return invalid("field %s: unknown type %q", f.Key, f.Type)
-		}
-		if f.Type == "enum" && len(f.Options) == 0 {
-			return invalid("field %s: enum needs options", f.Key)
-		}
+	if _, err := checkDataFields(m.Data, 0); err != nil {
+		return err
 	}
 	for i, d := range m.Decisions {
 		if !keyPattern.MatchString(d.Key) {
@@ -157,7 +144,7 @@ func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 			return invalid("action %s: kind must be update, stage or child", a.Key)
 		}
 	}
-	return nil
+	return validLetters(m, seen)
 }
 
 // stageOf returns the stage key that owns a flow step.
@@ -283,7 +270,63 @@ func applyData(m *CaseModel, vars map[string]any, submitted map[string]any) erro
 	return nil
 }
 
+// checkDataFields checks the fields of a case, or the columns of a table.
+func checkDataFields(fs []store.DataField, depth int) (map[string]bool, error) {
+	seen := map[string]bool{}
+	for i, f := range fs {
+		if !fieldPattern.MatchString(f.Key) {
+			return nil, invalid("field #%d: key %q must be an identifier", i+1, f.Key)
+		}
+		if seen[f.Key] {
+			return nil, invalid("field %q is duplicated", f.Key)
+		}
+		seen[f.Key] = true
+		if !dataTypes[f.Type] {
+			return nil, invalid("field %s: unknown type %q", f.Key, f.Type)
+		}
+		if f.Type == "enum" && len(f.Options) == 0 {
+			return nil, invalid("field %s: enum needs options", f.Key)
+		}
+		if len(f.Columns) > 0 {
+			if f.Type != "list" || depth >= 2 {
+				return nil, invalid("field %s: only a list can have columns, at most two levels deep", f.Key)
+			}
+			if _, err := checkDataFields(f.Columns, depth+1); err != nil {
+				return nil, fmt.Errorf("%s: %w", f.Label, err)
+			}
+		}
+	}
+	return seen, nil
+}
+
+// recalcRows works out the calculated columns of the tables in vars.
+func recalcRows(fs []store.DataField, vars, above map[string]any) {
+	for _, f := range fs {
+		if len(f.Columns) == 0 {
+			continue
+		}
+		rows, _ := vars[f.Key].([]any)
+		for _, r := range rows {
+			row, ok := r.(map[string]any)
+			if !ok {
+				continue
+			}
+			all := layer(above, vars)
+			recalcRows(f.Columns, row, all)
+			for _, c := range f.Columns {
+				if c.Calc == "" {
+					continue
+				}
+				if v, err := engine.EvalAny(c.Calc, layer(all, row)); err == nil {
+					row[c.Key] = v
+				}
+			}
+		}
+	}
+}
+
 func recalc(m *CaseModel, vars map[string]any) {
+	recalcRows(m.Data, vars, nil)
 	for pass := 0; pass < 3; pass++ { // calc fields may depend on each other
 		for _, f := range m.Data {
 			if f.Calc == "" {
@@ -309,7 +352,7 @@ func MissingRequired(m *CaseModel, vars map[string]any, stage string) []string {
 		if len(f.RequiredIn) > 0 && !contains(f.RequiredIn, stage) {
 			continue
 		}
-		if v, ok := vars[f.Key]; !ok || v == nil || fmt.Sprint(v) == "" {
+		if v, ok := vars[f.Key]; !ok || v == nil || emptyValue(v) {
 			out = append(out, f.Label)
 		}
 	}
@@ -354,10 +397,33 @@ func coerce(f store.DataField, v any) (any, error) {
 		}
 		return nil, fmt.Errorf("%q is not an allowed value", s)
 	case "list":
-		if l, ok := v.([]any); ok {
+		l, ok := v.([]any)
+		if !ok {
+			return nil, fmt.Errorf("must be a list")
+		}
+		if len(f.Columns) == 0 {
 			return l, nil
 		}
-		return nil, fmt.Errorf("must be a list")
+		if len(l) > MaxRows {
+			return nil, fmt.Errorf("at most %d rows", MaxRows)
+		}
+		for i, x := range l {
+			row, ok := x.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("row %d is not a row", i+1)
+			}
+			for _, c := range f.Columns {
+				if emptyValue(row[c.Key]) {
+					continue
+				}
+				cv, err := coerce(c, row[c.Key])
+				if err != nil {
+					return nil, fmt.Errorf("row %d, %s: %w", i+1, c.Label, err)
+				}
+				row[c.Key] = cv
+			}
+		}
+		return l, nil
 	default:
 		return v, nil
 	}
@@ -385,8 +451,7 @@ func (s *Service) PutModel(ctx context.Context, by Actor, vid string, m *CaseMod
 		return nil, err
 	}
 	v.Model = m
-	s.audit(ctx, by, "model.update", "version", vid, map[string]any{"stages": len(m.Stages), "fields": len(m.Data), "actions": len(m.Actions)})
-	return v, s.S.PutVersion(ctx, v)
+	return v, s.record(ctx, by, "model.update", "version", vid, map[string]any{"stages": len(m.Stages), "fields": len(m.Data), "actions": len(m.Actions)}, func(ctx context.Context) error { return s.S.PutVersion(ctx, v) })
 }
 
 // StageView is one stage as shown on the case's stage bar.
@@ -464,6 +529,7 @@ func (s *Service) CaseOverview(ctx context.Context, by Actor, c *store.Case) ([]
 	var acts []ActionView
 	running := c.Instance.Status == engine.Running
 	acc := s.Access(ctx, by, c)
+	by = s.inApp(ctx, by, c.App)
 	for _, a := range m.Actions {
 		ok := running && (len(a.Stages) == 0 || contains(a.Stages, c.Stage)) && acc.Can("work") && acc.Allows(a.Key)
 		if ok && len(a.Roles) > 0 {
@@ -524,9 +590,13 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	if act == nil {
 		return nil, invalid("unknown action %q", key)
 	}
+	if data == nil {
+		data = map[string]any{}
+	}
 	if err := s.checkWritable(ctx, by, c, act.FormKey, data); err != nil {
 		return nil, err
 	}
+	var asked *store.Form // with questions for consent, perhaps
 	_, allowed, _ := s.CaseOverview(ctx, by, c)
 	ok := false
 	for _, a := range allowed {
@@ -535,11 +605,27 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	if !ok {
 		return nil, fmt.Errorf("%w: action %q is not available", ErrForbidden, act.Label)
 	}
-	if act.FormKey != "" && act.Kind != "child" {
-		if f, err := s.S.GetForm(ctx, act.FormKey); err == nil {
-			if err := ValidateForm(f, data); err != nil {
+	title, _ := data["title"].(string)
+	if act.FormKey != "" {
+		if f, err := s.FormOf(ctx, c.VersionID, act.FormKey); err == nil {
+			if err := s.taken(ctx, by, c, f, data, nil); err != nil {
 				return nil, err
 			}
+			asked = f
+			if act.Kind == "child" { // what the form showed goes along to the new case
+				fv := s.fieldView(ctx, by, c)
+				for _, fd := range fields(f) {
+					k, _ := fd["key"].(string)
+					if v, ok := c.Instance.Vars[k]; ok && !fv.Hidden[k] && !fv.Masked[k] && data[k] == nil && !systemVars[k] {
+						data[k] = v
+					}
+				}
+			}
+		}
+	}
+	if asked == nil && !isSystem(by) {
+		if err := unasked(c, data); err != nil {
+			return nil, err
 		}
 	}
 
@@ -549,10 +635,16 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 			if err := applyData(v.Model, c.Instance.Vars, data); err != nil {
 				return nil, err
 			}
+			before := changed(c.Instance.Vars, data)
 			for k, val := range data {
 				c.Instance.Vars[k] = val
 			}
-			s.audit(ctx, by, "action."+key, "case", c.ID, map[string]any{"label": act.Label, "data": data})
+			if err := s.audit(ctx, by, "action."+key, "case", c.ID, map[string]any{"label": act.Label, "data": data, "before": before}); err != nil {
+				return nil, err
+			}
+			if err := s.formConsents(ctx, by, c, asked, data); err != nil {
+				return nil, err
+			}
 			fx, _, err := s.E.Signal(ctx, p, c.Instance, "data.changed", nil) // re-evaluates conditional events
 			return fx, err
 		}, by)
@@ -560,10 +652,16 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	case "stage":
 		target := v.Model.Stage(act.Target)
 		return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+			before := changed(c.Instance.Vars, data)
 			for k, val := range data {
 				c.Instance.Vars[k] = val
 			}
-			s.audit(ctx, by, "action."+key, "case", c.ID, map[string]any{"label": act.Label, "stage": target.Key, "data": data})
+			if err := s.audit(ctx, by, "action."+key, "case", c.ID, map[string]any{"label": act.Label, "stage": target.Key, "data": data, "before": before}); err != nil {
+				return nil, err
+			}
+			if err := s.formConsents(ctx, by, c, asked, data); err != nil {
+				return nil, err
+			}
 			if target.Entry == "" {
 				return &engine.Effects{}, nil
 			}
@@ -578,12 +676,18 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 		for k, val := range data {
 			vars[k] = val
 		}
-		child, err := s.StartCase(ctx, by, StartInput{ProcessKey: act.Target, FiscalYear: c.FiscalYear,
-			Title: firstNonEmpty(fmt.Sprint(data["title"]), c.Title+" / "+act.Label), Vars: vars, ParentID: c.ID})
+		var child *store.Case
+		err := s.tx(ctx, func(ctx context.Context) error {
+			var err error
+			if child, err = s.StartCase(ctx, by, StartInput{ProcessKey: act.Target, FiscalYear: c.FiscalYear,
+				Title: firstNonEmpty(title, c.Title+" / "+act.Label), Vars: vars, ParentID: c.ID, testParent: c.Test, fromParent: true}); err != nil {
+				return err
+			}
+			return s.audit(ctx, by, "action."+key, "case", c.ID, map[string]any{"label": act.Label, "child": child.Number})
+		})
 		if err != nil {
 			return nil, err
 		}
-		s.audit(ctx, by, "action."+key, "case", c.ID, map[string]any{"label": act.Label, "child": child.Number})
 		return child, nil
 	}
 	return nil, invalid("unknown action kind")
@@ -634,15 +738,9 @@ func (s *Service) deliverTo(ctx context.Context, by Actor, c *store.Case, name s
 }
 
 func (s *Service) children(ctx context.Context, parentID string) ([]*store.Case, error) {
-	all, err := s.S.ListCases(ctx, "", "", 0)
+	out, err := s.S.FindCases(ctx, store.CaseFilter{ParentID: parentID})
 	if err != nil {
 		return nil, err
-	}
-	var out []*store.Case
-	for _, c := range all {
-		if c.ParentID == parentID {
-			out = append(out, c)
-		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out, nil
@@ -652,6 +750,15 @@ func (s *Service) children(ctx context.Context, parentID string) ([]*store.Case,
 func (s *Service) Relate(ctx context.Context, by Actor, caseID, otherID string, link bool) error {
 	if caseID == otherID {
 		return invalid("a case cannot relate to itself")
+	}
+	for _, id := range []string{caseID, otherID} {
+		c, err := s.S.GetCase(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !s.Access(ctx, by, c).Can(map[bool]string{true: "work", false: "view"}[id == caseID]) {
+			return ErrForbidden
+		}
 	}
 	return s.tx(ctx, func(ctx context.Context) error {
 		for _, pair := range [][2]string{{caseID, otherID}, {otherID, caseID}} {
@@ -673,7 +780,9 @@ func (s *Service) Relate(ctx context.Context, by Actor, caseID, otherID string, 
 				return err
 			}
 		}
-		s.audit(ctx, by, map[bool]string{true: "case.relate", false: "case.unrelate"}[link], "case", caseID, map[string]any{"other": otherID})
+		if err := s.audit(ctx, by, map[bool]string{true: "case.relate", false: "case.unrelate"}[link], "case", caseID, map[string]any{"other": otherID}); err != nil {
+			return err
+		}
 		return nil
 	})
 }

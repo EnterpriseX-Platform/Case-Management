@@ -47,6 +47,17 @@ type Server struct {
 	lim     *limiter
 }
 
+// shown wraps a call that changes a case and returns it: the answer holds
+// only what this person may see of the case.
+func (s *Server) shown(r *http.Request) func(*store.Case, error) (any, error) {
+	return func(c *store.Case, err error) (any, error) {
+		if err != nil || c == nil {
+			return nil, err
+		}
+		return s.S.Viewer(actor(r)).Card(r.Context(), c), nil
+	}
+}
+
 func HeaderAuth(r *http.Request) (app.Actor, error) {
 	u := r.Header.Get("X-User")
 	if u == "" {
@@ -78,6 +89,11 @@ func (s *Server) Handler() http.Handler {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			v, err := fn(w, r)
 			if err != nil {
+				// what somebody tried on one thing, or tried to change, is worth a line;
+				// a list a page asks for just in case is not
+				if a := actor(r); a.ID != "" && errors.Is(err, app.ErrForbidden) && (r.Method != http.MethodGet || strings.Contains(pattern, "{")) {
+					s.S.Refused(r.Context(), a, pattern, r.URL.Path)
+				}
 				writeErr(w, err)
 				return
 			}
@@ -139,7 +155,18 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		u.ID = actor(r).ID
-		return s.S.SaveProfile(r.Context(), actor(r), &u)
+		out, err := s.S.SaveProfile(r.Context(), actor(r), &u)
+		if err != nil || strings.EqualFold(strings.TrimSpace(u.Email), out.Email) {
+			return out, err
+		}
+		return s.S.RequestEmailChange(r.Context(), actor(r), u.Email, s.webBase(r)) // used once confirmed
+	})
+	h("POST /api/me/email/confirm", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Token string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.ConfirmEmailChange(r.Context(), actor(r), in.Token)
 	})
 	h("GET /api/users", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		us, err := s.S.S.ListUsers(r.Context())
@@ -159,21 +186,10 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/role-names", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		// role names in use, for sharing and assignment settings
 		a := actor(r)
-		if !a.Has(app.RoleAdmin) && !a.Has(app.RoleSupervisor) && !a.Has(app.RoleDesigner) && !s.S.AreaAllowed(r.Context(), a, "dashboards", "work") {
+		if !a.Has(app.RoleAdmin) && !a.Has(app.RoleSupervisor) && !a.Has(app.RoleDesigner) && !s.S.AreaAllowed(r.Context(), a, "dashboards", "work") && !s.S.LooksAfterApps(r.Context(), a) {
 			return nil, app.ErrForbidden
 		}
-		us, err := s.S.S.ListUsers(r.Context())
-		seen, out := map[string]bool{}, []string{}
-		for _, u := range us {
-			for _, x := range u.Roles {
-				if !seen[x] && !strings.HasPrefix(x, "cm:") && !strings.HasPrefix(x, "queue:") {
-					seen[x] = true
-					out = append(out, x)
-				}
-			}
-		}
-		sort.Strings(out)
-		return out, err
+		return s.S.RoleNames(r.Context())
 	})
 	h("PUT /api/users/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var u store.UserProfile
@@ -211,7 +227,69 @@ func (s *Server) Handler() http.Handler {
 	s.oidcRoutes(m)
 	s.platformRoutes(m, h)
 	s.identityRoutes(m, h)
-	h("GET /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Theme(r.Context()), nil })
+	h("GET /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.ThemeNow(r.Context()), nil })
+	h("GET /api/mail", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.MailPage(r.Context(), actor(r)) })
+	h("PUT /api/mail", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in app.MailSettings
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveMail(r.Context(), actor(r), in)
+	})
+	h("POST /api/mail/try", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Kind, Lang string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		to, err := s.S.TryMail(r.Context(), actor(r), in.Kind, in.Lang)
+		return map[string]string{"to": to}, err
+	})
+	h("GET /api/apps/{key}/manifest", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.AppManifest(r.Context(), actor(r), r.PathValue("key"))
+	})
+	h("GET /api/evidence", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Evidence(r.Context(), actor(r))
+	})
+	h("PUT /api/evidence", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in app.EvidenceAnswer
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.AnswerEvidence(r.Context(), actor(r), in)
+	})
+	h("POST /api/evidence/list", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		if !actor(r).Has(app.RoleAdmin) {
+			return nil, app.ErrForbidden
+		}
+		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
+		if err != nil {
+			return nil, fmt.Errorf("%w: the file is larger than 5 MB", app.ErrInvalid)
+		}
+		rows, err := importer.Rows(r.URL.Query().Get("name"), b)
+		if err != nil {
+			return nil, err
+		}
+		n, err := s.S.SaveEvidenceList(r.Context(), actor(r), rows)
+		return map[string]int{"rows": n}, err
+	})
+	m.HandleFunc("GET /api/evidence/export", func(w http.ResponseWriter, r *http.Request) {
+		f, err := s.S.ExportEvidence(r.Context(), actor(r))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeFile(w, f)
+	})
+	h("GET /api/theme/times", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.ThemeTimes(r.Context(), actor(r))
+	})
+	h("PUT /api/theme/times", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var t []store.TimedTheme
+		if err := decode(r, &t); err != nil {
+			return nil, err
+		}
+		return s.S.SaveThemeTimes(r.Context(), actor(r), t)
+	})
 	h("PUT /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var t store.Theme
 		if err := decode(r, &t); err != nil {
@@ -220,20 +298,26 @@ func (s *Server) Handler() http.Handler {
 		return s.S.SaveTheme(r.Context(), actor(r), &t)
 	})
 	s.fileRoutes(m, h)
-	h("GET /api/settings", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.S.GetSettings(r.Context()) })
+	s.appRoutes(m, h)
+	s.newsRoutes(h)
+	s.privacyRoutes(h)
+	s.publicRoutes(m, h)
+	h("GET /api/settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.GeneralSettings(r.Context())
+	})
 	h("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var st store.Settings
-		if err := decode(r, &st); err != nil {
+		var in app.GeneralSettings
+		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return st, s.S.SaveSettings(r.Context(), actor(r), &st)
+		return s.S.SaveSettings(r.Context(), actor(r), in)
 	})
 	h("GET /api/notifications", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		ns, err := s.S.S.ListNotifications(r.Context(), actor(r).ID, 50)
 		if ns == nil {
 			ns = []*store.Notification{}
 		}
-		return ns, err
+		return app.AppNotifications(r.Context(), ns), err
 	})
 	h("POST /api/notifications/read", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
@@ -258,7 +342,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// case types & versions
-	h("GET /api/processes", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.S.ListProcesses(r.Context()) })
+	h("GET /api/processes", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Processes(r.Context()) })
 	h("POST /api/processes", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var p store.ProcessDef
 		if err := decode(r, &p); err != nil {
@@ -317,6 +401,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.S.Transition(r.Context(), actor(r), r.PathValue("id"), a)
 	})
+	h("GET /api/versions/{id}/problems", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.VersionProblems(r.Context(), actor(r), r.PathValue("id"))
+	})
 	h("GET /api/versions/{id}/diff", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.Diff(r.Context(), r.PathValue("id"), r.URL.Query().Get("to"))
 	})
@@ -344,7 +431,7 @@ func (s *Server) Handler() http.Handler {
 		if in == nil {
 			in = map[string]any{}
 		}
-		return s.S.RunAction(r.Context(), actor(r), r.PathValue("id"), r.PathValue("key"), in)
+		return s.shown(r)(s.S.RunAction(r.Context(), actor(r), r.PathValue("id"), r.PathValue("key"), in))
 	})
 	h("POST /api/cases/{id}/related", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
@@ -356,11 +443,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		other := in.Other
 		if c, err := s.S.S.GetCase(r.Context(), other); err != nil { // allow case number
-			cs, _ := s.S.S.ListCases(r.Context(), "", "", 0)
-			for _, x := range cs {
-				if strings.EqualFold(x.Number, other) {
-					other = x.ID
-				}
+			if cs, err := s.S.S.FindCases(r.Context(), store.CaseFilter{Number: strings.TrimSpace(other), Limit: 1}); err != nil {
+				return nil, err
+			} else if len(cs) == 1 {
+				other = cs[0].ID
 			}
 		} else {
 			other = c.ID
@@ -453,7 +539,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// low-code artefacts
-	h("GET /api/forms", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.S.ListForms(r.Context()) })
+	h("GET /api/forms", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Forms(r.Context()) })
 	h("GET /api/forms/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.S.GetForm(r.Context(), r.PathValue("key"))
 	})
@@ -467,7 +553,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	h("GET /api/screens", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.S.ListScreens(r.Context()) })
 	h("GET /api/screens/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		return s.S.S.GetScreen(r.Context(), r.PathValue("key"))
+		return s.S.Screen(r.Context(), actor(r), r.PathValue("key"))
 	})
 	h("PUT /api/screens/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var sc store.Screen
@@ -475,39 +561,56 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		sc.Key = r.PathValue("key")
-		return s.S.PutScreen(r.Context(), actor(r), sc)
+		return s.S.SaveScreen(r.Context(), actor(r), sc)
+	})
+	h("GET /api/screens/{key}/versions", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.KeptVersions(r.Context(), actor(r), "screen", r.PathValue("key"))
+	})
+	h("POST /api/screens/{key}/back", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Rev, To int }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.BackScreen(r.Context(), actor(r), r.PathValue("key"), in.Rev, in.To)
+	})
+	h("GET /api/uses/{kind}/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Uses(r.Context(), actor(r), r.PathValue("kind"), r.PathValue("key"))
+	})
+	h("GET /api/cases/{id}/page", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.CasePage(r.Context(), actor(r), r.PathValue("id"))
 	})
 
 	// cases
 	h("GET /api/cases", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		q := r.URL.Query()
 		lim, _ := strconv.Atoi(q.Get("limit"))
-		cs, err := s.S.S.ListCases(r.Context(), q.Get("process"), q.Get("version"), lim)
+		fy, _ := strconv.Atoi(q.Get("fiscalYear"))
+		tests := q.Get("test") == "1"
+		f := store.CaseFilter{ProcessKey: q.Get("process"), VersionID: q.Get("version"), Status: q.Get("status"), Stage: q.Get("stage"), FiscalYear: fy, Test: &tests, Limit: lim}
+		if q.Get("mine") == "1" {
+			f.CreatedBy = actor(r).ID
+		}
+		var l *app.CaseList
+		var err error
+		if q.Get("pick") == "1" { // for a form field
+			l, err = s.S.Choosable(r.Context(), actor(r), f.ProcessKey)
+		} else {
+			l, err = s.S.Cases(r.Context(), actor(r), f, q.Get("before"))
+		}
 		if err != nil {
 			return nil, err
 		}
-		fy, _ := strconv.Atoi(q.Get("fiscalYear"))
-		st := q.Get("status")
-		mine := q.Get("mine") == "1"
-		tests := q.Get("test") == "1"
-		out := []*store.Case{}
-		for _, c := range cs {
-			if c.Test != tests {
-				continue
-			}
-			if (fy == 0 || c.FiscalYear == fy) && (st == "" || c.Status == st) && (!mine || c.CreatedBy == actor(r).ID) &&
-				s.S.Access(r.Context(), actor(r), c).Can("view") {
-				out = append(out, c)
-			}
+		if l.More { // never cut the list without saying so
+			w.Header().Set("X-More", "1")
 		}
-		return out, nil
+		return s.S.CaseRows(r.Context(), l.Cases)
 	})
 	h("POST /api/cases", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in app.StartInput
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.StartCase(r.Context(), actor(r), in)
+		return s.shown(r)(s.S.StartCase(r.Context(), actor(r), in))
 	})
 	h("GET /api/cases/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		ctx := r.Context()
@@ -519,11 +622,20 @@ func (s *Server) Handler() http.Handler {
 		if !acc.Can("view") {
 			return nil, app.ErrForbidden
 		}
+		if err := s.S.Viewed(ctx, actor(r), c); err != nil {
+			return nil, err
+		}
 		var fv app.FieldView
 		c.Instance.Vars, fv = s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, "")
 		work, _ := s.S.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
-		audit, _ := s.S.S.ListAudit(ctx, c.ID, 200)
-		audit = app.RedactAudit(audit, fv)
+		for i, wk := range work { // an unfinished answer is only for who is writing it
+			if wk.Draft != nil && wk.Assignee != actor(r).ID {
+				x := *wk
+				x.Draft, x.DraftAt = nil, nil
+				work[i] = &x
+			}
+		}
+		audit := s.S.CaseAudit(ctx, c, fv, 200)
 		v, _ := s.S.S.GetVersion(ctx, c.VersionID)
 		if v != nil && v.Model != nil && len(fv.Hidden) > 0 { // hidden fields are not listed either
 			vc, mc := *v, *v.Model
@@ -536,29 +648,16 @@ func (s *Server) Handler() http.Handler {
 			vc.Model = &mc
 			v = &vc
 		}
-		all, _ := s.S.S.ListCases(ctx, "", "", 0)
-		var kids []*store.Case
-		for _, k := range all {
-			if k.ParentID == c.ID {
-				kids = append(kids, k)
-			}
+		parent, kids, related, err := s.S.LinkedCases(ctx, actor(r), c)
+		if err != nil {
+			return nil, err
 		}
-		ev, _ := s.S.S.ListEvents(ctx, c.ID, 5000)
+		ev, _ := s.S.EventsFor(ctx, c.ID, fv)
 		for _, e := range ev {
 			c.Instance.History = append(c.Instance.History, engine.HistoryEntry{At: e.At, Node: e.Node, Event: e.Type, Token: e.Token, By: e.By})
 		}
 		inc, _ := s.S.S.ListIncidents(ctx, "", c.ID)
 		stages, actions, missing := s.S.CaseOverview(ctx, actor(r), c)
-		var related []*store.Case
-		for _, rid := range c.RelatedIDs {
-			if rc, err := s.S.S.GetCase(ctx, rid); err == nil {
-				related = append(related, rc)
-			}
-		}
-		var parent *store.Case
-		if c.ParentID != "" {
-			parent, _ = s.S.S.GetCase(ctx, c.ParentID)
-		}
 		ids := []string{c.CreatedBy}
 		for _, a := range audit {
 			ids = append(ids, a.Actor)
@@ -579,19 +678,19 @@ func (s *Server) Handler() http.Handler {
 		return map[string]any{"case": c, "work": work, "audit": audit, "version": v, "children": kids, "incidents": inc,
 			"fields": fields, "people": s.S.People(ctx, ids...),
 			"stages": stages, "actions": actions, "missing": missing, "related": related, "parent": parent, "events": ev,
-			"mine": s.S.WorkableBy(ctx, actor(r), work)}, nil
+			"mine": s.S.WorkableBy(ctx, actor(r), work), "public": s.S.PublicOf(ctx, c)}, nil
 	})
 	h("POST /api/cases/{id}/cancel", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Reason string }
 		_ = decode(r, &in)
-		return s.S.Cancel(r.Context(), actor(r), r.PathValue("id"), in.Reason)
+		return s.shown(r)(s.S.Cancel(r.Context(), actor(r), r.PathValue("id"), in.Reason))
 	})
 	h("POST /api/cases/{id}/move", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Token, To, Reason string }
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.Move(r.Context(), actor(r), r.PathValue("id"), in.Token, in.To, in.Reason)
+		return s.shown(r)(s.S.Move(r.Context(), actor(r), r.PathValue("id"), in.Token, in.To, in.Reason))
 	})
 
 	// work
@@ -601,6 +700,9 @@ func (s *Server) Handler() http.Handler {
 	// work list with selected case data fields, for saved views
 	h("GET /api/worklist", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		ws, err := s.S.Inbox(r.Context(), actor(r), r.URL.Query().Get("all") == "1")
+		if r.URL.Query().Get("held") == "1" { // what colleagues are working on
+			ws, err = s.S.Held(r.Context(), actor(r))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -629,22 +731,26 @@ func (s *Server) Handler() http.Handler {
 	})
 	h("GET /api/work/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		ctx := r.Context()
-		wk, err := s.S.S.GetWork(ctx, r.PathValue("id"))
+		wk, c, can, take, err := s.S.OpenWork(ctx, actor(r), r.PathValue("id"))
 		if err != nil {
 			return nil, err
 		}
-		out := map[string]any{"work": wk}
+		if err := s.S.Viewed(ctx, actor(r), c); err != nil {
+			return nil, err
+		}
+		out := map[string]any{"work": wk, "canTake": take}
 		var form *store.Form
 		if wk.FormKey != "" {
-			form, _ = s.S.S.GetForm(ctx, wk.FormKey)
+			form, _ = s.S.FormOf(ctx, c.VersionID, wk.FormKey)
 			out["form"] = form
 		}
 		if wk.ScreenKey != "" {
-			out["screen"], _ = s.S.S.GetScreen(ctx, wk.ScreenKey)
+			out["screen"], _ = s.S.Layout(ctx, wk.App, wk.ScreenKey)
 		}
-		if c, err := s.S.S.GetCase(ctx, wk.CaseID); err == nil {
+		var hidden map[string]bool
+		{
 			vars, fv := s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, wk.FormKey)
-			out["vars"] = vars
+			out["vars"], hidden = vars, fv.Hidden
 			if v, err := s.S.S.GetVersion(ctx, c.VersionID); err == nil {
 				var fields []store.DataField
 				for _, f := range s.S.CaseFields(ctx, v) {
@@ -653,18 +759,42 @@ func (s *Server) Handler() http.Handler {
 					}
 				}
 				out["fields"] = fields
+				if form != nil {
+					out["rules"] = app.RulesFor(v.Model, func(k string) bool { return !fv.Hidden[k] && !fv.Masked[k] })
+				}
 			}
 			if form != nil {
 				out["form"] = app.RedactForm(form, fv)
 			}
 		}
-		if wk.UI == engine.UIExternal {
-			out["callback"] = strings.TrimRight(s.PublicURL, "/") + "/api/callback/" + wk.ID + "?token=" + s.S.CallbackToken(wk.ID)
+		if back, group := s.S.WorkExtras(ctx, wk, c, hidden); can || group != nil {
+			out["group"] = group
+			if can {
+				out["sendBack"] = back
+			}
+		}
+		// the link completes the step: only for who may do it. It would outlive the
+		// secret of another system, which can complete the step itself.
+		if wk.UI == engine.UIExternal && can && !actor(r).External() {
+			out["callback"] = strings.TrimRight(s.PublicURL, "/") + s.S.APIPath(r.Context()) + "/api/callback/" + wk.ID + "?token=" + s.S.CallbackToken(wk.ID)
 		}
 		return out, nil
 	})
 	h("POST /api/work/{id}/claim", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.Claim(r.Context(), actor(r), r.PathValue("id"))
+	})
+	h("POST /api/work/{id}/send-back", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ To, Reason string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.shown(r)(s.S.SendBack(r.Context(), actor(r), r.PathValue("id"), in.To, in.Reason))
+	})
+	h("POST /api/work/{id}/take", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.TakeOver(r.Context(), actor(r), r.PathValue("id"))
+	})
+	h("POST /api/work/{id}/release", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Release(r.Context(), actor(r), r.PathValue("id"))
 	})
 	h("POST /api/work/{id}/reassign", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Assignee, Role string }
@@ -687,12 +817,26 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.S.SaveDraft(r.Context(), actor(r), r.PathValue("id"), in)
 	})
+	h("POST /api/work/{id}/confirm-code", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]bool{"sent": true}, s.S.ConfirmCode(r.Context(), actor(r), r.PathValue("id"))
+	})
+	h("POST /api/work/{id}/confirm", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Password, Code string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		t, err := s.S.Confirm(r.Context(), actor(r), r.PathValue("id"), in.Password, in.Code, s.clientInfo(r))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"ticket": t}, nil
+	})
 	h("POST /api/work/{id}/complete", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in map[string]any
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.Complete(r.Context(), actor(r), r.PathValue("id"), in)
+		return s.shown(r)(s.S.Complete(app.WithConfirm(r.Context(), r.Header.Get("X-Confirm")), actor(r), r.PathValue("id"), in))
 	})
 
 	// events
@@ -715,6 +859,23 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/dashboards/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]bool{"ok": true}, s.S.DeleteDashboard(r.Context(), actor(r), r.PathValue("id"))
 	})
+	h("GET /api/dashboards/{id}/versions", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.KeptVersions(r.Context(), actor(r), "dashboard", r.PathValue("id"))
+	})
+	h("POST /api/dashboards/{id}/back", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Rev, To int }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.BackDashboard(r.Context(), actor(r), r.PathValue("id"), in.Rev, in.To)
+	})
+	h("POST /api/dashboards/{id}/draft", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in app.DashStep
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.DraftStep(r.Context(), actor(r), r.PathValue("id"), in)
+	})
 	h("POST /api/dashboards/{id}/report", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]bool{"ok": true}, s.S.SendReportNow(r.Context(), actor(r), r.PathValue("id"))
 	})
@@ -723,11 +884,18 @@ func (s *Server) Handler() http.Handler {
 		var in struct {
 			Widget store.Widget
 			Filter app.DashFilter
+			Drill  *app.Drill
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if in.Drill != nil {
+			return s.S.DrillDown(r.Context(), actor(r), in.Widget, in.Filter, *in.Drill)
+		}
 		return s.S.Query(r.Context(), actor(r), in.Widget, in.Filter)
+	})
+	h("GET /api/dashboards/fields", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.DashboardFields(r.Context(), actor(r))
 	})
 	// event log: Explore, panels, alert rules
 	tq := func(r *http.Request, k string) time.Time {
@@ -807,11 +975,10 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		if !s.S.AreaAllowed(r.Context(), actor(r), "dashboards", "view") {
-			return nil, app.ErrForbidden
-		}
-		firing, v, labels, nodata, err := s.S.EvalRule(r.Context(), in)
-		if err != nil {
+		firing, v, labels, nodata, err := s.S.PreviewRule(r.Context(), actor(r), in)
+		if errors.Is(err, app.ErrForbidden) {
+			return nil, err
+		} else if err != nil {
 			return nil, fmt.Errorf("%w: %v", app.ErrInvalid, err)
 		}
 		return map[string]any{"firing": firing, "value": v, "labels": labels, "noData": nodata}, nil
@@ -933,7 +1100,7 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, fmt.Errorf("%w: body is not JSON", app.ErrInvalid))
 			return
 		}
-		n, err := s.S.Message(r.Context(), app.Actor{ID: "system:inbound:" + name, Roles: []string{app.RoleSupervisor}}, in.CaseID, name, in.CorrelationKey, in.Vars)
+		n, err := s.S.Message(r.Context(), app.SystemActor("inbound:"+name, app.RoleSupervisor), in.CaseID, name, in.CorrelationKey, in.Vars)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -963,7 +1130,12 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// import
-	h("GET /api/imports", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.S.ListImports(r.Context()) })
+	h("GET /api/imports", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		if by := actor(r); !by.Has(app.RoleAdmin) && !by.Has(app.RoleDesigner) {
+			return nil, app.ErrForbidden
+		}
+		return s.S.S.ListImports(r.Context())
+	})
 	h("POST /api/imports", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		by := actor(r)
 		if !by.Has(app.RoleAdmin) && !by.Has(app.RoleDesigner) {
@@ -996,10 +1168,52 @@ func (s *Server) Handler() http.Handler {
 	// supervisor dashboard
 	h("GET /api/dashboard", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.dashboard(r.Context(), r) })
 	h("GET /api/audit", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		if !actor(r).Has(app.RoleAdmin) {
-			return nil, app.ErrForbidden
+		q, err := auditQuery(r)
+		if err != nil {
+			return nil, err
 		}
-		return s.S.S.ListAudit(r.Context(), r.URL.Query().Get("ref"), 500)
+		return s.S.SearchAudit(r.Context(), actor(r), q)
+	})
+	h("GET /api/audit/export", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		q, err := auditQuery(r)
+		if err != nil {
+			return nil, err
+		}
+		f, err := s.S.ExportAudit(r.Context(), actor(r), q)
+		if err != nil {
+			return nil, err
+		}
+		writeFile(w, f)
+		return nil, nil
+	})
+	h("GET /api/audit/check", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		c, err := s.S.LastAuditCheck(r.Context(), actor(r))
+		return map[string]any{"last": c}, err
+	})
+	h("GET /api/traffic", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		q, err := trafficQuery(r)
+		if err != nil {
+			return nil, err
+		}
+		return s.S.SearchTraffic(r.Context(), actor(r), q)
+	})
+	h("GET /api/traffic/export", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		q, err := trafficQuery(r)
+		if err != nil {
+			return nil, err
+		}
+		f, err := s.S.ExportTraffic(r.Context(), actor(r), q)
+		if err != nil {
+			return nil, err
+		}
+		writeFile(w, f)
+		return nil, nil
+	})
+	h("POST /api/traffic/check", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.CheckTraffic(r.Context(), actor(r))
+	})
+	h("POST /api/audit/check", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.CheckAudit(r.Context(), actor(r))
 	})
 
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
@@ -1062,14 +1276,14 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.SetVars(r.Context(), actor(r), r.PathValue("id"), in.Vars, in.Reason)
+		return s.shown(r)(s.S.SetVars(r.Context(), actor(r), r.PathValue("id"), in.Vars, in.Reason))
 	})
 	h("POST /api/cases/{id}/skip", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Token, Reason string }
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.Skip(r.Context(), actor(r), r.PathValue("id"), in.Token, in.Reason)
+		return s.shown(r)(s.S.Skip(r.Context(), actor(r), r.PathValue("id"), in.Token, in.Reason))
 	})
 	h("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		if !actor(r).Has(app.RoleSupervisor) {
@@ -1078,7 +1292,7 @@ func (s *Server) Handler() http.Handler {
 		return s.S.S.ListJobs(r.Context(), r.URL.Query().Get("case"))
 	})
 	h("GET /api/cases/{id}/events", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		return s.S.S.ListEvents(r.Context(), r.PathValue("id"), 5000)
+		return s.S.CaseEvents(r.Context(), actor(r), r.PathValue("id"))
 	})
 
 	// external screens: no user session, authorised by signed token
@@ -1111,6 +1325,13 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 		securityHeaders(w0.Header(), r)
 		defer func() {
 			ms := time.Since(start).Milliseconds()
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				who := actor(r)
+				if w.by != nil {
+					who = *w.by
+				}
+				s.S.NoteTraffic(r.Context(), store.TrafficUse{At: start, User: who.ID, IP: s.clientIP(r), Method: r.Method, Path: r.URL.Path, Status: w.code, App: r.Header.Get("X-App"), Agent: r.UserAgent()})
+			}
 			switch {
 			case w.code >= 500:
 				slog.ErrorContext(r.Context(), "http", "method", r.Method, "path", r.URL.Path, "status", w.code, "ms", ms)
@@ -1148,17 +1369,25 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 		}
 		// the theme is public so the sign-in page can show the organisation's look
 		// inbound calls from other systems are signed instead (HMAC)
-		public := r.URL.Path == "/api/openapi.yaml" || (r.URL.Path == "/api/theme" && r.Method == http.MethodGet) ||
+		public := r.URL.Path == "/api/openapi.yaml" || r.URL.Path == "/api/public" || strings.HasPrefix(r.URL.Path, "/api/public/") || (r.URL.Path == "/api/theme" && r.Method == http.MethodGet) ||
 			r.URL.Path == "/api/auth/config" || r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/signup" ||
 			r.URL.Path == "/api/auth/mfa" || r.URL.Path == "/api/auth/mfa-code" || r.URL.Path == "/api/auth/logout" ||
-			r.URL.Path == "/api/auth/verify" || r.URL.Path == "/api/platform/tenant-of" || r.URL.Path == "/api/auth/organizations" || r.URL.Path == "/api/auth/signup-options" ||
+			r.URL.Path == "/api/auth/verify" || r.URL.Path == "/api/auth/forgot" || r.URL.Path == "/api/auth/reset" || r.URL.Path == "/api/platform/tenant-of" || r.URL.Path == "/api/auth/organizations" || r.URL.Path == "/api/auth/signup-options" ||
 			(strings.HasPrefix(r.URL.Path, "/api/inbound/") && r.Method == http.MethodPost) ||
 			(s.OIDCSignIn != nil && (r.URL.Path == "/api/auth/oidc/start" || r.URL.Path == "/api/auth/oidc/callback" || r.URL.Path == "/api/auth/oidc/backchannel")) ||
 			(r.URL.Path == "/api/dev/accounts" && r.Method == http.MethodGet)
 		if strings.HasPrefix(r.URL.Path, "/api/") && !public {
+			if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && app.IsServiceSecret(tok) {
+				s.asService(m, w, r, tok)
+				return
+			}
 			a, err := s.Auth(r)
 			if err != nil {
 				writeErr(w, err)
+				return
+			}
+			if app.Reserved(a.ID) { // the server's own names are nobody's
+				writeErr(w, fmt.Errorf("%w: this name is reserved", app.ErrForbidden))
 				return
 			}
 			signIn := a.Roles
@@ -1177,7 +1406,17 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 				}
 				a = s.S.ExpandActor(r.Context(), va2)
 			}
-			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, a))
+			r = r.WithContext(app.WithLang(app.WithOrigin(context.WithValue(r.Context(), ctxKey{}, a), s.clientIP(r)), langCookie(r)))
+			// the app the page belongs to: lists show only its cases, and what
+			// is opened belongs to it
+			if key := r.Header.Get("X-App"); key != "" {
+				ctx, err := s.S.EnterApp(r.Context(), a, key, r.Header.Get("X-App-Draft") == "1")
+				if err != nil {
+					writeErr(w, err)
+					return
+				}
+				r = r.WithContext(ctx)
+			}
 			if ok, wait := s.lim.allow(clientKey(r, a.ID), time.Now()); !ok {
 				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many requests, slow down"})
@@ -1285,9 +1524,15 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
+	var again *app.ConfirmNeeded
 	switch {
+	case errors.As(err, &again):
+		writeJSON(w, http.StatusPreconditionRequired, map[string]any{"error": err.Error(), "confirm": again})
+		return
 	case errors.Is(err, store.ErrNotFound):
 		code = http.StatusNotFound
+	case errors.Is(err, errSlow):
+		code = http.StatusTooManyRequests
 	case errors.Is(err, errUnauthorized):
 		code = http.StatusUnauthorized
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
@@ -1305,7 +1550,13 @@ func writeErr(w http.ResponseWriter, err error) {
 	if code == 500 {
 		slog.Error("request failed", "err", err)
 	}
-	writeJSON(w, code, map[string]string{"error": err.Error()})
+	// what the person did wrong is said without the name of the kind of error
+	out := map[string]any{"error": strings.TrimPrefix(err.Error(), app.ErrInvalid.Error()+": ")}
+	var ps *app.ProblemsError
+	if errors.As(err, &ps) {
+		out["problems"] = ps.List
+	}
+	writeJSON(w, code, out)
 }
 
 func firstNonEmpty(v ...string) string {
@@ -1321,6 +1572,7 @@ func firstNonEmpty(v ...string) string {
 type statusWriter struct {
 	http.ResponseWriter
 	code int
+	by   *app.Actor // another system, known only after its secret was read
 }
 
 func (w *statusWriter) WriteHeader(c int) { w.code = c; w.ResponseWriter.WriteHeader(c) }
@@ -1328,4 +1580,31 @@ func (w *statusWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+func trafficQuery(r *http.Request) (store.TrafficQuery, error) {
+	a, err := auditQuery(r)
+	return store.TrafficQuery{From: a.From, To: a.To, User: a.Actor, IP: r.URL.Query().Get("ip")}, err
+}
+
+// auditQuery reads the filters of the audit trail; days are whole days of the
+// reader (from and to are ISO times, to not included).
+func auditQuery(r *http.Request) (store.AuditQuery, error) {
+	v := r.URL.Query()
+	q := store.AuditQuery{Actor: v.Get("actor"), Action: v.Get("action"), Entity: v.Get("entity"), Ref: v.Get("ref"), Denied: v.Get("denied") == "1"}
+	if k := v.Get("app"); k != "" {
+		q.Apps = []string{k}
+	}
+	for k, t := range map[string]*time.Time{"from": &q.From, "to": &q.To} {
+		if x := v.Get(k); x != "" {
+			at, err := time.Parse(time.RFC3339, x)
+			if err != nil {
+				return q, fmt.Errorf("%w: %s is not a time", app.ErrInvalid, k)
+			}
+			*t = at
+		}
+	}
+	q.Before, _ = strconv.ParseInt(v.Get("before"), 10, 64)
+	q.Limit, _ = strconv.Atoi(v.Get("limit"))
+	return q, nil
 }

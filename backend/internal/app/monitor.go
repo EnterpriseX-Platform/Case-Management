@@ -200,7 +200,7 @@ func (s *Service) MonitorOverview(ctx context.Context, by Actor, processKey stri
 					p.Overdue++
 				}
 			}
-		} else if w.Status == store.WorkDone && w.CompletedBy != "" && w.CompletedAt != nil && !w.CompletedAt.Before(from) && !strings.HasPrefix(w.CompletedBy, "system") {
+		} else if w.Status == store.WorkDone && w.CompletedBy != "" && w.CompletedAt != nil && !w.CompletedAt.Before(from) && !Reserved(w.CompletedBy) {
 			person(w.CompletedBy).Done++
 		}
 	}
@@ -478,7 +478,9 @@ func (s *Service) SetVars(ctx context.Context, by Actor, caseID string, vars map
 		if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil && v.Model != nil {
 			recalc(v.Model, c.Instance.Vars) // keep calculated fields in step
 		}
-		s.audit(ctx, by, "case.vars", "case", c.ID, map[string]any{"before": before, "after": vars, "reason": reason})
+		if err := s.audit(ctx, by, "case.vars", "case", c.ID, map[string]any{"before": before, "after": vars, "reason": reason}); err != nil {
+			return nil, err
+		}
 		fx, _, err := s.E.Signal(ctx, p, c.Instance, "data.changed", nil) // re-check conditional events
 		return fx, err
 	}, by)
@@ -499,7 +501,9 @@ func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason st
 		if t == nil {
 			return nil, engine.ErrNotWaiting
 		}
-		s.audit(ctx, by, "case.skip", "case", c.ID, map[string]any{"token": tokenID, "node": t.Node, "reason": reason})
+		if err := s.audit(ctx, by, "case.skip", "case", c.ID, map[string]any{"token": tokenID, "node": t.Node, "reason": reason}); err != nil {
+			return nil, err
+		}
 		switch t.Wait {
 		case engine.WaitUser:
 			ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})

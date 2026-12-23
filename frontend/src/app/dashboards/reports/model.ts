@@ -5,17 +5,15 @@ export type ReportTemplate = {
   process?: string; where?: Rule[]; from?: string; to?: string; dateField?: string;
   columns: string[]; groupBy?: string; totals?: string[]; schedule?: Report; updatedAt?: string;
 };
-export type ReportGroup = { key: string; count: number; sums: (number | null)[]; rows: unknown[][] };
+export type ReportGroup = { key: string; count: number; sums: (number | null)[]; rows: unknown[][]; /** the case of each row */ ids?: string[] };
 export type ReportRun = {
-  name: string; from: string; to: string; groupBy?: string; groupLabel?: string; columns: string[]; totals: string[];
+  name: string; from: string; to: string; groupBy?: string; groupLabel?: string; columns: string[]; /** what each column holds */ keys?: string[]; totals: string[];
   groups: ReportGroup[]; count: number; sums: (number | null)[]; note?: string;
 };
 
 export const GROUPS = [
-  { value: "", label: "No grouping" },
-  { value: "created.day", label: "Opened · day" }, { value: "created.week", label: "Opened · week" }, { value: "created.month", label: "Opened · month" },
-  { value: "closed.day", label: "Closed · day" }, { value: "closed.week", label: "Closed · week" }, { value: "closed.month", label: "Closed · month" },
-  { value: "caseType", label: "Case type" }, { value: "stage", label: "Stage" }, { value: "status", label: "Status" }, { value: "assignee", label: "Assignee" },
+  { value: "", label: "No grouping" }, { value: "created", label: "Day it was opened" }, { value: "closed", label: "Day it was closed" },
+  { value: "caseType", label: "Case type" }, { value: "stage", label: "Stage" }, { value: "status", label: "Status" }, { value: "assignee", label: "Assignee" }, { value: "fiscalYear", label: "Budget year of the case" },
 ];
 
 export const PERIODS = [

@@ -1,16 +1,16 @@
 "use client";
 // Upload rules: largest file size and accepted file types.
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, FileLimits } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import { Err, Field, Page } from "@/components/ui";
 
 type Settings = Record<string, unknown> & { files?: { maxMb?: number; types?: string[] } };
-type Limits = { maxBytes: number; types: string[]; storage: string };
+const WHERE: Record<string, string> = { dir: "Directory", s3: "Object storage (S3)" };
 
 export default function FileSettingsPage() {
-  const { data } = useLoad(() => Promise.all([api.get<Settings>("/api/settings"), api.get<Limits>("/api/files/limits")]));
+  const { data } = useLoad(() => Promise.all([api.get<Settings>("/api/settings"), api.get<FileLimits>("/api/files/limits")]));
   const [mb, setMb] = useState("");
   const [types, setTypes] = useState("");
   const [e, setE] = useState<string>();
@@ -22,9 +22,8 @@ export default function FileSettingsPage() {
   }, [data]);
   const save = async () => {
     try {
-      const cur = await api.get<Settings>("/api/settings");
       const list = types.split(/[\s,]+/).map((x) => x.replace(/^\./, "").toLowerCase()).filter(Boolean);
-      await api.put("/api/settings", { ...cur, files: { maxMb: Math.max(1, Number(mb) || 0), types: Array.from(new Set(list)) } });
+      await api.put("/api/settings", { files: { maxMb: Math.max(1, Number(mb) || 0), types: Array.from(new Set(list)) } });
       setMsg(t("Saved")); setE(undefined);
     } catch (x: any) { setE(x.message); }
   };
@@ -34,7 +33,8 @@ export default function FileSettingsPage() {
       <section className="card">
         <div className="row3">
           <Field label={t("Largest file (MB)")}><input type="number" min={1} value={mb} onChange={(x) => setMb(x.target.value)} /></Field>
-          <Field label={t("Storage")}><div className="display">{data?.[1].storage === "dir" ? t("Directory") : t("Database")}</div></Field>
+          <Field label={t("Storage")}><div className="display">{t(WHERE[data?.[1].storage ?? ""] ?? "Database")}</div></Field>
+          <Field label={t("Protection")}><div className="display">{t(data?.[1].encrypted ? "Encrypted" : "Not encrypted: set CM_DATA_KEY on the server")}<br />{t(data?.[1].scanned ? "Checked for viruses" : "No virus check: set CM_CLAMD on the server")}</div></Field>
         </div>
         <Field label={t("Accepted file types")}><textarea rows={3} className="mono" value={types} onChange={(x) => setTypes(x.target.value)} /></Field>
       </section>

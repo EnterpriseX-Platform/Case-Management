@@ -14,6 +14,7 @@ export default function SecurityPage() {
   const { data, error } = useLoad(() => api.get<Security>("/api/security-settings"));
   const { data: roleNames } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
   const [s, setS] = useState<Security>();
+  const { data: gen, setData: setGen } = useLoad(() => api.get<{ soloPublish?: boolean }>("/api/settings"));
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   useEffect(() => { if (data) setS(data); }, [data]);
@@ -30,6 +31,7 @@ export default function SecurityPage() {
         <Field label={t("Second factor")}><Dropdown options={MFA.map((m) => ({ ...m, label: t(m.label) }))} value={s.mfa ?? "off"} onChange={(v) => setS({ ...s, mfa: v })} /></Field>
         {s.mfa === "required" && <Field label={t("Required for roles (empty = everyone)")}><Dropdown multiple allowCustom options={(roleNames ?? []).map((r) => ({ value: r, label: r }))} value={s.mfaRoles ?? []} onChange={(v: any) => setS({ ...s, mfaRoles: v })} placeholder={t("Everyone")} /></Field>}
         {s.mfa !== "off" && <button type="button" className="fb-toggle" onClick={() => setS({ ...s, emailCode: !s.emailCode })}><span>{t("Codes by e-mail")}</span><i className={s.emailCode ? "on" : ""} /></button>}
+        {s.mfa === "required" && <button type="button" className="fb-toggle" onClick={() => setS({ ...s, trustProviderMfa: !s.trustProviderMfa })}><span>{t("Accept single sign-on without proof of a second factor")}</span><i className={s.trustProviderMfa ? "on" : ""} /></button>}
       </section>
       <section className="card narrow">
         <h3>{t("Sessions")}</h3>
@@ -37,6 +39,8 @@ export default function SecurityPage() {
           <Field label={t("Idle timeout (minutes)")}><input inputMode="numeric" value={s.idleMinutes ?? ""} onChange={(x) => setS({ ...s, idleMinutes: num(x.target.value) })} /></Field>
           <Field label={t("Session lifetime (hours)")}><input inputMode="numeric" value={s.sessionHours ?? ""} onChange={(x) => setS({ ...s, sessionHours: num(x.target.value) })} /></Field>
         </div>
+        <Field label={t("Keep the sign-in log (days)")} hint={t("At least 90 days, as the Computer Crime Act asks. Usually 365.")}><input inputMode="numeric" value={s.signInDays ?? ""} onChange={(x) => setS({ ...s, signInDays: num(x.target.value) })} /></Field>
+        <Field label={t("Keep computer traffic data (days)")} hint={t("From 90 days, as the law asks, up to 730 when an officer asks for longer.")}><input inputMode="numeric" placeholder="90" value={s.trafficDays ?? ""} onChange={(x) => setS({ ...s, trafficDays: num(x.target.value) })} /></Field>
       </section>
       <section className="card narrow">
         <h3>{t("Password policy")}</h3>
@@ -46,6 +50,11 @@ export default function SecurityPage() {
           <Field label={t("Earlier passwords not reused")}><input inputMode="numeric" value={pw.history ?? ""} placeholder="0" onChange={(x) => setPw({ history: num(x.target.value) })} /></Field>
           <Field label={t("Expires after (days)")}><input inputMode="numeric" value={pw.expiryDays ?? ""} placeholder={t("Never")} onChange={(x) => setPw({ expiryDays: num(x.target.value) })} /></Field>
         </div>
+      </section>
+      <section className="card narrow">
+        <h3>{t("Publishing apps")}</h3>
+        <button type="button" className="fb-toggle" aria-pressed={!!gen?.soloPublish} onClick={() => api.put<{ soloPublish?: boolean }>("/api/settings", { soloPublish: !gen?.soloPublish }).then((x) => { setGen(x); setMsg(t("Saved")); setE(undefined); }).catch((x) => setE(x.message))}><span>{t("One person may ask for a release and approve it")}</span><i className={gen?.soloPublish ? "on" : ""} /></button>
+        <div className="small muted">{t("For small teams. The audit log and the list of releases show that nobody else looked at it.")}</div>
       </section>
       <section className="card narrow">
         <h3>{t("Network")}</h3>

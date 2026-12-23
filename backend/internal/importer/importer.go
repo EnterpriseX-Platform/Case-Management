@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,7 @@ type ProcessItem struct {
 	Name       string           `json:"name"`
 	Category   string           `json:"category,omitempty"`
 	ParentKey  string           `json:"parentKey,omitempty"`
+	Prefix     string           `json:"numberPrefix,omitempty"`
 	FiscalYear int              `json:"fiscalYear,omitempty"`
 	BPMN       string           `json:"-"`
 	Bindings   []store.Binding  `json:"bindings,omitempty"`
@@ -36,11 +38,13 @@ type ProcessItem struct {
 }
 
 type Bundle struct {
-	Processes []ProcessItem    `json:"processes"`
-	Forms     []store.Form     `json:"forms"`
-	Screens   []store.Screen   `json:"screens"`
-	Cases     []app.StartInput `json:"cases"`
-	Warnings  []string         `json:"warnings"`
+	Processes  []ProcessItem     `json:"processes"`
+	Forms      []store.Form      `json:"forms"`
+	Screens    []store.Screen    `json:"screens"`
+	Cases      []app.StartInput  `json:"cases"`
+	Dashboards []store.Dashboard `json:"dashboards,omitempty"`
+	App        *app.AppFile      `json:"app,omitempty"`
+	Warnings   []string          `json:"warnings"`
 }
 
 // Options steer row imports (CSV/XLSX).
@@ -148,14 +152,59 @@ func typed(v string) any {
 	return v
 }
 
+// Rows reads the first sheet of a table: .csv or .xlsx.
+func Rows(fileName string, data []byte) ([][]string, error) {
+	ext := strings.ToLower(path.Ext(fileName))
+	if ext != ".csv" && ext != ".xlsx" {
+		return nil, fmt.Errorf("%w: choose a CSV or Excel file", app.ErrInvalid)
+	}
+	rows, err := readRows(ext, data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the file cannot be read: %v", app.ErrInvalid, err)
+	}
+	return rows, nil
+}
+
+// maxCells is the most a table may hold. A small file can name a cell in the
+// last of 16,384 columns on every row.
+const maxCells = 2_000_000
+
+func sheetRows(f *excelize.File, sheet string) ([][]string, error) {
+	rows, err := f.Rows(sheet)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]string
+	cells, filled := 0, 0
+	for rows.Next() {
+		r, err := rows.Columns()
+		if err != nil {
+			return nil, err
+		}
+		n := len(r)
+		for n > 0 && r[n-1] == "" {
+			n--
+		}
+		if cells += n + 1; cells > maxCells {
+			return nil, fmt.Errorf("the table is too large")
+		}
+		out = append(out, slices.Clone(r[:n]))
+		if n > 0 {
+			filled = len(out)
+		}
+	}
+	return out[:filled], rows.Error()
+}
+
 func readRows(ext string, data []byte) ([][]string, error) {
 	if ext == ".xlsx" {
-		f, err := excelize.OpenReader(bytes.NewReader(data))
+		f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: 200 << 20, UnzipXMLSizeLimit: 16 << 20})
 		if err != nil {
 			return nil, err
 		}
 		defer f.Close()
-		return f.GetRows(f.GetSheetName(0))
+		return sheetRows(f, f.GetSheetName(0))
 	}
 	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
 	r.FieldsPerRecord = -1
@@ -174,8 +223,10 @@ type manifest struct {
 		BindingFile string `json:"bindings"`
 		ModelFile   string `json:"model"`
 	} `json:"processes"`
-	Forms   []string `json:"forms"`
-	Screens []string `json:"screens"`
+	Forms      []string `json:"forms"`
+	Screens    []string `json:"screens"`
+	Dashboards []string `json:"dashboards"`
+	App        string   `json:"app"`
 }
 
 func parsePack(data []byte) (*Bundle, error) {
@@ -261,6 +312,29 @@ func parsePack(data []byte) (*Bundle, error) {
 			b.Screens = append(b.Screens, s)
 		}
 	}
+	for _, pat := range m.Dashboards {
+		for _, name := range glob(pat) {
+			var d store.Dashboard
+			if err := json.Unmarshal(files[name], &d); err != nil {
+				return nil, fmt.Errorf("pack %s: %w", name, err)
+			}
+			if d.ID == "" {
+				d.ID = strings.TrimSuffix(path.Base(name), ".json")
+			}
+			b.Dashboards = append(b.Dashboards, d)
+		}
+	}
+	if m.App != "" {
+		var a app.AppFile
+		raw, ok := files[path.Clean(m.App)]
+		if !ok {
+			return nil, fmt.Errorf("pack: %s not found", m.App)
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, fmt.Errorf("pack %s: %w", m.App, err)
+		}
+		b.App = &a
+	}
 	return b, nil
 }
 
@@ -270,7 +344,11 @@ func (b *Bundle) Summary() map[string]any {
 	for _, p := range b.Processes {
 		keys = append(keys, p.Key)
 	}
-	return map[string]any{"processes": keys, "forms": len(b.Forms), "screens": len(b.Screens), "cases": len(b.Cases)}
+	out := map[string]any{"processes": keys, "forms": len(b.Forms), "screens": len(b.Screens), "cases": len(b.Cases), "dashboards": len(b.Dashboards)}
+	if b.App != nil {
+		out["app"] = b.App.Key
+	}
+	return out
 }
 
 // Commit writes the bundle: forms and screens first (bindings refer to
@@ -285,14 +363,20 @@ func Commit(ctx context.Context, s *app.Service, by app.Actor, b *Bundle, fileNa
 			}
 		}
 		for _, sc := range b.Screens {
-			if _, err := s.PutScreen(ctx, by, sc); err != nil {
+			if _, err := s.ImportScreen(ctx, by, sc); err != nil {
 				return fmt.Errorf("screen %s: %w", sc.Key, err)
 			}
 		}
+		for i := range b.Dashboards {
+			if err := s.ImportDashboard(ctx, by, &b.Dashboards[i]); err != nil {
+				return fmt.Errorf("dashboard %s: %w", b.Dashboards[i].Name, err)
+			}
+		}
+		byKey := map[string]string{}
 		versions := []string{}
 		for _, p := range b.Processes {
 			if _, err := s.S.GetProcess(ctx, p.Key); err != nil {
-				if _, err := s.CreateProcess(ctx, by, store.ProcessDef{Key: p.Key, Name: p.Name, Category: p.Category, ParentKey: p.ParentKey}); err != nil {
+				if _, err := s.CreateProcess(ctx, by, store.ProcessDef{Key: p.Key, Name: p.Name, Category: p.Category, ParentKey: p.ParentKey, NumberPrefix: p.Prefix}); err != nil {
 					return fmt.Errorf("case type %s: %w", p.Key, err)
 				}
 			}
@@ -311,6 +395,12 @@ func Commit(ctx context.Context, s *app.Service, by app.Actor, b *Bundle, fileNa
 				}
 			}
 			versions = append(versions, v.ID)
+			byKey[p.Key] = v.ID
+		}
+		if b.App != nil {
+			if _, err := s.ImportAppDraft(ctx, by, b.App, byKey); err != nil {
+				return fmt.Errorf("app %s: %w", b.App.Key, err)
+			}
 		}
 		job.Summary["versions"] = versions
 		created := 0

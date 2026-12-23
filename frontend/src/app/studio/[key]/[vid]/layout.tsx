@@ -3,26 +3,29 @@
 // mode shows the no-code designers; developer mode adds the BPMN editor,
 // raw model and export.
 import Link from "@/components/TLink";
-import { tkey } from "@/lib/tenant";
 import { useParams, usePathname, useRouter } from "@/lib/nav";
-import { useEffect, useState } from "react";
-import { api, Lifecycle, ProcessDef, Step, Version } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, fetchBlob, Lifecycle, ProcessDef, Step, Version } from "@/lib/api";
+import { Problem, problemsOf, problemText, whyText } from "@/lib/problems";
 import { readiness } from "@/lib/readiness";
-import { useDialog } from "@/components/useDialog";
 import { t } from "@/lib/i18n";
 import { has, useSession } from "@/lib/useSession";
 import { Err, Status } from "@/components/ui";
 
 const SECTIONS: { k: string; label: string; dev?: boolean }[] = [
   { k: "lifecycle", label: "Stages" }, { k: "data", label: "Data" }, { k: "screens", label: "Screens & routing" },
-  { k: "decisions", label: "Rules" }, { k: "connectors", label: "Integrations" }, { k: "actions", label: "Actions" },
+  { k: "decisions", label: "Rules" }, { k: "connectors", label: "Integrations" }, { k: "actions", label: "Actions" }, { k: "letters", label: "Letters" },
   { k: "test", label: "Test run" }, { k: "flow", label: "BPMN flow", dev: true },
 ];
+/** What stands in the way of a change of status; each leads to where it is put right. */
+type Todo = { text: string; href?: string; bad?: boolean };
+type Asked = { a: string; label: string; todo: Todo[]; refused?: boolean };
+
 /** The tabs for the app's flow type: a diagram app is designed in the BPMN
  * editor (no stages tab); a simple app lists its steps. */
-function sectionsFor(type: string | undefined, dev: boolean) {
+function sectionsFor(type: string | undefined, dev: boolean, drawn?: boolean) {
   if (type === "diagram") return [{ k: "flow", label: "Flow" }, ...SECTIONS.filter((x) => x.k !== "lifecycle" && x.k !== "flow")];
-  return SECTIONS.filter((x) => !x.dev || dev).map((x) => (x.k === "lifecycle" && type === "simple" ? { ...x, label: "Steps" } : x));
+  return SECTIONS.filter((x) => !x.dev || dev || (drawn && x.k === "flow")).map((x) => (x.k === "lifecycle" && type === "simple" ? { ...x, label: "Steps" } : x));
 }
 
 const NEXT: Record<string, { a: string; label: string; role: string }[]> = {
@@ -50,30 +53,46 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
   useEffect(load, [key, vid, path]);
   const toggle = () => { const d = !dev; setDev(d); try { localStorage.setItem("cm.studio.dev", d ? "1" : "0"); } catch {} };
   const section = path.split("/")[4];
-  const dlg = useDialog();
+  // stages that were taken over by a drawing are put right in the drawing
+  // on a narrow screen the chosen tab may stand outside the row
+  const tabs = useRef<HTMLElement>(null);
+  useEffect(() => { const n = tabs.current, a = n?.querySelector<HTMLElement>("a.on"); if (n && a) n.scrollLeft = a.offsetLeft - n.offsetLeft - 16; }, [section, p, v?.id]);
+  const drawn = !!v?.model?.lifecycle?.detached;
+  const [asked, setAsked] = useState<Asked>();
+  useEffect(() => setAsked(undefined), [vid]);
+  const onStages = p?.flowType !== "diagram" && !drawn;
+  const at = (node?: string) => (node ? `/studio/${key}/${vid}/${onStages ? "lifecycle" : "flow"}?step=${encodeURIComponent(node)}` : undefined);
+  const todoOf = (x: Problem): Todo => ({ text: problemText(x), href: at(x.node), bad: x.level === "error" });
   const transition = async (a: string, label: string) => {
     if (a !== "reject") {
-      const [l, steps] = await Promise.all([
+      const [l, steps, found] = await Promise.all([
         api.get<Lifecycle>(`/api/versions/${vid}/lifecycle`).catch(() => undefined),
         api.get<Step[]>(`/api/versions/${vid}/steps`).catch(() => undefined),
+        api.get<Problem[]>(`/api/versions/${vid}/problems`).catch(() => []), // an older server does not know the question
       ]);
-      // apps built in developer mode have no lifecycle to check
-      const warn = l && !l.detached && (l.stages ?? []).length ? readiness(l, steps).filter((x) => !x.ok) : [];
-      if (warn.length && !(await dlg.confirm(`${t(label)}: ${t("open warnings")}`, {
-        ok: t(label), body: <ul className="checklist">{warn.map((w, i) => <li key={i} className="todo">{w.text}</li>)}</ul>,
-      }))) return;
+      // apps built as a drawing have no stages to check
+      const staged = !!l && !l.detached && (l.stages ?? []).length > 0;
+      const server = found ?? [];
+      // both sides look at who does a step: what the server already says is not said twice
+      const here = staged ? readiness(l, steps).filter((x) => !x.ok).flatMap((x): Todo[] => x.steps?.filter((y) => !server.some((z) => z.code === x.code && z.node === y.node))
+        .map((y) => ({ text: `${y.name}: ${x.fix}`, href: at(y.node) })) ?? [{ text: x.text }]) : [];
+      const todo = [...server.map(todoOf), ...here];
+      if (todo.length) { setAsked({ a, label, todo }); return; }
     }
-    return doTransition(a);
+    return doTransition(a, label);
   };
-  const doTransition = (a: string) => api.post<Version>(`/api/versions/${vid}/${a}`).then((x) => { setV(x); setE(undefined); }).catch((x) => setE(x.message));
+  const doTransition = (a: string, label: string) => api.post<Version>(`/api/versions/${vid}/${a}`).then((x) => { setV(x); setE(undefined); setAsked(undefined); }).catch((x) => {
+    const todo = problemsOf(x).map(todoOf);
+    if (todo.length) { setE(undefined); setAsked({ a, label, todo, refused: true }); } else setE(whyText(x.message));
+  });
   const copy = () => api.post<Version>(`/api/versions/${vid}/clone`, { fiscalYear: v?.fiscalYear }).then((x) => r.push(`/studio/${key}/${x.id}/${section}`)).catch((x) => setE(x.message));
 
   return (
     <div className="studio">
       <div className="studio-head">
-        <div>
-          <div className="small muted"><Link href="/studio">{t("Apps")}</Link>{dev && <> / <span className="mono">{key}</span></>}</div>
-          <h1>{p?.name ?? key} <span className="muted">v{v?.no}</span>{p && <span className="flow-kind">{t(({ diagram: "Diagram flow", simple: "Simple steps" } as Record<string, string>)[p.flowType ?? ""] ?? "Stages flow")}</span>}</h1>
+        <div className="studio-name">
+          <span className="small"><Link href="/studio">{t("Apps")}</Link>{dev && <> / <span className="mono">{key}</span></>} /</span>
+          <h1>{p?.name ?? key} <Link className="studio-ver" href={`/studio/${key}/${vid}/versions`} title={t("Versions")}>v{v?.no}</Link>{p && <span className="flow-kind">{t(({ diagram: "Diagram flow", simple: "Simple steps" } as Record<string, string>)[p.flowType ?? ""] ?? "Stages flow")}</span>}</h1>
         </div>
         <div className="actions">
           {v && <Status s={v.status} />}
@@ -86,22 +105,28 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
           {v && v.status !== "draft" && has(s, "cm:designer") && <button className="btn-o" onClick={copy}>{t("New version")}</button>}
           {dev && <a className="btn-o" href={`/api/processes/${key}/export?version=${vid}`} onClick={async (ev) => {
             ev.preventDefault();
-            const sess = JSON.parse(localStorage.getItem(tkey("cm.session")) ?? "{}");
-            const res = await fetch(`/api/processes/${key}/export?version=${vid}`, { headers: { "X-User": sess.id ?? "", "X-Roles": (sess.roles ?? []).join(",") } });
-            const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = `${key}-v${v?.no}.cmpack`; a.click();
+            try {
+              const a = document.createElement("a"); a.href = URL.createObjectURL(await fetchBlob(`/api/processes/${key}/export?version=${vid}`)); a.download = `${key}-v${v?.no}.cmpack`; a.click();
+            } catch (x) { setE((x as Error).message); }
           }}>{t("Export")}</a>}
         </div>
       </div>
       <Err e={e} />
-      <nav className="studio-tabs">
-        {sectionsFor(p?.flowType, dev).map((x) => (
+      <nav className="studio-tabs" ref={tabs}>
+        {sectionsFor(p?.flowType, dev, drawn).map((x) => (
           <Link key={x.k} href={`/studio/${key}/${vid}/${x.k}`} className={section === x.k ? "on" : ""}>{t(x.label)}</Link>
         ))}
-        <span className="hdr-sp" />
         <Link href={`/studio/${key}/${vid}/versions`} className={section === "versions" ? "on" : ""}>{t("Versions")}</Link>
       </nav>
+      {asked && <section className="todo-panel" aria-label={t("To put right")}>
+        <h3>{t("To put right")}: {asked.todo.length}</h3>
+        <ul className="checklist">{asked.todo.map((x, i) => <li key={i} className={x.bad ? "todo" : "todo soft"}>{x.href ? <Link href={x.href}>{x.text}</Link> : <span>{x.text}</span>}</li>)}</ul>
+        <div className="bar">
+          {!asked.refused && !asked.todo.some((x) => x.bad) && <button className="btn-o" onClick={() => doTransition(asked.a, asked.label)}>{t(asked.label)} {t("anyway")}</button>}
+          <button className="btn-o" onClick={() => setAsked(undefined)}>{t("Close")}</button>
+        </div>
+      </section>}
       <div className="studio-main">{children}</div>
-      {dlg.node}
     </div>
   );
 }

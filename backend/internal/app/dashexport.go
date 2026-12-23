@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +35,7 @@ type dashSection struct {
 	Table *report.Table
 	Chart *report.Chart
 	Err   string
+	Note  string
 }
 
 type dashRender struct {
@@ -52,21 +55,37 @@ func varSubst(vars map[string]string) func(string) string {
 	}
 }
 
-func (s *Service) renderDashboard(ctx context.Context, by Actor, d *store.Dashboard, in DashExportInput) *dashRender {
-	now := s.Now()
-	from := resolveRel(firstNonEmpty(in.From, d.From), now)
-	if firstNonEmpty(in.From, d.From) == "" {
-		days := d.Days
+var lastDays = regexp.MustCompile(`^now-(\d+)d$`)
+
+// dashWindow is the period somebody chose for a dashboard. "The last 30 days"
+// are whole days, today among them, on the screen as in a file or a mail.
+func dashWindow(from, to string, days int, now time.Time) (time.Time, time.Time, DashFilter) {
+	if from == "" {
 		if days <= 0 {
 			days = 30
 		}
-		from = now.AddDate(0, 0, -days)
+		from = fmt.Sprintf("now-%dd", days)
 	}
-	to := now
-	if v := firstNonEmpty(in.To, d.To); v != "" {
-		to = resolveRel(v, now)
+	a, b := resolveRel(from, now), now
+	if to != "" {
+		b = resolveRel(to, now)
 	}
+	if m := lastDays.FindStringSubmatch(from); m != nil && (to == "" || to == "now") {
+		if n, _ := strconv.Atoi(m[1]); n > 0 {
+			return a, b, DashFilter{Days: n}
+		}
+	}
+	return a, b, DashFilter{From: &a, To: &b}
+}
+
+func (s *Service) renderDashboard(ctx context.Context, by Actor, d *store.Dashboard, in DashExportInput) *dashRender {
+	now := s.Now()
+	from, to, f := dashWindow(firstNonEmpty(in.From, d.From), firstNonEmpty(in.To, d.To), d.Days, now)
+	f.Process, f.Where = firstNonEmpty(in.Process, d.Process), d.Where
 	out := &dashRender{Name: d.Name, From: from, To: to}
+	if f.Days > 0 && slices.ContainsFunc(d.Widgets, func(w store.Widget) bool { return w.Type != "query" && w.Type != "text" }) {
+		out.From, _ = f.period(now) // whole days, as the figures count them
+	}
 	vars := map[string]string{}
 	for _, v := range d.Variables {
 		val, set := in.Vars[v.Name]
@@ -112,12 +131,13 @@ func (s *Service) renderDashboard(ctx context.Context, by Actor, d *store.Dashbo
 		case "query":
 			s.renderQueryPanel(ctx, by, w, sub, from, to, &sec)
 		default:
-			res, err := s.Query(ctx, by, w, DashFilter{Days: int(math.Ceil(to.Sub(from).Hours() / 24)), Process: firstNonEmpty(in.Process, d.Process), Where: d.Where})
+			res, err := s.Query(ctx, by, w, f)
 			if err != nil {
 				sec.Err = err.Error()
 				break
 			}
-			sec.Table = &report.Table{Columns: res.Columns, Rows: res.Rows}
+			res = res.Plain().forPrint(w)
+			sec.Table, sec.Note = &report.Table{Columns: res.Columns, Rows: res.Rows}, res.Note
 			if w.Type == "chart" && w.Chart != "table" && len(res.Columns) > 1 && len(res.Rows) > 0 {
 				ch := &report.Chart{Kind: "bars"}
 				if w.Chart == "lines" {
@@ -143,6 +163,63 @@ func (s *Service) renderDashboard(ctx context.Context, by Actor, d *store.Dashbo
 		out.Sections = append(out.Sections, sec)
 	}
 	return out
+}
+
+// forPrint puts what the screen shows by drawing into words: a percentage in
+// its heading, the target of a key figure in a column, budget years in the
+// Buddhist era.
+func (r *Result) forPrint(w store.Widget) *Result {
+	out := &Result{Columns: slices.Clone(r.Columns), Note: r.Note, Total: r.Total, Cols: r.Cols, Skipped: r.Skipped}
+	if w.SplitBy != "" {
+		for i := 1; i < len(out.Columns); i++ {
+			out.Columns[i] = timeWords(w.SplitBy, out.Columns[i])
+		}
+	}
+	goals := w.Type == "figures" && slices.ContainsFunc(r.Cols, func(c Column) bool { return c.Goal != nil })
+	if goals {
+		out.Columns = append(out.Columns, "Target")
+	}
+	for i := range r.Cols {
+		if w.Type != "figures" && r.Cols[i].Format == "percent" && w.SplitBy == "" && i+1 < len(out.Columns) {
+			out.Columns[i+1] += " (%)"
+		}
+	}
+	for i, row := range r.Rows {
+		row = slices.Clone(row)
+		if w.Type == "figures" && i < len(r.Cols) {
+			if r.Cols[i].Format == "percent" {
+				row[0] = fmt.Sprint(row[0], " (%)")
+			}
+			if goals {
+				row = append(row, r.Cols[i].Goal)
+			}
+		} else if k, ok := row[0].(string); ok && w.Type != "cases" && w.Type != "work" {
+			row[0] = timeWords(w.GroupBy, k)
+		}
+		if w.Type == "cases" {
+			for j, c := range r.Columns {
+				if y, ok := row[j].(string); ok && c == caseColumns["fiscalYear"] {
+					row[j] = timeWords("fiscalYear", y)
+				}
+			}
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	if note := out.skippedText(); note != "" {
+		out.Note = strings.TrimSpace(out.Note + " " + note)
+	}
+	return out
+}
+
+func (r *Result) skippedText() string {
+	var parts []string
+	for _, x := range r.Skipped {
+		parts = append(parts, x.Field+" ("+x.Type+")")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Page filter not used for: " + strings.Join(parts, ", ")
 }
 
 func (s *Service) renderQueryPanel(ctx context.Context, by Actor, w store.Widget, sub func(string) string, from, to time.Time, sec *dashSection) {
@@ -276,6 +353,9 @@ func (r *dashRender) pdf(now time.Time) ([]byte, error) {
 					continue
 				}
 				d.Table(t)
+				if sec.Note != "" {
+					d.Text(sec.Note)
+				}
 			}
 		}
 	}
@@ -302,6 +382,9 @@ func (r *dashRender) xlsx() ([]byte, error) {
 func (s *Service) ExportDashboard(ctx context.Context, by Actor, dashID, format string, in DashExportInput) (*File, error) {
 	d, err := s.Dashboard(ctx, by, dashID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.audit(ctx, by, "export.dashboard", "dashboard", d.ID, map[string]any{"name": d.Name, "format": format, "panel": in.Panel}); err != nil {
 		return nil, err
 	}
 	return s.dashboardFile(ctx, by, d, format, in)

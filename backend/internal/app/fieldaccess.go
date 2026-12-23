@@ -9,6 +9,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -20,6 +21,9 @@ type fieldRule struct {
 }
 
 // fieldRules merges the data model's rules with a form's (form may add).
+// Without a form (case page, lists, totals, search) the hiding and masking
+// rules of every form of the version count: what a form hides must not
+// appear next to it.
 func (s *Service) fieldRules(ctx context.Context, versionID, formKey string) map[string]*fieldRule {
 	out := map[string]*fieldRule{}
 	get := func(k string) *fieldRule {
@@ -38,11 +42,25 @@ func (s *Service) fieldRules(ctx context.Context, versionID, formKey string) map
 			r.mask, r.logView = r.mask || f.Mask, r.logView || f.LogView
 		}
 	}
-	if formKey != "" {
-		if fm, err := s.S.GetForm(ctx, formKey); err == nil {
+	forms := []string{formKey}
+	if formKey == "" {
+		forms = nil
+		if bs, err := s.S.GetBindings(ctx, versionID); err == nil {
+			for _, b := range bs {
+				if b.FormKey != "" && !contains(forms, b.FormKey) {
+					forms = append(forms, b.FormKey)
+				}
+			}
+		}
+	}
+	for _, key := range forms {
+		if fm, err := s.FormOf(ctx, versionID, key); err == nil {
 			for _, fd := range fields(fm) {
 				k, _ := fd["key"].(string)
 				hid, ro := strs(fd["hiddenFor"]), strs(fd["readOnlyFor"])
+				if formKey == "" {
+					ro = nil // read-only is about filling in that form
+				}
 				mask, _ := fd["mask"].(bool)
 				logv, _ := fd["logView"].(bool)
 				if len(hid)+len(ro) == 0 && !mask && !logv {
@@ -83,12 +101,30 @@ func anyOf(by Actor, roles []string) bool {
 type FieldView struct {
 	Hidden   map[string]bool
 	ReadOnly map[string]bool
+	Masked   map[string]bool
+	Voting   map[string]bool // steps where a vote is still open: answers stay secret
 }
 
 // RedactVars returns the case data a person may see: hidden fields removed,
 // masked fields shortened. Viewing a logged field is audited.
 func (s *Service) RedactVars(ctx context.Context, by Actor, c *store.Case, vars map[string]any, formKey string) (map[string]any, FieldView) {
-	fv := FieldView{Hidden: map[string]bool{}, ReadOnly: map[string]bool{}}
+	return s.redactVars(ctx, by, c, vars, formKey, true)
+}
+
+// fieldView is what a person may see of a case's data, without looking at it.
+func (s *Service) fieldView(ctx context.Context, by Actor, c *store.Case) FieldView {
+	_, fv := s.redactVars(ctx, by, c, nil, "", false)
+	return fv
+}
+
+func (s *Service) redactVars(ctx context.Context, by Actor, c *store.Case, vars map[string]any, formKey string, log bool) (map[string]any, FieldView) {
+	fv := FieldView{Hidden: map[string]bool{}, ReadOnly: map[string]bool{}, Masked: map[string]bool{}}
+	if results := s.openVotes(ctx, c, &fv); len(results) > 0 && vars != nil {
+		vars = maps.Clone(vars)
+		for _, k := range results {
+			delete(vars, k)
+		}
+	}
 	if superuser(by) {
 		return vars, fv
 	}
@@ -96,6 +132,8 @@ func (s *Service) RedactVars(ctx context.Context, by Actor, c *store.Case, vars 
 	if len(rules) == 0 {
 		return vars, fv
 	}
+	who := by
+	by = s.inApp(ctx, by, c.App)
 	out := make(map[string]any, len(vars))
 	for k, v := range vars {
 		out[k] = v
@@ -110,6 +148,9 @@ func (s *Service) RedactVars(ctx context.Context, by Actor, c *store.Case, vars 
 		case anyOf(by, r.readOnly):
 			fv.ReadOnly[k] = true
 		}
+		if r.mask && !anyOf(by, r.unmask) {
+			fv.Masked[k] = true
+		}
 		if v, ok := out[k]; ok && v != nil {
 			if r.mask && !anyOf(by, r.unmask) {
 				out[k] = maskValue(v)
@@ -119,8 +160,14 @@ func (s *Service) RedactVars(ctx context.Context, by Actor, c *store.Case, vars 
 			}
 		}
 	}
-	if len(viewed) > 0 {
-		s.audit(ctx, by, "field.view", "case", c.ID, map[string]any{"fields": viewed})
+	if len(viewed) > 0 && log {
+		if err := s.audit(ctx, who, "field.view", "case", c.ID, map[string]any{"fields": viewed}); err != nil {
+			// a view that cannot be recorded does not take place
+			for _, k := range viewed {
+				fv.Hidden[k] = true
+				delete(out, k)
+			}
+		}
 	}
 	return out, fv
 }
@@ -142,7 +189,21 @@ func (s *Service) checkWritable(ctx context.Context, by Actor, c *store.Case, fo
 	}
 	_, fv := s.RedactVars(ctx, by, c, map[string]any{}, formKey)
 	rules := s.fieldRules(ctx, c.VersionID, formKey)
+	by = s.inApp(ctx, by, c.App)
+	calc := map[string]bool{} // worked out here, whoever fills in the form
+	if formKey != "" {
+		if f, err := s.FormOf(ctx, c.VersionID, formKey); err == nil {
+			for _, fd := range fields(f) {
+				if x, _ := fd["calc"].(string); strings.TrimSpace(x) != "" {
+					calc[fmt.Sprint(fd["key"])] = true
+				}
+			}
+		}
+	}
 	for k := range data {
+		if calc[k] {
+			continue
+		}
 		if fv.Hidden[k] || fv.ReadOnly[k] || (rules[k] != nil && rules[k].mask && !anyOf(by, rules[k].unmask)) {
 			if old, ok := c.Instance.Vars[k]; ok && (fmt.Sprint(old) == fmt.Sprint(data[k]) || maskValue(old) == fmt.Sprint(data[k])) {
 				delete(data, k) // unchanged (or masked) value sent back with the form: keep the stored one
@@ -186,27 +247,25 @@ func RedactForm(f *store.Form, fv FieldView) *store.Form {
 
 // RedactAudit removes hidden values from audit entries shown with a case.
 func RedactAudit(as []*store.Audit, fv FieldView) []*store.Audit {
-	if len(fv.Hidden) == 0 {
+	if len(fv.Hidden)+len(fv.Masked)+len(fv.Voting) == 0 {
 		return as
 	}
 	out := make([]*store.Audit, 0, len(as))
 	for _, a := range as {
-		if d, ok := a.Data["data"].(map[string]any); ok {
-			c := *a
-			c.Data = map[string]any{}
-			for k, v := range a.Data {
-				c.Data[k] = v
+		c := *a
+		c.Data = map[string]any{}
+		for k, v := range a.Data {
+			if x, ok := v.(map[string]any); ok {
+				v = redactMap(x, fv)
 			}
-			nd := map[string]any{}
-			for k, v := range d {
-				if !fv.Hidden[k] {
-					nd[k] = v
-				}
-			}
-			c.Data["data"] = nd
-			a = &c
+			c.Data[k] = v
 		}
-		out = append(out, a)
+		if n, _ := a.Data["node"].(string); fv.Voting[n] {
+			delete(c.Data, "approved")
+			delete(c.Data, "data")
+			delete(c.Data, "before")
+		}
+		out = append(out, &c)
 	}
 	return out
 }
@@ -240,9 +299,8 @@ func (s *Service) SetFieldAccess(ctx context.Context, by Actor, versionID string
 			f.HiddenFor, f.ReadOnlyFor, f.Mask, f.UnmaskFor, f.LogView = a.HiddenFor, a.ReadOnlyFor, a.Mask, a.UnmaskFor, a.LogView
 		}
 	}
-	if err := s.S.PutVersion(ctx, v); err != nil {
+	if err := s.record(ctx, by, "access.fields", "version", v.ID, map[string]any{"fields": in}, func(ctx context.Context) error { return s.S.PutVersion(ctx, v) }); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "access.fields", "version", v.ID, map[string]any{"fields": in})
 	return v, nil
 }

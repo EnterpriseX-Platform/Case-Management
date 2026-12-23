@@ -8,16 +8,36 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
 type Lifecycle = store.Lifecycle
 
 var stepKinds = map[string]bool{"task": true, "approval": true, "automation": true, "decision": true, "wait": true, "child": true, "timer": true}
+
+// human says whether people do the step.
+func human(s store.LCStep) bool { return s.Kind == "task" || s.Kind == "approval" }
+
+// runs groups the steps of a stage: a step alone, or several done at the same
+// time (every one after the first is marked With).
+func runs(steps []store.LCStep) [][]store.LCStep {
+	var out [][]store.LCStep
+	for i, s := range steps {
+		if i > 0 && s.With {
+			out[len(out)-1] = append(out[len(out)-1], s)
+		} else {
+			out = append(out, []store.LCStep{s})
+		}
+	}
+	return out
+}
 
 func validateLifecycle(l *Lifecycle) error {
 	if l == nil || len(l.Stages) == 0 {
@@ -49,6 +69,14 @@ func validateLifecycle(l *Lifecycle) error {
 	}
 	for _, st := range l.Stages {
 		for _, s := range st.Steps {
+			for _, to := range strings.Split(s.SendBack, ",") {
+				if to != "" && to != "any" && !steps[to] {
+					return invalid("step %s: it is sent back to %q, which does not exist", s.Name, to)
+				}
+			}
+			if human(s) && s.Group != nil && s.Multi != "" {
+				return invalid("step %s: choose either a group or one task per item", s.Name)
+			}
 			if s.Kind == "approval" && s.OnReject != "" && s.OnReject != "end" && !keys[s.OnReject] && !steps[s.OnReject] {
 				return invalid("step %s: reject target %q does not exist", s.Key, s.OnReject)
 			}
@@ -60,6 +88,36 @@ func validateLifecycle(l *Lifecycle) error {
 // bpmn id helpers keep generated ids stable across regenerations so that
 // version migration can map running cases by id.
 func sid(s string) string { return strings.ReplaceAll(s, "-", "_") }
+
+// splitID is where steps done at the same time begin.
+func splitID(run []store.LCStep) string { return sid(run[0].Key) + "_split" }
+
+// stepBindings is what the stages say about the screen, the person and the
+// time of every step people do. UI is empty when no screen is chosen here.
+func stepBindings(l *Lifecycle) []store.Binding {
+	var out []store.Binding
+	if l == nil {
+		return nil
+	}
+	for _, st := range l.Stages {
+		for _, s := range st.Steps {
+			if !human(s) {
+				continue
+			}
+			b := store.Binding{NodeID: sid(s.Key), FormKey: s.Form, ScreenKey: s.Screen, URL: s.URL, Role: s.Role, SLA: s.SLA, Confirm: s.Confirm}
+			if s.URL != "" {
+				b.UI = engine.UIExternal
+			} else if s.Form != "" || s.Screen != "" {
+				b.UI = engine.UIForm
+			}
+			if len(s.NotSame) > 0 {
+				b.Route = &store.Routing{NotSame: s.NotSame}
+			}
+			out = append(out, b)
+		}
+	}
+	return out
+}
 
 // GenerateBPMN turns a lifecycle into BPMN 2.0 XML (with diagram layout),
 // the stage mapping and step screen bindings.
@@ -74,7 +132,6 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 	type flow struct{ id, src, dst, cond string }
 	var nodes []node
 	var flows []flow
-	var binds []store.Binding
 	model := &CaseModel{}
 	fid := 0
 	addFlow := func(src, dst, cond string) {
@@ -91,117 +148,206 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 	prev := "start"
 	stageEntry := map[string]string{}
 	stepID := map[string]string{}
-	var pendingRejects []struct{ gw, target string }
-	altY := Y + 220
+	type reject struct{ gw, target, cond string }
+	var pendingRejects []reject
+	// steps done at the same time stand below each other: what comes further
+	// down moves by the longest such run
+	const lane = 110
+	deep := func(st store.LCStage) int {
+		n := 1
+		for _, run := range runs(st.Steps) {
+			n = max(n, len(run))
+		}
+		return (n - 1) * lane
+	}
+	down := 0
+	for _, st := range l.Stages {
+		if st.Kind == "primary" {
+			down = max(down, deep(st))
+		}
+	}
+	altY := Y + 220 + down
 
+	yesFlow := func(gw string) int {
+		return slices.IndexFunc(flows, func(f flow) bool { return f.id == gw+"_yes" })
+	}
 	// link connects cur -> dst; cur may be "" (no incoming flow: alternate
 	// stages are entered by an action) or "<gateway>#yes" (approve branch).
-	var link func(cur, dst string)
-	link = func(cur, dst string) {
+	link := func(cur, dst string) {
 		switch {
 		case cur == "":
 		case strings.HasSuffix(cur, "#yes"):
-			gw := strings.TrimSuffix(cur, "#yes")
-			for i := range flows {
-				if flows[i].id == gw+"_yes" {
-					flows[i].dst = dst
-				}
-			}
+			flows[yesFlow(strings.TrimSuffix(cur, "#yes"))].dst = dst
 		default:
 			addFlow(cur, dst, "")
 		}
+	}
+
+	decides := func(s store.LCStep) string { return firstNonEmpty(s.DecisionField, sid(s.Key)+"_approved") }
+	// decide draws the choice after an approval: on to dst (the next step when
+	// empty), or where a rejection goes.
+	decide := func(s store.LCStep, dst string, x, y int) string {
+		gw := sid(s.Key) + "_ok"
+		nodes = append(nodes, node{id: gw, tag: "exclusiveGateway", name: s.Name + "?", attrs: fmt.Sprintf(` default="%s_no"`, gw), x: x, y: y, w: 50, h: 50})
+		flows = append(flows, flow{gw + "_yes", gw, dst, "${" + decides(s) + " == true}"})
+		pendingRejects = append(pendingRejects, reject{gw: gw, target: firstNonEmpty(s.OnReject, "end")})
+		return gw
+	}
+
+	// step draws one step from cx on the given line, linked from cur, and says
+	// where to go on from. Beside others its choice comes after all are done.
+	step := func(s store.LCStep, line, cx int, cur string, beside bool) (string, int, []string) {
+		id := sid(s.Key)
+		if stepID[s.Key] == "" {
+			stepID[s.Key] = id
+		}
+		attrs := ""
+		if s.Role != "" {
+			attrs += fmt.Sprintf(` cm:role="%s"`, esc(s.Role))
+		}
+		if s.SLA != "" && s.Kind != "timer" {
+			attrs += fmt.Sprintf(` cm:sla="%s"`, esc(s.SLA))
+		}
+		if s.Form != "" {
+			attrs += fmt.Sprintf(` cm:form="%s"`, esc(s.Form))
+		}
+		if s.Group != nil && human(s) {
+			g := *s.Group
+			if s.Kind == "approval" { // the choice after the step asks this field
+				g.Decision = decides(s)
+			}
+			if g.Result == "" {
+				g.Result = id + "_answers"
+			}
+			raw, _ := json.Marshal(g)
+			attrs += fmt.Sprintf(` cm:panel="%s"`, esc(string(raw)))
+		}
+		if beside && s.Kind == "approval" { // no choice follows it directly, so it says itself what it decides
+			attrs += fmt.Sprintf(` cm:outcome="%s"`, esc(decides(s)))
+		}
+		if s.SendBack != "" && human(s) {
+			attrs += fmt.Sprintf(` cm:sendBack="%s"`, esc(sid(s.SendBack)))
+		}
+		tag, inner, w, h := "userTask", "", 120, 80
+		switch s.Kind {
+		case "automation":
+			tag = "serviceTask"
+			if s.Connector != "" {
+				attrs += fmt.Sprintf(` cm:connector="%s"`, esc(s.Connector))
+			}
+		case "decision":
+			tag = "businessRuleTask"
+			if s.Decision != "" {
+				attrs += fmt.Sprintf(` cm:decision="%s"`, esc(s.Decision))
+			}
+		case "wait":
+			tag = "receiveTask"
+			if s.Message != "" {
+				attrs += fmt.Sprintf(` cm:message="%s"`, esc(s.Message))
+			}
+		case "child":
+			tag = "callActivity"
+			attrs += fmt.Sprintf(` calledElement="%s"`, esc(s.CaseType))
+		case "timer":
+			tag, w, h = "intermediateCatchEvent", 36, 36
+			inner = fmt.Sprintf("<timerEventDefinition><timeDuration>%s</timeDuration></timerEventDefinition>", esc(firstNonEmpty(s.SLA, "P1D")))
+		}
+		if s.Multi != "" && (tag == "userTask" || tag == "callActivity") {
+			inner += fmt.Sprintf(`<multiInstanceLoopCharacteristics cm:collection="%s" cm:elementVariable="item"/>`, esc(s.Multi))
+		}
+		if s.When == "" {
+			nodes = append(nodes, node{id: id, tag: tag, name: s.Name, attrs: attrs, inner: inner, x: cx, y: line + (80-h)/2, w: w, h: h})
+			link(cur, id)
+			cx += D
+			if s.Kind != "approval" || beside {
+				return id, cx, []string{id}
+			}
+			gw := decide(s, "", cx-25, line+15)
+			addFlow(id, gw, "")
+			return gw + "#yes", cx + 100, []string{id, gw}
+		}
+		// optional step: skipped when the condition is false
+		gw, join := id+"_when", id+"_join"
+		var ids []string
+		nodes = append(nodes, node{id: gw, tag: "exclusiveGateway", attrs: fmt.Sprintf(` default="%s_skip"`, gw), x: cx, y: line + 15, w: 50, h: 50})
+		link(cur, gw)
+		cx += 90
+		nodes = append(nodes, node{id: id, tag: tag, name: s.Name, attrs: attrs, inner: inner, x: cx, y: line + (80-h)/2, w: w, h: h})
+		flows = append(flows, flow{gw + "_do", gw, id, "${" + s.When + "}"})
+		cx += 160
+		if s.Kind == "approval" && !beside { // the decision belongs to the branch; skipping it is not a rejection
+			ok := decide(s, join, cx, line+15)
+			addFlow(id, ok, "")
+			ids = append(ids, ok)
+			cx += 90
+		} else {
+			addFlow(id, join, "")
+		}
+		nodes = append(nodes, node{id: join, tag: "exclusiveGateway", x: cx, y: line + 15, w: 50, h: 50})
+		flows = append(flows, flow{gw + "_skip", gw, join, ""})
+		return join, cx + 90, append(ids, gw, id, join)
 	}
 
 	// emit lays out a stage's steps from startX on the given line, linked from cur.
 	emit := func(st store.LCStage, line, startX int, cur string) (string, int, []string) {
 		cx := startX
 		var ids []string
-		for _, s := range st.Steps {
-			id := sid(s.Key)
-			stepID[s.Key] = id
-			attrs := ""
-			if s.Role != "" {
-				attrs += fmt.Sprintf(` cm:role="%s"`, esc(s.Role))
-			}
-			if s.SLA != "" && s.Kind != "timer" {
-				attrs += fmt.Sprintf(` cm:sla="%s"`, esc(s.SLA))
-			}
-			if s.Form != "" {
-				attrs += fmt.Sprintf(` cm:form="%s"`, esc(s.Form))
-			}
-			tag, inner, w, h := "userTask", "", 120, 80
-			switch s.Kind {
-			case "automation":
-				tag = "serviceTask"
-				if s.Connector != "" {
-					attrs += fmt.Sprintf(` cm:connector="%s"`, esc(s.Connector))
-				}
-			case "decision":
-				tag = "businessRuleTask"
-				if s.Decision != "" {
-					attrs += fmt.Sprintf(` cm:decision="%s"`, esc(s.Decision))
-				}
-			case "wait":
-				tag = "receiveTask"
-				if s.Message != "" {
-					attrs += fmt.Sprintf(` cm:message="%s"`, esc(s.Message))
-				}
-			case "child":
-				tag = "callActivity"
-				attrs += fmt.Sprintf(` calledElement="%s"`, esc(s.CaseType))
-			case "timer":
-				tag, w, h = "intermediateCatchEvent", 36, 36
-				inner = fmt.Sprintf("<timerEventDefinition><timeDuration>%s</timeDuration></timerEventDefinition>", esc(firstNonEmpty(s.SLA, "P1D")))
-			}
-			if s.Multi != "" && (tag == "userTask" || tag == "callActivity") {
-				inner += fmt.Sprintf(`<multiInstanceLoopCharacteristics cm:collection="%s" cm:elementVariable="item"/>`, esc(s.Multi))
-			}
-			if s.When != "" { // optional step: skipped when the condition is false
-				gw, join := id+"_when", id+"_join"
-				nodes = append(nodes, node{id: gw, tag: "exclusiveGateway", attrs: fmt.Sprintf(` default="%s_skip"`, gw), x: cx, y: line + 15, w: 50, h: 50})
-				link(cur, gw)
-				cx += 90
-				nodes = append(nodes, node{id: id, tag: tag, name: s.Name, attrs: attrs, inner: inner, x: cx, y: line + (80-h)/2, w: w, h: h})
-				flows = append(flows, flow{gw + "_do", gw, id, "${" + s.When + "}"})
-				cx += 160
-				if s.Kind == "approval" { // the decision belongs to the branch; skipping it is not a rejection
-					ok := id + "_ok"
-					nodes = append(nodes, node{id: ok, tag: "exclusiveGateway", name: s.Name + "?", attrs: fmt.Sprintf(` default="%s_no"`, ok), x: cx, y: line + 15, w: 50, h: 50})
-					addFlow(id, ok, "")
-					pendingRejects = append(pendingRejects, struct{ gw, target string }{ok, firstNonEmpty(s.OnReject, "end")})
-					ids = append(ids, ok)
-					cx += 90
-					nodes = append(nodes, node{id: join, tag: "exclusiveGateway", x: cx, y: line + 15, w: 50, h: 50})
-					flows = append(flows, flow{ok + "_yes", ok, join, "${" + firstNonEmpty(s.DecisionField, id+"_approved") + " == true}"})
-				} else {
-					nodes = append(nodes, node{id: join, tag: "exclusiveGateway", x: cx, y: line + 15, w: 50, h: 50})
-					addFlow(id, join, "")
-				}
-				flows = append(flows, flow{gw + "_skip", gw, join, ""})
-				ids = append(ids, gw, id, join)
-				cur = join
-				cx += 90
+		for _, run := range runs(st.Steps) {
+			if len(run) == 1 {
+				var got []string
+				cur, cx, got = step(run[0], line, cx, cur, false)
+				ids = append(ids, got...)
 				continue
-			} else {
-				nodes = append(nodes, node{id: id, tag: tag, name: s.Name, attrs: attrs, inner: inner, x: cx, y: line + (80-h)/2, w: w, h: h})
-				ids = append(ids, id)
-				link(cur, id)
-				cur = id
-				cx += D
 			}
-			if s.Kind == "approval" {
-				gw := id + "_ok"
-				nodes = append(nodes, node{id: gw, tag: "exclusiveGateway", name: s.Name + "?", attrs: fmt.Sprintf(` default="%s_no"`, gw), x: cx - 25, y: line + 15, w: 50, h: 50})
-				ids = append(ids, gw)
-				addFlow(cur, gw, "")
-				field := firstNonEmpty(s.DecisionField, id+"_approved")
-				flows = append(flows, flow{gw + "_yes", gw, "", "${" + field + " == true}"})
-				pendingRejects = append(pendingRejects, struct{ gw, target string }{gw, firstNonEmpty(s.OnReject, "end")})
-				cur = gw + "#yes"
+			split, sync := splitID(run), sid(run[0].Key)+"_sync"
+			for _, s := range run { // whoever returns to one of them starts all of them: the join waits for each
+				stepID[s.Key] = split
+			}
+			nodes = append(nodes, node{id: split, tag: "parallelGateway", x: cx, y: line + 15, w: 50, h: 50})
+			link(cur, split)
+			ids = append(ids, split)
+			end := cx
+			var ends []string
+			for i, s := range run {
+				last, nx, got := step(s, line+i*lane, cx+90, split, true)
+				ends, ids, end = append(ends, last), append(ids, got...), max(end, nx)
+			}
+			cx = end
+			nodes = append(nodes, node{id: sync, tag: "parallelGateway", x: cx, y: line + 15, w: 50, h: 50})
+			for _, e := range ends {
+				addFlow(e, sync, "")
+			}
+			ids, cur = append(ids, sync), sync
+			cx += 90
+			for _, s := range run { // all have answered: now what each approval said counts
+				if s.Kind != "approval" {
+					continue
+				}
+				gw := decide(s, "", cx, line+15)
+				link(cur, gw)
+				if s.When != "" { // one that was skipped did not reject
+					nodes[len(nodes)-1].attrs = fmt.Sprintf(` default="%s_yes"`, gw)
+					flows[yesFlow(gw)].cond = ""
+					pendingRejects[len(pendingRejects)-1].cond = "${(" + s.When + ") && " + decides(s) + " == false}"
+				}
+				ids, cur = append(ids, gw), gw+"#yes"
 				cx += 100
 			}
 		}
 		return cur, cx, ids
+	}
+	// entry is where a stage begins.
+	entry := func(st store.LCStage) string {
+		if len(st.Steps) == 0 {
+			return ""
+		}
+		if run := runs(st.Steps)[0]; len(run) > 1 {
+			return splitID(run)
+		}
+		if st.Steps[0].When != "" {
+			return sid(st.Steps[0].Key) + "_when"
+		}
+		return sid(st.Steps[0].Key)
 	}
 
 	var resolutions []store.LCStage
@@ -209,19 +355,12 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 	for _, st := range l.Stages {
 		switch st.Kind {
 		case "primary":
-			if len(st.Steps) > 0 {
-				stageEntry[st.Key] = sid(st.Steps[0].Key)
-				if st.Steps[0].When != "" {
-					stageEntry[st.Key] += "_when"
-				}
-			}
+			stageEntry[st.Key] = entry(st)
 			cur, nx, ids := emit(st, Y, x, prev)
 			prev, x = cur, nx
 			model.Stages = append(model.Stages, store.Stage{Key: st.Key, Name: st.Name, Kind: "primary", Steps: ids, SLA: st.SLA, Entry: stageEntry[st.Key]})
 		case "alternate":
-			if len(st.Steps) > 0 {
-				stageEntry[st.Key] = sid(st.Steps[0].Key)
-			}
+			stageEntry[st.Key] = entry(st)
 			cur, ex, ids := emit(st, altY, D*2, "")
 			endID := sid(st.Key) + "_end"
 			if stageEntry[st.Key] == "" { // a stage without steps just ends the case there
@@ -231,7 +370,7 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 			link(cur, endID)
 			ids = append(ids, endID) // ending here leaves the case in this stage
 			model.Stages = append(model.Stages, store.Stage{Key: st.Key, Name: st.Name, Kind: "alternate", Steps: ids, SLA: st.SLA, Entry: stageEntry[st.Key]})
-			altY += 200
+			altY += 200 + deep(st)
 		case "resolution":
 			resolutions = append(resolutions, st)
 		}
@@ -250,7 +389,7 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 		case dst == "end":
 			dst = "rejected_end"
 			if !contains(endIDs, dst) {
-				nodes = append(nodes, node{id: dst, tag: "endEvent", name: "Rejected", x: x, y: Y + 140, w: 36, h: 36})
+				nodes = append(nodes, node{id: dst, tag: "endEvent", name: "Rejected", x: x, y: Y + 140 + down, w: 36, h: 36})
 				endIDs = append(endIDs, dst)
 			}
 		case stageEntry[dst] != "":
@@ -258,26 +397,13 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 		case stepID[dst] != "":
 			dst = stepID[dst]
 		}
-		flows = append(flows, flow{rj.gw + "_no", rj.gw, dst, ""})
+		flows = append(flows, flow{rj.gw + "_no", rj.gw, dst, rj.cond})
 	}
 	if len(resolutions) > 0 {
 		st := resolutions[0]
 		res := store.Stage{Key: st.Key, Name: st.Name, Kind: "resolution", Steps: endIDs}
 		model.Stages = append(model.Stages, res)
 	}
-	// screens
-	for _, st := range l.Stages {
-		for _, s := range st.Steps {
-			if (s.Kind == "task" || s.Kind == "approval") && (s.Form != "" || s.Screen != "" || s.URL != "") {
-				b := store.Binding{NodeID: sid(s.Key), UI: "form", FormKey: s.Form, ScreenKey: s.Screen, Role: s.Role, SLA: s.SLA}
-				if s.URL != "" {
-					b.UI, b.URL = "external", s.URL
-				}
-				binds = append(binds, b)
-			}
-		}
-	}
-
 	// XML
 	var b strings.Builder
 	pid := sid(processKey)
@@ -334,7 +460,7 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 		b.WriteString("</bpmndi:BPMNEdge>\n")
 	}
 	b.WriteString("  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>\n</definitions>\n")
-	return b.String(), model, binds, nil
+	return b.String(), model, stepBindings(l), nil
 }
 
 // SaveLifecycle stores the lifecycle of a draft and regenerates its BPMN,
@@ -354,6 +480,13 @@ func (s *Service) SaveLifecycle(ctx context.Context, by Actor, vid string, l *Li
 	if v.Model != nil && v.Model.Lifecycle != nil && v.Model.Lifecycle.Detached {
 		return nil, nil, conflict("the flow was edited in developer mode; the lifecycle no longer generates it")
 	}
+	// a flow drawn as a diagram has steps the stages know nothing about:
+	// generating a flow from them would throw the drawing away
+	if v.Model == nil || v.Model.Lifecycle == nil {
+		if old, _, err := s.Process(ctx, vid); err == nil && countSteps(old) > 0 {
+			return nil, nil, conflict("this flow was drawn as a diagram; change it in the flow editor. Stages would replace all of its steps")
+		}
+	}
 	pd, err := s.S.GetProcess(ctx, v.ProcessKey)
 	if err != nil {
 		return nil, nil, err
@@ -362,39 +495,61 @@ func (s *Service) SaveLifecycle(ctx context.Context, by Actor, vid string, l *Li
 	if err != nil {
 		return nil, nil, err
 	}
-	_, warn, err := ValidateBPMN(xml)
+	p, warn, err := ValidateBPMN(xml)
 	if err != nil {
 		return nil, nil, fmt.Errorf("generated flow is invalid: %w", err)
 	}
 	m := &CaseModel{}
+	var was *Lifecycle
 	if v.Model != nil {
 		cp := *v.Model
-		m = &cp
+		m, was = &cp, v.Model.Lifecycle
 	}
 	m.Stages = gen.Stages
 	m.Lifecycle = l
-	v.BPMN, v.Checksum, v.Model = xml, checksum(xml), m
-	if err := s.S.PutVersion(ctx, v); err != nil {
-		return nil, nil, err
-	}
-	p, _, err := s.Process(ctx, vid)
-	if err != nil {
-		return nil, nil, err
-	}
+	// checked before anything is written: a refused change leaves the flow as it was
 	if err := ValidateModel(m, p); err != nil {
 		return nil, nil, err
 	}
-	old, _ := s.S.GetBindings(ctx, vid)
-	if err := s.S.PutBindings(ctx, vid, mergeBindings(old, binds, p)); err != nil {
+	v.BPMN, v.Checksum, v.Model = xml, checksum(xml), m
+	old, err := s.S.GetBindings(ctx, vid)
+	if err != nil {
 		return nil, nil, err
 	}
-	s.audit(ctx, by, "lifecycle.save", "version", vid, map[string]any{"stages": len(l.Stages)})
+	merged := mergeBindings(old, stepBindings(was), binds, p)
+	for _, b := range merged {
+		if b.Confirm && b.UI == engine.UIExternal {
+			return nil, nil, externalConfirm(b.NodeID)
+		}
+	}
+	if err := s.record(ctx, by, "lifecycle.save", "version", vid, map[string]any{"stages": len(l.Stages)}, func(ctx context.Context) error {
+		if err := s.S.PutVersion(ctx, v); err != nil {
+			return err
+		}
+		return s.S.PutBindings(ctx, vid, merged)
+	}); err != nil {
+		return nil, nil, err
+	}
 	return v, warn, nil
 }
 
+// countSteps is the number of steps that do something in a flow (a new, empty
+// flow has none).
+func countSteps(p *bpmn.Process) int {
+	n := 0
+	for _, x := range p.Nodes {
+		if k := strings.ToLower(string(x.Type)); strings.HasSuffix(k, "task") || k == "subprocess" || k == "callactivity" {
+			n++
+		}
+	}
+	return n
+}
+
 // mergeBindings keeps what was set on Screens & routing (role, form, routing,
-// SLA, escalation) for steps that still exist; values the lifecycle sets win.
-func mergeBindings(old, gen []store.Binding, p *bpmn.Process) []store.Binding {
+// SLA, escalation) for steps that still exist. What changed on the stages
+// since the last time (was) wins, also when it was cleared; what did not
+// change there leaves a choice made on Screens & routing alone.
+func mergeBindings(old, was, gen []store.Binding, p *bpmn.Process) []store.Binding {
 	byNode := map[string]store.Binding{}
 	var order []string
 	for _, b := range old {
@@ -404,26 +559,69 @@ func mergeBindings(old, gen []store.Binding, p *bpmn.Process) []store.Binding {
 		byNode[b.NodeID] = b
 		order = append(order, b.NodeID)
 	}
+	before, now, fresh := map[string]store.Binding{}, map[string]store.Binding{}, map[string]bool{}
+	for _, b := range was {
+		before[b.NodeID] = b
+	}
 	for _, g := range gen {
-		b, ok := byNode[g.NodeID]
-		if !ok {
-			byNode[g.NodeID] = g
+		now[g.NodeID] = g
+		if _, ok := byNode[g.NodeID]; !ok && (g.UI != "" || g.Route != nil || g.Confirm) {
+			fresh[g.NodeID] = true
+			byNode[g.NodeID] = store.Binding{NodeID: g.NodeID, UI: engine.UIForm}
 			order = append(order, g.NodeID)
-			continue
 		}
-		if g.UI != "" {
-			b.UI = g.UI
+	}
+	pick := func(set, was, has string) string {
+		switch {
+		case set == "" && has == was:
+			return ""
+		case set == was && has != "":
+			return has
 		}
-		b.FormKey = firstNonEmpty(g.FormKey, b.FormKey)
-		b.ScreenKey = firstNonEmpty(g.ScreenKey, b.ScreenKey)
-		b.URL = firstNonEmpty(g.URL, b.URL)
-		b.Role = firstNonEmpty(g.Role, b.Role)
-		b.SLA = firstNonEmpty(g.SLA, b.SLA)
-		byNode[g.NodeID] = b
+		return firstNonEmpty(set, has)
 	}
 	out := make([]store.Binding, 0, len(order))
 	for _, k := range order {
-		out = append(out, byNode[k])
+		b, w, g := byNode[k], before[k], now[k]
+		b.FormKey = pick(g.FormKey, w.FormKey, b.FormKey)
+		b.ScreenKey = pick(g.ScreenKey, w.ScreenKey, b.ScreenKey)
+		b.URL = pick(g.URL, w.URL, b.URL)
+		b.Role = pick(g.Role, w.Role, b.Role)
+		b.SLA = pick(g.SLA, w.SLA, b.SLA)
+		screen := g.UI != w.UI || g.FormKey != w.FormKey || g.ScreenKey != w.ScreenKey || g.URL != w.URL
+		if g.UI != "" && (screen || b.UI == "") {
+			b.UI = g.UI
+		} else if b.UI == engine.UIExternal && b.URL == "" && w.URL != "" {
+			b.UI = engine.UIForm
+		}
+		if g.Confirm != w.Confirm || fresh[k] {
+			b.Confirm = g.Confirm
+		}
+		b.Route = mergeNotSame(b.Route, notSame(w.Route), notSame(g.Route))
+		out = append(out, b)
 	}
 	return out
+}
+
+func notSame(r *store.Routing) []string {
+	if r == nil {
+		return nil
+	}
+	return r.NotSame
+}
+
+// mergeNotSame changes only who may not do the step; the rest of the routing stays.
+func mergeNotSame(r *store.Routing, was, set []string) *store.Routing {
+	if slices.Equal(set, was) && (r != nil || len(set) == 0) { // nothing changed on the stages
+		return r
+	}
+	if len(set) == 0 && !slices.Equal(notSame(r), was) { // somebody chose otherwise on Screens & routing
+		return r
+	}
+	n := store.Routing{}
+	if r != nil {
+		n = *r
+	}
+	n.NotSame = set
+	return &n
 }

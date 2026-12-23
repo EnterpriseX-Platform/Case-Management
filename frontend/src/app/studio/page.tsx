@@ -4,24 +4,12 @@ import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, ProcessDef, Version } from "@/lib/api";
+import { BLANK, DIAGRAM } from "@/lib/flowxml";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import { Err, Field, Page, Status } from "@/components/ui";
 import DropZone from "@/components/DropZone";
 
-const BLANK = `<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="p"><startEvent id="start"/><endEvent id="end"/><sequenceFlow id="f1" sourceRef="start" targetRef="end"/></process></definitions>`;
-// a diagram app starts with start → one task → end, laid out so the editor shows it
-const DIAGRAM = `<?xml version="1.0" encoding="UTF-8"?>
-<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="defs" targetNamespace="http://bpmn.io/schema/bpmn">
-<process id="p" isExecutable="true"><startEvent id="start"/><userTask id="task_1" name="First step"/><endEvent id="end"/>
-<sequenceFlow id="f1" sourceRef="start" targetRef="task_1"/><sequenceFlow id="f2" sourceRef="task_1" targetRef="end"/></process>
-<bpmndi:BPMNDiagram id="d"><bpmndi:BPMNPlane id="pl" bpmnElement="p">
-<bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="100" y="122" width="36" height="36"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="task_1_di" bpmnElement="task_1"><dc:Bounds x="200" y="100" width="160" height="80"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="430" y="122" width="36" height="36"/></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="136" y="140"/><di:waypoint x="200" y="140"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="360" y="140"/><di:waypoint x="430" y="140"/></bpmndi:BPMNEdge>
-</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>`;
 const SIMPLE = {
   stages: [
     { key: "steps", name: "Steps", kind: "primary", steps: [{ key: "fill-in", name: "Fill in", kind: "task" }, { key: "approve", name: "Approve", kind: "approval", onReject: "end" }] },
@@ -76,7 +64,7 @@ export default function Studio() {
     } catch (x: any) { setE(x.message); }
   };
   return (
-    <Page title={t("App Studio")} actions={<button className="btn" onClick={() => setN({ key: "", name: "", prefix: "", type: "stages" })}>{t("New app")}</button>}>
+    <Page title={t("Micro apps")} actions={<button className="btn" onClick={() => setN({ key: "", name: "", prefix: "", type: "stages" })}>{t("New micro app")}</button>}>
       <Err e={error ?? e} />
       {n && (
         <div className="card">
@@ -104,7 +92,7 @@ export default function Studio() {
         </div>
       )}
       <div className="tbl-wrap"><table className="tbl tbl-apps">
-        <thead><tr><th>{t("App")}</th><th>{t("Key")}</th><th>{t("Case number prefix")}</th><th>{t("Latest version")}</th><th>{t("Status")}</th><th>{t("Fiscal year")}</th></tr></thead>
+        <thead><tr><th>{t("Micro app")}</th><th>{t("Key")}</th><th>{t("Case number prefix")}</th><th>{t("Latest version")}</th><th>{t("Status")}</th><th>{t("Fiscal year")}</th></tr></thead>
         <tbody>{(data ?? []).map(({ p, v }) => (
           <tr key={p.key}>
             <td>{v ? <Link href={`/studio/${p.key}/${v.id}/lifecycle`}>{p.name}</Link> : p.name}</td>

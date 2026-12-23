@@ -54,15 +54,14 @@ func (s *Service) SaveOrgSettings(ctx context.Context, by Actor, in store.OrgSet
 		}
 	}
 	in.Types = clean
-	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil {
-		st = &store.Settings{}
-	}
-	st.Organizations = &in
-	if err := s.S.PutSettings(ctx, st); err != nil {
+	if err := s.record(ctx, by, "org.settings", "settings", "organizations", map[string]any{"types": in.Types}, func(ctx context.Context) error {
+		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
+			st.Organizations = &in
+			return nil
+		})
+	}); err != nil {
 		return in, err
 	}
-	s.audit(ctx, by, "org.settings", "settings", "organizations", map[string]any{"types": in.Types})
 	return in, nil
 }
 
@@ -138,10 +137,9 @@ func (s *Service) SaveOrg(ctx context.Context, by Actor, o *store.Organization) 
 		return nil, err
 	}
 	o.UpdatedAt = s.Now()
-	if err := s.S.PutOrg(ctx, o); err != nil {
+	if err := s.record(ctx, by, "org.save", "organization", o.Code, map[string]any{"name": o.Name, "type": o.Type, "active": o.Active}, func(ctx context.Context) error { return s.S.PutOrg(ctx, o) }); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "org.save", "organization", o.Code, map[string]any{"name": o.Name, "type": o.Type, "active": o.Active})
 	return o, nil
 }
 
@@ -155,8 +153,7 @@ func (s *Service) DeleteOrg(ctx context.Context, by Actor, code string) error {
 			return invalid("people still belong to %s; end its effective period instead", code)
 		}
 	}
-	s.audit(ctx, by, "org.delete", "organization", code, nil)
-	return s.S.DeleteOrg(ctx, code)
+	return s.record(ctx, by, "org.delete", "organization", code, nil, func(ctx context.Context) error { return s.S.DeleteOrg(ctx, code) })
 }
 
 // OrgImportResult reports a CSV import.
@@ -252,13 +249,17 @@ func (s *Service) ImportOrgs(ctx context.Context, by Actor, r io.Reader, dryRun 
 		return res, nil
 	}
 	now := s.Now()
-	for _, o := range rows {
-		o.UpdatedAt = now
-		if err := s.S.PutOrg(ctx, o); err != nil {
-			return nil, err
+	if err := s.record(ctx, by, "org.import", "organization", "", map[string]any{"created": res.Created, "updated": res.Updated}, func(ctx context.Context) error {
+		for _, o := range rows {
+			o.UpdatedAt = now
+			if err := s.S.PutOrg(ctx, o); err != nil {
+				return err
+			}
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	s.audit(ctx, by, "org.import", "organization", "", map[string]any{"created": res.Created, "updated": res.Updated})
 	return res, nil
 }
 
@@ -357,10 +358,9 @@ func (s *Service) SaveOrgUser(ctx context.Context, by Actor, userID string, in O
 		}
 		u.UserType, u.Roles = ut.Key, roles
 	}
-	if err := s.S.PutUser(ctx, u); err != nil {
+	if err := s.record(ctx, by, "orguser.update", "user", u.ID, map[string]any{"active": u.Active, "userType": u.UserType, "organization": u.Organization}, func(ctx context.Context) error { return s.S.PutUser(ctx, u) }); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "orguser.update", "user", u.ID, map[string]any{"active": u.Active, "userType": u.UserType, "organization": u.Organization})
 	return u, nil
 }
 

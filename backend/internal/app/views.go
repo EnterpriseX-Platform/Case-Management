@@ -71,10 +71,9 @@ func (s *Service) SaveView(ctx context.Context, by Actor, v *store.WorkView) (*s
 		v.Roles, v.Default = nil, false
 	}
 	v.UpdatedAt = s.Now()
-	if err := s.S.PutView(ctx, v); err != nil {
+	if err := s.record(ctx, by, "view.save", "view", v.ID, map[string]any{"name": v.Name, "shared": v.Shared}, func(ctx context.Context) error { return s.S.PutView(ctx, v) }); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "view.save", "view", v.ID, map[string]any{"name": v.Name, "shared": v.Shared})
 	return v, nil
 }
 
@@ -88,7 +87,7 @@ func (s *Service) DeleteView(ctx context.Context, by Actor, viewID string) error
 			if v.Owner != by.ID && !(v.Shared && by.Has(RoleSupervisor)) {
 				return ErrForbidden
 			}
-			return s.S.DeleteView(ctx, viewID)
+			return s.record(ctx, by, "view.delete", "view", viewID, map[string]any{"name": v.Name}, func(ctx context.Context) error { return s.S.DeleteView(ctx, viewID) })
 		}
 	}
 	return store.ErrNotFound
@@ -128,6 +127,13 @@ func (s *Service) WorkFields(ctx context.Context) ([]store.DataField, error) {
 func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, fields []string) []map[string]any {
 	out := make([]map[string]any, 0, len(ws))
 	cases := map[string]map[string]any{}
+	var holders []string
+	for _, w := range ws {
+		if w.Assignee != "" && w.Assignee != by.ID {
+			holders = append(holders, w.Assignee)
+		}
+	}
+	names := s.People(ctx, holders...)
 	for _, w := range ws {
 		vars, ok := cases[w.CaseID]
 		if !ok {
@@ -143,7 +149,7 @@ func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, 
 			}
 			cases[w.CaseID] = vars
 		}
-		out = append(out, map[string]any{"work": w, "data": vars})
+		out = append(out, map[string]any{"work": w, "data": vars, "who": firstNonEmpty(names[w.Assignee], w.Assignee)})
 	}
 	return out
 }

@@ -36,29 +36,11 @@ type Broker interface {
 	Publish(ctx context.Context, subject string, payload []byte) error
 }
 
-type hookCache struct {
-	mu    sync.Mutex
-	at    time.Time
-	hooks []*store.Webhook
-}
-
 func (s *Service) webhooks(ctx context.Context) []*store.Webhook {
-	s.hooks.mu.Lock()
-	defer s.hooks.mu.Unlock()
-	if time.Since(s.hooks.at) > 15*time.Second {
-		hs, err := s.S.ListWebhooks(ctx)
-		if err == nil {
-			s.hooks.hooks, s.hooks.at = hs, time.Now()
-		}
-	}
-	return s.hooks.hooks
+	return s.hooks.get(s.tenantOf(ctx), 15*time.Second, func() ([]*store.Webhook, error) { return s.S.ListWebhooks(ctx) })
 }
 
-func (s *Service) flushHooks() {
-	s.hooks.mu.Lock()
-	s.hooks.at = time.Time{}
-	s.hooks.mu.Unlock()
-}
+func (s *Service) flushHooks(ctx context.Context) { s.hooks.flush(s.tenantOf(ctx)) }
 
 // emit queues an event for every matching webhook and the broker. It runs
 // inside the caller's transaction. Test cases never emit.
@@ -70,7 +52,7 @@ func (s *Service) emit(ctx context.Context, c *store.Case, event string, extra m
 	now := s.Now()
 	base := map[string]any{
 		"event": event, "at": now.UTC().Format(time.RFC3339Nano), "id": id.New(),
-		"case": map[string]any{"id": c.ID, "number": c.Number, "processKey": c.ProcessKey, "title": c.Title,
+		"case": map[string]any{"id": c.ID, "number": c.Number, "processKey": c.ProcessKey, "app": c.App, "title": c.Title,
 			"status": c.Status, "stage": c.Stage, "fiscalYear": c.FiscalYear},
 	}
 	for k, v := range extra {
@@ -234,11 +216,10 @@ func (s *Service) SaveWebhook(ctx context.Context, by Actor, h *store.Webhook) (
 		h.ID = id.New()
 	}
 	h.UpdatedAt = s.Now()
-	if err := s.S.PutWebhook(ctx, h); err != nil {
+	if err := s.record(ctx, by, "webhook.save", "webhook", h.ID, map[string]any{"name": h.Name, "url": h.URL, "events": h.Events}, func(ctx context.Context) error { return s.S.PutWebhook(ctx, h) }); err != nil {
 		return nil, err
 	}
-	s.flushHooks()
-	s.audit(ctx, by, "webhook.save", "webhook", h.ID, map[string]any{"name": h.Name, "url": h.URL, "events": h.Events})
+	s.flushHooks(ctx)
 	return h, nil
 }
 
@@ -246,9 +227,8 @@ func (s *Service) DeleteWebhook(ctx context.Context, by Actor, hookID string) er
 	if !by.Has(RoleAdmin) {
 		return ErrForbidden
 	}
-	s.flushHooks()
-	s.audit(ctx, by, "webhook.delete", "webhook", hookID, nil)
-	return s.S.DeleteWebhook(ctx, hookID)
+	s.flushHooks(ctx)
+	return s.record(ctx, by, "webhook.delete", "webhook", hookID, nil, func(ctx context.Context) error { return s.S.DeleteWebhook(ctx, hookID) })
 }
 
 // TestWebhook queues a test event for one webhook.
@@ -275,10 +255,16 @@ func (s *Service) Deliveries(ctx context.Context, by Actor, status string) ([]*s
 		return nil, ErrForbidden
 	}
 	ms, err := s.S.ListOutbox(ctx, "", status, 200)
-	if ms == nil {
-		ms = []*store.OutboxMsg{}
+	out := make([]*store.OutboxMsg, 0, len(ms))
+	for _, m := range ms {
+		if m.Kind == "email" { // sign-in codes and links are for who gets them
+			x := *m
+			x.Body, x.Attachments = "", nil
+			m = &x
+		}
+		out = append(out, m)
 	}
-	return ms, err
+	return out, err
 }
 
 // ---- extension steps

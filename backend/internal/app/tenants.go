@@ -16,8 +16,10 @@ import (
 var tenantKeyRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,29}$`)
 
 // reservedKeys are first URL segments the platform itself uses.
-var reservedKeys = map[string]bool{"api": true, "admin": true, "idp": true, "auth": true, "login": true, "signup": true,
-	"_next": true, "static": true, "healthz": true, "metrics": true, "platform": true, "default": false}
+var reservedKeys = map[string]bool{"api": true, "a": true, "admin": true, "idp": true, "auth": true, "login": true, "signup": true,
+	"_next": true, "static": true, "healthz": true, "metrics": true, "platform": true, "default": false,
+	"welcome": true, "start": true, "home": true, "work": true, "cases": true, "studio": true, "designer": true, "dashboards": true, "explore": true, "alerts": true, "incidents": true,
+	"notifications": true, "news": true, "ops": true, "profile": true, "my-data": true, "cookies": true, "public": true, "search": true, "supervisor": true}
 
 func (s *Service) tenantStore() (store.Tenants, bool) {
 	t, ok := s.S.(store.Tenants)
@@ -44,6 +46,21 @@ func (s *Service) HomeTenant() string {
 		return d.DefaultTenant()
 	}
 	return "default"
+}
+
+// TenantPath is the first part of every page address of the request's
+// tenant. The home tenant has one too: a link without it opens whichever
+// organisation the browser saw last, or the sign-in page.
+func (s *Service) TenantPath(ctx context.Context) string {
+	return "/" + firstNonEmpty(s.tenantOf(ctx), s.HomeTenant())
+}
+
+// APIPath is the same for addresses of the API ("" = home).
+func (s *Service) APIPath(ctx context.Context) string {
+	if t := s.tenantOf(ctx); t != "" {
+		return "/" + t
+	}
+	return ""
 }
 
 // TenantKeys lists the tenants background work runs for: the home tenant and every active one.
@@ -116,21 +133,22 @@ func (s *Service) CreateTenant(ctx context.Context, by Actor, in store.TenantDef
 		return nil, conflict("tenant %q exists", in.Key)
 	}
 	t := &store.TenantDef{Key: in.Key, Name: strings.TrimSpace(in.Name), Active: true, AdminEmail: email, CreatedAt: s.Now()}
-	if err := ts.PutTenantDef(ctx, t); err != nil {
-		return nil, err
-	}
-	// the first administrator, inside the new tenant
-	tctx := store.WithTenant(ctx, t.Key)
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
 	pw := base64.RawURLEncoding.EncodeToString(b) + "9a"
-	if err := s.S.PutUser(tctx, &store.UserProfile{ID: email, Email: email, Name: email, Roles: []string{RoleAdmin, RoleDesigner, RoleApprover, RoleSupervisor}, Active: true}); err != nil {
+	if err := s.record(ctx, by, "tenant.create", "tenant", t.Key, map[string]any{"name": t.Name, "admin": email}, func(ctx context.Context) error {
+		if err := ts.PutTenantDef(ctx, t); err != nil {
+			return err
+		}
+		// the first administrator, inside the new tenant
+		tctx := store.WithTenant(ctx, t.Key)
+		if err := s.S.PutUser(tctx, &store.UserProfile{ID: email, Email: email, Name: email, Roles: []string{RoleAdmin, RoleDesigner, RoleApprover, RoleSupervisor}, Active: true}); err != nil {
+			return err
+		}
+		return s.setPassword(tctx, email, email, pw, true)
+	}); err != nil {
 		return nil, err
 	}
-	if err := s.setPassword(tctx, email, email, pw, true); err != nil {
-		return nil, err
-	}
-	s.audit(ctx, by, "tenant.create", "tenant", t.Key, map[string]any{"name": t.Name, "admin": email})
 	return &NewTenantResult{Tenant: t, AdminPassword: pw}, nil
 }
 
@@ -148,8 +166,7 @@ func (s *Service) SetTenantActive(ctx context.Context, by Actor, key string, act
 		return nil, err
 	}
 	t.Active = active
-	s.audit(ctx, by, "tenant.active", "tenant", key, map[string]any{"active": active})
-	return t, ts.PutTenantDef(ctx, t)
+	return t, s.record(ctx, by, "tenant.active", "tenant", key, map[string]any{"active": active}, func(ctx context.Context) error { return ts.PutTenantDef(ctx, t) })
 }
 
 // TenantsFor lists the tenants where an e-mail has an account (the sign-in

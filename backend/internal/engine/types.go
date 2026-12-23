@@ -46,6 +46,10 @@ type Token struct {
 	MINext  int   `json:"miNext,omitempty"`
 	MIOpen  int   `json:"miOpen,omitempty"`
 	MIInner bool  `json:"miInner,omitempty"`
+	// a step opened again on request (see SendBack)
+	Back   []Back `json:"back,omitempty"`   // where to return, the last first
+	Person string `json:"person,omitempty"` // who gets the work
+	Note   string `json:"note,omitempty"`   // what is asked
 	// wait details
 	Message string `json:"message,omitempty"`
 	Signal  string `json:"signal,omitempty"`
@@ -74,6 +78,7 @@ type Instance struct {
 	ParentToken string         `json:"parentToken,omitempty"`
 	Error       string         `json:"error,omitempty"`
 	Seq         int            `json:"seq"`
+	App         string         `json:"app,omitempty"` // the app the case belongs to: its roles have their own members
 }
 
 // UIMode tells the front-end how a step is presented.
@@ -103,6 +108,9 @@ type WorkItem struct {
 	Input      map[string]any `json:"input,omitempty"`
 	SLA        string         `json:"sla,omitempty"` // ISO-8601 duration
 	DueAt      *time.Time     `json:"dueAt,omitempty"`
+	Fixed      bool           `json:"fixed,omitempty"` // for this person only: not shared out again
+	Note       string         `json:"note,omitempty"`  // why the step was opened again
+	NoteBy     string         `json:"noteBy,omitempty"`
 }
 
 type Timer struct {
@@ -118,6 +126,8 @@ type StartChild struct {
 	ParentToken string         `json:"parentToken"`
 	ProcessKey  string         `json:"processKey"`
 	Vars        map[string]any `json:"vars"`
+	// Row is the table the sub-case is opened for one row of.
+	Row string `json:"row,omitempty"`
 }
 
 type Outbound struct {

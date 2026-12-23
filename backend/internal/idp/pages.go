@@ -16,6 +16,8 @@ type pageData struct {
 	Done    string
 	Code    bool
 	Change  bool
+	Forgot  bool
+	Reset   string // where to go with a forgotten password
 	Methods []string
 	Orgs    []Org
 }
@@ -37,6 +39,7 @@ input,select{width:100%;height:40px;border:0;border-bottom:1px solid var(--line)
 input:focus{outline:2px solid var(--blue);outline-offset:-2px}
 button{width:100%;height:48px;border:0;background:var(--blue);color:#fff;font:inherit;text-align:left;padding:0 16px;cursor:pointer}
 button:hover{background:var(--blue-h)}
+.more{margin:20px 0 0}.more a{color:var(--blue)}
 .err{color:var(--err);margin:0 0 16px}.done{margin:0}
 .alt{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 20px}.alt label{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--text);letter-spacing:0;margin:0}
 .alt input{width:auto;height:auto;margin:0}
@@ -54,6 +57,8 @@ button:hover{background:var(--blue-h)}
 <label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required autofocus>
 <label for="password">New password</label><input id="password" name="password" type="password" autocomplete="new-password" required>
 <label for="again">New password again</label><input id="again" name="again" type="password" autocomplete="new-password" required>
+{{else if .Forgot}}
+<label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="username" required autofocus>
 {{else if .Code}}
 <p class="app">{{.Email}}</p>
 {{if gt (len .Methods) 1}}<div class="alt">{{range $i, $m := .Methods}}<label><input type="radio" name="method" value="{{$m}}"{{if eq $i 0}} checked{{end}}>{{if eq $m "totp"}}Authenticator app{{else if eq $m "email"}}Code by e-mail{{else}}Recovery code{{end}}</label>{{end}}</div>{{end}}
@@ -63,8 +68,9 @@ button:hover{background:var(--blue-h)}
 <label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="username" value="{{.Email}}" required{{if not .Email}} autofocus{{end}}>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required{{if .Email}} autofocus{{end}}>
 {{end}}
-<button type="submit">{{if .Change}}Save and continue{{else if .Code}}Confirm{{else}}Sign in{{end}}</button>
+<button type="submit">{{if .Change}}Save and continue{{else if .Forgot}}Send the link{{else if .Code}}Confirm{{else}}Sign in{{end}}</button>
 </form>{{end}}
+{{if .Reset}}<p class="more"><a href="{{.Reset}}">Forgot your password?</a></p>{{end}}
 </div></main></body></html>`))
 
 func (p *Provider) page(w http.ResponseWriter, code int, d pageData) {

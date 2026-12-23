@@ -203,18 +203,21 @@ func (s *Service) DecideRegistration(ctx context.Context, by Actor, email string
 	if approve {
 		r.Status = "approved"
 	}
-	if err := s.activate(ctx, r.Email, approve); err != nil {
-		return nil, err
-	}
-	if err := s.S.PutRegistration(ctx, r); err != nil {
-		return nil, err
-	}
 	subject, body := "Your account was not approved", "Your registration was not approved. Contact your organisation's administrator for details."
 	if approve {
 		subject, body = "Your account is ready", "Your registration was approved. You can now sign in."
 	}
-	_ = s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: r.Email, Subject: subject, Body: body, Status: "pending", NextRunAt: now, CreatedAt: now})
-	s.audit(ctx, by, "registration."+r.Status, "user", r.Email, map[string]any{"organization": r.Organization})
+	if err := s.record(ctx, by, "registration."+r.Status, "user", r.Email, map[string]any{"organization": r.Organization}, func(ctx context.Context) error {
+		if err := s.activate(ctx, r.Email, approve); err != nil {
+			return err
+		}
+		if err := s.S.PutRegistration(ctx, r); err != nil {
+			return err
+		}
+		return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: r.Email, Subject: subject, Body: body, Status: "pending", NextRunAt: now, CreatedAt: now})
+	}); err != nil {
+		return nil, err
+	}
 	c := *r
 	c.TokenHash = ""
 	return &c, nil

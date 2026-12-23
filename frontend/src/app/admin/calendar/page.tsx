@@ -1,8 +1,9 @@
 "use client";
 // Business calendar: SLA durations count working time only.
+import DateInput from "@/components/DateInput";
 import { useEffect, useState } from "react";
 import { api, Calendar } from "@/lib/api";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { useLoad } from "@/lib/useLoad";
 import { Err, Field, Page } from "@/components/ui";
 
@@ -36,11 +37,11 @@ export default function CalendarPage() {
       <section className="card mt">
         <h3>{t("Holidays")}</h3>
         <div className="row3">
-          <input type="date" value={hol} onChange={(x) => setHol(x.target.value)} />
+          <DateInput label={t("Holidays")} value={hol} onChange={setHol} />
           <div><button className="btn-s" disabled={!hol} onClick={() => { setC({ ...c, holidays: Array.from(new Set([...(c.holidays ?? []), hol])).sort() }); setHol(""); }}>{t("Add")}</button></div>
         </div>
         <table className="tbl mt"><tbody>{(c.holidays ?? []).map((h) => (
-          <tr key={h}><td>{new Date(h).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</td>
+          <tr key={h}><td>{new Date(h).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</td>
             <td className="r"><button className="link danger" onClick={() => setC({ ...c, holidays: (c.holidays ?? []).filter((x) => x !== h) })}>{t("Remove")}</button></td></tr>
         ))}</tbody></table>
       </section>

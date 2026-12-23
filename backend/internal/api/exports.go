@@ -74,11 +74,11 @@ func (s *Server) exportRoutes(h route) {
 	h("POST /api/report-templates/{id}/send", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]bool{"ok": true}, s.S.SendReportTemplateNow(r.Context(), actor(r), r.PathValue("id"))
 	})
-	// run: a saved template by id, or (admins) an unsaved one from the body ("preview")
+	// run: a saved template by id, or (who builds reports) an unsaved one from the body ("preview")
 	h("POST /api/report-templates/{id}/run", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var t *store.ReportTemplate
 		if r.PathValue("id") == "preview" {
-			if !actor(r).Has(app.RoleAdmin) {
+			if !s.S.MayBuildReports(r.Context(), actor(r)) {
 				return nil, app.ErrForbidden
 			}
 			t = &store.ReportTemplate{}

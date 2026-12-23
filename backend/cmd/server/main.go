@@ -4,6 +4,9 @@
 //	TENANT         tenant id (default "default")
 //	ADDR           listen address (default :8080)
 //	CALLBACK_SECRET  HMAC secret for external-screen callbacks (required with a database)
+//	CM_DATA_KEY      key for data encrypted at rest (personal values in the audit trail,
+//	                 files) and for the chain of the audit trail. To change it put the
+//	                 new one first: "new,old". Without it CALLBACK_SECRET serves.
 //	PUBLIC_URL     public base URL of this API (for callback links)
 //	SEED_PACK      path to a solution pack (.zip) imported at start when the store is empty
 //	MODE           which services this process runs, comma separated:
@@ -41,6 +44,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/idp"
 	"log/slog"
@@ -65,6 +69,14 @@ func main() {
 	api.SetupLogging()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if len(os.Args) > 1 && os.Args[1] == "check-restore" {
+		if err := checkRestore(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "check-restore:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	var st store.Store
 	secret := os.Getenv("CALLBACK_SECRET")
@@ -171,16 +183,37 @@ func main() {
 	}
 	srv := &http.Server{Addr: addr, Handler: apiServer(svc).Handler(),
 		ReadHeaderTimeout: 10 * time.Second}
-	go func() {
+	var ending sync.WaitGroup
+	ending.Go(func() {
 		<-ctx.Done()
 		sh, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(sh)
-	}()
+	})
+	ending.Go(func() {
+		t := time.NewTicker(10 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := svc.FlushAllTraffic(ctx); err != nil {
+					slog.Error("traffic data", "err", err)
+				}
+			}
+		}
+	})
 	slog.Info("listening", "addr", addr)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("server", "err", err)
 		os.Exit(1)
+	}
+	ending.Wait() // requests that were still open belong into the log too
+	end, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := svc.FlushAllTraffic(end); err != nil {
+		slog.Error("traffic data", "err", err)
 	}
 }
 
@@ -212,7 +245,13 @@ func apiServer(svc *app.Service) *api.Server {
 		srv.Auth = o.Auth
 		slog.Info("auth: OIDC", "issuer", iss)
 	} else {
-		slog.Warn("auth: development headers (set OIDC_ISSUER in production)")
+		// anybody can claim to be anybody in this mode: with a real database
+		// it has to be asked for by name
+		if os.Getenv("DATABASE_URL") != "" && !strings.EqualFold(os.Getenv("AUTH"), "dev") {
+			slog.Error("no sign-in is set up: set AUTH=local or OIDC_ISSUER (AUTH=dev trusts the X-User header, for development only)")
+			os.Exit(1)
+		}
+		slog.Warn("auth: development headers (set AUTH=local or OIDC_ISSUER in production)")
 		srv.DevLogin = true
 	}
 	return srv
@@ -260,7 +299,7 @@ func keys(m map[string]bool) string {
 func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 	run := func(ctx context.Context) {
 		slog.Info("scheduler: active")
-		done := make(chan struct{}, 7)
+		done := make(chan struct{}, 12)
 		go func() {
 			loop(ctx, 5*time.Second, "timers", func(ctx context.Context) (int, error) { return svc.RunTimers(ctx) })
 			done <- struct{}{}
@@ -287,14 +326,42 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 			done <- struct{}{}
 		}()
 		go func() {
-			loop(ctx, time.Hour, "log retention", func(ctx context.Context) (int, error) { return svc.RunLogRetention(ctx) })
+			loop(ctx, time.Hour, "log retention", func(ctx context.Context) (int, error) {
+				n, err := svc.RunLogRetention(ctx)
+				_, err2 := svc.RunTrafficRetention(ctx)
+				return n, errors.Join(err, err2)
+			})
+			done <- struct{}{}
+		}()
+		go func() {
+			loop(ctx, 10*time.Second, "audit chain", func(ctx context.Context) (int, error) { return svc.SealAudit(ctx) })
+			done <- struct{}{}
+		}()
+		go func() {
+			loop(ctx, time.Minute, "stand-ins", func(ctx context.Context) (int, error) {
+				n, err := svc.RunStandIns(ctx)
+				m, err2 := svc.RunAccessEnds(ctx) // people whose time in an app is over
+				return n + m, errors.Join(err, err2)
+			})
+			done <- struct{}{}
+		}()
+		go func() {
+			loop(ctx, time.Minute, "virus check", func(ctx context.Context) (int, error) { return svc.RunScans(ctx) })
+			done <- struct{}{}
+		}()
+		go func() {
+			loop(ctx, time.Hour, "privacy", func(ctx context.Context) (int, error) { return svc.RunPrivacy(ctx) })
+			done <- struct{}{}
+		}()
+		go func() {
+			loop(ctx, time.Hour, "audit check", func(ctx context.Context) (int, error) { return svc.RunAuditCheck(ctx) })
 			done <- struct{}{}
 		}()
 		go func() {
 			loop(ctx, time.Minute, "reports", func(ctx context.Context) (int, error) { return svc.RunReports(ctx) })
 			done <- struct{}{}
 		}()
-		for i := 0; i < 7; i++ {
+		for i := 0; i < 12; i++ {
 			<-done
 		}
 		if ctx.Err() != nil {
@@ -365,7 +432,7 @@ func seed(ctx context.Context, svc *app.Service, path string) error {
 	if err != nil {
 		return err
 	}
-	sys := app.Actor{ID: "system:seed", Roles: []string{app.RoleAdmin}}
+	sys := app.SystemActor("seed", app.RoleAdmin)
 	job, err := importer.Commit(ctx, svc, sys, b, path)
 	if err != nil {
 		return err
@@ -373,8 +440,8 @@ func seed(ctx context.Context, svc *app.Service, path string) error {
 	slog.Info("seed pack imported", "summary", job.Summary)
 	// a seed is for a fresh install: publish what it brought so cases can start
 	// (maker-checker is kept: a different system actor approves)
-	maker := app.Actor{ID: "system:seed", Roles: []string{app.RoleAdmin, app.RoleDesigner}}
-	checker := app.Actor{ID: "system:seed-approver", Roles: []string{app.RoleApprover}}
+	maker := app.SystemActor("seed", app.RoleAdmin, app.RoleDesigner)
+	checker := app.SystemActor("seed-approver", app.RoleApprover)
 	vs, _ := job.Summary["versions"].([]string)
 	for _, vid := range vs {
 		for _, step := range []struct {

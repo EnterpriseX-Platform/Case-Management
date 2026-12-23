@@ -41,12 +41,13 @@ type AlertRuleView struct {
 	Status AlertState `json:"status"`
 }
 
-func (s *Service) alertState(ruleID string) *AlertState {
+func (s *Service) alertState(ctx context.Context, ruleID string) *AlertState {
 	s.alerts.mu.Lock()
 	defer s.alerts.mu.Unlock()
 	if s.alerts.m == nil {
 		s.alerts.m = map[string]*AlertState{}
 	}
+	ruleID = s.tkey(ctx, ruleID)
 	st := s.alerts.m[ruleID]
 	if st == nil {
 		st = &AlertState{State: "normal"}
@@ -61,7 +62,7 @@ func (s *Service) AlertRules(ctx context.Context, by Actor) ([]AlertRuleView, er
 	}
 	out := []AlertRuleView{}
 	for _, r := range s.observability(ctx).AlertRules {
-		st := *s.alertState(r.ID)
+		st := *s.alertState(ctx, r.ID)
 		if r.Paused {
 			st.State = "paused"
 		}
@@ -125,7 +126,7 @@ func (s *Service) SaveAlertRule(ctx context.Context, by Actor, r store.AlertRule
 	if r.ID == "" {
 		r.ID = id.New()
 	}
-	err = s.updateObservability(ctx, func(o *store.Observability) {
+	err = s.updateObservability(ctx, by, "alert.save", r.ID, map[string]any{"name": r.Name, "query": r.Query}, func(o *store.Observability) {
 		for i, x := range o.AlertRules {
 			if x.ID == r.ID {
 				o.AlertRules[i] = r
@@ -137,7 +138,6 @@ func (s *Service) SaveAlertRule(ctx context.Context, by Actor, r store.AlertRule
 	if err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "alert.save", "alert", r.ID, map[string]any{"name": r.Name, "query": r.Query})
 	return &r, nil
 }
 
@@ -145,7 +145,7 @@ func (s *Service) DeleteAlertRule(ctx context.Context, by Actor, ruleID string) 
 	if !s.canBuildDashboards(ctx, by) || !s.canExplore(ctx, by) {
 		return ErrForbidden
 	}
-	return s.updateObservability(ctx, func(o *store.Observability) {
+	return s.updateObservability(ctx, by, "alert.delete", ruleID, nil, func(o *store.Observability) {
 		keep := o.AlertRules[:0]
 		for _, x := range o.AlertRules {
 			if x.ID != ruleID {
@@ -168,7 +168,7 @@ func (s *Service) SaveContacts(ctx context.Context, by Actor, cs []store.Contact
 			cs[i].ID = id.New()
 		}
 	}
-	return cs, s.updateObservability(ctx, func(o *store.Observability) { o.Contacts = cs })
+	return cs, s.updateObservability(ctx, by, "alert.contacts", "contacts", map[string]any{"count": len(cs)}, func(o *store.Observability) { o.Contacts = cs })
 }
 
 func (s *Service) SaveSilences(ctx context.Context, by Actor, ss []store.Silence) ([]store.Silence, error) {
@@ -184,7 +184,7 @@ func (s *Service) SaveSilences(ctx context.Context, by Actor, ss []store.Silence
 			keep = append(keep, x)
 		}
 	}
-	return keep, s.updateObservability(ctx, func(o *store.Observability) { o.Silences = keep })
+	return keep, s.updateObservability(ctx, by, "alert.silences", "silences", map[string]any{"count": len(keep)}, func(o *store.Observability) { o.Silences = keep })
 }
 
 func alertTemplate(msg string) (*template.Template, error) {
@@ -238,6 +238,19 @@ func breach(op string, v, t float64) bool {
 
 // EvalRule evaluates a rule once (also used for "preview" in the editor).
 func (s *Service) EvalRule(ctx context.Context, r store.AlertRule) (firing bool, worst float64, labels map[string]string, nodata bool, err error) {
+	return s.evalRule(ctx, SystemActor("alerts", RoleAdmin), r)
+}
+
+// PreviewRule evaluates a rule that is being written, over what its author
+// may see.
+func (s *Service) PreviewRule(ctx context.Context, by Actor, r store.AlertRule) (firing bool, worst float64, labels map[string]string, nodata bool, err error) {
+	if !s.canBuildDashboards(ctx, by) || !s.canExplore(ctx, by) {
+		return false, 0, nil, false, ErrForbidden
+	}
+	return s.evalRule(ctx, by, r)
+}
+
+func (s *Service) evalRule(ctx context.Context, by Actor, r store.AlertRule) (firing bool, worst float64, labels map[string]string, nodata bool, err error) {
 	var q *logql.Query
 	if r.Source == "" {
 		if q, err = logql.Parse(r.Query); err != nil {
@@ -248,7 +261,7 @@ func (s *Service) EvalRule(ctx context.Context, r store.AlertRule) (firing bool,
 	now := s.Now()
 	var res *logql.Result
 	if r.Source != "" {
-		src, e := s.source(ctx, Actor{ID: "system:alerts", Roles: []string{RoleAdmin}}, r.Source)
+		src, e := s.source(ctx, by, r.Source)
 		if e != nil {
 			return false, 0, nil, false, e
 		}
@@ -259,7 +272,7 @@ func (s *Service) EvalRule(ctx context.Context, r store.AlertRule) (firing bool,
 			res, err = s.queryLoki(ctx, src, lr, every)
 		}
 	} else {
-		res, err = logql.Run(ctx, q, s.S.QueryLogs, logql.Params{From: now.Add(-10 * every), To: now, Step: every})
+		res, err = logql.Run(ctx, q, s.S.QueryLogs, logql.Params{From: now.Add(-10 * every), To: now, Step: every, Allow: s.logAllow(ctx, by)})
 	}
 	if err != nil {
 		return false, 0, nil, false, err
@@ -313,7 +326,7 @@ func (s *Service) RunAlerts(ctx context.Context) (int, error) {
 	now := s.Now()
 	n := 0
 	for _, r := range o.AlertRules {
-		st := s.alertState(r.ID)
+		st := s.alertState(ctx, r.ID)
 		every, _ := parseDur(r.Every, "1m")
 		if r.Paused || now.Sub(st.LastEval) < every {
 			continue

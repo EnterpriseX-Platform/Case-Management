@@ -110,7 +110,9 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 	for i, c := range todo {
 		err := s.S.Tx(ctx, func(ctx context.Context) error {
 			before := *c.Instance
-			s.audit(ctx, by, "case.migrate", "migration", res.JobID, map[string]any{"case": c.ID, "fromVersion": req.From, "snapshot": before})
+			if err := s.auditCase(ctx, by, "case.migrate", c, map[string]any{"job": res.JobID, "fromVersion": req.From, "toVersion": req.To, "before": before.Vars, "tokens": before.Tokens}); err != nil {
+				return err
+			}
 			return s.migrateCase(ctx, by, c, dst, req.To, res.Cases[i].Moves)
 		})
 		if err != nil {
@@ -120,7 +122,9 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 			res.OK++
 		}
 	}
-	s.audit(ctx, by, "migration.run", "version", req.To, map[string]any{"job": res.JobID, "ok": res.OK, "failed": res.Failed})
+	if err := s.audit(ctx, by, "migration.run", "version", req.To, map[string]any{"job": res.JobID, "ok": res.OK, "failed": res.Failed}); err != nil {
+		return res, err
+	}
 	return res, nil
 }
 

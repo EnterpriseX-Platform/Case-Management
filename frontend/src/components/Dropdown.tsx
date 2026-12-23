@@ -2,7 +2,7 @@
 // Custom dropdown (no native <select>): searchable, keyboard friendly,
 // single or multiple selection.
 import { t } from "@/lib/i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 export type Option = { value: string; label: string; hint?: string };
 
@@ -16,13 +16,24 @@ type Props = {
   allowCustom?: boolean;
   /** Shows values that are not in options (custom entries) in words. */
   fmt?: (v: string) => string;
+  /** id and aria-* of the control, from the field around it. */
+  a?: Record<string, any>;
 };
 
-export default function Dropdown({ options, value, onChange, multiple, placeholder = "Select", disabled, allowCustom, fmt }: Props) {
+// a button cannot be required or invalid for screen readers: those stay with the error text
+// the name of a dropdown is its label and what is chosen now
+const ddAria = (a?: Record<string, any>) => {
+  const { "aria-required": _r, "aria-invalid": _i, ...x } = a ?? {};
+  if (x.id && x["aria-labelledby"]) x["aria-labelledby"] += ` ${x.id}`;
+  return x;
+};
+
+export default function Dropdown({ options, value, onChange, multiple, placeholder = "Select", disabled, allowCustom, fmt, a }: Props) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const lid = useId();
   const sel = useMemo(() => (Array.isArray(value) ? value : value ? [value] : []), [value]);
 
   useEffect(() => {
@@ -30,6 +41,37 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
+
+  // The list lies on top of everything, so a table that scrolls does not cut
+  // it off; it opens upwards when there is more room there.
+  const pop = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = pop.current;
+    if (!open || !el) return;
+    const place = () => {
+      // measured on the screen, set in the page's own (perhaps enlarged) pixels
+      const z = parseFloat(document.documentElement.style.getPropertyValue("zoom")) || 1, r = ref.current!.getBoundingClientRect();
+      const b = { top: r.top / z, bottom: r.bottom / z, left: r.left / z, width: r.width / z }, H = window.innerHeight / z, W = window.innerWidth / z;
+      const below = H - b.bottom, up = below < 300 && b.top > below;
+      const w = Math.min(Math.max(b.width, 280), W - 16);
+      el.style.width = `${w}px`;
+      el.style.left = `${Math.max(8, Math.min(b.left, W - w - 8))}px`;
+      el.style.top = up ? "auto" : `${b.bottom}px`;
+      el.style.bottom = up ? `${H - b.top}px` : "auto";
+      el.style.setProperty("--dd-max", `${Math.max(120, Math.min(264, (up ? b.top : below) - 56))}px`);
+      if (b.bottom < 0 || b.top > H) setOpen(false);
+    };
+    el.showPopover?.();
+    place();
+    el.querySelector<HTMLInputElement>(".dd-search")?.focus({ preventScroll: true });
+    const moved = (e: Event) => { if (!el.contains(e.target as Node)) place(); };
+    window.addEventListener("scroll", moved, true);
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("scroll", moved, true); window.removeEventListener("resize", place); };
+  }, [open]);
+
+  // the arrow keys may lead to one outside the visible part
+  useEffect(() => { if (open) document.getElementById(`${lid}-${hi}`)?.scrollIntoView({ block: "nearest" }); }, [hi, open, lid]);
 
   const list = options.filter((o) => !q || (o.label + " " + o.value).toLowerCase().includes(q.toLowerCase()));
   const label = (v: string) => options.find((o) => o.value === v)?.label ?? (fmt ? fmt(v) : v);
@@ -45,7 +87,7 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
 
   return (
     <div className={"dd" + (disabled ? " dd-disabled" : "")} ref={ref}>
-      <button type="button" className="dd-btn" disabled={disabled} onClick={() => setOpen(!open)}
+      <button {...ddAria(a)} type="button" className="dd-btn" disabled={disabled} onClick={() => setOpen(!open)}
         aria-haspopup="listbox" aria-expanded={open}>
         <span className={sel.length ? "" : "muted"}>
           {sel.length ? sel.map(label).join(", ") : t(placeholder)}
@@ -53,8 +95,8 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
         <span className="dd-caret">▾</span>
       </button>
       {open && (
-        <div className="dd-pop" role="listbox">
-          <input autoFocus className="dd-search" placeholder={t("Search")} value={q}
+        <div className="dd-pop" popover="manual" ref={pop}>
+          <input className="dd-search" placeholder={t("Search")} aria-label={t("Search")} value={q} role="combobox" aria-expanded aria-autocomplete="list" aria-controls={lid} aria-activedescendant={list[hi] ? `${lid}-${hi}` : undefined}
             onChange={(e) => { setQ(e.target.value); setHi(0); }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") setHi(Math.min(hi + 1, list.length - 1));
@@ -63,14 +105,14 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
                 e.preventDefault();
                 if (list[hi]) pick(list[hi].value);
                 else if (allowCustom && q) pick(q);
-              } else if (e.key === "Escape") setOpen(false);
+              } else if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
             }} />
-          <div className="dd-list">
+          <div className="dd-list" id={lid} role="listbox" aria-multiselectable={multiple || undefined}>
             {!multiple && sel.length > 0 && (
-              <div className="dd-opt muted" onMouseDown={() => { onChange(""); setOpen(false); }}>{t("— None —")}</div>
+              <div className="dd-opt muted" role="option" aria-selected={false} onMouseDown={() => { onChange(""); setOpen(false); }}>{t("— None —")}</div>
             )}
             {list.map((o, i) => (
-              <div key={o.value} className={"dd-opt" + (i === hi ? " hi" : "") + (sel.includes(o.value) ? " on" : "")}
+              <div key={o.value} id={`${lid}-${i}`} role="option" aria-selected={sel.includes(o.value)} className={"dd-opt" + (i === hi ? " hi" : "") + (sel.includes(o.value) ? " on" : "")}
                 onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(o.value); }}>
                 {multiple && <span className="dd-check">{sel.includes(o.value) ? "✓" : ""}</span>}
                 <span className="dd-lbl">{o.label}</span>
@@ -78,7 +120,7 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
               </div>
             ))}
             {!list.length && allowCustom && q && (
-              <div className="dd-opt" onMouseDown={() => pick(q)}>Use “{q}”</div>
+              <div className="dd-opt" role="option" aria-selected={false} onMouseDown={() => pick(q)}>{t("Use")} “{q}”</div>
             )}
             {!list.length && !(allowCustom && q) && <div className="dd-empty muted">{t("No results")}</div>}
           </div>

@@ -1,4 +1,5 @@
 "use client";
+import { roleText } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import Link from "@/components/TLink";
 import { useState } from "react";
@@ -58,7 +59,7 @@ export default function Queues() {
               <td><button className={"check" + (picked.includes(w.id) ? " on" : "")} onClick={() => setPicked(picked.includes(w.id) ? picked.filter((x) => x !== w.id) : [...picked, w.id])}>{picked.includes(w.id) ? "✓" : ""}</button></td>
               <td className="r urg">{w.urgency ?? ""}</td>
               <td className="nw"><Link href={`/cases/${w.caseId}`}>{w.caseNumber}</Link></td>
-              <td>{w.name}{loopLabel(w.input)}</td><td>{w.queue ? `${t("Queue")} ${w.queue}` : w.role}</td><td>{w.assignee || "-"}{w.delegatedFrom && <span className="small muted"> ({t("for")} {w.delegatedFrom})</span>}</td><td className="nw">{dt(w.dueAt)}</td>
+              <td>{w.name}{loopLabel(w.input)}</td><td>{w.queue ? `${t("Queue")} ${w.queue}` : roleText(w.role)}</td><td>{w.assignee || "-"}{w.delegatedFrom && <span className="small muted"> ({t("for")} {w.delegatedFrom})</span>}</td><td className="nw">{dt(w.dueAt)}</td>
             </tr>
           ))}</tbody>
         </table>

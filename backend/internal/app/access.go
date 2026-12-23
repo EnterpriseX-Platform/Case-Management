@@ -20,9 +20,9 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
@@ -31,33 +31,17 @@ var levelRank = map[string]int{"none": 0, "view": 1, "work": 2, "manage": 3}
 // Areas that access policies can open.
 var Areas = []string{"operations", "studio", "dashboards"}
 
-type accessCache struct {
-	mu       sync.Mutex
-	at       time.Time
-	policies []*store.AccessPolicy
-}
-
 func (s *Service) policies(ctx context.Context) []*store.AccessPolicy {
-	s.access.mu.Lock()
-	defer s.access.mu.Unlock()
-	if time.Since(s.access.at) > 10*time.Second {
-		if ps, err := s.S.ListAccess(ctx); err == nil {
-			s.access.policies, s.access.at = ps, time.Now()
-		}
-	}
-	return s.access.policies
+	return s.access.get(s.tenantOf(ctx), 10*time.Second, func() ([]*store.AccessPolicy, error) { return s.S.ListAccess(ctx) })
 }
 
-func (s *Service) flushAccess() {
-	s.access.mu.Lock()
-	s.access.at = time.Time{}
-	s.access.mu.Unlock()
-}
+func (s *Service) flushAccess(ctx context.Context) { s.access.flush(s.tenantOf(ctx)) }
 
 // CaseAccess is what a person may do with one case (or case type).
 type CaseAccess struct {
 	Level   string          `json:"level"`
-	Actions map[string]bool `json:"actions"` // nil (null) = every action; empty = none
+	Actions map[string]bool `json:"actions"`        // nil (null) = every action; empty = none
+	Apps    []string        `json:"apps,omitempty"` // apps in which the person opens such cases
 }
 
 func (a CaseAccess) Can(level string) bool { return levelRank[a.Level] >= levelRank[level] }
@@ -98,6 +82,9 @@ func (s *Service) TypeAccess(ctx context.Context, by Actor, processKey string) C
 	if superuser(by) {
 		return CaseAccess{Level: "manage"}
 	}
+	if app := engine.AppOf(ctx); app != "" {
+		return s.appTypeAccess(ctx, by, app, processKey)
+	}
 	es, mentioned := s.entriesFor(ctx, by, "case:"+processKey)
 	if !mentioned {
 		return CaseAccess{Level: "work"}
@@ -133,6 +120,12 @@ func merge(es []store.AccessEntry, ok func(store.AccessEntry) bool) CaseAccess {
 func (s *Service) Access(ctx context.Context, by Actor, c *store.Case) CaseAccess {
 	if superuser(by) {
 		return CaseAccess{Level: "manage"}
+	}
+	if by.only != "" && c.App != by.only {
+		return CaseAccess{Level: "none", Actions: map[string]bool{}}
+	}
+	if c.App != "" {
+		return s.appAccess(ctx, by, c)
 	}
 	es, mentioned := s.entriesFor(ctx, by, "case:"+c.ProcessKey)
 	if !mentioned {
@@ -254,7 +247,11 @@ func (s *Service) MyAccess(ctx context.Context, by Actor) (*MyAccess, error) {
 		return nil, err
 	}
 	for _, p := range ps {
-		out.CaseTypes[p.Key] = s.TypeAccess(ctx, by, p.Key)
+		a := s.TypeAccess(ctx, by, p.Key)
+		if engine.AppOf(ctx) == "" {
+			a.Apps = s.opensIn(ctx, by, p.Key)
+		}
+		out.CaseTypes[p.Key] = a
 	}
 	for _, a := range Areas {
 		out.Areas[a] = "none"
@@ -312,11 +309,10 @@ func (s *Service) SaveAccessPolicy(ctx context.Context, by Actor, p *store.Acces
 	}
 	sort.Slice(p.Entries, func(i, j int) bool { return p.Entries[i].Target < p.Entries[j].Target })
 	p.UpdatedAt = s.Now()
-	if err := s.S.PutAccess(ctx, p); err != nil {
+	if err := s.record(ctx, by, "access.save", "access", p.Role, map[string]any{"entries": p.Entries}, func(ctx context.Context) error { return s.S.PutAccess(ctx, p) }); err != nil {
 		return nil, err
 	}
-	s.flushAccess()
-	s.audit(ctx, by, "access.save", "access", p.Role, map[string]any{"entries": p.Entries})
+	s.flushAccess(ctx)
 	return p, nil
 }
 
@@ -324,9 +320,8 @@ func (s *Service) DeleteAccessPolicy(ctx context.Context, by Actor, role string)
 	if !by.Has(RoleAdmin) {
 		return ErrForbidden
 	}
-	s.flushAccess()
-	s.audit(ctx, by, "access.delete", "access", role, nil)
-	return s.S.DeleteAccess(ctx, role)
+	s.flushAccess(ctx)
+	return s.record(ctx, by, "access.delete", "access", role, nil, func(ctx context.Context) error { return s.S.DeleteAccess(ctx, role) })
 }
 
 // ViewAs returns the person as if they had only the given roles, for an
@@ -335,7 +330,7 @@ func ViewAs(by Actor, roles []string) (Actor, error) {
 	if !by.Has(RoleAdmin) {
 		return by, fmt.Errorf("%w: only admins can view as another role", ErrForbidden)
 	}
-	return Actor{ID: by.ID, Name: by.Name + " (as " + strings.Join(roles, ", ") + ")", Roles: roles}, nil
+	return Actor{ID: by.ID, Name: by.Name + " (as " + strings.Join(roles, ", ") + ")", Roles: roles, Preview: true}, nil
 }
 
 // poolAllowed reports whether an unassigned task is offered to a person: an
@@ -343,12 +338,21 @@ func ViewAs(by Actor, roles []string) (Actor, error) {
 // only on that organisation's cases. Without a policy for
 // the case type every role holder may take it, as before.
 func (s *Service) poolAllowed(ctx context.Context, by Actor, w *store.Work) bool {
-	if w.Assignee != "" || superuser(by) || w.Test {
+	if superuser(by) || w.Test || by.web && w.Assignee == by.ID {
+		return true
+	}
+	if !s.mayWorkIn(ctx, by, w.App) {
+		return false
+	}
+	if w.Assignee != "" {
 		return true
 	}
 	c, err := s.S.GetCase(ctx, w.CaseID)
 	if err != nil {
 		return false
+	}
+	if c.App != "" {
+		return s.appPool(ctx, by, c)
 	}
 	es, mentioned := s.entriesFor(ctx, by, "case:"+c.ProcessKey)
 	if !mentioned {

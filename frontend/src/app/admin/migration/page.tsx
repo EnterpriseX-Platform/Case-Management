@@ -1,5 +1,5 @@
 "use client";
-import { t } from "@/lib/i18n";
+import { fiscal, t } from "@/lib/i18n";
 import { useDialog } from "@/components/useDialog";
 import { useState } from "react";
 import { api, ProcessDef, Version } from "@/lib/api";
@@ -18,7 +18,7 @@ export default function Migration() {
   const [res, setRes] = useState<Res>();
   const dlg = useDialog();
   const [e, setE] = useState<string>();
-  const vo = (vers ?? []).map((v) => ({ value: v.id, label: `v${v.no} · ${v.fiscalYear ? v.fiscalYear : "-"} · ${v.status}` }));
+  const vo = (vers ?? []).map((v) => ({ value: v.id, label: `v${v.no} · ${fiscal(v.fiscalYear)} · ${v.status}` }));
   const target = vers?.find((v) => v.id === to);
   const tnodes = target ? Array.from(target.bpmn.matchAll(/<(\w+)\s[^>]*id="([^"]+)"[^>]*name="([^"]*)"/g)).filter((m) => /Task|task|Event|subProcess|callActivity/.test(m[1])).map((m) => ({ value: m[2], label: m[3] || m[2], hint: m[1] })) : [];
   const run = (dryRun: boolean) => api.post<Res>("/api/migrations", { from, to, mapping: map, dryRun }).then((r) => { setRes(r); setE(undefined); }).catch((x) => setE(x.message));

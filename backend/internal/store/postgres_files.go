@@ -16,13 +16,13 @@ func (p *Postgres) PutFile(ctx context.Context, f *FileMeta) error {
 	return p.exec(ctx, `INSERT INTO cm_file(tenant_id,id,case_id,uploaded_at,deleted,data,text)
 		VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7)
 		ON CONFLICT (tenant_id,id) DO UPDATE SET case_id=EXCLUDED.case_id, deleted=EXCLUDED.deleted, data=EXCLUDED.data, text=EXCLUDED.text`,
-		p.Tenant, f.ID, f.CaseID, f.UploadedAt, f.Deleted, js(&meta), text)
+		p.tenant(ctx), f.ID, f.CaseID, f.UploadedAt, f.Deleted, js(&meta), text)
 }
 
 func (p *Postgres) GetFile(ctx context.Context, id string) (*FileMeta, error) {
 	var f FileMeta
 	var text *string
-	err := p.q(ctx).QueryRow(ctx, `SELECT data, text FROM cm_file WHERE tenant_id=$1 AND id=$2`, p.Tenant, id).Scan(&f, &text)
+	err := p.q(ctx).QueryRow(ctx, `SELECT data, text FROM cm_file WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id).Scan(&f, &text)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -33,7 +33,20 @@ func (p *Postgres) GetFile(ctx context.Context, id string) (*FileMeta, error) {
 }
 
 func (p *Postgres) ListFiles(ctx context.Context, caseID string) ([]*FileMeta, error) {
-	rows, err := p.q(ctx).Query(ctx, `SELECT data, text FROM cm_file WHERE tenant_id=$1 AND case_id=$2 ORDER BY uploaded_at`, p.Tenant, caseID)
+	return p.fileRows(ctx, `SELECT data, text FROM cm_file WHERE tenant_id=$1 AND case_id=$2 ORDER BY uploaded_at`, p.tenant(ctx), caseID)
+}
+
+func (p *Postgres) UnscannedFiles(ctx context.Context, limit int) ([]*FileMeta, error) {
+	return p.fileRows(ctx, `SELECT data, NULL::text FROM cm_file WHERE tenant_id=$1 AND data->>'scan'='pending' AND NOT deleted
+		ORDER BY uploaded_at LIMIT $2`, p.tenant(ctx), limit)
+}
+
+func (p *Postgres) DeleteBlob(ctx context.Context, id string) error {
+	return p.exec(ctx, `UPDATE cm_file SET content=NULL WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id)
+}
+
+func (p *Postgres) fileRows(ctx context.Context, sql string, args ...any) ([]*FileMeta, error) {
+	rows, err := p.q(ctx).Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +67,7 @@ func (p *Postgres) ListFiles(ctx context.Context, caseID string) ([]*FileMeta, e
 }
 
 func (p *Postgres) PutBlob(ctx context.Context, id string, data []byte) error {
-	tag, err := p.q(ctx).Exec(ctx, `UPDATE cm_file SET content=$3 WHERE tenant_id=$1 AND id=$2`, p.Tenant, id, data)
+	tag, err := p.q(ctx).Exec(ctx, `UPDATE cm_file SET content=$3 WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id, data)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound // the metadata row is written first
 	}
@@ -63,7 +76,7 @@ func (p *Postgres) PutBlob(ctx context.Context, id string, data []byte) error {
 
 func (p *Postgres) GetBlob(ctx context.Context, id string) ([]byte, error) {
 	var b []byte
-	err := p.q(ctx).QueryRow(ctx, `SELECT content FROM cm_file WHERE tenant_id=$1 AND id=$2`, p.Tenant, id).Scan(&b)
+	err := p.q(ctx).QueryRow(ctx, `SELECT content FROM cm_file WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id).Scan(&b)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && b == nil {
 		return nil, ErrNotFound
 	}
@@ -75,11 +88,11 @@ func (p *Postgres) PutSearchDoc(ctx context.Context, d *SearchDoc) error {
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8)
 		ON CONFLICT (tenant_id,case_id) DO UPDATE SET process_key=EXCLUDED.process_key, status=EXCLUDED.status,
 		updated_at=EXCLUDED.updated_at, revision=EXCLUDED.revision, body=EXCLUDED.body`,
-		p.Tenant, d.CaseID, d.ProcessKey, d.Status, d.CreatedAt, d.UpdatedAt, d.Revision, d.Body)
+		p.tenant(ctx), d.CaseID, d.ProcessKey, d.Status, d.CreatedAt, d.UpdatedAt, d.Revision, d.Body)
 }
 
 func (p *Postgres) MarkSearchStale(ctx context.Context, caseID string) error {
-	return p.exec(ctx, `UPDATE cm_search SET revision=-1 WHERE tenant_id=$1 AND case_id=$2`, p.Tenant, caseID)
+	return p.exec(ctx, `UPDATE cm_search SET revision=-1 WHERE tenant_id=$1 AND case_id=$2`, p.tenant(ctx), caseID)
 }
 
 func (p *Postgres) StaleSearch(ctx context.Context, limit int) ([]string, error) {
@@ -88,7 +101,7 @@ func (p *Postgres) StaleSearch(ctx context.Context, limit int) ([]string, error)
 	}
 	rows, err := p.q(ctx).Query(ctx, `SELECT c.id FROM cm_case c
 		LEFT JOIN cm_search s ON s.tenant_id=c.tenant_id AND s.case_id=c.id
-		WHERE c.tenant_id=$1 AND (s.case_id IS NULL OR s.revision <> c.revision) LIMIT $2`, p.Tenant, limit)
+		WHERE c.tenant_id=$1 AND (s.case_id IS NULL OR s.revision <> c.revision) LIMIT $2`, p.tenant(ctx), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +127,7 @@ func likeArg(t string) string {
 // (pg_trgm), so partial words match in scripts without spaces. Ranked by
 // word similarity to the query, then recency.
 func (p *Postgres) SearchCases(ctx context.Context, q SearchQuery) ([]*SearchDoc, error) {
-	args := []any{p.Tenant, q.Raw}
+	args := []any{p.tenant(ctx), q.Raw}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	where := []string{"tenant_id=$1"}
 	for _, g := range q.Groups {

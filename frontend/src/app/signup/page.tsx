@@ -45,7 +45,7 @@ export default function SignUp() {
           ev.preventDefault(); setBusy(true); setE(undefined);
           try {
             const res = await localSignUp({ ...f, password: pw });
-            if (res.token) r.replace("/"); else setSent(true);
+            if (res.user?.id) r.replace("/"); else setSent(true);
           } catch (x) { setE((x as Error).message); } finally { setBusy(false); }
         }}>
           <h2>{t("Create an account")}</h2>

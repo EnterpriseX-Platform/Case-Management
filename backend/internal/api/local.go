@@ -1,14 +1,16 @@
 package api
 
 // Built-in sign-in (AUTH=local): e-mail and password accounts kept by the
-// system. Sessions are signed tokens sent as "Authorization: Bearer cm1...".
+// system. Sessions are signed tokens: see session.go for how they travel.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -16,6 +18,7 @@ import (
 
 var (
 	errMustChange = fmt.Errorf("%w: change your password before continuing", app.ErrForbidden)
+	errCrossSite  = fmt.Errorf("%w: this request did not come from the application", app.ErrForbidden)
 	errMustEnrol  = fmt.Errorf("%w: set up a second factor before continuing", app.ErrForbidden)
 )
 
@@ -53,7 +56,7 @@ func (s *Server) webBase(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-func (s *Server) loginReply(w http.ResponseWriter, res *app.SignInResult, err error) {
+func (s *Server) loginReply(w http.ResponseWriter, r *http.Request, res *app.SignInResult, err error) {
 	if errors.Is(err, app.ErrBadLogin) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
@@ -62,16 +65,16 @@ func (s *Server) loginReply(w http.ResponseWriter, res *app.SignInResult, err er
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, s.handOver(w, r, res))
 }
 
 // LocalAuth checks the session token of the built-in sign-in.
 func (s *Server) LocalAuth(r *http.Request) (app.Actor, error) {
-	h := r.Header.Get("Authorization")
-	if !strings.HasPrefix(h, "Bearer ") {
-		return app.Actor{}, errUnauthorized
+	tok, err := s.sessionToken(r)
+	if err != nil {
+		return app.Actor{}, err
 	}
-	a, st, err := s.S.VerifySession(r.Context(), strings.TrimPrefix(h, "Bearer "))
+	a, st, err := s.S.VerifySession(r.Context(), tok)
 	if err != nil {
 		return app.Actor{}, errUnauthorized
 	}
@@ -97,7 +100,8 @@ func (s *Server) authMode() string {
 
 func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.ResponseWriter, *http.Request) (any, error))) {
 	m.HandleFunc("GET /api/auth/config", func(w http.ResponseWriter, r *http.Request) {
-		cfg := map[string]any{"mode": s.authMode(), "signUpOpen": s.Local && s.S.SignUpOpen(r.Context()), "tenant": s.tenantKey(r)}
+		cfg := map[string]any{"mode": s.authMode(), "signUpOpen": s.Local && s.S.SignUpOpen(r.Context()), "tenant": s.tenantKey(r),
+			"reset": s.Local && s.S.ResetOpen()}
 		if s.OIDCSignIn != nil {
 			t := s.tenantKey(r)
 			back := s.webBase(r) + "/" + t + "/login"
@@ -117,7 +121,7 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 			return
 		}
 		res, err := s.S.SignIn(r.Context(), in.Email, in.Password, s.clientInfo(r))
-		s.loginReply(w, res, err)
+		s.loginReply(w, r, res, err)
 	})
 	m.HandleFunc("POST /api/auth/mfa", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Ticket, Method, Code string }
@@ -126,7 +130,7 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 			return
 		}
 		res, err := s.S.SignInMFA(r.Context(), in.Ticket, in.Method, in.Code, s.clientInfo(r))
-		s.loginReply(w, res, err)
+		s.loginReply(w, r, res, err)
 	})
 	m.HandleFunc("POST /api/auth/mfa-code", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Ticket string }
@@ -135,13 +139,19 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 			return
 		}
 		if err := s.S.SendSignInCode(r.Context(), in.Ticket); err != nil {
-			s.loginReply(w, nil, err)
+			s.loginReply(w, r, nil, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"sent": true})
 	})
 	m.HandleFunc("POST /api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
-		s.S.SignOut(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		tok, err := s.sessionToken(r)
+		if errors.Is(err, errCrossSite) {
+			writeErr(w, err)
+			return
+		}
+		s.S.SignOut(r.Context(), tok, s.clientInfo(r))
+		s.dropSession(w, r)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	m.HandleFunc("GET /api/auth/signup-options", func(w http.ResponseWriter, r *http.Request) {
@@ -158,6 +168,35 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 			return
 		}
 		writeJSON(w, http.StatusOK, os)
+	})
+	resets := perHour(20, 10)
+	m.HandleFunc("POST /api/auth/forgot", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Email string }
+		if err := decode(r, &in); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if ok, _ := resets.allow(s.clientIP(r), time.Now()); !ok {
+			writeErr(w, errSlow)
+			return
+		}
+		if s.Local { // answered at once: how long it took tells nothing either
+			ctx, ci := context.WithoutCancel(r.Context()), s.clientInfo(r)
+			go s.S.ForgotPassword(ctx, in.Email, ci)
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	m.HandleFunc("POST /api/auth/reset", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Token, Password string }
+		if err := decode(r, &in); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := s.S.ResetPassword(r.Context(), in.Token, in.Password, s.clientInfo(r)); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	m.HandleFunc("POST /api/auth/verify", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Token string }
@@ -187,6 +226,9 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 			writeErr(w, err)
 			return
 		}
+		if res.SignInResult != nil {
+			res.SignInResult = s.handOver(w, r, res.SignInResult)
+		}
 		writeJSON(w, http.StatusOK, res)
 	})
 	h("POST /api/auth/password", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -194,7 +236,8 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.ChangePassword(r.Context(), actor(r), in.Current, in.New)
+		res, err := s.S.ChangePassword(r.Context(), actor(r), in.Current, in.New)
+		return s.handOver(w, r, res), err
 	})
 	h("PUT /api/users/{id}/password", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
@@ -245,6 +288,9 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 	})
 	h("POST /api/users/{id}/mfa-reset", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]bool{"ok": true}, s.S.ResetMFA(r.Context(), actor(r), r.PathValue("id"))
+	})
+	h("POST /api/users/{id}/external-reset", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]bool{"ok": true}, s.S.ResetExternalLinks(r.Context(), actor(r), r.PathValue("id"))
 	})
 	h("GET /api/auth/signup-settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.SignUpSettings(r.Context(), actor(r))

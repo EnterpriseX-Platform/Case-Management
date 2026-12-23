@@ -1,6 +1,7 @@
 "use client";
 // Alert rules: list with live state, rule editor using the same query
 // builder as Explore, contact points and silences.
+import { locale } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { LabelInfo, resolved } from "@/lib/logql";
@@ -43,7 +44,7 @@ export default function AlertsPage() {
           <tbody>
             {(rules ?? []).map((r) => (
               <tr key={r.id}>
-                <td><span className={"al-st " + (STATE_CLS[r.status.state] ?? "")}>{r.status.state}</span>{r.status.since && r.status.state !== "normal" && <div className="small muted">since {new Date(r.status.since).toLocaleTimeString("en-GB")}</div>}</td>
+                <td><span className={"al-st " + (STATE_CLS[r.status.state] ?? "")}>{r.status.state}</span>{r.status.since && r.status.state !== "normal" && <div className="small muted">since {new Date(r.status.since).toLocaleTimeString(locale())}</div>}</td>
                 <td><button className="link" onClick={() => setEdit(r)}>{r.name}</button>{r.status.error && <div className="small late-t">{r.status.error}</div>}</td>
                 <td className="mono small">{r.query} <b>{r.op} {r.threshold}</b></td>
                 <td className="r">{r.status.lastEval && !r.status.lastEval.startsWith("0001") ? +r.status.value.toFixed(3) : "—"}</td>
@@ -144,7 +145,7 @@ function Silences({ list, onSaved }: { list: Silence[]; onSaved: () => void }) {
       <table className="tbl tbl-in"><thead><tr><th>Matches (label=value, rule=name)</th><th>Until</th><th>Comment</th><th /></tr></thead>
         <tbody>{ss.map((s, i) => <tr key={i}>
           <td><input value={Object.entries(s.matchers).map(([k, v]) => `${k}=${v}`).join(", ")} onChange={(x) => u(i, { matchers: Object.fromEntries(x.target.value.split(",").map((y) => y.trim().split("=")).filter((p) => p.length === 2 && p[0])) })} /></td>
-          <td><Dropdown options={[1, 4, 24, 168].map((h) => ({ value: String(h), label: h < 24 ? `${h} h from now` : `${h / 24} d from now` }))} value="" placeholder={new Date(s.until).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} onChange={(v) => u(i, { until: new Date(Date.now() + Number(v) * 36e5).toISOString() })} /></td>
+          <td><Dropdown options={[1, 4, 24, 168].map((h) => ({ value: String(h), label: h < 24 ? `${h} h from now` : `${h / 24} d from now` }))} value="" placeholder={new Date(s.until).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })} onChange={(v) => u(i, { until: new Date(Date.now() + Number(v) * 36e5).toISOString() })} /></td>
           <td><input value={s.comment ?? ""} onChange={(x) => u(i, { comment: x.target.value })} /></td>
           <td><button className="fb-x" onClick={() => setSs(ss.filter((_, j) => j !== i))}>×</button></td></tr>)}</tbody></table>
       <div className="actions mt"><button className="link" onClick={() => setSs([...ss, { matchers: {}, until: new Date(Date.now() + 36e5).toISOString() }])}>+ Silence</button><span className="fb-sp" />

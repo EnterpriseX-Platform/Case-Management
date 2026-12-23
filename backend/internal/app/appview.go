@@ -1,0 +1,331 @@
+package app
+
+// What people see of an app: its menu, first page, name and look, as far as
+// their roles in it go.
+
+import (
+	"context"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+)
+
+// AppView is an app as one person sees it.
+type AppView struct {
+	Key         string           `json:"key"`
+	Name        store.Text       `json:"name"`
+	Description string           `json:"description,omitempty"`
+	Release     int              `json:"release"`
+	Preview     bool             `json:"preview,omitempty"`
+	Paused      bool             `json:"paused,omitempty"`
+	Menu        []store.AppMenu  `json:"menu"`
+	Home        *store.AppHome   `json:"home,omitempty"`
+	Parts       []AppPartView    `json:"parts"`
+	Roles       []store.AppRole  `json:"roles"` // the roles the person has here
+	Theme       *store.Theme     `json:"theme,omitempty"`
+	Notice      *store.AppNotice `json:"notice,omitempty"`
+	MayEdit     bool             `json:"mayEdit,omitempty"`
+	AllRoles    []store.AppRole  `json:"allRoles,omitempty"` // every role by name, for labels and for looking at a preview as one
+}
+
+type AppPartView struct {
+	Process string `json:"process"`
+	Name    string `json:"name"`
+	Create  bool   `json:"create,omitempty"`
+}
+
+// rolesHere are the keys of the app roles a person has. In a preview the
+// roles to look at the app with may be named.
+func (s *Service) rolesHere(ctx context.Context, by Actor, la *liveApp, as []string) []string {
+	if len(as) > 0 {
+		return as
+	}
+	var out []string
+	if _, preview := ctx.Value(previewKey{}).(*store.App); preview {
+		m := memberOf(la.app, by.ID, s.Now())
+		for _, r := range la.content.Roles {
+			if intersects(r.Roles, by.Roles) || (m != nil && contains(m.Roles, r.Key)) {
+				out = append(out, r.Key)
+			}
+		}
+		return out
+	}
+	me := s.inApp(ctx, by, la.app.Key)
+	for _, r := range la.content.Roles {
+		if contains(me.Roles, r.Key) {
+			out = append(out, r.Key)
+		}
+	}
+	return out
+}
+
+// App is the app a request is made in, as the person sees it. as names the
+// roles to look at a preview with.
+func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, error) {
+	la := s.appContent(ctx)
+	if la == nil {
+		return nil, store.ErrNotFound
+	}
+	_, preview := ctx.Value(previewKey{}).(*store.App)
+	if !preview {
+		as = nil
+	}
+	c := la.content
+	mine := s.rolesHere(ctx, by, la, as)
+	all := len(as) == 0 && (superuser(by) || by.duty(la.app, "owner")) // sees every entry
+	v := &AppView{Key: la.app.Key, Name: c.Name, Description: c.Description, Release: la.app.Live, Preview: preview, Paused: la.app.Status == "paused",
+		Theme: c.Theme, Notice: c.Notice, Menu: []store.AppMenu{}, Parts: []AppPartView{}, Roles: []store.AppRole{}, MayEdit: s.mayDesign(by, la.app)}
+	for _, r := range c.Roles {
+		if contains(mine, r.Key) {
+			v.Roles = append(v.Roles, store.AppRole{Key: r.Key, Name: r.Name})
+		}
+		v.AllRoles = append(v.AllRoles, store.AppRole{Key: r.Key, Name: r.Name})
+	}
+	creates := map[string]bool{}
+	for _, p := range c.Parts {
+		x := AppPartView{Process: p.Process, Name: p.Process}
+		if d, err := s.S.GetProcess(ctx, p.Process); err == nil {
+			x.Name = d.Name
+		}
+		x.Create = superuser(by) && len(as) == 0 || slices.ContainsFunc(p.Rules, func(r store.AppPartRule) bool {
+			return r.Create && (r.Role == "*" || contains(mine, r.Role))
+		})
+		creates[p.Process] = x.Create
+		v.Parts = append(v.Parts, x)
+	}
+	for _, m := range c.Menu {
+		if len(m.Roles) > 0 && !intersects(m.Roles, mine) && !all {
+			continue
+		}
+		if m.Kind == "new" && !creates[m.Ref] {
+			continue
+		}
+		v.Menu = append(v.Menu, m)
+	}
+	for _, h := range c.Homes {
+		if len(h.Roles) == 0 || intersects(h.Roles, mine) {
+			v.Home = &h
+			break
+		}
+	}
+	return v, nil
+}
+
+// MyApp is an app in the list of those a person can open.
+type MyApp struct {
+	Key         string       `json:"key"`
+	Name        store.Text   `json:"name"`
+	Description string       `json:"description,omitempty"`
+	Theme       *store.Theme `json:"theme,omitempty"`
+	Work        int          `json:"work"` // open work waiting for the person
+	Duties      []string     `json:"duties,omitempty"`
+}
+
+func (s *Service) MyApps(ctx context.Context, by Actor) ([]MyApp, error) {
+	out := []MyApp{}
+	for key, la := range s.liveApps(ctx) {
+		if la.app.Status != "live" || !s.member(by, la) {
+			continue
+		}
+		a := MyApp{Key: key, Name: la.content.Name, Description: la.content.Description, Theme: la.content.Theme}
+		for _, d := range AppDuties {
+			if by.duty(la.app, d) {
+				a.Duties = append(a.Duties, d)
+			}
+		}
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name.String() < out[j].Name.String() })
+	ws, err := s.Inbox(engine.WithApp(ctx, ""), by, false)
+	if err != nil {
+		return nil, err
+	}
+	n := map[string]int{}
+	for _, w := range ws {
+		n[w.App]++
+	}
+	for i := range out {
+		out[i].Work = n[out[i].Key]
+	}
+	return out, nil
+}
+
+// appDashboards are the dashboards the person's menu or first page leads to:
+// the copies of the release, or the current ones in a preview.
+func (s *Service) appDashboards(ctx context.Context, by Actor, la *liveApp) ([]*store.Dashboard, error) {
+	v, err := s.App(ctx, by, nil)
+	if err != nil {
+		return nil, err
+	}
+	refs := map[string]bool{}
+	pages := map[string]bool{}
+	for _, m := range v.Menu {
+		refs[m.Ref] = refs[m.Ref] || m.Kind == "dashboard"
+		pages[m.Ref] = pages[m.Ref] || m.Kind == "page"
+	}
+	if v.Home != nil {
+		refs[v.Home.Ref] = refs[v.Home.Ref] || v.Home.Kind == "dashboard"
+		pages[v.Home.Ref] = pages[v.Home.Ref] || v.Home.Kind == "page"
+	}
+	// and those on the pages they lead to, or that steps and cases show
+	onMenu := func(key string) bool {
+		return slices.ContainsFunc(la.content.Menu, func(m store.AppMenu) bool { return m.Kind == "page" && m.Ref == key })
+	}
+	see := func(sc *store.Screen) {
+		if pages[sc.Key] || !onMenu(sc.Key) {
+			for _, r := range dashRefs(sc.Layout) {
+				refs[r] = true
+			}
+		}
+	}
+	out := []*store.Dashboard{}
+	if v.Preview {
+		scs, err := s.appScreens(ctx, la.content)
+		if err != nil {
+			return nil, err
+		}
+		for _, sc := range scs {
+			see(sc)
+		}
+		ds, err := s.S.ListDashboards(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range ds {
+			if refs[d.ID] {
+				d.Draft = nil
+				out = append(out, d)
+			}
+		}
+		return out, nil
+	}
+	for i := range la.content.Screens {
+		see(&la.content.Screens[i])
+	}
+	for i := range la.content.Dashboards {
+		if d := la.content.Dashboards[i]; refs[d.ID] {
+			out = append(out, &d)
+		}
+	}
+	return out, nil
+}
+
+// Screen is a page or a layout: the copy of the release inside an app.
+func (s *Service) Screen(ctx context.Context, by Actor, key string) (*store.Screen, error) {
+	if la := s.appContent(ctx); la != nil {
+		for i := range la.content.Screens {
+			if sc := la.content.Screens[i]; sc.Key == key {
+				if s.pageHidden(ctx, by, la, key) {
+					return nil, ErrForbidden
+				}
+				return &sc, nil
+			}
+		}
+	}
+	return s.S.GetScreen(ctx, key)
+}
+
+// Layout is the page a step of a case is worked on: in an app the copy of the
+// release in use, whatever page the person comes from.
+func (s *Service) Layout(ctx context.Context, app, key string) (*store.Screen, error) {
+	if la := s.liveApps(ctx)[app]; la != nil {
+		for i := range la.content.Screens {
+			if la.content.Screens[i].Key == key {
+				return &la.content.Screens[i], nil
+			}
+		}
+	}
+	return s.S.GetScreen(ctx, key)
+}
+
+// CasePage is the page of a case type that its cases show first (kind case),
+// nil when nobody made one.
+func (s *Service) CasePage(ctx context.Context, by Actor, caseID string) (*store.Screen, error) {
+	c, err := s.S.GetCase(ctx, caseID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.Access(ctx, by, c).Can("view") {
+		return nil, ErrForbidden
+	}
+	var scs []*store.Screen
+	if la := s.liveApps(ctx)[c.App]; la != nil {
+		for i := range la.content.Screens {
+			scs = append(scs, &la.content.Screens[i])
+		}
+	} else if scs, err = s.S.ListScreens(ctx); err != nil {
+		return nil, err
+	}
+	for _, sc := range scs {
+		if sc.Kind == "case" && sc.Process == c.ProcessKey && (len(sc.Roles) == 0 || anyOf(by, sc.Roles)) {
+			return sc, nil
+		}
+	}
+	return nil, nil
+}
+
+// appScreens are the pages an app shows: those of its menu and first pages,
+// of the steps and of the cases of its micro apps.
+func (s *Service) appScreens(ctx context.Context, c *store.AppContent) ([]*store.Screen, error) {
+	keys, parts := map[string]bool{}, map[string]bool{}
+	for _, m := range c.Menu {
+		keys[m.Ref] = keys[m.Ref] || m.Kind == "page"
+	}
+	for _, h := range c.Homes {
+		keys[h.Ref] = keys[h.Ref] || h.Kind == "page"
+	}
+	for _, p := range c.Parts {
+		parts[p.Process] = true
+		n, err := s.Needs(ctx, p.VersionID)
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range n.Screens {
+			keys[k] = true
+		}
+	}
+	scs, err := s.S.ListScreens(ctx)
+	return slices.DeleteFunc(scs, func(sc *store.Screen) bool {
+		return !keys[sc.Key] && !(sc.Kind == "case" && parts[sc.Process])
+	}), err
+}
+
+// pageHidden reports whether a page is only on menu entries of other roles.
+func (s *Service) pageHidden(ctx context.Context, by Actor, la *liveApp, key string) bool {
+	is := func(kind, ref string) bool { return kind == "page" && ref == key }
+	if !slices.ContainsFunc(la.content.Menu, func(m store.AppMenu) bool { return is(m.Kind, m.Ref) }) {
+		return false // the layout of a step, or a first page
+	}
+	v, err := s.App(ctx, by, nil)
+	if err != nil {
+		return true
+	}
+	return !slices.ContainsFunc(v.Menu, func(m store.AppMenu) bool { return is(m.Kind, m.Ref) }) && !(v.Home != nil && is(v.Home.Kind, v.Home.Ref))
+}
+
+// AppNotifications keeps the notices of the app a request is made in.
+func AppNotifications(ctx context.Context, ns []*store.Notification) []*store.Notification {
+	app := engine.AppOf(ctx)
+	if app == "" {
+		return ns
+	}
+	return slices.DeleteFunc(ns, func(n *store.Notification) bool { return n.App != app && !strings.HasPrefix(n.Link, "/a/"+app+"/") })
+}
+
+// LooksAfterApps reports whether a person has a duty in some app.
+func (s *Service) LooksAfterApps(ctx context.Context, by Actor) bool {
+	as, err := s.S.ListApps(ctx)
+	return err == nil && slices.ContainsFunc(as, func(a *store.App) bool { return by.duty(a, AppDuties...) })
+}
+
+// Processes are the case types, inside an app only its own.
+func (s *Service) Processes(ctx context.Context) ([]*store.ProcessDef, error) {
+	ps, err := s.S.ListProcesses(ctx)
+	if la := s.appContent(ctx); err == nil && la != nil {
+		ps = slices.DeleteFunc(ps, func(p *store.ProcessDef) bool { return la.parts[p.Key] == nil })
+	}
+	return ps, err
+}

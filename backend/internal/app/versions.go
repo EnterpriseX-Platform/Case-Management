@@ -2,9 +2,10 @@ package app
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,8 +38,7 @@ func (s *Service) CreateProcess(ctx context.Context, by Actor, p store.ProcessDe
 		return nil, invalid("flow type must be stages, diagram or simple")
 	}
 	p.ID, p.CreatedAt = id.New(), s.Now()
-	s.audit(ctx, by, "process.create", "process", p.Key, nil)
-	return &p, s.S.PutProcess(ctx, &p)
+	return &p, s.record(ctx, by, "process.create", "process", p.Key, nil, func(ctx context.Context) error { return s.S.PutProcess(ctx, &p) })
 }
 
 // UpdateProcess changes the name, description and case-number prefix of a
@@ -70,8 +70,7 @@ func (s *Service) UpdateProcess(ctx context.Context, by Actor, key string, in st
 		}
 		p.NumberPrefix = pre
 	}
-	s.audit(ctx, by, "process.update", "process", p.Key, nil)
-	return p, s.S.PutProcess(ctx, p)
+	return p, s.record(ctx, by, "process.update", "process", p.Key, nil, func(ctx context.Context) error { return s.S.PutProcess(ctx, p) })
 }
 
 var flowTypes = map[string]bool{"": true, "stages": true, "diagram": true, "simple": true}
@@ -108,15 +107,26 @@ func (s *Service) caseNumber(ctx context.Context, processKey string, year int, t
 	if p, err := s.S.GetProcess(ctx, processKey); err == nil && p.NumberPrefix != "" {
 		prefix = p.NumberPrefix
 	}
+	if part := s.pinned(ctx, engine.AppOf(ctx), processKey); part != nil && part.Prefix != "" {
+		prefix = part.Prefix
+	}
 	seq := fmt.Sprintf("%s-%d", processKey, year)
 	if test {
 		seq, prefix = "test:"+seq, "TEST-"+prefix
 	}
-	n, err := s.S.NextCaseNumber(ctx, seq)
-	if err != nil {
-		return "", 0, err
+	// two case types can end up with the same prefix; a number is given once
+	for {
+		n, err := s.S.NextCaseNumber(ctx, seq)
+		if err != nil {
+			return "", 0, err
+		}
+		no := fmt.Sprintf("%s-%d-%05d", prefix, year, n)
+		if cs, err := s.S.FindCases(ctx, store.CaseFilter{Number: no, Limit: 1}); err != nil {
+			return "", 0, err
+		} else if len(cs) == 0 {
+			return no, n, nil
+		}
 	}
-	return fmt.Sprintf("%s-%d-%05d", prefix, year, n), n, nil
 }
 
 // ValidateBPMN parses xml and returns the process plus non-blocking warnings.
@@ -157,8 +167,7 @@ func (s *Service) CreateDraft(ctx context.Context, by Actor, key, xml, note stri
 	}
 	v := &store.Version{ID: id.New(), ProcessKey: key, No: no, Status: store.Draft, FiscalYear: fy,
 		BPMN: xml, Checksum: checksum(xml), Note: note, CreatedBy: by.ID, CreatedAt: s.Now()}
-	s.audit(ctx, by, "version.create", "version", v.ID, map[string]any{"no": no})
-	return v, warn, s.S.PutVersion(ctx, v)
+	return v, warn, s.record(ctx, by, "version.create", "version", v.ID, map[string]any{"no": no}, func(ctx context.Context) error { return s.S.PutVersion(ctx, v) })
 }
 
 func (s *Service) UpdateDraft(ctx context.Context, by Actor, vid, xml string, fy int, note string) (*store.Version, []string, error) {
@@ -193,8 +202,7 @@ func (s *Service) UpdateDraft(ctx context.Context, by Actor, vid, xml string, fy
 	if note != "" {
 		v.Note = note
 	}
-	s.audit(ctx, by, "version.update", "version", v.ID, nil)
-	return v, warn, s.S.PutVersion(ctx, v)
+	return v, warn, s.record(ctx, by, "version.update", "version", v.ID, nil, func(ctx context.Context) error { return s.S.PutVersion(ctx, v) })
 }
 
 // Clone copies a version (and its screen bindings) into a new draft, e.g.
@@ -207,23 +215,29 @@ func (s *Service) Clone(ctx context.Context, by Actor, vid string, fy int) (*sto
 	if fy == 0 {
 		fy = src.FiscalYear // a revision of the same year unless a new year is given
 	}
-	v, _, err := s.CreateDraft(ctx, by, src.ProcessKey, src.BPMN, fmt.Sprintf("cloned from v%d", src.No), fy)
+	var v *store.Version
+	err = s.S.Tx(ctx, func(ctx context.Context) error { // the copy is whole or not there
+		var err error
+		if v, _, err = s.CreateDraft(ctx, by, src.ProcessKey, src.BPMN, fmt.Sprintf("cloned from v%d", src.No), fy); err != nil {
+			return err
+		}
+		v.ClonedFrom, v.Model = src.ID, src.Model
+		if err := s.S.PutVersion(ctx, v); err != nil {
+			return err
+		}
+		b, err := s.S.GetBindings(ctx, src.ID)
+		if err != nil {
+			return err
+		}
+		for i := range b {
+			b[i].VersionID = v.ID
+		}
+		return s.S.PutBindings(ctx, v.ID, b)
+	})
 	if err != nil {
 		return nil, err
 	}
-	v.ClonedFrom = src.ID
-	v.Model = src.Model
-	if err := s.S.PutVersion(ctx, v); err != nil {
-		return nil, err
-	}
-	b, err := s.S.GetBindings(ctx, src.ID)
-	if err != nil {
-		return nil, err
-	}
-	for i := range b {
-		b[i].VersionID = v.ID
-	}
-	return v, s.S.PutBindings(ctx, v.ID, b)
+	return v, nil
 }
 
 // Transition moves a version through its life cycle:
@@ -251,6 +265,11 @@ func (s *Service) Transition(ctx context.Context, by Actor, vid, action string) 
 			if err := need(store.Draft, RoleDesigner); err != nil {
 				return err
 			}
+			// what publishing would refuse is told to the author now, not to
+			// the approver at the end
+			if err := s.checkRunnable(ctx, v); err != nil {
+				return err
+			}
 			v.Status = store.InReview
 		case "reject":
 			if err := need(store.InReview, RoleApprover); err != nil {
@@ -261,7 +280,7 @@ func (s *Service) Transition(ctx context.Context, by Actor, vid, action string) 
 			if err := need(store.InReview, RoleApprover); err != nil {
 				return err
 			}
-			if v.CreatedBy == by.ID && !by.Has(RoleAdmin) {
+			if v.CreatedBy == by.ID && !by.Has(RoleAdmin) && !s.soloPublish(ctx) {
 				return fmt.Errorf("%w: maker-checker: author cannot approve own version", ErrForbidden)
 			}
 			v.Status, v.ApprovedBy = store.Approved, by.ID
@@ -269,17 +288,7 @@ func (s *Service) Transition(ctx context.Context, by Actor, vid, action string) 
 			if err := need(store.Approved, RoleApprover); err != nil {
 				return err
 			}
-			p, _, err := ValidateBPMN(v.BPMN)
-			if err != nil {
-				return err
-			}
-			if u := p.Unsupported(); len(u) > 0 {
-				return invalid("cannot publish: %d element(s) not executable yet (first: %s %s)", len(u), u[0].ID, u[0].Type)
-			}
-			if err := s.checkBindings(ctx, v, p); err != nil {
-				return err
-			}
-			if err := ValidateModel(v.Model, p); err != nil {
+			if err := s.checkRunnable(ctx, v); err != nil {
 				return err
 			}
 			vs, err := s.S.ListVersions(ctx, v.ProcessKey)
@@ -294,6 +303,13 @@ func (s *Service) Transition(ctx context.Context, by Actor, vid, action string) 
 						return err
 					}
 				}
+			}
+			p, _, err := ValidateBPMN(v.BPMN)
+			if err != nil {
+				return err
+			}
+			if err := s.keepForms(ctx, v, p); err != nil {
+				return err
 			}
 			now := s.Now()
 			v.Status, v.PublishedAt = store.Published, &now
@@ -315,36 +331,22 @@ func (s *Service) Transition(ctx context.Context, by Actor, vid, action string) 
 					return conflict("version still has running cases; migrate them first")
 				}
 			}
+			if u, err := s.VersionUses(ctx, v.ID); err != nil {
+				return err
+			} else if len(u) > 0 {
+				return conflict("the app %q uses this version", u[0].App)
+			}
 			v.Status = store.Archived
 		default:
 			return invalid("unknown action %q", action)
 		}
-		s.audit(ctx, by, "version."+action, "version", v.ID, map[string]any{"no": v.No, "status": v.Status})
+		if err := s.audit(ctx, by, "version."+action, "version", v.ID, map[string]any{"no": v.No, "status": v.Status}); err != nil {
+			return err
+		}
 		out = v
 		return s.S.PutVersion(ctx, v)
 	})
 	return out, err
-}
-
-func (s *Service) checkBindings(ctx context.Context, v *store.Version, p *bpmn.Process) error {
-	b, err := s.S.GetBindings(ctx, v.ID)
-	if err != nil {
-		return err
-	}
-	for _, x := range b {
-		if p.Nodes[x.NodeID] == nil {
-			return invalid("screen binding refers to missing step %s", x.NodeID)
-		}
-		if x.UI == engine.UIExternal && x.URL == "" {
-			return invalid("step %s uses an external screen but has no URL", x.NodeID)
-		}
-		if x.FormKey != "" {
-			if _, err := s.S.GetForm(ctx, x.FormKey); errors.Is(err, store.ErrNotFound) {
-				return invalid("step %s uses unknown form %q", x.NodeID, x.FormKey)
-			}
-		}
-	}
-	return nil
 }
 
 // ---------------------------------------------------------------- bindings
@@ -356,6 +358,9 @@ type StepInfo struct {
 	Type    string        `json:"type"`
 	Lane    string        `json:"lane,omitempty"`
 	Human   bool          `json:"human"`
+	Role    string        `json:"role,omitempty"` // written in the flow; used when nothing is set here
+	SLA     string        `json:"sla,omitempty"`
+	Group   *engine.Panel `json:"group,omitempty"` // answered by several people: they are named in the flow
 	Binding store.Binding `json:"binding"`
 }
 
@@ -378,7 +383,8 @@ func (s *Service) Steps(ctx context.Context, vid string) ([]StepInfo, error) {
 			continue
 		}
 		human := n.Type == bpmn.UserTask || n.Type == bpmn.ManualTask || n.Type == bpmn.Task
-		si := StepInfo{NodeID: n.ID, Name: n.Name, Type: string(n.Type), Human: human, Binding: bm[n.ID]}
+		si := StepInfo{NodeID: n.ID, Name: n.Name, Type: string(n.Type), Human: human, Role: n.Ext["role"], SLA: n.Ext["sla"], Binding: bm[n.ID]}
+		si.Group, _ = engine.PanelOf(n)
 		if l := p.LaneOf(n.ID); l != nil {
 			si.Lane = l.Name
 		}
@@ -391,7 +397,13 @@ func (s *Service) Steps(ctx context.Context, vid string) ([]StepInfo, error) {
 		}
 		out = append(out, si)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].NodeID < out[j].NodeID })
+	order := flowOrder(p)
+	sort.Slice(out, func(i, j int) bool {
+		if a, b := order[out[i].NodeID], order[out[j].NodeID]; a != b {
+			return a < b
+		}
+		return out[i].NodeID < out[j].NodeID
+	})
 	return out, nil
 }
 
@@ -410,7 +422,10 @@ func (s *Service) PutBindings(ctx context.Context, by Actor, vid string, in []st
 		return err
 	}
 	if v.Status != store.Draft {
-		old, _ := s.S.GetBindings(ctx, vid)
+		old, err := s.S.GetBindings(ctx, vid)
+		if err != nil {
+			return err
+		}
 		om := map[string]store.Binding{}
 		for _, o := range old {
 			om[o.NodeID] = o
@@ -420,6 +435,20 @@ func (s *Service) PutBindings(ctx context.Context, by Actor, vid string, in []st
 			if o.NodeID != "" && (o.UI != b.UI || o.FormKey != b.FormKey || o.ScreenKey != b.ScreenKey || o.URL != b.URL) {
 				return conflict("version %d is %s: only role, SLA and step toggle can change; clone to remap screens", v.No, v.Status)
 			}
+			if o.Confirm && !b.Confirm {
+				return conflict("version %d is %s: that people confirm who they are cannot be taken away", v.No, v.Status)
+			}
+			delete(om, b.NodeID)
+		}
+		for _, o := range old { // a step nobody spoke of stays as it is
+			if _, left := om[o.NodeID]; left {
+				in = append(in, o)
+			}
+		}
+	}
+	if v.Status != store.Draft {
+		if err := s.pinnedSteps(ctx, v, in); err != nil {
+			return err
 		}
 	}
 	for i := range in {
@@ -427,14 +456,59 @@ func (s *Service) PutBindings(ctx context.Context, by Actor, vid string, in []st
 		if p.Nodes[in[i].NodeID] == nil {
 			return invalid("unknown step %s", in[i].NodeID)
 		}
+		if in[i].Confirm && in[i].UI == engine.UIExternal {
+			return externalConfirm(in[i].NodeID)
+		}
 		if in[i].SLA != "" {
 			if _, err := engine.ParseDuration(in[i].SLA); err != nil {
 				return invalid("step %s: %v", in[i].NodeID, err)
 			}
 		}
 	}
-	s.audit(ctx, by, "bindings.update", "version", vid, map[string]any{"count": len(in)})
-	return s.S.PutBindings(ctx, vid, in)
+	return s.record(ctx, by, "bindings.update", "version", vid, map[string]any{"count": len(in)}, func(ctx context.Context) error { return s.S.PutBindings(ctx, vid, in) })
+}
+
+func externalConfirm(node string) error {
+	return invalid("step %s: another system cannot confirm who somebody is; use a form", node)
+}
+
+// pinnedSteps refuses to change who does a step of a version that an app uses
+// or waits to use: that was approved with the app.
+func (s *Service) pinnedSteps(ctx context.Context, v *store.Version, in []store.Binding) error {
+	old, err := s.S.GetBindings(ctx, v.ID)
+	if err != nil {
+		return err
+	}
+	om := map[string]store.Binding{}
+	for _, o := range old {
+		om[o.NodeID] = o
+	}
+	changed := slices.ContainsFunc(in, func(b store.Binding) bool {
+		o := om[b.NodeID]
+		x, _ := json.Marshal(b.Route)
+		y, _ := json.Marshal(o.Route)
+		return o.Role != b.Role || string(x) != string(y)
+	})
+	if !changed {
+		return nil
+	}
+	app := ""
+	for key, la := range s.liveApps(ctx) {
+		if p := la.parts[v.ProcessKey]; p != nil && p.VersionID == v.ID {
+			app = key
+		}
+	}
+	if app == "" {
+		rs, err := s.waitingFor(ctx, v.ID, nil)
+		if err != nil {
+			return err
+		}
+		if len(rs) == 0 {
+			return nil
+		}
+		app = rs[0].App
+	}
+	return conflict("version %d is used by the app %s: change who does a step in a new version", v.No, app)
 }
 
 // ---------------------------------------------------------------- diff

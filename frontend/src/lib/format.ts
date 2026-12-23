@@ -1,5 +1,6 @@
-import { t } from "./i18n";
+import { locale, t } from "./i18n";
 import { orgNames } from "./orgs";
+import { peopleNames } from "./people";
 export const statusLabel: Record<string, string> = {
   draft: "Draft", in_review: "In review", approved: "Approved", published: "Published", deprecated: "Deprecated",
   archived: "Archived", running: "In progress", completed: "Completed", failed: "Failed", cancelled: "Cancelled",
@@ -10,38 +11,33 @@ export function th(s?: string) {
   return (s && t(statusLabel[s] ?? s)) || "-";
 }
 
+/** A time for a datetime-local box, in the time zone of the reader, and back. */
+export const toLocal = (s?: string) => { if (!s) return ""; const d = new Date(s); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+export const fromLocal = (s: string) => (s ? new Date(s).toISOString() : undefined);
+
+/** The day only. */
+export const date = (s?: string) => (s ? new Date(s).toLocaleDateString(locale(), { dateStyle: "medium" }) : "");
+
 export function dt(s?: string) {
   if (!s) return "-";
   const d = new Date(s);
-  return d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  return d.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function money(v: unknown) {
   const n = Number(v);
-  return Number.isFinite(n) ? n.toLocaleString("en-GB", { maximumFractionDigits: 2 }) : String(v ?? "");
+  return Number.isFinite(n) ? n.toLocaleString(locale(), { maximumFractionDigits: 2 }) : String(v ?? "");
 }
 
 export function overdue(due?: string) {
   return !!due && new Date(due).getTime() < Date.now();
 }
 
-/** Evaluates simple visibleIf expressions like `a < b`, `x == 'y'` against data. */
-export function visible(expr: string | undefined, data: Record<string, unknown>) {
-  if (!expr) return true;
-  try {
-    const names = Object.keys(data).filter((k) => /^[A-Za-z_]\w*$/.test(k));
-    // eslint-disable-next-line no-new-func
-    const fn = new Function(...names, `return (${expr.replace(/([^=!<>])==(?!=)/g, "$1===").replace(/!=(?!=)/g, "!==")});`);
-    return !!fn(...names.map((k) => data[k]));
-  } catch {
-    return true;
-  }
-}
-
 /** Label of a multi-instance item (e.g. which department a parallel task is for). */
-export function loopLabel(input?: Record<string, unknown>) {
-  const v = Object.entries(input ?? {}).find(([k]) => k !== "loopCounter");
-  return v ? ` · ${String(v[1])}` : "";
+export function loopLabel(input?: Record<string, unknown>, assignee?: string) {
+  const v = input?.loopLabel ?? Object.entries(input ?? {}).find(([k, x]) => k !== "loopCounter" && x !== "" && ["string", "number"].includes(typeof x))?.[1];
+  // a vote gives each member a task of their own: the name stands there already
+  return v && v !== assignee ? ` · ${peopleNames[String(v)] ?? String(v)}` : "";
 }
 
 /** Display value of a case data field: option labels, yes/no, numbers. */
@@ -49,11 +45,15 @@ export function fieldValue(v: unknown, f?: { type?: string; options?: { value: s
   if (v === undefined || v === null || v === "") return "-";
   const opt = (x: unknown) => f?.options?.find((o) => o.value === String(x))?.label ?? String(x);
   const name = (x: unknown) => (x && typeof x === "object" && "name" in x ? String((x as { name: unknown }).name) : opt(x)); // file references
-  if (Array.isArray(v)) return v.map(name).join(", ");
+  if (Array.isArray(v) && v.some((x) => x && typeof x === "object" && !("name" in x))) return `${v.length} ${t("rows")}`; // a table: shown as one where there is room
+  if (Array.isArray(v)) return v.map((x) => (f?.type === "user" ? peopleNames[String(x)] ?? String(x) : name(x))).join(", ");
   if (v && typeof v === "object" && "name" in v) return name(v);
   if (f?.options?.length) return opt(v);
+  if (f?.type === "user") return peopleNames[String(v)] ?? String(v);
   if (f?.type === "org") return orgNames[String(v)] ?? String(v);
-  if (f?.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(v + "T00:00:00").toLocaleDateString("en-GB", { dateStyle: "medium" });
+  if (f?.type === "date" && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(v + "T00:00:00").toLocaleDateString(locale(), { dateStyle: "medium" });
+  // satang are written with both digits, or not at all
+  if (f?.type === "money" && Number.isFinite(Number(v)) && !Number.isInteger(Number(v))) return Number(v).toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (f?.type === "money" || f?.type === "number" || typeof v === "number") return money(v);
   if (f?.type === "boolean" || typeof v === "boolean") return v ? t("Yes") : t("No");
   return String(v);

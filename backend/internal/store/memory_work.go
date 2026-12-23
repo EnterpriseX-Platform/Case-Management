@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 )
@@ -18,6 +19,7 @@ type memWork struct {
 	access   map[string]*AccessPolicy
 	dash     map[string]*Dashboard
 	rtpl     map[string]*ReportTemplate
+	kept     map[string]*Kept
 }
 
 func (m *Memory) wk() *memWork {
@@ -27,13 +29,15 @@ func (m *Memory) wk() *memWork {
 	return m.w
 }
 
-func (m *Memory) PutUser(_ context.Context, u *UserProfile) error {
+func (m *Memory) PutUser(ctx context.Context, u *UserProfile) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.wk().users[u.ID] = cp(u)
 	return nil
 }
-func (m *Memory) GetUser(_ context.Context, id string) (*UserProfile, error) {
+func (m *Memory) GetUser(ctx context.Context, id string) (*UserProfile, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if u, ok := m.wk().users[id]; ok {
@@ -41,7 +45,8 @@ func (m *Memory) GetUser(_ context.Context, id string) (*UserProfile, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListUsers(context.Context) ([]*UserProfile, error) {
+func (m *Memory) ListUsers(ctx context.Context) ([]*UserProfile, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*UserProfile
@@ -51,13 +56,15 @@ func (m *Memory) ListUsers(context.Context) ([]*UserProfile, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
-func (m *Memory) PutQueue(_ context.Context, q *Queue) error {
+func (m *Memory) PutQueue(ctx context.Context, q *Queue) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.wk().queues[q.Key] = cp(q)
 	return nil
 }
-func (m *Memory) GetQueue(_ context.Context, k string) (*Queue, error) {
+func (m *Memory) GetQueue(ctx context.Context, k string) (*Queue, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if q, ok := m.wk().queues[k]; ok {
@@ -65,7 +72,8 @@ func (m *Memory) GetQueue(_ context.Context, k string) (*Queue, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListQueues(context.Context) ([]*Queue, error) {
+func (m *Memory) ListQueues(ctx context.Context) ([]*Queue, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Queue
@@ -75,13 +83,15 @@ func (m *Memory) ListQueues(context.Context) ([]*Queue, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, nil
 }
-func (m *Memory) DeleteQueue(_ context.Context, k string) error {
+func (m *Memory) DeleteQueue(ctx context.Context, k string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().queues, k)
 	return nil
 }
-func (m *Memory) GetSettings(context.Context) (*Settings, error) {
+func (m *Memory) GetSettings(ctx context.Context) (*Settings, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.wk().settings == nil {
@@ -89,19 +99,22 @@ func (m *Memory) GetSettings(context.Context) (*Settings, error) {
 	}
 	return cp(m.wk().settings), nil
 }
-func (m *Memory) PutSettings(_ context.Context, s *Settings) error {
+func (m *Memory) PutSettings(ctx context.Context, s *Settings) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.wk().settings = cp(s)
 	return nil
 }
-func (m *Memory) AddNotification(_ context.Context, n *Notification) error {
+func (m *Memory) AddNotification(ctx context.Context, n *Notification) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.wk().notes = append(m.wk().notes, cp(n))
 	return nil
 }
-func (m *Memory) ListNotifications(_ context.Context, user string, limit int) ([]*Notification, error) {
+func (m *Memory) ListNotifications(ctx context.Context, user string, limit int) ([]*Notification, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Notification
@@ -113,7 +126,8 @@ func (m *Memory) ListNotifications(_ context.Context, user string, limit int) ([
 	}
 	return out, nil
 }
-func (m *Memory) MarkNotificationsRead(_ context.Context, user string, ids []string) error {
+func (m *Memory) MarkNotificationsRead(ctx context.Context, user string, ids []string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	all := len(ids) == 0
@@ -128,7 +142,8 @@ func (m *Memory) MarkNotificationsRead(_ context.Context, user string, ids []str
 	}
 	return nil
 }
-func (m *Memory) SLADue(_ context.Context, now time.Time, limit int) ([]*Work, error) {
+func (m *Memory) SLADue(ctx context.Context, now time.Time, limit int) ([]*Work, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Work
@@ -145,7 +160,8 @@ func (m *Memory) SLADue(_ context.Context, now time.Time, limit int) ([]*Work, e
 	}
 	return out, nil
 }
-func (m *Memory) OpenCounts(context.Context) (map[string]int, error) {
+func (m *Memory) OpenCounts(ctx context.Context) (map[string]int, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := map[string]int{}
@@ -157,7 +173,8 @@ func (m *Memory) OpenCounts(context.Context) (map[string]int, error) {
 	return out, nil
 }
 
-func (m *Memory) PutOutbox(_ context.Context, o *OutboxMsg) error {
+func (m *Memory) PutOutbox(ctx context.Context, o *OutboxMsg) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.wk().outbox == nil {
@@ -166,7 +183,8 @@ func (m *Memory) PutOutbox(_ context.Context, o *OutboxMsg) error {
 	m.wk().outbox[o.ID] = cp(o)
 	return nil
 }
-func (m *Memory) LeaseOutbox(_ context.Context, now time.Time, lease time.Duration, limit int) ([]*OutboxMsg, error) {
+func (m *Memory) LeaseOutbox(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]*OutboxMsg, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*OutboxMsg
@@ -183,14 +201,16 @@ func (m *Memory) LeaseOutbox(_ context.Context, now time.Time, lease time.Durati
 	}
 	return out, nil
 }
-func (m *Memory) DeleteOutbox(_ context.Context, id string) error {
+func (m *Memory) DeleteOutbox(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().outbox, id)
 	return nil
 }
 
-func (m *Memory) PutView(_ context.Context, v *WorkView) error {
+func (m *Memory) PutView(ctx context.Context, v *WorkView) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.wk().views == nil {
@@ -199,7 +219,8 @@ func (m *Memory) PutView(_ context.Context, v *WorkView) error {
 	m.wk().views[v.ID] = cp(v)
 	return nil
 }
-func (m *Memory) ListViews(context.Context) ([]*WorkView, error) {
+func (m *Memory) ListViews(ctx context.Context) ([]*WorkView, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*WorkView
@@ -209,14 +230,16 @@ func (m *Memory) ListViews(context.Context) ([]*WorkView, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
-func (m *Memory) DeleteView(_ context.Context, id string) error {
+func (m *Memory) DeleteView(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().views, id)
 	return nil
 }
 
-func (m *Memory) PutWebhook(_ context.Context, h *Webhook) error {
+func (m *Memory) PutWebhook(ctx context.Context, h *Webhook) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.wk().hooks == nil {
@@ -225,7 +248,8 @@ func (m *Memory) PutWebhook(_ context.Context, h *Webhook) error {
 	m.wk().hooks[h.ID] = cp(h)
 	return nil
 }
-func (m *Memory) ListWebhooks(context.Context) ([]*Webhook, error) {
+func (m *Memory) ListWebhooks(ctx context.Context) ([]*Webhook, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Webhook
@@ -235,13 +259,15 @@ func (m *Memory) ListWebhooks(context.Context) ([]*Webhook, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
-func (m *Memory) DeleteWebhook(_ context.Context, id string) error {
+func (m *Memory) DeleteWebhook(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().hooks, id)
 	return nil
 }
-func (m *Memory) ListOutbox(_ context.Context, kind, status string, limit int) ([]*OutboxMsg, error) {
+func (m *Memory) ListOutbox(ctx context.Context, kind, status string, limit int) ([]*OutboxMsg, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*OutboxMsg
@@ -257,7 +283,8 @@ func (m *Memory) ListOutbox(_ context.Context, kind, status string, limit int) (
 	return out, nil
 }
 
-func (m *Memory) PutAssignRule(_ context.Context, r *AssignRule) error {
+func (m *Memory) PutAssignRule(ctx context.Context, r *AssignRule) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.wk().rules == nil {
@@ -266,7 +293,8 @@ func (m *Memory) PutAssignRule(_ context.Context, r *AssignRule) error {
 	m.wk().rules[r.ID] = cp(r)
 	return nil
 }
-func (m *Memory) ListAssignRules(context.Context) ([]*AssignRule, error) {
+func (m *Memory) ListAssignRules(ctx context.Context) ([]*AssignRule, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*AssignRule
@@ -281,14 +309,16 @@ func (m *Memory) ListAssignRules(context.Context) ([]*AssignRule, error) {
 	})
 	return out, nil
 }
-func (m *Memory) DeleteAssignRule(_ context.Context, id string) error {
+func (m *Memory) DeleteAssignRule(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().rules, id)
 	return nil
 }
 
-func (m *Memory) PutAccess(_ context.Context, a *AccessPolicy) error {
+func (m *Memory) PutAccess(ctx context.Context, a *AccessPolicy) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.wk().access == nil {
@@ -297,7 +327,8 @@ func (m *Memory) PutAccess(_ context.Context, a *AccessPolicy) error {
 	m.wk().access[a.Role] = cp(a)
 	return nil
 }
-func (m *Memory) ListAccess(context.Context) ([]*AccessPolicy, error) {
+func (m *Memory) ListAccess(ctx context.Context) ([]*AccessPolicy, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*AccessPolicy
@@ -307,14 +338,16 @@ func (m *Memory) ListAccess(context.Context) ([]*AccessPolicy, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Role < out[j].Role })
 	return out, nil
 }
-func (m *Memory) DeleteAccess(_ context.Context, role string) error {
+func (m *Memory) DeleteAccess(ctx context.Context, role string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().access, role)
 	return nil
 }
 
-func (m *Memory) PutDashboard(_ context.Context, d *Dashboard) error {
+func (m *Memory) PutDashboard(ctx context.Context, d *Dashboard) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.wk().dash == nil {
@@ -323,7 +356,8 @@ func (m *Memory) PutDashboard(_ context.Context, d *Dashboard) error {
 	m.wk().dash[d.ID] = cp(d)
 	return nil
 }
-func (m *Memory) ListDashboards(context.Context) ([]*Dashboard, error) {
+func (m *Memory) ListDashboards(ctx context.Context) ([]*Dashboard, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Dashboard
@@ -333,9 +367,35 @@ func (m *Memory) ListDashboards(context.Context) ([]*Dashboard, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
-func (m *Memory) DeleteDashboard(_ context.Context, id string) error {
+func (m *Memory) DeleteDashboard(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().dash, id)
 	return nil
+}
+
+func (m *Memory) CasesSince(ctx context.Context, processKeys []string, since time.Time, dateKeys []string, limit int) ([]*Case, error) {
+	cs, err := m.FindCases(ctx, CaseFilter{})
+	if err != nil {
+		return nil, err
+	}
+	day := since.Format(time.DateOnly)
+	var out []*Case
+	for _, c := range cs {
+		if len(processKeys) > 0 && !slices.Contains(processKeys, c.ProcessKey) {
+			continue
+		}
+		in := c.Status == "running" || !c.CreatedAt.Before(since) || !c.UpdatedAt.Before(since)
+		for _, k := range dateKeys {
+			if c.Instance != nil && !in {
+				v, _ := c.Instance.Vars[k].(string)
+				in = v >= day
+			}
+		}
+		if in && (limit <= 0 || len(out) < limit) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }

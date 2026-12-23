@@ -2,6 +2,7 @@
 // Process inspector: where a case stands in its flow and what is pending
 // (work, jobs, timers, incidents), with operator actions: fix data, skip,
 // move, retry and cancel. Every action asks for a reason and is audited.
+import { roleText } from "@/lib/app";
 import Link from "@/components/TLink";
 import { useOrgNames } from "@/lib/orgs";
 import { useParams } from "@/lib/nav";
@@ -113,7 +114,7 @@ export default function Inspector() {
           <section className="card mt">
             <h3>{t("Pending")}</h3>
             <table className="tbl"><tbody>
-              {(d.work ?? []).filter((w) => w.status === "open" || w.status === "claimed").map((w) => <tr key={w.id}><td>{w.name}</td><td className="small">{w.assignee || (w.queue ? `${t("Queue")} ${w.queue}` : w.role)}</td><td className="small nw">{dt(w.dueAt)}</td></tr>)}
+              {(d.work ?? []).filter((w) => w.status === "open" || w.status === "claimed").map((w) => <tr key={w.id}><td>{w.name}</td><td className="small">{w.assignee || (w.queue ? `${t("Queue")} ${w.queue}` : roleText(w.role))}</td><td className="small nw">{dt(w.dueAt)}</td></tr>)}
               {(d.jobs ?? []).map((j) => <tr key={j.id}><td>{d.steps[j.node]}</td><td className="small">{t("Attempt")} {j.attempts + 1}/{j.maxAttempts}{j.lastError && <div className="late-t">{j.lastError}</div>}</td><td className="small nw">{dt(j.nextRunAt)}</td></tr>)}
               {(d.timers ?? []).map((x) => <tr key={x.id}><td>{d.steps[x.node]}</td><td className="small">{t("Timer")}</td><td className="small nw">{dt(x.dueAt)}</td></tr>)}
             </tbody></table>

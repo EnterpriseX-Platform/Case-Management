@@ -43,7 +43,8 @@ func eqMatch(l map[string]string, eq map[string]string) bool {
 
 // ---- memory
 
-func (m *Memory) AddLogs(_ context.Context, ls []*LogLine) error {
+func (m *Memory) AddLogs(ctx context.Context, ls []*LogLine) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, l := range ls {
@@ -53,7 +54,8 @@ func (m *Memory) AddLogs(_ context.Context, ls []*LogLine) error {
 	return nil
 }
 
-func (m *Memory) QueryLogs(_ context.Context, f LogFilter) ([]*LogLine, error) {
+func (m *Memory) QueryLogs(ctx context.Context, f LogFilter) ([]*LogLine, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []*LogLine{}
@@ -77,11 +79,13 @@ func (m *Memory) QueryLogs(_ context.Context, f LogFilter) ([]*LogLine, error) {
 }
 
 func (m *Memory) LogLabels(ctx context.Context, from, to time.Time, limit int) (map[string]map[string]int, error) {
+	m = m.at(ctx)
 	ls, _ := m.QueryLogs(ctx, LogFilter{From: from, To: to, Limit: limit})
 	return countLabels(ls), nil
 }
 
-func (m *Memory) PruneLogs(_ context.Context, before time.Time) (int, error) {
+func (m *Memory) PruneLogs(ctx context.Context, before time.Time) (int, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	keep, n := m.logs[:0], 0
@@ -114,7 +118,7 @@ func countLabels(ls []*LogLine) map[string]map[string]int {
 func (p *Postgres) AddLogs(ctx context.Context, ls []*LogLine) error {
 	for _, l := range ls {
 		b, _ := json.Marshal(l.Labels)
-		if err := p.exec(ctx, `INSERT INTO cm_log(tenant_id,at,labels,line) VALUES($1,$2,$3,$4)`, p.Tenant, l.At, b, l.Line); err != nil {
+		if err := p.exec(ctx, `INSERT INTO cm_log(tenant_id,at,labels,line) VALUES($1,$2,$3,$4)`, p.tenant(ctx), l.At, b, l.Line); err != nil {
 			return err
 		}
 	}
@@ -136,7 +140,7 @@ func (p *Postgres) QueryLogs(ctx context.Context, f LogFilter) ([]*LogLine, erro
 		limit = 1 << 30
 	}
 	rows, err := p.q(ctx).Query(ctx, `SELECT at, labels, line FROM cm_log WHERE tenant_id=$1 AND at BETWEEN $2 AND $3 AND labels @> $4::jsonb
-		ORDER BY at `+order+` LIMIT $5`, p.Tenant, f.From, f.To, b, limit)
+		ORDER BY at `+order+` LIMIT $5`, p.tenant(ctx), f.From, f.To, b, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +164,7 @@ func (p *Postgres) LogLabels(ctx context.Context, from, to time.Time, limit int)
 }
 
 func (p *Postgres) PruneLogs(ctx context.Context, before time.Time) (int, error) {
-	t, err := p.q(ctx).Exec(ctx, `DELETE FROM cm_log WHERE tenant_id=$1 AND at < $2`, p.Tenant, before)
+	t, err := p.q(ctx).Exec(ctx, `DELETE FROM cm_log WHERE tenant_id=$1 AND at < $2`, p.tenant(ctx), before)
 	if err != nil {
 		return 0, err
 	}

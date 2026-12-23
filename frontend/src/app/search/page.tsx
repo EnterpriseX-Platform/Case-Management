@@ -1,5 +1,6 @@
 "use client";
 // Full-text search across the cases the person may view.
+import DateInput from "@/components/DateInput";
 import { t } from "@/lib/i18n";
 import Link from "@/components/TLink";
 import { useRouter, useSearchParams } from "@/lib/nav";
@@ -36,8 +37,8 @@ function Results() {
       <div className="filters">
         <Dropdown placeholder={t("All case types")} value={f.caseType} onChange={(v) => go({ caseType: v })} options={(procs ?? []).map((p) => ({ value: p.key, label: p.name }))} />
         <Dropdown placeholder={t("All statuses")} value={f.status} onChange={(v) => go({ status: v })} options={STATUSES.map(([v, l]) => ({ value: v, label: t(l) }))} />
-        <label className="fld-inline"><span>{t("From")}</span><input type="date" value={f.from} onChange={(e) => go({ from: e.target.value })} /></label>
-        <label className="fld-inline"><span>{t("To")}</span><input type="date" value={f.to} onChange={(e) => go({ to: e.target.value })} /></label>
+        <label className="fld-inline"><span>{t("From")}</span><DateInput value={f.from} onChange={(v) => go({ from: v })} /></label>
+        <label className="fld-inline"><span>{t("To")}</span><DateInput value={f.to} onChange={(v) => go({ to: v })} /></label>
       </div>
       <Err e={error} />
       {data?.length ? (

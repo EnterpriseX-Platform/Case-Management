@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // DayMetric is one row of the daily summary.
@@ -36,21 +35,15 @@ type Scaler interface {
 // Reader returns a store that reads from the replica at url (writes still
 // go to the primary through the original store).
 func (p *Postgres) Reader(ctx context.Context, url string) (*Postgres, error) {
-	pool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		return nil, err
-	}
-	if err := pool.Ping(ctx); err != nil {
-		return nil, err
-	}
-	return &Postgres{pool: pool, Tenant: p.Tenant}, nil
+	r := &Postgres{Tenant: p.Tenant}
+	return r, r.connect(ctx, url)
 }
 
 func (p *Postgres) ArchiveCases(ctx context.Context, before time.Time, limit int) (int, error) {
 	n := 0
 	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id FROM cm_case WHERE tenant_id=$1 AND status IN ('completed','cancelled')
-			AND (data->>'updatedAt')::timestamptz < $2 ORDER BY created_at LIMIT $3 FOR UPDATE SKIP LOCKED`, p.Tenant, before, limit)
+			AND (data->>'updatedAt')::timestamptz < $2 ORDER BY created_at LIMIT $3 FOR UPDATE SKIP LOCKED`, p.tenant(ctx), before, limit)
 		if err != nil {
 			return err
 		}
@@ -67,7 +60,7 @@ func (p *Postgres) ArchiveCases(ctx context.Context, before time.Time, limit int
 			`WITH m AS (DELETE FROM cm_case WHERE tenant_id=$1 AND id=ANY($2) RETURNING *)
 			 INSERT INTO cm_case_archive SELECT * FROM m ON CONFLICT DO NOTHING`,
 		} {
-			if _, err := tx.Exec(ctx, q, p.Tenant, ids); err != nil {
+			if _, err := tx.Exec(ctx, q, p.tenant(ctx), ids); err != nil {
 				return err
 			}
 		}
@@ -95,13 +88,13 @@ func (p *Postgres) RollupDaily(ctx context.Context, from time.Time) error {
 		INSERT INTO cm_metric_daily (tenant_id, day, process_key, started, completed, cancelled, cycle_hours)
 		SELECT $1, day, process_key, sum(started), sum(completed), sum(cancelled), sum(hours) FROM days GROUP BY day, process_key
 		ON CONFLICT (tenant_id, day, process_key) DO UPDATE SET started=EXCLUDED.started, completed=EXCLUDED.completed,
-		  cancelled=EXCLUDED.cancelled, cycle_hours=EXCLUDED.cycle_hours`, p.Tenant, day)
+		  cancelled=EXCLUDED.cancelled, cycle_hours=EXCLUDED.cycle_hours`, p.tenant(ctx), day)
 }
 
 func (p *Postgres) DailyMetrics(ctx context.Context, from, to time.Time, processKey string) ([]DayMetric, error) {
 	rows, err := p.pool.Query(ctx, `SELECT to_char(day,'YYYY-MM-DD'), process_key, started, completed, cancelled, cycle_hours
 		FROM cm_metric_daily WHERE tenant_id=$1 AND day BETWEEN $2::date AND $3::date AND ($4='' OR process_key=$4) ORDER BY day`,
-		p.Tenant, from, to, processKey)
+		p.tenant(ctx), from, to, processKey)
 	if err != nil {
 		return nil, err
 	}
@@ -114,12 +107,12 @@ func (p *Postgres) DailyMetrics(ctx context.Context, from, to time.Time, process
 
 // archived reads a row from an archive table when it left the live table.
 func (p *Postgres) archivedCase(ctx context.Context, id string) (*Case, error) {
-	return one[Case](ctx, p.q(ctx), `SELECT data FROM cm_case_archive WHERE tenant_id=$1 AND id=$2`, p.Tenant, id)
+	return one[Case](ctx, p.q(ctx), `SELECT data FROM cm_case_archive WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id)
 }
 
 func (p *Postgres) OpenByStage(ctx context.Context, processKey string) (map[string]int, error) {
 	rows, err := p.pool.Query(ctx, `SELECT coalesce(data->>'stage',''), count(*) FROM cm_case
-		WHERE tenant_id=$1 AND status='running' AND ($2='' OR process_key=$2) AND coalesce((data->>'test')::boolean,false)=false GROUP BY 1`, p.Tenant, processKey)
+		WHERE tenant_id=$1 AND status='running' AND ($2='' OR process_key=$2) AND coalesce((data->>'test')::boolean,false)=false GROUP BY 1`, p.tenant(ctx), processKey)
 	if err != nil {
 		return nil, err
 	}

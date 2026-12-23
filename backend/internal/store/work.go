@@ -9,9 +9,18 @@ import (
 // registered automatically when they first call the API (identity and roles
 // come from the IAM); skills, capacity and out-of-office are kept here.
 type UserProfile struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Email    string   `json:"email,omitempty"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email,omitempty"` // where notifications go; never used to sign in
+	Login string `json:"login,omitempty"` // the built-in account's e-mail (empty: Email or ID, whichever has the account)
+	// PendingEmail is a new notification address waiting for confirmation.
+	PendingEmail string     `json:"pendingEmail,omitempty"`
+	PendingAt    *time.Time `json:"pendingAt,omitempty"`
+	// EmailSelf: the person chose Email. Codes that prove who they are go to
+	// EmailProof then, the address an administrator or the provider gave.
+	EmailSelf  bool   `json:"emailSelf,omitempty"`
+	EmailProof string `json:"emailProof,omitempty"`
+
 	Roles    []string `json:"roles"`
 	Skills   []string `json:"skills,omitempty"`
 	Capacity int      `json:"capacity,omitempty"` // max open items (0 = unlimited)
@@ -32,6 +41,15 @@ type OutOfOffice struct {
 	From     *time.Time `json:"from,omitempty"`
 	To       *time.Time `json:"to,omitempty"`
 	Delegate string     `json:"delegate,omitempty"` // receives new work meanwhile
+	Moved    bool       `json:"moved,omitempty"`    // the work that was open went to them already
+}
+
+// ProofAddress is the last address that the person did not choose alone.
+func (u *UserProfile) ProofAddress() string {
+	if u.EmailSelf {
+		return u.EmailProof
+	}
+	return u.Email
 }
 
 func (u *UserProfile) Away(now time.Time) bool {
@@ -74,6 +92,8 @@ type Calendar struct {
 type Settings struct {
 	Calendar Calendar `json:"calendar"`
 	Theme    *Theme   `json:"theme,omitempty"`
+	// ThemeTimes are looks for some days (mourning, a celebration) on top of Theme.
+	ThemeTimes []TimedTheme `json:"themeTimes,omitempty"`
 	// SystemRoles maps each system right (admin, supervisor, designer,
 	// approver) to the sign-in role names that grant it, so organisations
 	// keep their own role names. Unset = the built-in cm:* names.
@@ -94,6 +114,8 @@ type Settings struct {
 	// DashboardsSeeded is set once the default dashboard was created, so a
 	// deleted default is not created again.
 	DashboardsSeeded bool `json:"dashboardsSeeded,omitempty"`
+	// SoloPublish lets one person ask for a release of an app and approve it.
+	SoloPublish bool `json:"soloPublish,omitempty"`
 	// Files limits uploads: size in MB (0 = 25) and allowed extensions
 	// (empty = the default office, PDF and image types).
 	Files *FileSettings `json:"files,omitempty"`
@@ -109,6 +131,15 @@ type SignUp struct {
 	Approval string `json:"approval,omitempty"`
 	// RequireOrganization makes registrants pick their organisation.
 	RequireOrganization bool `json:"requireOrganization,omitempty"`
+}
+
+// ExternalLink ties a person here to one account of an outside provider.
+// The provider's subject never changes, an e-mail address can.
+type ExternalLink struct {
+	Issuer  string    `json:"issuer"`
+	Subject string    `json:"subject"`
+	UserID  string    `json:"userId"`
+	At      time.Time `json:"at"`
 }
 
 // Credential is a built-in sign-in account (key: lower-case e-mail).
@@ -206,12 +237,21 @@ type Theme struct {
 	Logo     string `json:"logo,omitempty"`    // data: URL (png, jpeg or svg), small
 	Accent   string `json:"accent,omitempty"`  // #rrggbb buttons, links, selection
 	Header   string `json:"header,omitempty"`  // #rrggbb header bar
-	Font     string `json:"font,omitempty"`    // Google font family name
+	Font     string `json:"font,omitempty"`    // one of the fonts the application carries
 	BaseSize int    `json:"baseSize,omitempty"`
-	Radius   int    `json:"radius,omitempty"`  // corner radius in px (0 = Carbon square)
+	Radius   *int   `json:"radius,omitempty"`  // corner radius in px (0 = Carbon square)
 	Density  string `json:"density,omitempty"` // compact | normal | comfortable
 	Mode     string `json:"mode,omitempty"`    // light | dark | system
 	Footer   string `json:"footer,omitempty"`
+}
+
+// TimedTheme is a look for some days, both included.
+type TimedTheme struct {
+	Name  string `json:"name"`
+	From  string `json:"from"` // 2006-01-02, in the organisation's time zone
+	To    string `json:"to"`
+	Theme Theme  `json:"theme"` // colours and logo only
+	Grey  bool   `json:"grey,omitempty"`
 }
 
 type Notification struct {
@@ -222,6 +262,7 @@ type Notification struct {
 	Title string    `json:"title"`
 	Body  string    `json:"body,omitempty"`
 	Link  string    `json:"link,omitempty"`
+	App   string    `json:"app,omitempty"`
 	Read  bool      `json:"read"`
 }
 
@@ -312,6 +353,22 @@ type Dashboard struct {
 	Folder      string       `json:"folder,omitempty"`
 	Report      *Report      `json:"report,omitempty"`
 	UpdatedAt   time.Time    `json:"updatedAt"`
+	UpdatedBy   string       `json:"updatedBy,omitempty"`
+	Rev         int          `json:"rev,omitempty"` // counts the saves: an older copy may not overwrite a newer one
+	// Official figures change only after somebody else approved the change;
+	// until then it waits in Draft.
+	Official bool       `json:"official,omitempty"`
+	Draft    *DashDraft `json:"draft,omitempty"`
+}
+
+// DashDraft is a change of an official dashboard that people do not see yet.
+type DashDraft struct {
+	Content *Dashboard `json:"content"`
+	Status  string     `json:"status"` // draft | sent | returned
+	By      string     `json:"by"`     // who changed it last
+	At      time.Time  `json:"at"`
+	Note    string     `json:"note,omitempty"`   // what changed, for the approver
+	Reason  string     `json:"reason,omitempty"` // why it was returned
 }
 
 // Report e-mails a summary of a dashboard on a schedule.
@@ -325,6 +382,7 @@ type Report struct {
 	Subject  string     `json:"subject,omitempty"`
 	Formats  []string   `json:"formats,omitempty"` // attachments: pdf | xlsx
 	LastSent *time.Time `json:"lastSent,omitempty"`
+	App      string     `json:"app,omitempty"` // the app it was set up in: only its cases are counted
 }
 
 // DashVar is a dashboard variable used in queries as $name.
@@ -359,19 +417,27 @@ type Pos struct {
 
 // Widget is one block of a dashboard.
 type Widget struct {
-	ID       string     `json:"id"`
-	Type     string     `json:"type"` // chart | figures | pivot | cases | work | sla | text
-	Title    string     `json:"title"`
-	W        int        `json:"w"`                // width in twelfths
-	Source   string     `json:"source,omitempty"` // cases | work
-	Measures []Measure  `json:"measures,omitempty"`
-	GroupBy  string     `json:"groupBy,omitempty"`
-	SplitBy  string     `json:"splitBy,omitempty"`
-	Where    []ViewRule `json:"where,omitempty"`
-	Chart    string     `json:"chart,omitempty"` // bars | lines | table
-	Limit    int        `json:"limit,omitempty"`
-	Text     string     `json:"text,omitempty"`
-	Compare  bool       `json:"compare,omitempty"` // figures: against the previous period
+	ID        string     `json:"id"`
+	Type      string     `json:"type"` // chart | figures | pivot | cases | work | sla | text
+	Title     string     `json:"title"`
+	W         int        `json:"w"`                // width in twelfths
+	Source    string     `json:"source,omitempty"` // cases | work
+	Measures  []Measure  `json:"measures,omitempty"`
+	GroupBy   string     `json:"groupBy,omitempty"`
+	SplitBy   string     `json:"splitBy,omitempty"`
+	Where     []ViewRule `json:"where,omitempty"`
+	Chart     string     `json:"chart,omitempty"` // bars | lines | table
+	Limit     int        `json:"limit,omitempty"`
+	Text      string     `json:"text,omitempty"`
+	Compare   bool       `json:"compare,omitempty"`   // figures: against the previous period
+	CompareTo string     `json:"compareTo,omitempty"` // "" the period before | year: the same days a year before
+	Process   string     `json:"process,omitempty"`   // only cases of this case type, whatever the dashboard shows
+	Columns   []string   `json:"columns,omitempty"`   // cases: the columns shown after number and title
+	// DateField is the date the period applies to: created | closed |
+	// data.<date field> | open (still open at the end of the period) | any (no
+	// period). "" chooses what fits what is counted.
+	DateField string `json:"dateField,omitempty"`
+	Sort      string `json:"sort,omitempty"` // of groups: "" the largest first | name
 	// Event-log panels (type "query"): a query per series, a visualisation
 	// and its options, transformations, links.
 	Pos       *Pos             `json:"pos,omitempty"`
@@ -401,9 +467,25 @@ type PanelLink struct {
 // Measure is a figure: an aggregate over a field, optionally filtered.
 type Measure struct {
 	Label string     `json:"label"`
-	Agg   string     `json:"agg"`             // count | sum | avg | median | p90 | min | max
-	Field string     `json:"field,omitempty"` // data.<x> | cycleHours | ageHours
+	Agg   string     `json:"agg"`             // count | sum | avg | median | p90 | min | max | calc
+	Field string     `json:"field,omitempty"` // data.<x> | data.<table>.<column> | cycleHours | ageHours
 	Where []ViewRule `json:"where,omitempty"`
+	// Process counts only cases of this case type, so one chart can hold
+	// two subjects side by side.
+	Process string   `json:"process,omitempty"`
+	Goal    *float64 `json:"goal,omitempty"` // what the figure should reach
+	// ID names the measure for others of the same widget: a calculated one
+	// (agg calc: A Op B) and one that is the target of another (GoalFrom).
+	ID       string `json:"id,omitempty"`
+	Op       string `json:"op,omitempty"` // percent | divide | minus | plus
+	A        string `json:"a,omitempty"`
+	B        string `json:"b,omitempty"`
+	GoalFrom string `json:"goalFrom,omitempty"`
+	Hide     bool   `json:"hide,omitempty"` // only there to calculate with
+	// GroupBy and DateField replace those of the widget for this measure, so
+	// "agency" of one case type can stand beside "owner unit" of another.
+	GroupBy   string `json:"groupBy,omitempty"`
+	DateField string `json:"dateField,omitempty"`
 }
 
 // AccessPolicy says what one role may do. Entries target a case type
@@ -495,15 +577,30 @@ type WorkOps interface {
 
 	PutCredential(ctx context.Context, c *Credential) error
 	GetCredential(ctx context.Context, email string) (*Credential, error)
+	PutExternalLink(ctx context.Context, l *ExternalLink) error
+	GetExternalLink(ctx context.Context, issuer, subject string) (*ExternalLink, error)
+	ExternalLinkOf(ctx context.Context, issuer, userID string) (*ExternalLink, error)
+	DeleteExternalLinks(ctx context.Context, userID string) error
 	CountCredentials(ctx context.Context) (int, error)
 
 	GetSettings(ctx context.Context) (*Settings, error)
 	PutSettings(ctx context.Context, s *Settings) error
+	// UpdateSettings changes part of the settings: fn gets the stored
+	// document, locked, so that sections saved at the same time (or by
+	// different pages) never overwrite each other.
+	UpdateSettings(ctx context.Context, fn func(*Settings) error) error
 
 	AddNotification(ctx context.Context, n *Notification) error
 	ListNotifications(ctx context.Context, user string, limit int) ([]*Notification, error)
 	MarkNotificationsRead(ctx context.Context, user string, ids []string) error
 
+	// CasesSince lists the cases a dashboard may count from a time on, archived
+	// ones too, the newest first: running, opened or changed since then, or
+	// with one of the dates of their data (dateKeys) since then. It may return
+	// more than that.
+	CasesSince(ctx context.Context, processKeys []string, since time.Time, dateKeys []string, limit int) ([]*Case, error)
+
+	KeptStore
 	PutDashboard(ctx context.Context, d *Dashboard) error
 	ListDashboards(ctx context.Context) ([]*Dashboard, error)
 	DeleteDashboard(ctx context.Context, id string) error

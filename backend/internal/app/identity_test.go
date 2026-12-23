@@ -424,7 +424,7 @@ func TestPasswordPolicyAndSessions(t *testing.T) {
 		t.Fatal("idle session accepted")
 	}
 	r, _ = s.SignIn(ctx, "p@x.test", "Good-pass-02")
-	s.SignOut(ctx, r.Token)
+	s.SignOut(ctx, r.Token, app.ClientInfo{IP: "10.0.0.1"})
 	if _, _, err := s.VerifySession(ctx, r.Token); err == nil {
 		t.Fatal("signed-out session accepted")
 	}

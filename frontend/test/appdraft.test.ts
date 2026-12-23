@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { addPart, changes, checkText, move, removePart, setRule } from "../src/lib/appdraft.ts";
+import type { AppContent } from "../src/lib/app.ts";
+
+const empty: AppContent = { name: "ทดสอบ", menu: [{ key: "work", label: "งาน", kind: "work" }] };
+
+test("a micro app brings its roles and a way to open a case", () => {
+  let c = addPart(empty, { process: "req", versionId: "v1", versionNo: 1, rules: [] }, "คำขอ", { roles: ["agency", "dga"], children: ["mon"] });
+  c = addPart(c, { process: "mon", versionId: "m1", versionNo: 1 }, "ติดตาม", { roles: ["dga", "team"], children: [] });
+  assert.deepEqual(c.roles!.map((r) => r.key), ["agency", "dga", "team"]);
+  assert.deepEqual(c.menu!.map((m) => m.ref ?? m.kind), ["req", "work"]); // the one opened by another is not on the menu
+  c = { ...c, roles: c.roles!.map((r) => (r.key === "agency" ? { ...r, roles: ["org-agency"] } : r)) };
+  const d = removePart(c, "req", [{ roles: ["dga", "team"], children: [] }]);
+  assert.deepEqual(d.roles!.map((r) => r.key), ["agency", "dga", "team"]); // a role somebody was given stays
+  assert.deepEqual(d.menu!.map((m) => m.key), ["work"]);
+  assert.deepEqual(removePart(c, "mon", [{ roles: ["agency", "dga"], children: ["mon"] }]).roles!.map((r) => r.key), ["agency", "dga"]);
+});
+
+test("a rule that gives nothing is not kept; managing means seeing", () => {
+  let p = setRule({ process: "x", versionId: "v" }, "a", { create: true });
+  assert.equal(p.rules!.length, 1);
+  p = setRule(p, "a", { create: false });
+  assert.equal(p.rules!.length, 0);
+  assert.equal(setRule(p, "a", { manage: true }).rules![0].see, "all");
+});
+
+test("what changes is told in words", () => {
+  const a: AppContent = { name: "ก", parts: [{ process: "x", versionId: "1", versionNo: 1 }], menu: [{ key: "1", label: "หนึ่ง", kind: "work" }, { key: "2", label: "สอง", kind: "cases" }] };
+  assert.deepEqual(changes(a, structuredClone(a), (k) => k), []);
+  const b: AppContent = { ...a, parts: [{ process: "x", versionId: "2", versionNo: 2 }], menu: move(a.menu!, 0, 1) };
+  const d = changes(a, b, () => "งาน");
+  assert.equal(d.length, 2);
+  assert.match(d[0], /1 → 2/);
+  assert.equal(changes(undefined, b, (k) => k).length, 0);
+});
+
+test("the check names what it is about", () => {
+  assert.match(checkText({ level: "error", code: "role-empty", args: { role: "ผู้ตรวจ" } }), /ผู้ตรวจ/);
+  assert.equal(checkText({ level: "error", code: "something-new" }), "something-new");
+});

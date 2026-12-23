@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
@@ -22,28 +21,11 @@ import (
 
 var assignModes = map[string]bool{"keep": true, "role": true, "queue": true, "user": true, "workload": true, "roundrobin": true, "skill": true}
 
-type ruleCache struct {
-	mu    sync.Mutex
-	at    time.Time
-	rules []*store.AssignRule
-}
-
 func (s *Service) assignRules(ctx context.Context) []*store.AssignRule {
-	s.rules.mu.Lock()
-	defer s.rules.mu.Unlock()
-	if time.Since(s.rules.at) > 10*time.Second {
-		if rs, err := s.S.ListAssignRules(ctx); err == nil {
-			s.rules.rules, s.rules.at = rs, time.Now()
-		}
-	}
-	return s.rules.rules
+	return s.rules.get(s.tenantOf(ctx), 10*time.Second, func() ([]*store.AssignRule, error) { return s.S.ListAssignRules(ctx) })
 }
 
-func (s *Service) flushRules() {
-	s.rules.mu.Lock()
-	s.rules.at = time.Time{}
-	s.rules.mu.Unlock()
-}
+func (s *Service) flushRules(ctx context.Context) { s.rules.flush(s.tenantOf(ctx)) }
 
 // ruleFacts are the values a rule condition can test.
 type ruleFacts struct {
@@ -74,6 +56,14 @@ func (f ruleFacts) get(field string) any {
 }
 
 // testRule evaluates one condition row (same operators as the screens).
+func isDay(s string) bool {
+	if len(s) < 10 {
+		return false
+	}
+	_, err := time.Parse(time.DateOnly, s[:10])
+	return err == nil
+}
+
 func testRule(r store.ViewRule, f ruleFacts) bool {
 	v := f.get(r.Field)
 	empty := v == nil || fmt.Sprint(v) == ""
@@ -94,6 +84,17 @@ func testRule(r store.ViewRule, f ruleFacts) bool {
 	case "gt", "gte", "lt", "lte":
 		a, err1 := strconv.ParseFloat(fmt.Sprint(v), 64)
 		b, err2 := strconv.ParseFloat(r.Value, 64)
+		if s := fmt.Sprint(v); !empty && err1 != nil && isDay(s) { // dates in ISO form compare as text
+			want := r.Value
+			if want == "today" {
+				want = time.Now().Format(time.DateOnly)
+			}
+			if !isDay(want) {
+				return false
+			}
+			a, b = float64(strings.Compare(s[:10], want[:10])), 0
+			err1, err2 = nil, nil
+		}
 		if empty || err1 != nil || err2 != nil {
 			return false
 		}
@@ -107,8 +108,14 @@ func testRule(r store.ViewRule, f ruleFacts) bool {
 		}
 		return a <= b
 	case "ne":
+		if d := fmt.Sprint(v); r.Value == "today" && isDay(d) {
+			return d[:10] != time.Now().Format(time.DateOnly)
+		}
 		return fmt.Sprint(v) != r.Value && !(v == nil && r.Value == "")
 	default: // eq
+		if d := fmt.Sprint(v); r.Value == "today" && isDay(d) {
+			return d[:10] == time.Now().Format(time.DateOnly)
+		}
 		if b, ok := v.(bool); ok {
 			return strconv.FormatBool(b) == r.Value
 		}
@@ -149,7 +156,7 @@ func firstRule(rules []*store.AssignRule, f ruleFacts) *store.AssignRule {
 // applyRule changes a new work item by the matching rule. It returns the
 // routing to use (nil = keep the step's own routing).
 func (s *Service) applyRule(ctx context.Context, w *store.Work, c *store.Case, vars map[string]any, now time.Time) (*store.Routing, int) {
-	f := ruleFacts{CaseType: c.ProcessKey, Step: w.Node, StepName: w.Name, Stage: c.Stage, Role: w.Role, Urgency: w.Urgency, Data: vars}
+	f := ruleFacts{CaseType: c.ProcessKey, Step: w.Node, StepName: w.Name, Stage: c.Stage, Role: plainRole(w.Role), Urgency: w.Urgency, Data: vars}
 	r := firstRule(s.assignRules(ctx), f)
 	if r == nil {
 		return nil, 0
@@ -174,7 +181,7 @@ func (s *Service) applyRule(ctx context.Context, w *store.Work, c *store.Case, v
 	case "keep", "":
 		return nil, a.MaxPerPerson
 	case "role":
-		w.Role, w.Queue, w.Assignee = a.Role, "", ""
+		w.Role, w.Queue, w.Assignee = s.appRole(ctx, w.App, a.Role), "", ""
 		return &store.Routing{Mode: "role"}, a.MaxPerPerson
 	default:
 		return &store.Routing{Mode: a.Mode, Queue: a.Queue, User: a.User, Skill: a.Skill}, a.MaxPerPerson
@@ -242,11 +249,10 @@ func (s *Service) SaveAssignRule(ctx context.Context, by Actor, r *store.AssignR
 		}
 	}
 	r.UpdatedAt = s.Now()
-	if err := s.S.PutAssignRule(ctx, r); err != nil {
+	if err := s.record(ctx, by, "assignrule.save", "assignrule", r.ID, map[string]any{"name": r.Name, "then": r.Then, "when": r.When}, func(ctx context.Context) error { return s.S.PutAssignRule(ctx, r) }); err != nil {
 		return nil, err
 	}
-	s.flushRules()
-	s.audit(ctx, by, "assignrule.save", "assignrule", r.ID, map[string]any{"name": r.Name, "then": r.Then, "when": r.When})
+	s.flushRules(ctx)
 	return r, nil
 }
 
@@ -254,9 +260,8 @@ func (s *Service) DeleteAssignRule(ctx context.Context, by Actor, ruleID string)
 	if !canManageRules(by) {
 		return ErrForbidden
 	}
-	s.flushRules()
-	s.audit(ctx, by, "assignrule.delete", "assignrule", ruleID, nil)
-	return s.S.DeleteAssignRule(ctx, ruleID)
+	s.flushRules(ctx)
+	return s.record(ctx, by, "assignrule.delete", "assignrule", ruleID, nil, func(ctx context.Context) error { return s.S.DeleteAssignRule(ctx, ruleID) })
 }
 
 // OrderAssignRules sets the order rules are checked in.
@@ -272,15 +277,20 @@ func (s *Service) OrderAssignRules(ctx context.Context, by Actor, ids []string) 
 	for i, x := range ids {
 		pos[x] = i + 1
 	}
-	for _, r := range rs {
-		if p, ok := pos[r.ID]; ok && r.Order != p {
-			r.Order = p
-			if err := s.S.PutAssignRule(ctx, r); err != nil {
-				return err
+	if err := s.record(ctx, by, "assignrule.order", "assignrule", "order", map[string]any{"ids": ids}, func(ctx context.Context) error {
+		for _, r := range rs {
+			if p, ok := pos[r.ID]; ok && r.Order != p {
+				r.Order = p
+				if err := s.S.PutAssignRule(ctx, r); err != nil {
+					return err
+				}
 			}
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
-	s.flushRules()
+	s.flushRules(ctx)
 	return nil
 }
 
@@ -324,7 +334,7 @@ func (s *Service) PreviewAssign(ctx context.Context, by Actor, caseType, step, s
 		out.Assignee = a.User
 	case "workload", "roundrobin", "skill":
 		out.Queue = a.Queue
-		list := s.candidates(ctx, a.Queue, role, a.Skill)
+		list := s.candidates(ctx, nil, nil, a.Queue, role, a.Skill)
 		counts, _ := s.S.OpenCounts(ctx)
 		type c struct {
 			id string

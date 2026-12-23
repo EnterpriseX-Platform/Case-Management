@@ -23,12 +23,14 @@ func TestRootProvider(t *testing.T) {
 	ctx := context.Background()
 	st := store.NewMemory()
 	svc := app.New(st, nil, []byte("secret"))
-	email := "a@example.org"
-	_ = st.PutUser(ctx, &store.UserProfile{ID: email, Email: email, Name: "A", Active: true})
-	_ = svc.SetUserPassword(ctx, app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}, email, "Correct-Horse-9", false)
-	both := "both@example.org"
-	_ = st.PutUser(ctx, &store.UserProfile{ID: both, Email: both, Name: "B", Active: true})
-	_ = svc.SetUserPassword(ctx, app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}, both, "Correct-Horse-9", false)
+	email, both := "a@example.org", "both@example.org"
+	for tenant, people := range map[string][]string{"acme": {email, both}, "beta": {both}} {
+		tctx := store.WithTenant(ctx, tenant)
+		for _, e := range people {
+			_ = st.PutUser(tctx, &store.UserProfile{ID: e, Email: e, Name: e, Active: true})
+			_ = svc.SetUserPassword(tctx, app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}, e, "Correct-Horse-9", false)
+		}
+	}
 	mux := http.NewServeMux()
 	ts := httptest.NewServer(mux)
 	defer ts.Close()

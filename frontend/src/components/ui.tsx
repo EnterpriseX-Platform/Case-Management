@@ -2,9 +2,9 @@
 import Link from "@/components/TLink";
 import { th } from "@/lib/format";
 
-export function Page({ title, actions, children, crumb }: { title: string; actions?: React.ReactNode; children: React.ReactNode; crumb?: { href: string; label: string } }) {
+export function Page({ title, actions, children, crumb, kind }: { kind?: "task"; title: string; actions?: React.ReactNode; children: React.ReactNode; crumb?: { href: string; label: string } }) {
   return (
-    <div className="page">
+    <div className={"page" + (kind ? ` page-${kind}` : "")}>
       {crumb && <div className="crumb"><Link href={crumb.href}>{crumb.label}</Link></div>}
       <div className="page-head"><h1>{title}</h1><div className="actions">{actions}</div></div>
       {children}

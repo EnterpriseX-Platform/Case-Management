@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -13,24 +14,55 @@ import (
 // Memory is an in-process store for development and tests. Values are deep
 // copied through JSON so callers never share pointers with the store.
 type Memory struct {
-	mu       sync.Mutex
-	txMu     sync.Mutex
-	procs    map[string]*ProcessDef
-	versions map[string]*Version
-	binds    map[string][]Binding
-	forms    map[string]*Form
-	screens  map[string]*Screen
-	cases    map[string]*Case
-	work     map[string]*Work
-	timers   map[string]*engine.Timer
-	audit    []*Audit
-	imports  []*ImportJob
-	seq      map[string]int
-	o        *memOps
-	w        *memWork
-	logs     []*LogLine
-	creds    map[string]*Credential
-	f        *memFiles
+	mu        sync.Mutex
+	txMu      sync.Mutex
+	procs     map[string]*ProcessDef
+	versions  map[string]*Version
+	binds     map[string][]Binding
+	forms     map[string]*Form
+	screens   map[string]*Screen
+	cases     map[string]*Case
+	work      map[string]*Work
+	timers    map[string]*engine.Timer
+	audit     []*Audit
+	seals     []AuditSeal
+	traffic   []*TrafficBatch
+	imports   []*ImportJob
+	seq       map[string]int
+	o         *memOps
+	w         *memWork
+	logs      []*LogLine
+	creds     map[string]*Credential
+	f         *memFiles
+	apps      map[string]*App
+	appRels   map[string]*AppRelease
+	news      map[string]*News
+	newsReads map[string]*NewsRead
+
+	kidMu sync.Mutex
+	kids  map[string]*Memory // the other tenants' data, by tenant key (home store only)
+	child bool
+}
+
+// at is the data of the context's tenant, so the in-memory store separates
+// tenants the way Postgres does.
+func (m *Memory) at(ctx context.Context) *Memory {
+	t := TenantOf(ctx)
+	if m.child || t == "" || t == m.DefaultTenant() {
+		return m
+	}
+	m.kidMu.Lock()
+	defer m.kidMu.Unlock()
+	k := m.kids[t]
+	if k == nil {
+		k = NewMemory()
+		k.child = true
+		if m.kids == nil {
+			m.kids = map[string]*Memory{}
+		}
+		m.kids[t] = k
+	}
+	return k
 }
 
 func NewMemory() *Memory {
@@ -58,13 +90,15 @@ func (m *Memory) Tx(ctx context.Context, fn func(ctx context.Context) error) err
 	return fn(context.WithValue(ctx, memTxKey{}, m))
 }
 
-func (m *Memory) PutProcess(_ context.Context, p *ProcessDef) error {
+func (m *Memory) PutProcess(ctx context.Context, p *ProcessDef) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.procs[p.Key] = cp(p)
 	return nil
 }
-func (m *Memory) GetProcess(_ context.Context, key string) (*ProcessDef, error) {
+func (m *Memory) GetProcess(ctx context.Context, key string) (*ProcessDef, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if p, ok := m.procs[key]; ok {
@@ -72,7 +106,8 @@ func (m *Memory) GetProcess(_ context.Context, key string) (*ProcessDef, error) 
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListProcesses(context.Context) ([]*ProcessDef, error) {
+func (m *Memory) ListProcesses(ctx context.Context) ([]*ProcessDef, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*ProcessDef
@@ -83,13 +118,15 @@ func (m *Memory) ListProcesses(context.Context) ([]*ProcessDef, error) {
 	return out, nil
 }
 
-func (m *Memory) PutVersion(_ context.Context, v *Version) error {
+func (m *Memory) PutVersion(ctx context.Context, v *Version) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.versions[v.ID] = cp(v)
 	return nil
 }
-func (m *Memory) GetVersion(_ context.Context, id string) (*Version, error) {
+func (m *Memory) GetVersion(ctx context.Context, id string) (*Version, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if v, ok := m.versions[id]; ok {
@@ -97,7 +134,8 @@ func (m *Memory) GetVersion(_ context.Context, id string) (*Version, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListVersions(_ context.Context, key string) ([]*Version, error) {
+func (m *Memory) ListVersions(ctx context.Context, key string) ([]*Version, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Version
@@ -110,25 +148,29 @@ func (m *Memory) ListVersions(_ context.Context, key string) ([]*Version, error)
 	return out, nil
 }
 
-func (m *Memory) PutBindings(_ context.Context, vid string, b []Binding) error {
+func (m *Memory) PutBindings(ctx context.Context, vid string, b []Binding) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.binds[vid] = cp(b)
 	return nil
 }
-func (m *Memory) GetBindings(_ context.Context, vid string) ([]Binding, error) {
+func (m *Memory) GetBindings(ctx context.Context, vid string) ([]Binding, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return cp(m.binds[vid]), nil
 }
 
-func (m *Memory) PutForm(_ context.Context, f *Form) error {
+func (m *Memory) PutForm(ctx context.Context, f *Form) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.forms[f.Key] = cp(f)
 	return nil
 }
-func (m *Memory) GetForm(_ context.Context, key string) (*Form, error) {
+func (m *Memory) GetForm(ctx context.Context, key string) (*Form, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if f, ok := m.forms[key]; ok {
@@ -136,7 +178,8 @@ func (m *Memory) GetForm(_ context.Context, key string) (*Form, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListForms(context.Context) ([]*Form, error) {
+func (m *Memory) ListForms(ctx context.Context) ([]*Form, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Form
@@ -147,13 +190,15 @@ func (m *Memory) ListForms(context.Context) ([]*Form, error) {
 	return out, nil
 }
 
-func (m *Memory) PutScreen(_ context.Context, s *Screen) error {
+func (m *Memory) PutScreen(ctx context.Context, s *Screen) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.screens[s.Key] = cp(s)
 	return nil
 }
-func (m *Memory) GetScreen(_ context.Context, key string) (*Screen, error) {
+func (m *Memory) GetScreen(ctx context.Context, key string) (*Screen, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s, ok := m.screens[key]; ok {
@@ -161,7 +206,8 @@ func (m *Memory) GetScreen(_ context.Context, key string) (*Screen, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListScreens(context.Context) ([]*Screen, error) {
+func (m *Memory) ListScreens(ctx context.Context) ([]*Screen, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Screen
@@ -172,7 +218,8 @@ func (m *Memory) ListScreens(context.Context) ([]*Screen, error) {
 	return out, nil
 }
 
-func (m *Memory) PutCase(_ context.Context, c *Case) error {
+func (m *Memory) PutCase(ctx context.Context, c *Case) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if old, ok := m.cases[c.ID]; ok && old.Revision != c.Revision {
@@ -182,7 +229,8 @@ func (m *Memory) PutCase(_ context.Context, c *Case) error {
 	m.cases[c.ID] = cp(c)
 	return nil
 }
-func (m *Memory) GetCase(_ context.Context, id string) (*Case, error) {
+func (m *Memory) GetCase(ctx context.Context, id string) (*Case, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if c, ok := m.cases[id]; ok {
@@ -190,35 +238,60 @@ func (m *Memory) GetCase(_ context.Context, id string) (*Case, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListCases(_ context.Context, key, vid string, limit int) ([]*Case, error) {
+func (m *Memory) ListCases(ctx context.Context, key, vid string, limit int) ([]*Case, error) {
+	return m.FindCases(ctx, CaseFilter{ProcessKey: key, VersionID: vid, Limit: limit})
+}
+func (m *Memory) FindCases(ctx context.Context, f CaseFilter) ([]*Case, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Case
 	for _, c := range m.cases {
-		if (key == "" || c.ProcessKey == key) && (vid == "" || c.VersionID == vid) {
+		if f.match(c) {
 			out = append(out, cp(c))
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID > out[j].ID
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	if f.Limit > 0 && len(out) > f.Limit {
+		out = out[:f.Limit]
 	}
 	return out, nil
 }
-func (m *Memory) NextCaseNumber(_ context.Context, prefix string) (int, error) {
+func (m *Memory) NextCaseNumber(ctx context.Context, prefix string) (int, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.seq[prefix]++
 	return m.seq[prefix], nil
 }
 
-func (m *Memory) PutWork(_ context.Context, w *Work) error {
+func (m *Memory) PutWork(ctx context.Context, w *Work) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.work[w.ID] = cp(w)
 	return nil
 }
-func (m *Memory) GetWork(_ context.Context, id string) (*Work, error) {
+func (m *Memory) PutWorkDraft(ctx context.Context, id string, draft map[string]any, at time.Time) error {
+	m = m.at(ctx)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.work[id]
+	if !ok || (w.Status != WorkOpen && w.Status != WorkClaimed) {
+		return ErrNotFound
+	}
+	x := cp(w)
+	x.Draft, x.DraftAt = draft, &at
+	m.work[id] = cp(x)
+	return nil
+}
+func (m *Memory) GetWork(ctx context.Context, id string) (*Work, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if w, ok := m.work[id]; ok {
@@ -226,7 +299,8 @@ func (m *Memory) GetWork(_ context.Context, id string) (*Work, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListWork(_ context.Context, f WorkFilter) ([]*Work, error) {
+func (m *Memory) ListWork(ctx context.Context, f WorkFilter) ([]*Work, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*Work
@@ -246,6 +320,9 @@ func matchWork(w *Work, f WorkFilter) bool {
 	if f.CaseID != "" && w.CaseID != f.CaseID {
 		return false
 	}
+	if len(f.CaseIDs) > 0 && !slices.Contains(f.CaseIDs, w.CaseID) {
+		return false
+	}
 	if len(f.Status) > 0 {
 		ok := false
 		for _, s := range f.Status {
@@ -254,6 +331,12 @@ func matchWork(w *Work, f WorkFilter) bool {
 		if !ok {
 			return false
 		}
+	}
+	if f.App != "" && w.App != f.App {
+		return false
+	}
+	if f.Held {
+		return w.Assignee != "" && w.Assignee != f.Assignee && w.Role != "" && (slices.Contains(f.Roles, w.Role) || slices.Contains(f.Roles, "*"))
 	}
 	if f.Assignee == "" && len(f.Roles) == 0 {
 		return true
@@ -271,13 +354,15 @@ func matchWork(w *Work, f WorkFilter) bool {
 	return false
 }
 
-func (m *Memory) PutTimer(_ context.Context, t *engine.Timer) error {
+func (m *Memory) PutTimer(ctx context.Context, t *engine.Timer) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.timers[t.ID] = cp(t)
 	return nil
 }
-func (m *Memory) DeleteTimersByToken(_ context.Context, iid, tid string) error {
+func (m *Memory) DeleteTimersByToken(ctx context.Context, iid, tid string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, t := range m.timers {
@@ -287,7 +372,8 @@ func (m *Memory) DeleteTimersByToken(_ context.Context, iid, tid string) error {
 	}
 	return nil
 }
-func (m *Memory) DueTimers(_ context.Context, now time.Time, limit int) ([]*engine.Timer, error) {
+func (m *Memory) DueTimers(ctx context.Context, now time.Time, limit int) ([]*engine.Timer, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*engine.Timer
@@ -302,7 +388,8 @@ func (m *Memory) DueTimers(_ context.Context, now time.Time, limit int) ([]*engi
 	}
 	return out, nil
 }
-func (m *Memory) ListTimers(_ context.Context, iid string) ([]*engine.Timer, error) {
+func (m *Memory) ListTimers(ctx context.Context, iid string) ([]*engine.Timer, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*engine.Timer
@@ -315,32 +402,16 @@ func (m *Memory) ListTimers(_ context.Context, iid string) ([]*engine.Timer, err
 	return out, nil
 }
 
-func (m *Memory) DeleteTimer(_ context.Context, id string) error {
+func (m *Memory) DeleteTimer(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.timers, id)
 	return nil
 }
 
-func (m *Memory) AddAudit(_ context.Context, a *Audit) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.audit = append(m.audit, cp(a))
-	return nil
-}
-func (m *Memory) ListAudit(_ context.Context, ref string, limit int) ([]*Audit, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []*Audit
-	for i := len(m.audit) - 1; i >= 0 && (limit <= 0 || len(out) < limit); i-- {
-		if ref == "" || m.audit[i].Ref == ref {
-			out = append(out, cp(m.audit[i]))
-		}
-	}
-	return out, nil
-}
-
-func (m *Memory) PutImport(_ context.Context, j *ImportJob) error {
+func (m *Memory) PutImport(ctx context.Context, j *ImportJob) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, x := range m.imports {
@@ -352,7 +423,8 @@ func (m *Memory) PutImport(_ context.Context, j *ImportJob) error {
 	m.imports = append(m.imports, cp(j))
 	return nil
 }
-func (m *Memory) ListImports(context.Context) ([]*ImportJob, error) {
+func (m *Memory) ListImports(ctx context.Context) ([]*ImportJob, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return cp(m.imports), nil
@@ -374,13 +446,15 @@ func (m *Memory) ops() *memOps {
 	return m.o
 }
 
-func (m *Memory) PutJob(_ context.Context, j *JobRec) error {
+func (m *Memory) PutJob(ctx context.Context, j *JobRec) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ops().jobs[j.ID] = cp(j)
 	return nil
 }
-func (m *Memory) GetJob(_ context.Context, id string) (*JobRec, error) {
+func (m *Memory) GetJob(ctx context.Context, id string) (*JobRec, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if j, ok := m.ops().jobs[id]; ok {
@@ -388,7 +462,8 @@ func (m *Memory) GetJob(_ context.Context, id string) (*JobRec, error) {
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) LeaseJobs(_ context.Context, worker string, queues []string, now time.Time, lease time.Duration, limit int) ([]*JobRec, error) {
+func (m *Memory) LeaseJobs(ctx context.Context, worker string, queues []string, now time.Time, lease time.Duration, limit int) ([]*JobRec, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*JobRec
@@ -405,13 +480,15 @@ func (m *Memory) LeaseJobs(_ context.Context, worker string, queues []string, no
 	}
 	return out, nil
 }
-func (m *Memory) DeleteJob(_ context.Context, id string) error {
+func (m *Memory) DeleteJob(ctx context.Context, id string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.ops().jobs, id)
 	return nil
 }
-func (m *Memory) DeleteJobsByToken(_ context.Context, iid, tid string) error {
+func (m *Memory) DeleteJobsByToken(ctx context.Context, iid, tid string) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, j := range m.ops().jobs {
@@ -421,7 +498,8 @@ func (m *Memory) DeleteJobsByToken(_ context.Context, iid, tid string) error {
 	}
 	return nil
 }
-func (m *Memory) ListJobs(_ context.Context, caseID string) ([]*JobRec, error) {
+func (m *Memory) ListJobs(ctx context.Context, caseID string) ([]*JobRec, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*JobRec
@@ -434,13 +512,15 @@ func (m *Memory) ListJobs(_ context.Context, caseID string) ([]*JobRec, error) {
 	return out, nil
 }
 
-func (m *Memory) PutIncident(_ context.Context, i *IncidentRec) error {
+func (m *Memory) PutIncident(ctx context.Context, i *IncidentRec) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ops().incidents[i.ID] = cp(i)
 	return nil
 }
-func (m *Memory) GetIncident(_ context.Context, id string) (*IncidentRec, error) {
+func (m *Memory) GetIncident(ctx context.Context, id string) (*IncidentRec, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if i, ok := m.ops().incidents[id]; ok {
@@ -448,7 +528,8 @@ func (m *Memory) GetIncident(_ context.Context, id string) (*IncidentRec, error)
 	}
 	return nil, ErrNotFound
 }
-func (m *Memory) ListIncidents(_ context.Context, st IncidentStatus, caseID string) ([]*IncidentRec, error) {
+func (m *Memory) ListIncidents(ctx context.Context, st IncidentStatus, caseID string) ([]*IncidentRec, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*IncidentRec
@@ -461,7 +542,8 @@ func (m *Memory) ListIncidents(_ context.Context, st IncidentStatus, caseID stri
 	return out, nil
 }
 
-func (m *Memory) AppendEvents(_ context.Context, ev []EventRec) error {
+func (m *Memory) AppendEvents(ctx context.Context, ev []EventRec) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	o := m.ops()
@@ -472,7 +554,8 @@ func (m *Memory) AppendEvents(_ context.Context, ev []EventRec) error {
 	}
 	return nil
 }
-func (m *Memory) ListEvents(_ context.Context, caseID string, limit int) ([]*EventRec, error) {
+func (m *Memory) ListEvents(ctx context.Context, caseID string, limit int) ([]*EventRec, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*EventRec
@@ -487,7 +570,8 @@ func (m *Memory) ListEvents(_ context.Context, caseID string, limit int) ([]*Eve
 	return out, nil
 }
 
-func (m *Memory) ReplaceSubscriptions(_ context.Context, caseID string, subs []Subscription) error {
+func (m *Memory) ReplaceSubscriptions(ctx context.Context, caseID string, subs []Subscription) error {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(subs) == 0 {
@@ -497,7 +581,8 @@ func (m *Memory) ReplaceSubscriptions(_ context.Context, caseID string, subs []S
 	}
 	return nil
 }
-func (m *Memory) FindSubscriptions(_ context.Context, kind, name string) ([]Subscription, error) {
+func (m *Memory) FindSubscriptions(ctx context.Context, kind, name string) ([]Subscription, error) {
+	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []Subscription

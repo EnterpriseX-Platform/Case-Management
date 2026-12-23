@@ -1,0 +1,112 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+)
+
+// noAudit is a database whose audit table refuses entries.
+type noAudit struct {
+	store.Store
+	broken bool
+}
+
+func (n *noAudit) AddAudit(ctx context.Context, a *store.Audit) error {
+	if n.broken {
+		return errors.New("disk full")
+	}
+	return n.Store.AddAudit(ctx, a)
+}
+
+// 0.11: what cannot be recorded does not happen.
+func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
+	ctx := context.Background()
+	st := &noAudit{Store: newStore(t)}
+	s := app.New(st, nil, []byte("x"))
+	if _, err := s.CreateProcess(ctx, designer, store.ProcessDef{Key: "pay", Name: "Pay"}); err != nil {
+		t.Fatal(err)
+	}
+	v, _, err := s.CreateDraft(ctx, designer, "pay", secretFlow, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutModel(ctx, designer, v.ID, &app.CaseModel{Data: []store.DataField{{Key: "account", Label: "Account", Type: "text", LogView: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutBindings(ctx, designer, v.ID, []store.Binding{{NodeID: "t", Role: "clerk"}}); err != nil {
+		t.Fatal(err)
+	}
+	publish(t, s, ctx, v.ID)
+	c, err := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "pay", Vars: map[string]any{"account": "1234567890"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := inbox(t, s, ctx, clerk, c.ID)[0]
+	n := len(mustAudit(t, st, ctx))
+
+	st.broken = true
+	calls := map[string]func() error{
+		"start":    func() error { _, e := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "pay"}); return e },
+		"claim":    func() error { _, e := s.Claim(ctx, clerk, w.ID); return e },
+		"complete": func() error { _, e := s.Complete(ctx, clerk, w.ID, nil); return e },
+		"cancel":   func() error { _, e := s.Cancel(ctx, boss, c.ID, "x"); return e },
+		"theme":    func() error { _, e := s.SaveTheme(ctx, sysAdmin, &store.Theme{Product: "Lost"}); return e },
+		"user": func() error {
+			_, e := s.SaveProfile(ctx, sysAdmin, &store.UserProfile{ID: "new", Active: true})
+			return e
+		},
+		"rights": func() error { _, e := s.SaveAccessPolicy(ctx, sysAdmin, &store.AccessPolicy{Role: "clerk"}); return e },
+		"case type": func() error {
+			_, e := s.CreateProcess(ctx, designer, store.ProcessDef{Key: "lost", Name: "Lost"})
+			return e
+		},
+		"draft":  func() error { _, e := s.Clone(ctx, designer, v.ID, 0); return e },
+		"export": func() error { _, e := s.ExportCases(ctx, clerk, app.CaseListFilter{}, "xlsx"); return e },
+	}
+	for name, fn := range calls {
+		if fn() == nil {
+			t.Errorf("%s went ahead without an audit entry", name)
+		}
+	}
+	if m, fv := s.RedactVars(ctx, clerk, c, c.Instance.Vars, ""); m["account"] != nil || !fv.Hidden["account"] {
+		t.Error("a logged field was shown without an audit entry")
+	}
+	st.broken = false
+	if got := len(mustAudit(t, st, ctx)); got != n {
+		t.Fatalf("%d entries, had %d", got, n)
+	}
+	if _, ok := st.Store.(*store.Memory); ok {
+		return // only the database takes changes back
+	}
+	if cs, _ := st.ListCases(ctx, "", "", 0); len(cs) != 1 || cs[0].Status != "running" {
+		t.Errorf("cases after the refusals: %+v", cs)
+	}
+	if got, _ := st.GetWork(ctx, w.ID); got.Status != store.WorkOpen {
+		t.Errorf("work is %s", got.Status)
+	}
+	if set, _ := st.GetSettings(ctx); set.Theme != nil {
+		t.Error("the theme was kept")
+	}
+	if ps, _ := st.ListProcesses(ctx); len(ps) != 1 {
+		t.Errorf("%d case types", len(ps))
+	}
+	if vs, _ := st.ListVersions(ctx, "pay"); len(vs) != 1 {
+		t.Errorf("%d versions", len(vs))
+	}
+	if u, err := st.GetUser(ctx, "new"); err == nil && u != nil {
+		t.Error("the user was kept")
+	}
+}
+
+func mustAudit(t *testing.T, st store.Store, ctx context.Context) []*store.Audit {
+	t.Helper()
+	as, err := st.ListAudit(ctx, "", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return as
+}

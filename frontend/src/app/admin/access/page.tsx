@@ -56,7 +56,7 @@ export default function AccessPage() {
   useEffect(() => { if (saved) setPols(saved); }, [saved]);
   const roles = useMemo(() => Array.from(new Set([
     ...pols.map((p) => p.role), ...(users ?? []).flatMap((u) => u.roles ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? []),
-  ].filter((r) => r && !r.startsWith("queue:") && !/^cm:(admin|supervisor|designer|approver)$/.test(r) || (r && Object.values(sys?.roles ?? {}).flat().includes(r) && !r.startsWith("cm:"))))).sort(), [pols, users, queues, sys]);
+  ].filter((r) => r && !r.startsWith("queue:") && !/^cm:(admin|supervisor|designer|approver|auditor)$/.test(r) || (r && Object.values(sys?.roles ?? {}).flat().includes(r) && !r.startsWith("cm:"))))).sort(), [pols, users, queues, sys]);
   const rightsOf = (r: string) => (sys?.rights ?? []).filter((x) => (sys?.roles[x.Key] ?? []).includes(r)).map((x) => x.Label);
   const [role, setRole] = useState("");
   useEffect(() => { if (!role && roles.length) setRole(roles[0]); }, [roles, role]);
@@ -261,6 +261,7 @@ function SystemTab({ sys, roles, onSaved }: { sys: SysRoles | null | undefined; 
     supervisor: "Operations, work queues and rules, reassign and fix cases, build dashboards",
     designer: "Build apps: case types, flows, forms and screens",
     approver: "Approve and publish app versions",
+    auditor: "Read the audit log and the register of personal data. Sees no cases and changes nothing",
     orgadmin: "Approve registrations and manage the people of their own organisation",
   };
   const save = () => api.put("/api/system-roles", m).then(() => { setMsg(t("Saved")); setE(undefined); onSaved(); }).catch((x) => setE(x.message));

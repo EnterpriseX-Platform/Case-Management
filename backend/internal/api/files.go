@@ -67,6 +67,24 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 		}
 		return out, nil
 	})
+	h("GET /api/cases/{id}/letters", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Letters(r.Context(), actor(r), r.PathValue("id"))
+	})
+	h("POST /api/cases/{id}/letters/{letter}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.IssueLetter(r.Context(), actor(r), r.PathValue("id"), r.PathValue("letter"))
+	})
+	h("GET /api/cases/{id}/letters/{letter}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Letter(r.Context(), actor(r), r.PathValue("id"), r.PathValue("letter"))
+	})
+	h("POST /api/cases/{id}/letters/{letter}/end", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct {
+			Reason string `json:"reason"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.S.EndLetter(r.Context(), actor(r), r.PathValue("id"), r.PathValue("letter"), in.Reason)
+	})
 	h("GET /api/cases/{id}/files", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		fs, err := s.S.CaseFiles(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("deleted") == "1")
 		if err != nil {
@@ -77,6 +95,21 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 			ids = append(ids, f.UploadedBy)
 		}
 		return map[string]any{"files": fs, "people": s.S.People(r.Context(), ids...)}, nil
+	})
+	// a new version of a document: the request body is the file, its name in ?name=
+	h("POST /api/files/{id}/version", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.S.FileLimits(r.Context()).MaxBytes+1))
+		if err != nil {
+			return nil, errors.Join(app.ErrInvalid, err)
+		}
+		return s.S.UploadVersion(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("name"), b)
+	})
+	h("PUT /api/files/{id}/class", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Class string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.S.SetFileClass(r.Context(), actor(r), r.PathValue("id"), in.Class)
 	})
 	h("GET /api/files/{id}/info", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.FileInfo(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("case"))

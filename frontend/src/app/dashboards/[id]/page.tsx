@@ -1,26 +1,33 @@
 "use client";
 // Dashboard: view, or edit with a widget panel. Widgets are queried by the
 // server, which counts only what the viewer's access allows.
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import Link from "@/components/TLink";
 import { useParams, useRouter } from "@/lib/nav";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, DataFieldDef, ProcessDef, Queue, UserProfile } from "@/lib/api";
+import { api, ApiError, Queue } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
+import { useBuilder } from "@/lib/useBuilder";
+import { dt } from "@/lib/format";
 import { useMyAccess } from "@/lib/access";
 import { useSession } from "@/lib/useSession";
 import { useDialog } from "@/components/useDialog";
+import { Newer, UsedIn, Versions } from "@/components/Kept";
+import { Toggle } from "@/components/FieldParts";
 import Dropdown from "@/components/Dropdown";
-import { GroupedBars, Lines, StackBar } from "@/components/Charts";
+import { RuleList, ruleWords, dashFields, Subject } from "../fields";
+import WidgetView from "../WidgetView";
+import WidgetEditor from "../WidgetEditor";
 import { Err } from "@/components/ui";
-import { AGGS, Annotation, Dash, DashVar, Measure, Pos, Report, Result, Rule, Widget, WIDGET_TYPES } from "../model";
+import { clamp, compact, layout, ROW_H } from "../grid";
+import { Annotation, Dash, DashDraft, DashVar, Pos, Report, Widget, WIDGET_TYPES } from "../model";
 import { interpolate, interpolateText, jsonLine, LabelInfo, LogResult, resolved, TimeRange, VarValues } from "@/lib/logql";
 import TimePicker from "@/components/obs/TimePicker";
 import { PanelEditor, PanelLinks, PanelView, QueryPanel } from "@/components/obs/Panel";
 import { Mark } from "@/components/obs/viz";
 
-const COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)", "var(--series-5)"];
-const OPS = [{ value: "eq", label: "=" }, { value: "ne", label: "≠" }, { value: "gt", label: ">" }, { value: "gte", label: "≥" }, { value: "lt", label: "<" }, { value: "lte", label: "≤" }, { value: "in", label: "is one of" }, { value: "contains", label: "contains" }, { value: "filled", label: "is filled" }, { value: "empty", label: "is empty" }];
+
+const daysOf = (from: Date, to: Date) => Math.max(1, Math.ceil((+to - +from) / 864e5));
 
 export default function DashboardPage() {
   const { id } = useParams<{ id: string }>();
@@ -28,21 +35,26 @@ export default function DashboardPage() {
   const s = useSession();
   const acc = useMyAccess();
   const dlg = useDialog();
-  const { data: loaded, error } = useLoad(() => api.get<Dash>(`/api/dashboards/${id}`), [id]);
-  const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
-  const { data: fields } = useLoad(() => api.get<DataFieldDef[]>("/api/work/fields").catch(() => [] as DataFieldDef[]));
-  const { data: roleNames } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
+  const { data: live, error, reload, setData: setLive } = useLoad(() => api.get<Dash>(`/api/dashboards/${id}`), [id]);
+  const { data: subs } = useLoad(() => api.get<Subject[]>("/api/dashboards/fields").catch(() => [] as Subject[]));
   const { data: queues } = useLoad(() => api.get<Queue[]>("/api/queues").catch(() => [] as Queue[]));
-  const [d, setD] = useState<Dash | null>(null);
   const [edit, setEdit] = useState(false);
+  const [change, setChange] = useState(false); // look at the change of an official dashboard, not at what is in use
+  const h = useBuilder<Dash | null>(null, { on: edit, ask: () => dlg.confirm(t("Leave without saving?"), { ok: t("Leave"), danger: true, body: t("What you changed here is lost.") }) });
+  const d = h.now, dirty = h.dirty;
+  const { data: roleNames } = useLoad(() => (edit ? api.get<string[]>("/api/role-names").catch(() => [] as string[]) : Promise.resolve([] as string[])), [edit]);
   const [sel, setSel] = useState(-1);
   const [panelEdit, setPanelEdit] = useState(-1);
   const [settings, setSettings] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [e, setE] = useState<string>();
+  const [stale, setStale] = useState(false); // somebody else saved a newer one
   const [msg, setMsg] = useState<string>();
   const [range, setRange] = useState<TimeRange>({ from: "now-30d", to: "now" });
   const [proc, setProc] = useState("");
+  // the dashboard's own of these three; what is chosen while looking is only for looking
+  const own = useRef<{ range: TimeRange; proc: string; refresh: number }>({ range: { from: "now-30d", to: "now" }, proc: "", refresh: 0 });
+  const sent = useRef<{ d: Dash; own: typeof own.current } | null>(null); // on its way to the server
+  const [saving, setSaving] = useState(false);
   const [tick, setTick] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [varVals, setVarVals] = useState<VarValues>({});
@@ -51,17 +63,39 @@ export default function DashboardPage() {
   const [labels, setLabels] = useState<LabelInfo[]>([]);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const grid = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ i: number; mode: "move" | "size"; x0: number; y0: number; pos: Pos } | null>(null);
+  const [drag, setDrag] = useState<{ i: number; mode: "move" | "size"; x0: number; y0: number; pos: Pos; was: Dash } | null>(null);
 
-  useEffect(() => { if (loaded) { setD({ ...loaded, widgets: layout(loaded.widgets) }); setRange({ from: loaded.from || `now-${loaded.days || 30}d`, to: loaded.to || "now" }); setProc(loaded.process ?? ""); setRefresh(loaded.refresh ?? 0); } }, [loaded]);
-  useEffect(() => { if (typeof window !== "undefined" && new URLSearchParams(location.search).get("edit") === "1") setEdit(true); }, []);
+  const toOwn = () => { setRange(own.current.range); setProc(own.current.proc); setRefresh(own.current.refresh); };
+  /** Another period, case type or pace: while editing it becomes the dashboard's own. */
+  const choose = (p: Partial<typeof own.current>) => {
+    if (p.range) setRange(p.range);
+    if (p.proc !== undefined) setProc(p.proc);
+    if (p.refresh !== undefined) setRefresh(p.refresh);
+    if (edit) { own.current = { ...own.current, ...p }; h.touch(); }
+  };
+
+  // what is on the page: the one in use, or the change of it that waits
+  const loaded = live && (change && live.draft ? { ...live.draft.content, id: live.id, owner: live.owner } : live);
+  const looked = `${live?.id}.${!!(change && live?.draft)}`, which = `${looked}.${live?.rev}`, last = useRef("");
+  useEffect(() => {
+    if (!loaded) return;
+    const x = { ...loaded, widgets: layout(loaded.widgets) }, was = sent.current;
+    const fresh = last.current !== looked;
+    last.current = looked; sent.current = null;
+    if (was) return h.saved(x, was.d, own.current !== was.own); // one's own steps stay after saving, and so does what was changed meanwhile
+    h.settle(x, fresh);
+    own.current = { range: { from: loaded.from || `now-${loaded.days || 30}d`, to: loaded.to || "now" }, proc: loaded.process ?? "", refresh: loaded.refresh ?? 0 };
+    toOwn();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [which]);
+  useEffect(() => { if (typeof window !== "undefined" && new URLSearchParams(location.search).get("edit") === "1") { setEdit(true); setChange(true); } }, []);
   useEffect(() => {
     if (!refresh || edit) return;
     const h = setInterval(() => setTick((x) => x + 1), Math.max(5, refresh) * 1000);
     return () => clearInterval(h);
   }, [refresh, edit]);
   const { from, to } = useMemo(() => resolved(range), [range, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const days = Math.max(1, Math.ceil((+to - +from) / 864e5));
+  const days = daysOf(from, to);
   // variables: options from the data, chained (a variable may use earlier ones)
   const varKey = JSON.stringify([d?.variables, range]);
   useEffect(() => {
@@ -97,63 +131,70 @@ export default function DashboardPage() {
   // drag and resize on the 24-column grid
   useEffect(() => {
     if (!drag || !d) return;
+    let moved = false; // a press on the heading only chooses the panel
     const cell = () => { const g = grid.current!.getBoundingClientRect(); return { cw: (g.width + 8) / 24, rh: ROW_H + 8 }; };
     const mv = (ev: PointerEvent) => {
       const { cw, rh } = cell();
       const dx = Math.round((ev.clientX - drag.x0) / cw), dy = Math.round((ev.clientY - drag.y0) / rh);
       const p = drag.mode === "move" ? { ...drag.pos, x: clamp(drag.pos.x + dx, 0, 24 - drag.pos.w), y: Math.max(0, drag.pos.y + dy) }
         : { ...drag.pos, w: clamp(drag.pos.w + dx, 2, 24 - drag.pos.x), h: Math.max(2, drag.pos.h + dy) };
-      setD((cur) => cur && { ...cur, widgets: cur.widgets.map((w, j) => (j === drag.i ? { ...w, pos: p } : w)) });
+      moved = moved || dx !== 0 || dy !== 0;
+      if (moved) h.show((cur) => cur && { ...cur, widgets: cur.widgets.map((w, j) => (j === drag.i ? { ...w, pos: p } : w)) });
     };
-    const up = () => { setD((cur) => cur && { ...cur, widgets: compact(cur.widgets, drag.i) }); setDrag(null); setDirty(true); };
+    const up = () => { if (moved) h.drop(drag.was, (cur) => cur && { ...cur, widgets: compact(cur.widgets, drag.i) }); setDrag(null); };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
     return () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); };
   }, [drag]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const canEdit = !!d && !!s && (d.owner === s.id || (s.roles ?? []).includes("cm:admin")) && (acc?.areas.dashboards === "work" || acc?.areas.dashboards === "manage");
+  const canEdit = !!live && !!s && (live.owner === s.id || (s.roles ?? []).includes("cm:admin")) && (acc?.areas.dashboards === "work" || acc?.areas.dashboards === "manage");
   const roles = useMemo(() => Array.from(new Set([...(roleNames ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? [])].filter((x) => x && !x.startsWith("queue:")))).sort(), [roleNames, queues]);
   if (!d) return <div className="page"><Err e={error} /></div>;
-  const upd = (p: Partial<Dash>) => { setD({ ...d, ...p }); setDirty(true); setMsg(undefined); };
+  const upd = (p: Partial<Dash>, whole?: boolean) => { h.change({ ...d, ...p }, whole); setMsg(undefined); };
   const updW = (i: number, p: Partial<Widget>) => upd({ widgets: d.widgets.map((w, j) => (j === i ? { ...w, ...p } : w)) });
   const bottom = () => d.widgets.reduce((m, w) => Math.max(m, (w.pos?.y ?? 0) + (w.pos?.h ?? 0)), 0);
   const add = (type: string) => {
-    const base = WIDGET_TYPES.find((x) => x.value === type)!;
-    const w: Widget = { type, title: t(base.label), w: type === "chart" ? 8 : 6,
-      ...(type === "chart" ? { groupBy: "created.week", chart: "bars", measures: [{ label: "Cases", agg: "count" }] } : {}),
-      ...(type === "figures" ? { measures: [{ label: "Cases", agg: "count" }] } : {}),
-      ...(type === "pivot" ? { groupBy: "stage", splitBy: "processKey", measures: [{ label: "Cases", agg: "count" }] } : {}),
+    const base = WIDGET_TYPES.find((x) => x.value === type);
+    const w: Widget = { type, title: t(base?.label ?? "Panel"), w: type === "chart" ? 8 : 6,
+      ...(type === "chart" ? { groupBy: "created.week", chart: "bars", measures: [{ label: t("Cases"), agg: "count" }] } : {}),
+      ...(type === "figures" ? { measures: [{ label: t("Cases"), agg: "count" }] } : {}),
+      ...(type === "pivot" ? { groupBy: "stage", splitBy: "processKey", measures: [{ label: t("Cases"), agg: "count" }] } : {}),
       ...(type === "work" || type === "cases" ? { limit: 10 } : {}), ...(type === "text" ? { text: "" } : {}),
-      ...(type === "query" ? { viz: "timeseries", queries: [{ ref: "A", expr: "" }], title: "New panel" } : {}),
-      ...(type === "row" ? { row: true, title: "Row" } : {}) };
+      ...(type === "query" ? { viz: "timeseries", queries: [{ ref: "A", expr: "" }], title: t("Panel") } : {}),
+      ...(type === "row" ? { row: true, title: t("Section heading") } : {}) };
     w.pos = { x: 0, y: bottom(), w: type === "row" ? 24 : 12, h: type === "row" ? 1 : 8 };
     if (type === "row") w.type = "text";
     const next = [...d.widgets, w];
-    upd({ widgets: next }); setSel(next.length - 1);
+    upd({ widgets: next }, true); setSel(next.length - 1);
     if (type === "query") setPanelEdit(next.length - 1);
   };
-  const save = () => api.put<Dash>(`/api/dashboards/${d.id}`, { ...d, from: range.from, to: range.to, days, process: proc || undefined, refresh: refresh || undefined })
-    .then((x) => { setD({ ...x, widgets: layout(x.widgets) }); setDirty(false); setMsg(t("Saved")); setTick((k) => k + 1); }).catch((x) => setE(x.message));
+  const failed = (x: Error) => { const newer = x instanceof ApiError && x.status === 409; setE(newer ? undefined : x.message); setStale(newer); setMsg(undefined); };
+  /** Shows what the server has after a step. */
+  const settle = (x: Dash, said: string, see = true) => { setLive(x); setChange(see && !!x.draft); setE(undefined); setStale(false); setMsg(said); setTick((k) => k + 1); };
+  const save = () => {
+    const { draft: _, ...content } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const o = own.current, r = resolved(o.range);
+    sent.current = { d, own: o }; setSaving(true);
+    return api.put<Dash>(`/api/dashboards/${d.id}`, { ...content, rev: live?.rev, from: o.range.from, to: o.range.to, days: daysOf(r.from, r.to), process: o.proc || undefined, refresh: o.refresh || undefined })
+      .then((x) => settle(x, t("Saved"))).catch((x) => { sent.current = null; failed(x); }).finally(() => setSaving(false));
+  };
+  const stepOf = (body: { do: string; note?: string; reason?: string }, said: string) => api.post<Dash>(`/api/dashboards/${d.id}/draft`, { ...body, rev: live?.rev }).then((x) => { settle(x, said, body.do !== "return"); setEdit(false); setSel(-1); }).catch(failed);
+  const back = async (to: number, at: string) => {
+    if (await dlg.confirm(`${t("Go back to the version of")} ${at}?`, { ok: t("Go back"), body: t("The one there now is kept in the list.") }))
+      api.post<Dash>(`/api/dashboards/${d.id}/back`, { rev: live?.rev, to }).then((x) => settle(x, t("Saved"))).catch(failed);
+  };
   const remove = async () => {
     if (await dlg.confirm(`${t("Delete dashboard")}: ${d.name}`, { ok: t("Delete"), danger: true })) api.del(`/api/dashboards/${d.id}`).then(() => r.push("/dashboards")).catch((x) => setE(x.message));
   };
   const cur = d.widgets[sel];
-  const filter = { days, process: proc || undefined, where: d.where };
+  const grab = (i: number, mode: "move" | "size", pos: Pos) => (ev: React.PointerEvent) => { ev.preventDefault(); ev.stopPropagation(); setDrag({ i, mode, x0: ev.clientX, y0: ev.clientY, pos, was: d }); };
+  // "the last 30 days" moves with today; any other range is sent as it is
+  const moving = range.to === "now" && /^now-\d+d$/.test(range.from);
+  const filter = { days, ...(moving ? {} : { from: from.toISOString(), to: to.toISOString() }), process: proc || undefined, where: d.where };
   const zoom = (f: number, tt: number) => setRange({ from: new Date(f).toISOString(), to: new Date(tt).toISOString() });
-  const caseFieldOpts = [
-    { value: "processKey", label: t("Case type") }, { value: "stage", label: t("Stage") }, { value: "status", label: t("Status") }, { value: "createdBy", label: t("Opened by") },
-    ...(fields ?? []).map((f) => ({ value: "data." + f.key, label: f.label, hint: t("Case data") })),
-  ];
-  const timeOpts = [
-    { value: "created.day", label: t("Opened · day") }, { value: "created.week", label: t("Opened · week") }, { value: "created.month", label: t("Opened · month") },
-    { value: "closed.day", label: t("Closed · day") }, { value: "closed.week", label: t("Closed · week") }, { value: "closed.month", label: t("Closed · month") },
-  ];
-  const workFieldOpts = [{ value: "step", label: t("Step") }, { value: "assignee", label: t("Assignee") }, { value: "role", label: t("Role or queue") }, { value: "sla", label: "SLA" }, ...caseFieldOpts];
-  const isWork = (w?: Widget) => w?.type === "work" || w?.type === "sla" || w?.source === "work";
-  const numberOpts = (w?: Widget) => [
-    ...(isWork(w) ? [{ value: "lateDays", label: t("Days late") }, { value: "urgency", label: t("Urgency") }, { value: "ageHours", label: t("Age (hours)") }]
-      : [{ value: "cycleDays", label: t("Days to close") }, { value: "ageDays", label: t("Age of open cases (days)") }]),
-    ...(fields ?? []).filter((f) => f.type === "money" || f.type === "number").map((f) => ({ value: "data." + f.key, label: f.label, hint: t("Case data") })),
-  ];
+  const subjects = subs ?? [];
+  const caseFields = dashFields(subjects, proc || undefined, false);
+  // the choice of a case type is offered while something on the page follows it
+  const follows = d.widgets.some((w) => !["query", "text"].includes(w.type) && !w.process);
   const varNames = (d.variables ?? []).map((v) => v.name);
 
   if (panelEdit >= 0 && d.widgets[panelEdit]?.type === "query") {
@@ -161,7 +202,7 @@ export default function DashboardPage() {
       <div className="db db-pe">
         <PanelEditor p={d.widgets[panelEdit] as QueryPanel} onChange={(p) => updW(panelEdit, p as Partial<Widget>)} onClose={() => setPanelEdit(-1)}
           range={range} vars={varVals} varNames={varNames} labels={labels}>
-          <div className="pe-tp"><TimePicker value={range} onChange={setRange} /></div>
+          <div className="pe-tp"><TimePicker value={range} onChange={(x) => choose({ range: x })} /></div>
         </PanelEditor>
       </div>
     );
@@ -196,21 +237,24 @@ export default function DashboardPage() {
       {dlg.node}
       <div className="db-head">
         <div className="db-titles">
-          <span className="small"><Link href="/dashboards">{t("Dashboards")}</Link>{d.folder ? ` / ${d.folder}` : ""}<span className="muted"> · {d.roles?.length ? `${t("Shared with")} ${d.roles.map((x) => (x === "*" ? t("everyone") : x)).join(", ")}` : t("Only you")}</span></span>
+          <span className="small"><Link href="/dashboards">{t("Dashboards")}</Link>{d.folder ? ` / ${d.folder}` : ""}{canEdit && <span className="muted"> · {d.roles?.length ? `${t("Shared with")} ${d.roles.map((x) => (x === "*" ? t("everyone") : x)).join(", ")}` : t("Only you")}</span>}</span>
           {edit ? <input className="fb-name" value={d.name} onChange={(x) => upd({ name: x.target.value })} aria-label={t("Dashboard name")} /> : <h1>{d.name}</h1>}
         </div>
         <span className="fb-sp" />
         {msg && <span className="small th-ok">{msg}</span>}
-        <TimePicker value={range} onChange={(x) => { setRange(x); if (edit) setDirty(true); }} refresh={refresh} onRefresh={(x) => { setRefresh(x); if (edit) setDirty(true); }} onRun={() => setTick((k) => k + 1)} />
-        {canEdit && <div className="fb-seg"><button className={!edit ? "on" : ""} onClick={() => { setEdit(false); setSel(-1); setSettings(false); }}>{t("View")}</button><button className={edit ? "on" : ""} onClick={() => setEdit(true)}>{t("Edit")}</button></div>}
-        {edit ? <button className="btn" disabled={!dirty} onClick={save}>{t("Save")}</button> : <>
+        {canEdit && <div className="fb-seg"><button className={!edit ? "on" : ""} onClick={() => { setEdit(false); setSel(-1); setSettings(false); }}>{t("View")}</button><button className={edit ? "on" : ""} onClick={() => { if (!edit) toOwn(); setEdit(true); setChange(true); }}>{t("Edit")}</button></div>}
+        {edit && <><button className="btn-s" disabled={!h.canUndo} onClick={() => { h.undo(); setSel(-1); }}>{t("Undo")}</button><button className="btn-s" disabled={!h.canRedo} onClick={() => { h.redo(); setSel(-1); }}>{t("Redo")}</button></>}
+        {edit ? <button className="btn" disabled={!dirty || saving} onClick={save}>{t(live?.official ? "Save draft" : "Save")}</button> : <>
           <button className="btn-s" onClick={() => window.print()}>{t("Print")}</button>
           <Dropdown placeholder={t("Export")} value="" onChange={(v: string) => { if (v === "json") exportDash(d); else download(v); }}
             options={[{ value: "pdf", label: t("PDF") }, { value: "xlsx", label: t("Excel (all tables)") }, { value: "json", label: t("Dashboard definition (JSON)") }]} />
         </>}
       </div>
       <Err e={error ?? e} />
+      {stale && <Newer load={() => { setStale(false); reload(); }} />}
+      {live?.draft && !dirty && <DraftBar x={live.draft} me={s?.id} own={canEdit} may={acc?.areas.dashboards === "manage"} seen={change} see={edit ? undefined : setChange} step={stepOf} dlg={dlg} />}
       <div className="db-filters">
+        <TimePicker days={!d.widgets.some((w) => w.type === "query")} value={range} onChange={(x) => choose({ range: x })} refresh={refresh} onRefresh={(x) => choose({ refresh: x })} onRun={() => setTick((k) => k + 1)} />
         {(d.variables ?? []).filter((v) => !v.hidden && v.type !== "constant").map((v) => (
           <label key={v.name} className="db-var"><span>{v.label || v.name}</span>
             {v.type === "textbox" ? <input value={varVals[v.name]?.[0] ?? ""} onChange={(x) => setVarVals({ ...varVals, [v.name]: [x.target.value] })} />
@@ -223,31 +267,34 @@ export default function DashboardPage() {
                 }} />}
           </label>
         ))}
-        {d.widgets.some((w) => w.type !== "query" && w.type !== "text") && <Dropdown placeholder={t("All case types")} options={[{ value: "", label: t("All case types") }, ...(procs ?? []).map((p) => ({ value: p.key, label: p.name }))]} value={proc} onChange={(v) => { setProc(v); if (edit) setDirty(true); }} />}
-        {(d.where ?? []).map((w, i) => <span key={i} className="wq-chip">{caseFieldOpts.find((o) => o.value === w.field)?.label ?? w.field} {OPS.find((o) => o.value === w.op)?.label} {w.value}{edit && <button aria-label={t("Remove")} onClick={() => upd({ where: (d.where ?? []).filter((_, j) => j !== i) })}>×</button>}</span>)}
-        {edit && <AddRule fields={caseFieldOpts} onAdd={(x) => upd({ where: [...(d.where ?? []), x] })} label={t("Case filter")} />}
-        {(d.annotations ?? []).length > 0 && <span className="db-ann">{(d.annotations ?? []).map((a, i) => <button key={i} className={"ob-ck" + (a.hidden ? "" : " on")} onClick={() => upd({ annotations: (d.annotations ?? []).map((x, j) => (j === i ? { ...x, hidden: !x.hidden } : x)) })}>{a.name}</button>)}</span>}
+        {follows && subjects.length > 1 && <Dropdown placeholder={t("All case types")} options={[{ value: "", label: t("All case types") }, ...subjects.map((p) => ({ value: p.key, label: p.name }))]} value={proc} onChange={(v) => choose({ proc: v })} />}
+        {edit ? <RuleList rules={d.where} fields={caseFields} add={t("Filter for the whole page")} onChange={(where) => upd({ where })} />
+          : (d.where ?? []).map((w, i) => <span key={i} className="wq-chip">{ruleWords(w, caseFields)}</span>)}
+        {(d.annotations ?? []).length > 0 && <span className="db-ann">{(d.annotations ?? []).map((a, i) => <button key={i} className={"ob-ck" + (a.hidden ? "" : " on")} onClick={() => {
+          const annotations = (d.annotations ?? []).map((x, j) => (j === i ? { ...x, hidden: !x.hidden } : x));
+          if (edit || dirty) upd({ annotations }); else h.settle({ ...d, annotations }); // while looking nothing is there to save
+        }}>{a.name}</button>)}</span>}
       </div>
       <div className="db-body">
         <div className="db-grid" ref={grid} style={{ gridAutoRows: ROW_H }}>
           {items.map(({ w, i, vars, key, pos }) => w.row ? (
             <div key={key} className={"db-row" + (sel === i ? " sel" : "")} style={{ gridColumn: "1 / -1", gridRow: `${pos.y + 1} / span 1` }} onClick={() => edit && setSel(i)}>
               <button className="db-rowt" onClick={() => setCollapsed({ ...collapsed, [key]: !collapsed[key] })}>{collapsed[key] ? "▸" : "▾"} {interpolateText(w.title, vars)}</button>
-              {edit && <span className="db-handle" onPointerDown={(ev) => { ev.preventDefault(); setDrag({ i, mode: "move", x0: ev.clientX, y0: ev.clientY, pos }); }}>⠿</span>}
+              {edit && <span className="db-handle" onPointerDown={grab(i, "move", pos)}>⠿</span>}
             </div>
           ) : (
             <section key={key} className={"db-w" + (sel === i ? " sel" : "")} style={{ gridColumn: `${pos.x + 1} / span ${pos.w}`, gridRow: `${pos.y + 1} / span ${pos.h}` }} onClick={() => edit && setSel(i)}>
-              <h4 className={edit ? "db-drag" : ""} onPointerDown={(ev) => { if (!edit || (ev.target as HTMLElement).closest("button")) return; ev.preventDefault(); setDrag({ i, mode: "move", x0: ev.clientX, y0: ev.clientY, pos: w.pos ?? pos }); }}>
+              <h4 className={edit ? "db-drag" : ""} onPointerDown={(ev) => { if (edit && !(ev.target as HTMLElement).closest("button")) grab(i, "move", w.pos ?? pos)(ev); }}>
                 <span>{interpolateText(w.title, vars)}</span>
                 {w.type === "query" && <PanelLinks p={w as QueryPanel} vars={vars} />}
                 {edit && w.type === "query" && <button className="btn-s db-pedit" onClick={() => setPanelEdit(i)}>{t("Edit")}</button>}
                 {!edit && w.type !== "text" && <button className="btn-s db-pedit db-noprint" title={t("Download as Excel")} onClick={() => download("xlsx", w.id)}>{t("Excel")}</button>}
                 {!edit && w.type === "query" && <button className="btn-s db-pedit" title={t("Open in Explore")} onClick={() => { const q = (w.queries ?? [])[0]; if (q) r.push(`/explore?q=${encodeURIComponent(interpolate(q.expr, vars))}&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`); }}>{t("Explore")}</button>}
               </h4>
-              <div className="db-wbody">
-                {w.type === "query" ? <PanelView p={w as QueryPanel} range={range} vars={vars} marks={marks} tick={tick} onZoom={zoom} /> : <WidgetView w={w} filter={filter} tick={tick} />}
+              <div className="db-wbody" data-room>
+                {w.type === "query" ? <PanelView p={w as QueryPanel} range={range} vars={vars} marks={marks} tick={tick} onZoom={zoom} /> : <WidgetView w={w} filter={filter} tick={tick} still={edit} />}
               </div>
-              {edit && <span className="db-rs" onPointerDown={(ev) => { ev.preventDefault(); ev.stopPropagation(); setDrag({ i, mode: "size", x0: ev.clientX, y0: ev.clientY, pos: w.pos ?? pos }); }} />}
+              {edit && <span className="db-rs" onPointerDown={grab(i, "size", w.pos ?? pos)} />}
             </section>
           ))}
           {!d.widgets.length && <div className="wq-empty" style={{ gridColumn: "1 / -1" }}>{edit ? t("Add a panel from the side.") : t("This dashboard has no panels yet.")}</div>}
@@ -255,46 +302,23 @@ export default function DashboardPage() {
         {edit && (
           <aside className="db-side">
             <div className="fb-seg db-sidetabs"><button className={!settings ? "on" : ""} onClick={() => setSettings(false)}>{t("Panels")}</button><button className={settings ? "on" : ""} onClick={() => { setSettings(true); setSel(-1); }}>{t("Settings")}</button></div>
-            {settings ? <><DashSettings d={d} upd={upd} roles={roles} onDelete={remove} /><button className="btn-s" onClick={() => exportDash(d)}>{t("Export as JSON")}</button></> : <>
-            <h3>{t("Add")}</h3>
+            {settings ? <><DashSettings d={d} upd={upd} roles={roles} onDelete={remove}>{d.id && <><UsedIn kind="dashboard" id={d.id} /><Versions kind="dashboard" id={d.id} rev={live?.rev} onBack={back} /></>}</DashSettings><button className="btn-s" onClick={() => exportDash(d)}>{t("Export as JSON")}</button></> : <>
+            {!cur && <><h3>{t("Add")}</h3>
             <div className="fb-pal">
-              <button onClick={() => add("query")}>{t("Event panel")}</button>
-              <button onClick={() => add("row")}>{t("Row")}</button>
               {WIDGET_TYPES.map((x) => <button key={x.value} onClick={() => add(x.value)}>{t(x.label)}</button>)}
-            </div>
+              <button onClick={() => add("row")}>{t("Section heading")}</button>
+              <button onClick={() => add("query")}>{t("System events (advanced)")}</button>
+            </div></>}
             {cur ? (
               <div className="db-props">
-                <div className="fb-selbar"><b>{cur.title || "—"}</b><span className="fb-sp" />
-                  <button className="btn-s" onClick={() => { const c = { ...JSON.parse(JSON.stringify(cur)), id: undefined, pos: { ...(cur.pos ?? { x: 0, y: 0, w: 12, h: 8 }), y: bottom() } }; upd({ widgets: [...d.widgets, c] }); }}>{t("Duplicate")}</button>
-                  <button className="btn-s danger" onClick={() => { upd({ widgets: compact(d.widgets.filter((_, j) => j !== sel)) }); setSel(-1); }}>{t("Remove")}</button></div>
+                <button type="button" className="link small" onClick={() => setSel(-1)}>← {t("Add another panel")}</button>
+                <div className="fb-selbar"><b>{t(WIDGET_TYPES.find((x) => x.value === cur.type)?.label ?? "Panel")}</b><span className="fb-sp" />
+                  <button className="btn-s" onClick={() => { const c = { ...JSON.parse(JSON.stringify(cur)), id: undefined, pos: { ...(cur.pos ?? { x: 0, y: 0, w: 12, h: 8 }), y: bottom() } }; upd({ widgets: [...d.widgets, c] }, true); }}>{t("Duplicate")}</button>
+                  <button className="btn-s danger" onClick={() => { upd({ widgets: compact(d.widgets.filter((_, j) => j !== sel)) }, true); setSel(-1); }}>{t("Remove")}</button></div>
                 <label className="fb-prop"><span>{t("Title")}</span><input value={cur.title} onChange={(x) => updW(sel, { title: x.target.value })} /></label>
                 {cur.type === "query" && <button className="btn" onClick={() => setPanelEdit(sel)}>{t("Edit queries and visualisation")}</button>}
-                
                 {cur.type === "text" && !cur.row && <label className="fb-prop"><span>{t("Text")}</span><textarea rows={5} value={cur.text ?? ""} onChange={(x) => updW(sel, { text: x.target.value })} /></label>}
-                {cur.type === "chart" && <div className="fb-prop"><span>{t("Data")}</span><div className="fb-seg">{[{ v: "cases", l: t("Cases") }, { v: "work", l: t("Open work") }].map((x) => <button key={x.v} className={(cur.source ?? "cases") === x.v ? "on" : ""} onClick={() => updW(sel, { source: x.v, groupBy: x.v === "work" ? "step" : "created.week" })}>{x.l}</button>)}</div></div>}
-                {["chart", "figures", "pivot"].includes(cur.type) && (
-                  <div className="fb-prop"><span>{cur.type === "figures" ? t("Figures") : t("Measures")}</span>
-                    {(cur.measures ?? []).map((m, mi) => (
-                      <MeasureRow key={mi} m={m} numbers={numberOpts(cur)} fields={isWork(cur) ? workFieldOpts : caseFieldOpts} single={cur.type === "pivot" || !!cur.splitBy}
-                        onChange={(p) => updW(sel, { measures: (cur.measures ?? []).map((x, j) => (j === mi ? { ...x, ...p } : x)) })}
-                        onRemove={() => updW(sel, { measures: (cur.measures ?? []).filter((_, j) => j !== mi) })} />
-                    ))}
-                    {!(cur.type === "pivot" || cur.splitBy) && <button className="link" onClick={() => updW(sel, { measures: [...(cur.measures ?? []), { label: t("Cases"), agg: "count" }] })}>+ {cur.type === "figures" ? t("Figure") : t("Measure")}</button>}
-                  </div>
-                )}
-                {["chart", "pivot"].includes(cur.type) && <>
-                  <label className="fb-prop"><span>{cur.type === "pivot" ? t("Rows") : t("Group by")}</span>
-                    <Dropdown options={[{ value: "", label: "—" }, ...(isWork(cur) ? workFieldOpts : [...timeOpts, ...caseFieldOpts])]} value={cur.groupBy ?? ""} onChange={(v) => updW(sel, { groupBy: v || undefined })} /></label>
-                  <label className="fb-prop"><span>{cur.type === "pivot" ? t("Columns") : t("Split by")}</span>
-                    <Dropdown options={[{ value: "", label: "—" }, ...(isWork(cur) ? workFieldOpts : caseFieldOpts)]} value={cur.splitBy ?? ""} onChange={(v) => updW(sel, { splitBy: v || undefined })} /></label>
-                </>}
-                {cur.type === "chart" && <div className="fb-prop"><span>{t("Show as")}</span><div className="fb-seg">{[{ v: "bars", l: t("Bars") }, { v: "lines", l: t("Lines") }, { v: "table", l: t("Table") }].map((x) => <button key={x.v} className={(cur.chart ?? "bars") === x.v ? "on" : ""} onClick={() => updW(sel, { chart: x.v })}>{x.l}</button>)}</div></div>}
-                {cur.type === "figures" && <button type="button" className="fb-toggle" onClick={() => updW(sel, { compare: !cur.compare })}><span>{t("Compare with the previous period")}</span><i className={cur.compare ? "on" : ""} /></button>}
-                {["cases", "work", "chart", "pivot"].includes(cur.type) && <label className="fb-prop"><span>{t("Rows shown")}</span><input inputMode="numeric" value={cur.limit ?? ""} placeholder={cur.type === "chart" || cur.type === "pivot" ? "50" : "20"} onChange={(x) => updW(sel, { limit: x.target.value === "" ? undefined : Number(x.target.value) })} /></label>}
-                {!["text", "query"].includes(cur.type) && <div className="fb-prop"><span>{t("Only where")}</span>
-                  {(cur.where ?? []).map((w, wi) => <span key={wi} className="wq-chip">{(isWork(cur) ? workFieldOpts : caseFieldOpts).find((o) => o.value === w.field)?.label ?? w.field} {OPS.find((o) => o.value === w.op)?.label} {w.value}<button aria-label={t("Remove")} onClick={() => updW(sel, { where: (cur.where ?? []).filter((_, j) => j !== wi) })}>×</button></span>)}
-                  <AddRule fields={isWork(cur) ? workFieldOpts : caseFieldOpts} onAdd={(x) => updW(sel, { where: [...(cur.where ?? []), x] })} label={t("Condition")} />
-                </div>}
+                {!cur.row && !["text", "query"].includes(cur.type) && <WidgetEditor key={cur.id ?? sel} w={cur} subjects={subjects} onChange={(p) => updW(sel, p)} />}
               </div>
             ) : null}
             </>}
@@ -305,45 +329,9 @@ export default function DashboardPage() {
   );
 }
 
-const ROW_H = 36;
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const overlap = (a: Pos, b: Pos) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
-/** Gives older widgets (width in twelfths) a place on the 24-column grid. */
-function layout(ws: Widget[]): Widget[] {
-  let x = 0, y = 0, rowH = 0;
-  const out = ws.map((w) => {
-    if (w.pos) return w;
-    const width = Math.min(24, (w.w || 6) * 2), h = w.type === "sla" ? 4 : w.type === "text" ? 4 : 8;
-    if (x + width > 24) { x = 0; y += rowH; rowH = 0; }
-    const pos = { x, y, w: width, h };
-    x += width; rowH = Math.max(rowH, h);
-    return { ...w, pos };
-  });
-  return compact(out);
-}
-
-/** Moves panels up into free space and pushes overlapping ones down. */
-function compact(ws: Widget[], moved = -1): Widget[] {
-  const order = ws.map((w, i) => i).sort((a, b) => {
-    if (a === moved) return -1; if (b === moved) return 1;
-    const pa = ws[a].pos!, pb = ws[b].pos!; return pa.y - pb.y || pa.x - pb.x;
-  });
-  const placed: Pos[] = [];
-  const res = ws.slice();
-  for (const i of order) {
-    const p = { ...(ws[i].pos ?? { x: 0, y: 0, w: 12, h: 8 }) };
-    if (i !== moved) while (p.y > 0 && !placed.some((q) => overlap({ ...p, y: p.y - 1 }, q))) p.y--;
-    while (placed.some((q) => overlap(p, q))) p.y++;
-    placed.push(p);
-    res[i] = { ...ws[i], pos: p };
-  }
-  return res;
-}
-
 function exportDash(d: Dash) {
   const a = document.createElement("a");
-  const { id, owner, updatedAt, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { id, owner, updatedAt, rev, draft, official, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
   a.href = URL.createObjectURL(new Blob([JSON.stringify(rest, null, 2)], { type: "application/json" }));
   a.download = `${d.name.replace(/[^\w-]+/g, "-").toLowerCase()}.json`; a.click();
 }
@@ -359,16 +347,41 @@ function AdhocFilter({ value, labels, onChange }: { value: string[]; labels: Lab
   );
 }
 
-function DashSettings({ d, upd, roles, onDelete }: { d: Dash; upd: (p: Partial<Dash>) => void; roles: string[]; onDelete: () => void }) {
+type Dlg = ReturnType<typeof useDialog>;
+/** Where the change of an official dashboard stands, and what comes next. */
+function DraftBar({ x, me, own, may, seen, see, step, dlg }: { x: DashDraft; me?: string; own: boolean; may: boolean; seen: boolean; see?: (v: boolean) => void; step: (b: { do: string; note?: string; reason?: string }, said: string) => void; dlg: Dlg }) {
+  const text = x.status === "sent" ? t("A change of this official dashboard waits for approval.") : x.status === "returned" ? `${t("Returned")}: ${x.reason}` : t("People see this change once somebody else approves it.");
+  const send = async () => { const note = await dlg.prompt(t("Send for approval"), t("What changed"), x.note ?? "", { ok: t("Send") }); if (note) step({ do: "send", note }, t("Sent for approval")); };
+  const giveBack = async () => { const reason = await dlg.prompt(t("Return the change"), t("Reason"), "", { ok: t("Return the change") }); if (reason) step({ do: "return", reason }, t("Returned")); };
+  const drop = async () => { if (await dlg.confirm(t("Drop this change?"), { ok: t("Drop the change"), danger: true })) step({ do: "drop" }, t("The change was dropped")); };
+  return (
+    <div className="db-draft"><span>{text}{x.status === "sent" && x.note && <span className="muted"> {x.note}</span>} <span className="small muted">{dt(x.at)}</span></span><span className="fb-sp" />
+      {see && <div className="fb-seg"><button type="button" className={seen ? "" : "on"} aria-pressed={!seen} onClick={() => see(false)}>{t("In use")}</button><button type="button" className={seen ? "on" : ""} aria-pressed={seen} onClick={() => see(true)}>{t("The change")}</button></div>}
+      {own && <button type="button" className="btn-s" onClick={drop}>{t("Drop the change")}</button>}
+      {own && x.status !== "sent" && <button type="button" className="btn-s" onClick={send}>{t("Send for approval")}</button>}
+      {may && x.status === "sent" && <>{x.by !== me && <button type="button" className="btn-s" onClick={giveBack}>{t("Return the change")}</button>}{seen && <ApproveButton own={x.by === me} go={() => step({ do: "approve" }, t("People see it now"))} />}</>}
+    </div>
+  );
+}
+/** Not for one's own change, unless the organisation lets one person do both. */
+function ApproveButton({ own, go }: { own: boolean; go: () => void }) {
+  const { data } = useLoad(() => (own ? api.get<{ soloPublish?: boolean }>("/api/settings") : Promise.resolve({ soloPublish: true })), [own]);
+  return data?.soloPublish ? <button type="button" className="btn-s" onClick={go}>{t("Approve")}</button> : null;
+}
+
+function DashSettings({ d, upd, roles, onDelete, children }: { d: Dash; upd: (p: Partial<Dash>) => void; roles: string[]; onDelete: () => void; children?: React.ReactNode }) {
   const vars = d.variables ?? [];
   const setV = (i: number, p: Partial<DashVar>) => upd({ variables: vars.map((v, j) => (j === i ? { ...v, ...p } : v)) });
   const anns = d.annotations ?? [];
+  const logs = d.widgets.some((w) => w.type === "query") || vars.length > 0 || anns.length > 0; // they only work on system events
   const setA = (i: number, p: Partial<Annotation>) => upd({ annotations: anns.map((a, j) => (j === i ? { ...a, ...p } : a)) });
   return (
     <div className="db-props">
       <label className="fb-prop"><span>{t("Folder")}</span><input value={d.folder ?? ""} onChange={(x) => upd({ folder: x.target.value || undefined })} /></label>
       <label className="fb-prop"><span>{t("Share with roles")}</span><Dropdown multiple allowCustom options={[{ value: "*", label: t("Everyone") }, ...roles.filter((x) => x !== "*" && !x.startsWith("cm:")).map((x) => ({ value: x, label: x }))]} value={d.roles ?? []} onChange={(v: any) => upd({ roles: v })} /></label>
-      <h3>{t("Variables")}</h3>
+      <Toggle label={t("Official: another person approves each change")} on={!!d.official} set={(v) => upd({ official: v || undefined })} />
+      {children}
+      {logs && <><h3>{t("Variables")}</h3>
       {vars.map((v, i) => (
         <div key={i} className="db-vared">
           <div className="pe-row"><input value={v.name} placeholder="name" onChange={(x) => setV(i, { name: x.target.value.replace(/\W/g, "") })} /><input value={v.label ?? ""} placeholder={t("Label")} onChange={(x) => setV(i, { label: x.target.value })} /><button className="fb-x" onClick={() => upd({ variables: vars.filter((_, j) => j !== i) })}>×</button></div>
@@ -386,7 +399,7 @@ function DashSettings({ d, upd, roles, onDelete }: { d: Dash; upd: (p: Partial<D
           <input className="mono" value={a.query} placeholder='{event="incident.raised"}' onChange={(x) => setA(i, { query: x.target.value })} />
         </div>
       ))}
-      <button className="link small" onClick={() => upd({ annotations: [...anns, { name: t("Incidents"), query: '{level="error"}' }] })}>+ {t("Annotation")}</button>
+      <button className="link small" onClick={() => upd({ annotations: [...anns, { name: t("Incidents"), query: '{level="error"}' }] })}>+ {t("Annotation")}</button></>}
       <ReportSettings d={d} upd={upd} />
       <button className="btn-s danger mt" onClick={onDelete}>{t("Delete dashboard")}</button>
     </div>
@@ -412,7 +425,7 @@ function ReportSettings({ d, upd }: { d: Dash; upd: (p: Partial<Dash>) => void }
         <input value={r.emails.join(", ")} placeholder="name@example.com, team@example.com" onChange={(x) => set({ emails: x.target.value.split(",").map((y) => y.trim()).filter(Boolean) })} aria-label={t("Send to")} />
         <Dropdown multiple placeholder={t("No attachments")} options={[{ value: "pdf", label: t("Attach PDF") }, { value: "xlsx", label: t("Attach Excel") }]} value={r.formats ?? []} onChange={(v: string[]) => set({ formats: v.length ? v : undefined })} />
         <input value={r.subject ?? ""} placeholder={`${t("Dashboard report")}: ${d.name}`} onChange={(x) => set({ subject: x.target.value || undefined })} aria-label={t("Subject")} />
-        <div className="pe-row">{r.lastSent && <span className="small muted">{t("Last sent")} {new Date(r.lastSent).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span>}<span className="fb-sp" />
+        <div className="pe-row">{r.lastSent && <span className="small muted">{t("Last sent")} {new Date(r.lastSent).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</span>}<span className="fb-sp" />
           <button className="btn-s" disabled={!d.id || !r.emails.length} onClick={() => api.post(`/api/dashboards/${d.id}/report`).then(() => setMsg(t("Queued"))).catch((x) => setMsg(x.message))}>{t("Send now")}</button></div>
         {msg && <span className="small">{msg}</span>}
       </div>}
@@ -420,83 +433,3 @@ function ReportSettings({ d, upd }: { d: Dash; upd: (p: Partial<Dash>) => void }
   );
 }
 
-function MeasureRow({ m, numbers, fields, single, onChange, onRemove }: { m: Measure; numbers: { value: string; label: string }[]; fields: { value: string; label: string }[]; single: boolean; onChange: (p: Partial<Measure>) => void; onRemove: () => void }) {
-  return (
-    <div className="db-measure">
-      <input value={m.label} onChange={(x) => onChange({ label: x.target.value })} aria-label={t("Label")} />
-      <div className="db-mrow">
-        <Dropdown options={AGGS.map((a) => ({ ...a, label: t(a.label) }))} value={m.agg} onChange={(v) => onChange({ agg: v, field: v === "count" ? undefined : m.field ?? numbers[0]?.value })} />
-        {m.agg !== "count" ? <Dropdown options={numbers} value={m.field} onChange={(v) => onChange({ field: v })} placeholder={t("Of")} /> : <span className="small muted">{t("of items")}</span>}
-        {!single && <button className="fb-x" aria-label={t("Remove")} onClick={onRemove}>×</button>}
-      </div>
-      {(m.where ?? []).map((w, i) => <span key={i} className="wq-chip">{fields.find((o) => o.value === w.field)?.label ?? w.field} {OPS.find((o) => o.value === w.op)?.label} {w.value}<button aria-label={t("Remove")} onClick={() => onChange({ where: (m.where ?? []).filter((_, j) => j !== i) })}>×</button></span>)}
-      <AddRule fields={fields} onAdd={(x) => onChange({ where: [...(m.where ?? []), x] })} label={t("Only where")} small />
-    </div>
-  );
-}
-
-function AddRule({ fields, onAdd, label, small }: { fields: { value: string; label: string }[]; onAdd: (r: Rule) => void; label: string; small?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [r, setR] = useState<Rule>({ field: "", op: "eq" });
-  if (!open) return <button className={"link" + (small ? " small" : "")} onClick={() => setOpen(true)}>+ {label}</button>;
-  const needs = !["filled", "empty"].includes(r.op);
-  return (
-    <div className="db-addrule">
-      <Dropdown options={fields} value={r.field} onChange={(v) => setR({ ...r, field: v })} placeholder={t("Field")} />
-      <Dropdown options={OPS.map((o) => ({ ...o, label: t(o.label) }))} value={r.op} onChange={(v) => setR({ ...r, op: v })} />
-      {needs ? <input value={r.value ?? ""} placeholder={t("Value")} onChange={(x) => setR({ ...r, value: x.target.value })} /> : <span />}
-      <button className="btn-s" disabled={!r.field || (needs && !r.value)} onClick={() => { onAdd(r); setR({ field: "", op: "eq" }); setOpen(false); }}>{t("Add")}</button>
-      <button className="fb-x" aria-label={t("Cancel")} onClick={() => setOpen(false)}>×</button>
-    </div>
-  );
-}
-
-function WidgetView({ w, filter, tick }: { w: Widget; filter: { days: number; process?: string; where?: Rule[] }; tick: number }) {
-  const [res, setRes] = useState<Result | null>(null);
-  const [err, setErr] = useState<string>();
-  const key = JSON.stringify([w, filter, tick]);
-  useEffect(() => {
-    if (w.type === "text") return;
-    let dead = false;
-    api.post<Result>("/api/dashboards/query", { widget: w, filter }).then((x) => { if (!dead) { setRes(x); setErr(undefined); } }).catch((x) => !dead && setErr(x.message));
-    return () => { dead = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  if (w.type === "text") return <div className="db-text">{w.text}</div>;
-  if (err) return <div className="small late-t">{err}</div>;
-  if (!res) return <div className="db-wait" />;
-  if (!res.rows?.length) return <div className="small muted">{t("No data for this period")}</div>;
-  const fmt = (v: unknown): string => (typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : v == null || v === "" ? "—" : String(v));
-  if (w.type === "sla") {
-    const color: Record<string, string> = { "On time": "var(--status-good)", "Past goal": "var(--status-warn)", Overdue: "var(--status-bad)", "No SLA": "var(--status-none)" };
-    return <StackBar parts={res.rows.map((r) => ({ key: String(r[0]), label: t(String(r[0])), value: Number(r[1]) || 0, color: color[String(r[0])] }))} />;
-  }
-  if (w.type === "figures") {
-    return (
-      <table className="kt-db"><tbody>{res.rows.map((r, i) => {
-        const cur = Number(r[1]), prev = r.length > 2 ? Number(r[2]) : NaN;
-        const delta = !isNaN(prev) && prev ? Math.round(((cur - prev) / prev) * 100) : null;
-        return <tr key={i}><td>{r[0]}</td><td className="r">{fmt(r[1])}{delta !== null && <span className={"small " + (delta >= 0 ? "db-up" : "db-down")}> {delta >= 0 ? "+" : ""}{delta}%</span>}</td></tr>;
-      })}</tbody></table>
-    );
-  }
-  if (w.type === "cases" || w.type === "work") {
-    const cols = res.columns.filter((c) => c !== "_id");
-    return (
-      <table className="tbl db-tbl"><thead><tr>{cols.map((c) => <th key={c} className={c === "Days late" ? "r" : ""}>{t(c)}</th>)}</tr></thead>
-        <tbody>{res.rows.map((r, i) => <tr key={i} className={w.type === "work" && r[3] ? "late" : ""}>{cols.map((c, j) => <td key={c} className={c === "Days late" ? "r" : ""}>{j === 0 ? <Link href={`/cases/${r[r.length - 1]}`}>{String(r[0])}</Link> : fmt(r[j])}</td>)}</tr>)}</tbody></table>
-    );
-  }
-  const timeline = (w.groupBy ?? "").includes(".");
-  if (w.type === "chart" && (w.chart ?? "bars") !== "table" && w.groupBy) {
-    const series = res.columns.slice(1).map((c, i) => ({ key: c, label: c, color: COLORS[i % COLORS.length] }));
-    const data = res.rows.map((r) => ({ x: String(r[0]), values: Object.fromEntries(series.map((s, i) => [s.key, Number(r[i + 1]) || 0])) }));
-    const xl = (x: string) => (timeline && /^\d{4}-\d{2}-\d{2}$/.test(x) ? new Date(x).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : x.length > 14 ? x.slice(0, 13) + "…" : x);
-    return w.chart === "lines" ? <Lines data={data} series={series} xLabel={xl} /> : <GroupedBars data={data} series={series} xLabel={xl} />;
-  }
-  return (
-    <div className="db-scroll"><table className="tbl db-tbl"><thead><tr>{res.columns.map((c, i) => <th key={i} className={i ? "r" : ""}>{i === 0 ? "" : c}</th>)}</tr></thead>
-      <tbody>{res.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} className={j ? "r" : ""}>{fmt(v)}</td>)}</tr>)}</tbody></table>
-      {res.note && <div className="small muted">{res.note}</div>}</div>
-  );
-}

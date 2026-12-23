@@ -132,8 +132,10 @@ func TestPurchaseEndToEnd(t *testing.T) {
 	if len(ap) != 1 || ap[0].ScreenKey != "task-approval" {
 		t.Fatalf("approval work %+v", ap)
 	}
-	do(t, s, ctx, mgr, c.ID, "approve", map[string]any{"approvedAmount": 500000.0, "remark": "Above my limit", "withinLimit": false})
-	do(t, s, ctx, reqr, c.ID, "revise", map[string]any{"approvedAmount": 300000.0, "remark": "Reduced", "withinLimit": true})
+	ruled(t, s, ctx, c.ID, "withinLimit", false)
+	do(t, s, ctx, mgr, c.ID, "approve", map[string]any{"approvedAmount": 500000.0, "remark": "Above my limit", "withinLimit": true}) // not asked: has no effect
+	ruled(t, s, ctx, c.ID, "withinLimit", true)
+	do(t, s, ctx, reqr, c.ID, "revise", map[string]any{"approvedAmount": 300000.0, "remark": "Reduced"})
 	do(t, s, ctx, buyer, c.ID, "purchase", map[string]any{"poNumber": "PO-1", "vendor": "A", "poDate": "2026-12-01"})
 	do(t, s, ctx, reqr, c.ID, "receive", map[string]any{"result": "accepted", "receiveDate": "2026-12-10"})
 	c = do(t, s, ctx, finance, c.ID, "accounting", map[string]any{"voucher": "V-1", "postDate": "2026-12-11"})
@@ -274,6 +276,19 @@ func TestScreenModesToggleAndExternalCallback(t *testing.T) {
 }
 
 // drainJobs runs the job executor until no job is due (rule / service tasks).
+// ruled stands for the rule engine outside, which is not there in the tests.
+func ruled(t *testing.T, s *app.Service, ctx context.Context, caseID, key string, v any) {
+	t.Helper()
+	c, err := s.S.GetCase(ctx, caseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Instance.Vars[key] = v
+	if err := s.S.PutCase(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func drainJobs(t *testing.T, s *app.Service, ctx context.Context) {
 	t.Helper()
 	for i := 0; i < 20; i++ {

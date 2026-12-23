@@ -27,5 +27,29 @@ var FilesSearch string
 //go:embed 020_identity.sql
 var Identity string
 
-// All returns the migrations in order. Every script is idempotent.
-func All() []string { return []string{Init, Ops, Work, Services, Scale, Logs, FilesSearch, Identity} }
+//go:embed 021_tenant_isolation.sql
+var TenantIsolation string
+
+//go:embed 022_apps.sql
+var Apps string
+
+//go:embed 023_news.sql
+var News string
+
+//go:embed 024_audit.sql
+var Audit string
+
+//go:embed 025_files.sql
+var Files string
+
+//go:embed 030_case_updated.sql
+var CaseUpdated string
+
+//go:embed 031_traffic.sql
+var Traffic string
+
+// All returns the migrations in order; new ones go at the end (they are
+// recorded by position). Every script is idempotent.
+func All() []string {
+	return []string{Init, Ops, Work, Services, Scale, Logs, FilesSearch, Identity, TenantIsolation, Apps, News, Audit, Files, CaseUpdated, Traffic}
+}

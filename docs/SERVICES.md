@@ -162,15 +162,59 @@ Three modes, chosen at start:
   (changed at the first sign-in) under Users & queues → Sign-in, and can open
   self sign-up with the roles new accounts get.
 - `OIDC_ISSUER=...`: any OpenID Connect provider.
-- neither: development headers, with account picking on the sign-in page.
+- neither: development headers, with account picking on the sign-in page. With
+  `DATABASE_URL` set this mode has to be asked for (`AUTH=dev`); otherwise the
+  server does not start.
+
+Sessions of `AUTH=local`: pages get the session in a cookie that scripts cannot
+read (`HttpOnly`, `SameSite=Strict`, one per organisation; `Secure` when
+`PUBLIC_URL` is https). A change asked for with the cookie needs the header
+`X-CM`, which other sites cannot send. Programs sign in at
+`POST /api/auth/login` and send the token as `Authorization: Bearer …`.
+
+Every page has a Content-Security-Policy: only the application's own scripts
+run. `FRAME_ANCESTORS` (web app) lists other sites that may show the application
+inside their pages, separated by spaces; none by default.
+
+A person's e-mail address is for messages only and never decides who they are.
+A new address counts after the link sent to it is opened. Accounts of an outside
+sign-in are tied by issuer and subject on the first sign-in; Users → Untie single
+sign-on starts over. When a second factor is required, the outside sign-in has to
+confirm one (`amr`), or an administrator accepts it without under Security.
+
+## Audit trail
+
+An action and its audit entry are written in one transaction: when the entry
+cannot be written, the action does not happen, and a file or a field whose
+viewing is logged is not shown.
+
+## Conditions on forms
+
+Conditions are worked out by the page and again by the server. The page reads the
+expression itself (`frontend/src/lib/expr.ts`) and never runs it as a script. Both
+sides are held to the same examples,
+`backend/internal/engine/testdata/expressions.json`:
+`go test ./internal/engine` and `npm test` in `frontend`.
 
 ## Attachments
 
 Files are uploaded on a task form (a `file` field; one file when the field's
 `max` is 1, otherwise several) or on the case page (Files tab).
 
-- Storage: PostgreSQL `bytea` in `cm_file` by default; set `CM_FILES_DIR` to keep
-  content in a directory instead (metadata stays in the database).
+- Storage: PostgreSQL `bytea` in `cm_file` by default. `CM_FILES_DIR` keeps the
+  content in a directory, `CM_S3_BUCKET` in an S3 bucket (`CM_S3_ENDPOINT`,
+  `CM_S3_ACCESS_KEY`, `CM_S3_SECRET_KEY`); details stay in the database. Files
+  written before a change are still read from where they are.
+- Encryption: with `CM_DATA_KEY` set, each file has its own key, itself locked
+  with the data key. Losing the data key loses the files: keep a copy of it
+  apart from the backups. The text taken out of files for searching and the
+  search index are not encrypted by the application.
+- Virus check: with `CM_CLAMD` (`host:3310`) every upload is checked by clamd.
+  When clamd does not answer the file waits and cannot be opened until it was
+  checked. A file whose content is not what its extension says is refused.
+- Versions: a file of a case can be replaced by a newer version; the earlier
+  ones stay. A file is internal, public or confidential; the text of a
+  confidential one is not found by searching.
 - Limits: Admin > Files sets the largest size (default 25 MB) and accepted
   extensions (default office, PDF, image, text, CSV, zip). Empty files are refused.
 - Each file keeps a SHA-256 checksum, size, uploader and time. Delete is soft and
@@ -184,7 +228,126 @@ Files are uploaded on a task form (a `file` field; one file when the field's
 API: `POST /api/files` (multipart `file` parts, optional `caseId`),
 `GET /api/cases/{id}/files`, `GET /api/files/{id}` (`?preview=1` shows PDF and
 images inline, everything else is an attachment), `GET /api/files/{id}/info`,
+`POST /api/files/{id}/version`, `PUT /api/files/{id}/class`,
 `POST /api/files/{id}/delete` `{reason}`, `GET /api/files/limits`.
+
+## Audit trail
+
+Every change and its audit entry are written in one transaction. Entries are
+numbered and sealed in a chain, so a changed, missing or later added entry is
+found by the check (Admin > Audit log, and by itself every day). Values of
+fields marked as personal are locked with the key of the case; destroying the
+case destroys the key. Read by administrators and the right `cm:auditor`;
+owners, auditors and data protection officers of an app read that of the app.
+
+## Computer traffic data
+
+Every call to `/api/` is noted: account, address, method, path without its
+query, result, program, first and last time and how often. Batches are written
+every 10 seconds (and at shutdown), can only be added, and form a chain that
+Admin > Audit log > Computer traffic data checks. They are kept 90 to 730 days
+(Admin > Sign-in security). Pages served by the web server and what the ingress
+or firewall sees are not in here: keep those logs too, and keep the servers'
+clocks on standard time.
+
+## Confirming who one is before an important step
+
+A step can ask whoever sends it to prove again who they are ("Ask who sends it
+to confirm again" in the stages, or on Screens & routing). With a password
+here: the password, and the code of the authenticator app when one is set up.
+Signed in elsewhere: a code by e-mail. `/complete` answers 428 without it. The
+proof holds five minutes and for that work only; wrong tries count as failed
+sign-ins; the code goes to the address an administrator or the sign-in provider
+gave, not to one the person chose since. Other systems and the public cannot
+send such a step. The audit entry of the step says how and when it was
+confirmed. A published version cannot lose the setting.
+
+## E-mail of an organisation
+
+Admin > E-mail sets the sender's name, the address for answers and the words of
+each kind of e-mail. `From` may be another address only when its domain is in
+`SMTP_FROM_DOMAINS`, which whoever runs the platform sets after preparing SPF
+and DKIM of that domain. Each domain belongs to one organisation:
+`agency-a.go.th,agency-b=agency-b.go.th` gives the first to the home
+organisation and the second to `agency-b`. The server and its account
+(`SMTP_*`) are one for the platform. E-mails about signing in keep fixed words.
+
+## On the home screen of a phone
+
+The site, or the app that is open, can be installed (profile page, or the
+browser's own menu) with its name, colours and logo. Nothing is kept on the
+device: without a connection it does not open.
+
+## Evidence for assessments
+
+Admin > Evidence shows what the system finds about its own measures, takes the
+organisation's word on what no system can see, and reads in the checklist of a
+standard (Excel or CSV: standard, number, question) to answer line by line. It
+never says that a standard is met.
+
+## Backup, and practising the restore
+
+`deploy/backup/backup.sh` writes the database, the files kept in a folder, and
+checksums. It needs a database account that may read every row (superuser or
+`BYPASSRLS`): the application's own account cannot make a whole backup, because
+the database shows it one organisation at a time. Keep `CALLBACK_SECRET` and
+`CM_DATA_KEY` apart from the backups; without them files and personal data in
+the audit trail cannot be read. Files in a bucket need versioning and
+replication of the bucket.
+
+`deploy/backup/restore-check.sh` restores the newest backup into an empty
+database on another server and runs `cm check-restore` on it: the audit trail
+must be whole, a sample of files must open and be what was sent in, and no
+table may be empty that has rows in the real system. The result is kept in the
+real system for the evidence set. Run it on a schedule, for example monthly.
+
+## Personal data
+
+Admin > Personal data: requests (30 days) and breaches (72 hours), the register
+of purposes, the notice, the record of processing and the destruction of old
+cases. A field says that it is personal and for which purpose (Studio > Case
+data); a form asks with a "Question for consent". A consent belongs to the case
+it was asked in. Taking it back puts the values away, erases them, or leaves it
+to an officer, as the purpose says. Destroying needs a second person, skips
+cases on legal hold and leaves the number, the dates and the register entry.
+The sign-in log is kept 365 days (Admin > Sign-in security, at least 90).
+
+## Public services
+
+A micro app with a public form can be opened to people without an account
+(App > Micro apps). They send it in at `/{organisation}/public` and get a code
+that follows the case: where it is, what is asked of them, results, their
+consents and questions about their data. The code and the ticket of a form are
+sent in a body or header, never in an address, so they stay out of logs.
+Sending, uploading and wrong codes are limited per address.
+
+## Rights that end, and going through them
+
+App > Who uses it: a person let in by name can have a last day. The right ends
+at that moment; within a minute the person is taken off the list and the work
+they held goes back to the role. The same page shows when each person was last
+here, and the owner confirms the list ("I have checked who is listed here"). It
+asks again after six months. Both are in the audit trail, with the list as it was.
+
+## Letters
+
+Studio > Letters holds templates: text with `{{field}}` where the data of the
+case goes, and `{{case.number}}`, `{{case.title}}`, `{{case.created}}`,
+`{{letter.no}}`, `{{letter.date}}`, `{{letter.by}}`, `{{org.name}}`. A letter is
+issued on the case (Files tab) once everything it names is filled in. It gets a
+number and keeps its values when the case changes. Nobody can issue or open a
+letter that holds a field hidden or masked for them.
+
+Each letter carries a QR code for `/{organisation}/public/verify`. The check
+tells the number, the date, whether the letter still counts and the fields
+chosen in the template. Letters of test cases have no code. A letter is printed
+from the browser. It is not an electronic signature.
+
+## What keeps a version from running
+
+`GET /api/versions/{id}/problems` lists it with the place to put it right; the
+Studio shows the same list. A version with problems cannot be submitted,
+approved or published.
 
 ## Search
 
@@ -295,6 +458,24 @@ provider's role or group claim to sign-in roles. Ask for the assurance
 level your services need (for example through `acr_values`) and keep the
 people's organisation on their profile, since the provider usually does
 not send it.
+
+### Forgotten password
+
+With SMTP and the web address set (`PUBLIC_WEB_URL`, else `CM_PUBLIC_URL`) the
+sign-in page offers a link by e-mail: valid 30 minutes, once, and at most one
+every two minutes to an address. The answer never says whether the address is
+known. The address of the link comes from the setting only, never from the
+request. A new password ends every session of the person; the second factor is
+still asked.
+
+### Other systems
+
+The owner of an app lets another system in at App > Who uses it > Other systems:
+a name, roles of the app and an end within a year. The secret (`cms_…`) is
+shown once and kept only as a hash. The system sends it as
+`Authorization: Bearer …` and reaches `/api/cases`, `/api/work` and `/api/files`
+of that app only. What it does stands in the audit trail under its own name.
+Ending it works at once.
 
 ### Sessions, password policy, sign-in log
 

@@ -3,6 +3,8 @@ package store
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 )
 
 // CaseModel is the case-management layer of a version: stages, typed data
@@ -16,6 +18,19 @@ type CaseModel struct {
 	Lifecycle  *Lifecycle      `json:"lifecycle,omitempty"`
 	Decisions  []DecisionTable `json:"decisions,omitempty"`
 	Connectors []Connector     `json:"connectors,omitempty"`
+	Letters    []Letter        `json:"letters,omitempty"`
+}
+
+// Letter is a template of a document: text with {{field}} where the data of
+// the case goes.
+type Letter struct {
+	Key    string   `json:"key"`
+	Name   string   `json:"name"`
+	Body   string   `json:"body"`
+	Stages []string `json:"stages,omitempty"` // when it can be issued (empty = always)
+	Roles  []string `json:"roles,omitempty"`  // who issues it (empty = who works on the case)
+	Shows  []string `json:"shows,omitempty"`  // fields that the check of its code tells
+	Public bool     `json:"public,omitempty"` // for who sent the case in from the web
 }
 
 type Stage struct {
@@ -40,6 +55,14 @@ type DataField struct {
 	RequiredIn []string `json:"requiredIn,omitempty"` // stages in which it must be filled
 	Options    []Option `json:"options,omitempty"`
 	Calc       string   `json:"calc,omitempty"` // expression for a calculated field
+	// Columns of a table: a "list" field whose items are rows.
+	Columns []DataField `json:"columns,omitempty"`
+	// Limits of a number, and for columns: the sum under the table and a
+	// value people only read. A form made from the case data takes them over.
+	Min        *float64 `json:"min,omitempty"`
+	Max        *float64 `json:"max,omitempty"`
+	Total      bool     `json:"total,omitempty"`
+	ReadOnly   bool     `json:"readOnly,omitempty"`
 	Searchable bool     `json:"searchable,omitempty"`
 	Summary    bool     `json:"summary,omitempty"` // show in case header
 	Help       string   `json:"help,omitempty"`
@@ -50,6 +73,11 @@ type DataField struct {
 	Mask        bool     `json:"mask,omitempty"`
 	UnmaskFor   []string `json:"unmaskFor,omitempty"`
 	LogView     bool     `json:"logView,omitempty"`
+	// Personal says the field holds personal data: "personal" or "sensitive"
+	// (health, belief, biometrics ...). Its values are encrypted in the audit
+	// trail, and Purpose names why it is kept (register of purposes).
+	Personal string `json:"personal,omitempty"`
+	Purpose  string `json:"purpose,omitempty"`
 	// CaseOrganization (org fields only) makes the chosen organisation the
 	// case's organisation, so "own organisation" access follows it instead
 	// of the requester's organisation.
@@ -118,13 +146,19 @@ type LCStep struct {
 	URL           string `json:"url,omitempty"`           // external screen
 	SLA           string `json:"sla,omitempty"`           // task SLA, or wait time for a timer step
 	When          string `json:"when,omitempty"`          // only run when this condition holds
-	Multi         string `json:"multi,omitempty"`         // one task per item of this list field
+	Multi         string `json:"multi,omitempty"`         // one task (or sub-case) per item of this list field
+	With          bool   `json:"with,omitempty"`          // at the same time as the step before it
 	OnReject      string `json:"onReject,omitempty"`      // approval: "end", a stage key or a step key
 	DecisionField string `json:"decisionField,omitempty"` // approval: boolean field holding the decision
 	Connector     string `json:"connector,omitempty"`
 	Decision      string `json:"decision,omitempty"`
 	Message       string `json:"message,omitempty"`
 	CaseType      string `json:"caseType,omitempty"`
+	// decided by a committee or by levels of approval instead of one person
+	Group    *engine.Panel `json:"group,omitempty"`
+	SendBack string        `json:"sendBack,omitempty"` // "any" or step keys the work may be sent back to
+	NotSame  []string      `json:"notSame,omitempty"`  // who may not do it: see Routing.NotSame
+	Confirm  bool          `json:"confirm,omitempty"`  // whoever sends it proves again who they are
 }
 
 // DecisionTable maps input conditions to outputs (hit policy: first match,

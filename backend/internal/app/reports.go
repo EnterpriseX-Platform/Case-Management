@@ -9,20 +9,22 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/mail"
-	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/logql"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
-var reRel = regexp.MustCompile(`^now(?:-(\d+)([smhdwMy]))?(?:/[smhdwMy])?$`)
+var reRel = regexp.MustCompile(`^now(?:([+-])(\d+)([smhdwMy]))?(?:/([smhdwMyf]))?$`)
 
 // resolveRel turns "now-7d" (or an RFC 3339 time) into a time.
 func resolveRel(s string, now time.Time) time.Time {
@@ -33,27 +35,47 @@ func resolveRel(s string, now time.Time) time.Time {
 	if m == nil {
 		return now
 	}
-	if m[1] == "" {
-		return now
+	d := now
+	n, _ := strconv.Atoi(m[2])
+	if m[1] == "-" {
+		n = -n
 	}
-	n, _ := strconv.Atoi(m[1])
-	switch m[2] {
+	switch m[3] {
 	case "s":
-		return now.Add(-time.Duration(n) * time.Second)
+		d = d.Add(time.Duration(n) * time.Second)
 	case "m":
-		return now.Add(-time.Duration(n) * time.Minute)
+		d = d.Add(time.Duration(n) * time.Minute)
 	case "h":
-		return now.Add(-time.Duration(n) * time.Hour)
+		d = d.Add(time.Duration(n) * time.Hour)
 	case "d":
-		return now.AddDate(0, 0, -n)
+		d = d.AddDate(0, 0, n)
 	case "w":
-		return now.AddDate(0, 0, -7*n)
+		d = d.AddDate(0, 0, 7*n)
 	case "M":
-		return now.AddDate(0, -n, 0)
+		d = d.AddDate(0, n, 0)
 	case "y":
-		return now.AddDate(-n, 0, 0)
+		d = d.AddDate(n, 0, 0)
 	}
-	return now
+	// to the start of the unit
+	day := func(y int, mo time.Month, dd int) time.Time { return time.Date(y, mo, dd, 0, 0, 0, 0, d.Location()) }
+	switch m[4] {
+	case "h":
+		return time.Date(d.Year(), d.Month(), d.Day(), d.Hour(), 0, 0, 0, d.Location())
+	case "d":
+		return day(d.Year(), d.Month(), d.Day())
+	case "w":
+		return day(d.Year(), d.Month(), d.Day()-(int(d.Weekday())+6)%7)
+	case "M":
+		return day(d.Year(), d.Month(), 1)
+	case "y":
+		return day(d.Year(), 1, 1)
+	case "f": // the Thai government's budget year starts on 1 October
+		if d.Month() >= time.October {
+			return day(d.Year(), time.October, 1)
+		}
+		return day(d.Year()-1, time.October, 1)
+	}
+	return d
 }
 
 // lastSlot is the most recent scheduled moment at or before now.
@@ -145,21 +167,35 @@ func (s *Service) RunReports(ctx context.Context) (int, error) {
 		}
 		if r.LastSent == nil && now.Sub(slot) > time.Hour {
 			// first run after enabling: wait for the next slot instead of sending late
-			t := now
-			r.LastSent = &t
-			_ = s.S.PutDashboard(ctx, d)
+			s.reportSent(ctx, d.ID, now)
 			continue
 		}
 		if err := s.sendReport(ctx, d); err != nil {
 			s.writeLog(ctx, "report.failed", fmt.Sprintf("Report %s failed: %v", d.Name, err), map[string]any{"dashboard": d.Name})
 			continue
 		}
-		t := now
-		r.LastSent = &t
-		_ = s.S.PutDashboard(ctx, d)
+		s.reportSent(ctx, d.ID, now)
 		n++
 	}
 	return n + s.runTemplateSchedules(ctx), nil
+}
+
+// reportSent notes when a report went out on the dashboard as it is now:
+// somebody may have saved it while the report was made.
+func (s *Service) reportSent(ctx context.Context, dashID string, at time.Time) {
+	if err := s.S.Tx(ctx, func(ctx context.Context) error {
+		if err := s.S.LockDoc(ctx, "dashboard", dashID); err != nil {
+			return err
+		}
+		d, err := s.findDashboard(ctx, dashID)
+		if err != nil || d.Report == nil {
+			return err
+		}
+		d.Report.LastSent = &at
+		return s.S.PutDashboard(ctx, d)
+	}); err != nil && !isNotFound(err) {
+		slog.Error("report sent", "dashboard", dashID, "err", err)
+	}
 }
 
 // SendReportNow e-mails a dashboard's report immediately.
@@ -187,7 +223,29 @@ func fmtNum(v float64) string {
 	return strconv.FormatFloat(v, 'f', 2, 64)
 }
 
+// reportApp is the app a scheduled report belongs to: the one it was set up
+// in, else the only one that has the dashboard.
+func (s *Service) reportApp(ctx context.Context, r *store.Report, dashID string) string {
+	if in := engine.AppOf(ctx); in != "" {
+		return in
+	}
+	if r != nil && r.App != "" {
+		return r.App
+	}
+	var in []string
+	for key, la := range s.liveApps(ctx) {
+		if slices.ContainsFunc(la.content.Dashboards, func(d store.Dashboard) bool { return d.ID == dashID }) {
+			in = append(in, key)
+		}
+	}
+	if len(in) == 1 {
+		return in[0]
+	}
+	return ""
+}
+
 func (s *Service) sendReport(ctx context.Context, d *store.Dashboard) error {
+	ctx = engine.WithApp(ctx, s.reportApp(ctx, d.Report, d.ID))
 	body, err := s.ReportText(ctx, d)
 	if err != nil {
 		return err
@@ -211,18 +269,8 @@ func (s *Service) sendReport(ctx context.Context, d *store.Dashboard) error {
 func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, error) {
 	by := s.ownerActor(ctx, d.Owner)
 	now := s.Now()
-	from := resolveRel(d.From, now)
-	if d.From == "" {
-		days := d.Days
-		if days <= 0 {
-			days = 30
-		}
-		from = now.AddDate(0, 0, -days)
-	}
-	to := resolveRel(d.To, now)
-	if d.To == "" {
-		to = now
-	}
+	from, to, f := dashWindow(d.From, d.To, d.Days, now)
+	f.Process, f.Where = d.Process, d.Where
 	vars := map[string]string{}
 	for _, v := range d.Variables {
 		switch {
@@ -245,8 +293,8 @@ func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, e
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n%s to %s\n", d.Name, from.Format("2 Jan 2006 15:04"), to.Format("2 Jan 2006 15:04"))
-	if base := strings.TrimRight(os.Getenv("CM_PUBLIC_URL"), "/"); base != "" {
-		fmt.Fprintf(&b, "%s/dashboards/%s\n", base, d.ID)
+	if base := webBase(); base != "" {
+		fmt.Fprintf(&b, "%s%s%s\n", base, s.TenantPath(ctx), appLink(engine.AppOf(ctx), "/dashboards/"+d.ID))
 	}
 	ws := append([]store.Widget(nil), d.Widgets...)
 	sort.SliceStable(ws, func(i, j int) bool {
@@ -296,11 +344,12 @@ func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, e
 				}
 			}
 		default:
-			res, err := s.Query(ctx, by, w, DashFilter{Days: int(math.Ceil(to.Sub(from).Hours() / 24)), Process: d.Process, Where: d.Where})
+			res, err := s.Query(ctx, by, w, f)
 			if err != nil {
 				fmt.Fprintf(&b, "  (could not run: %v)\n", err)
 				continue
 			}
+			res = res.Plain().forPrint(w)
 			b.WriteString("  " + strings.Join(res.Columns, " | ") + "\n")
 			for i, row := range res.Rows {
 				if i >= 10 {

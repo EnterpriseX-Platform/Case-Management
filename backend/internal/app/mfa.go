@@ -16,6 +16,7 @@ import (
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/url"
@@ -143,10 +144,10 @@ type MFAStatus struct {
 
 func (s *Service) credOf(ctx context.Context, by Actor) (*store.UserProfile, *store.Credential, error) {
 	u, err := s.S.GetUser(ctx, by.ID)
-	if err != nil || u == nil || u.Email == "" {
+	if err != nil || u == nil {
 		return nil, nil, invalid("this account has no built-in sign-in")
 	}
-	cr, err := s.S.GetCredential(ctx, u.Email)
+	cr, err := s.account(ctx, u)
 	if err != nil {
 		return nil, nil, invalid("this account has no built-in sign-in")
 	}
@@ -179,27 +180,27 @@ func (s *Service) StartTOTP(ctx context.Context, by Actor, issuer string) (*MFAE
 	if s.SecuritySettings(ctx).MFA == "off" {
 		return nil, invalid("the second factor is turned off")
 	}
-	u, cr, err := s.credOf(ctx, by)
+	_, cr, err := s.credOf(ctx, by)
 	if err != nil {
 		return nil, err
 	}
 	k := make([]byte, 20)
 	_, _ = rand.Read(k)
 	sec := b32.EncodeToString(k)
-	if cr.MFA == nil {
-		cr.MFA = &store.MFA{}
-	}
-	if cr.MFA.Confirmed {
+	if cr.MFA != nil && cr.MFA.Confirmed {
 		return nil, invalid("an authenticator is already set up; remove it first")
 	}
-	cr.MFA.Secret = sec
-	if err := s.S.PutCredential(ctx, cr); err != nil {
+	if err := s.setMFA(ctx, cr, func(m *store.MFA) {
+		if !m.Confirmed {
+			m.Secret = sec
+		}
+	}); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(issuer) == "" {
 		issuer = "Case Management"
 	}
-	label := url.PathEscape(issuer + ":" + u.Email)
+	label := url.PathEscape(issuer + ":" + cr.Email)
 	q := url.Values{"secret": {sec}, "issuer": {issuer}, "algorithm": {"SHA1"}, "digits": {"6"}, "period": {"30"}}
 	return &MFAEnrolment{Secret: sec, URI: "otpauth://totp/" + label + "?" + q.Encode()}, nil
 }
@@ -219,11 +220,11 @@ func (s *Service) ConfirmTOTP(ctx context.Context, by Actor, code string) ([]str
 		return nil, invalid("the code is not correct; check the time on your phone")
 	}
 	plain, hashed := recoveryCodes()
-	cr.MFA.Confirmed, cr.MFA.LastStep, cr.MFA.Recovery = true, st, hashed
-	if err := s.S.PutCredential(ctx, cr); err != nil {
+	if err := s.record(ctx, by, "mfa.enrol", "user", by.ID, map[string]any{"method": "totp"}, func(ctx context.Context) error {
+		return s.setMFA(ctx, cr, func(m *store.MFA) { m.Confirmed, m.LastStep, m.Recovery = true, st, hashed })
+	}); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "mfa.enrol", "user", by.ID, map[string]any{"method": "totp"})
 	return plain, nil
 }
 
@@ -236,16 +237,15 @@ func (s *Service) NewRecoveryCodes(ctx context.Context, by Actor, code string) (
 	if cr.MFA == nil || !cr.MFA.Confirmed {
 		return nil, invalid("no authenticator is set up")
 	}
-	st := checkTOTP(cr.MFA.Secret, code, s.Now(), cr.MFA.LastStep)
-	if st < 0 {
-		return nil, invalid("the code is not correct")
-	}
-	plain, hashed := recoveryCodes()
-	cr.MFA.LastStep, cr.MFA.Recovery = st, hashed
-	if err := s.S.PutCredential(ctx, cr); err != nil {
+	if err := s.useCode(ctx, cr, code); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "mfa.recovery", "user", by.ID, nil)
+	plain, hashed := recoveryCodes()
+	if err := s.record(ctx, by, "mfa.recovery", "user", by.ID, nil, func(ctx context.Context) error {
+		return s.setMFA(ctx, cr, func(m *store.MFA) { m.Recovery = hashed })
+	}); err != nil {
+		return nil, err
+	}
 	return plain, nil
 }
 
@@ -259,17 +259,14 @@ func (s *Service) SetEmailCode(ctx context.Context, by Actor, on bool) (*MFAStat
 	if err != nil {
 		return nil, err
 	}
-	if cr.MFA == nil {
-		cr.MFA = &store.MFA{}
-	}
-	if !on && s.mfaNeeded(ctx, u) && !(cr.MFA.Confirmed && cr.MFA.Secret != "") {
+	if !on && s.mfaNeeded(ctx, u) && !(cr.MFA != nil && cr.MFA.Confirmed && cr.MFA.Secret != "") {
 		return nil, invalid("a second factor is required for your account")
 	}
-	cr.MFA.Email = on
-	if err := s.S.PutCredential(ctx, cr); err != nil {
+	if err := s.record(ctx, by, "mfa.email", "user", by.ID, map[string]any{"on": on}, func(ctx context.Context) error {
+		return s.setMFA(ctx, cr, func(m *store.MFA) { m.Email = on })
+	}); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "mfa.email", "user", by.ID, map[string]any{"on": on})
 	return s.MFAStatus(ctx, by)
 }
 
@@ -282,17 +279,17 @@ func (s *Service) RemoveTOTP(ctx context.Context, by Actor, code string) error {
 	if cr.MFA == nil || !cr.MFA.Confirmed {
 		return invalid("no authenticator is set up")
 	}
-	if checkTOTP(cr.MFA.Secret, code, s.Now(), cr.MFA.LastStep) < 0 {
-		return invalid("the code is not correct")
-	}
 	if s.mfaNeeded(ctx, u) && !cr.MFA.Email {
 		return invalid("a second factor is required for your account")
 	}
-	cr.MFA.Secret, cr.MFA.Confirmed, cr.MFA.Recovery, cr.MFA.LastStep = "", false, nil, 0
-	if err := s.S.PutCredential(ctx, cr); err != nil {
+	if err := s.useCode(ctx, cr, code); err != nil {
 		return err
 	}
-	s.audit(ctx, by, "mfa.remove", "user", by.ID, nil)
+	if err := s.record(ctx, by, "mfa.remove", "user", by.ID, nil, func(ctx context.Context) error {
+		return s.setMFA(ctx, cr, func(m *store.MFA) { m.Secret, m.Confirmed, m.Recovery, m.LastStep = "", false, nil, 0 })
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -305,15 +302,15 @@ func (s *Service) ResetMFA(ctx context.Context, by Actor, userID string) error {
 	if !isAdmin(by) && !(s.manageable(ctx, by, u) && u.ID != by.ID) {
 		return ErrForbidden
 	}
-	cr, err := s.S.GetCredential(ctx, u.Email)
+	cr, err := s.account(ctx, u)
 	if err != nil {
 		return invalid("this person has no built-in sign-in")
 	}
-	cr.MFA = nil
-	if err := s.S.PutCredential(ctx, cr); err != nil {
+	if err := s.record(ctx, by, "mfa.reset", "user", u.ID, nil, func(ctx context.Context) error {
+		return s.changeAccount(ctx, cr, func(n *store.Credential) error { n.MFA = nil; return nil })
+	}); err != nil {
 		return err
 	}
-	s.audit(ctx, by, "mfa.reset", "user", u.ID, nil)
 	return nil
 }
 
@@ -343,12 +340,11 @@ func (s *Service) challenge(ctx context.Context, u *store.UserProfile, cr *store
 func (s *Service) sendEmailCode(ctx context.Context, u *store.UserProfile, cr *store.Credential) error {
 	code := randomDigits(6)
 	until := s.Now().Add(emailCodeTTL)
-	cr.MFA.CodeHash, cr.MFA.CodeUntil = hashCode(code), &until
-	if err := s.S.PutCredential(ctx, cr); err != nil {
+	if err := s.setMFA(ctx, cr, func(m *store.MFA) { m.CodeHash, m.CodeUntil = hashCode(code), &until }); err != nil {
 		return err
 	}
 	now := s.Now()
-	return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: u.Email, Subject: "Your sign-in code",
+	return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: cr.Email, Subject: "Your sign-in code",
 		Body:   "Your sign-in code is " + code + ". It expires in 10 minutes. If you did not try to sign in, change your password.",
 		Status: "pending", NextRunAt: now, CreatedAt: now})
 }
@@ -362,7 +358,7 @@ func (s *Service) ticket(ctx context.Context, ticket string) (*store.UserProfile
 	if err != nil || u == nil || !u.Active {
 		return nil, nil, ErrBadLogin
 	}
-	cr, err := s.S.GetCredential(ctx, u.Email)
+	cr, err := s.account(ctx, u)
 	if err != nil || cr.ChangedAt.UnixNano() != c.V || cr.MFA == nil {
 		return nil, nil, ErrBadLogin
 	}
@@ -391,57 +387,144 @@ func (s *Service) SignInMFA(ctx context.Context, ticket, method, code string, ci
 	if err != nil {
 		return nil, err
 	}
-	now := s.Now()
-	if cr.LockedUntil != nil && now.Before(*cr.LockedUntil) {
-		s.logSignIn(ctx, cr.Email, u.ID, "locked", info)
-		return nil, fmt.Errorf("%w: too many attempts, try again after %s", ErrForbidden, cr.LockedUntil.Format("15:04"))
-	}
-	ok := false
-	switch method {
-	case "", "totp":
-		if cr.MFA.Confirmed {
-			if st := checkTOTP(cr.MFA.Secret, code, now, cr.MFA.LastStep); st >= 0 {
-				cr.MFA.LastStep, ok = st, true
-			}
-		}
-	case "recovery":
-		h := hashCode(code)
-		for i, r := range cr.MFA.Recovery {
-			if subtle.ConstantTimeCompare([]byte(r), []byte(h)) == 1 {
-				cr.MFA.Recovery = append(cr.MFA.Recovery[:i:i], cr.MFA.Recovery[i+1:]...)
-				ok = true
-				break
-			}
-		}
-	case "email":
-		if cr.MFA.Email && cr.MFA.CodeHash != "" && cr.MFA.CodeUntil != nil && now.Before(*cr.MFA.CodeUntil) &&
-			subtle.ConstantTimeCompare([]byte(cr.MFA.CodeHash), []byte(hashCode(code))) == 1 {
-			cr.MFA.CodeHash, cr.MFA.CodeUntil, ok = "", nil, true
-		}
-	default:
+	if !contains([]string{"", "totp", "recovery", "email"}, method) {
 		return nil, invalid("unknown method %q", method)
 	}
+	ok, err := s.try(ctx, cr, func(n *store.Credential, now time.Time) bool {
+		m := n.MFA
+		if m == nil {
+			return false
+		}
+		switch method {
+		case "recovery":
+			return useRecovery(m, code)
+		case "email":
+			if m.Email && m.CodeHash != "" && m.CodeUntil != nil && now.Before(*m.CodeUntil) && subtle.ConstantTimeCompare([]byte(m.CodeHash), []byte(hashCode(code))) == 1 {
+				m.CodeHash, m.CodeUntil = "", nil
+				return true
+			}
+			return false
+		}
+		return useTOTP(m, code, now)
+	})
+	if err != nil {
+		if errors.Is(err, ErrForbidden) {
+			s.logSignIn(ctx, cr.Email, u.ID, "locked", info)
+		}
+		return nil, err
+	}
 	if !ok {
-		s.failed(ctx, cr, now)
 		s.logSignIn(ctx, cr.Email, u.ID, "mfa_failed", info)
 		return nil, ErrBadCode
-	}
-	cr.Failed, cr.LockedUntil = 0, nil
-	if err := s.S.PutCredential(ctx, cr); err != nil {
-		return nil, err
 	}
 	s.logSignIn(ctx, cr.Email, u.ID, "success", info)
 	s.writeLog(ctx, "signin", "Signed in: "+cr.Email, map[string]any{"user": cr.Email, "mfa": method})
 	return s.issue(ctx, u, cr, false)
 }
 
-func (s *Service) failed(ctx context.Context, cr *store.Credential, now time.Time) {
-	cr.Failed++
-	if cr.Failed >= maxFailures {
-		t := now.Add(lockFor)
-		cr.LockedUntil, cr.Failed = &t, 0
+// try counts one attempt on an account, one after the other: many at once
+// must not count as one, and a code must not count twice. cr is what the
+// password was compared with; right looks at the account as it is now and may
+// change it. An account whose password changed meanwhile is a failed attempt.
+func (s *Service) try(ctx context.Context, cr *store.Credential, right func(cr *store.Credential, now time.Time) bool) (bool, error) {
+	ok, locked := false, false
+	err := s.changeAccount(ctx, cr, func(n *store.Credential) error {
+		now := s.Now()
+		if locked = n.LockedUntil != nil && now.Before(*n.LockedUntil); locked {
+			return nil
+		}
+		if ok = n.Hash == cr.Hash && right(n, now); ok {
+			n.Failed, n.LockedUntil = 0, nil
+			return nil
+		}
+		if n.Failed++; n.Failed >= maxFailures {
+			t := now.Add(lockFor)
+			n.LockedUntil, n.Failed = &t, 0
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
 	}
-	_ = s.S.PutCredential(ctx, cr)
+	if locked {
+		return false, lockedOut(*cr.LockedUntil)
+	}
+	return ok, nil
+}
+
+func lockedOut(until time.Time) error {
+	return fmt.Errorf("%w: too many attempts, try again after %s", ErrForbidden, until.Format("15:04"))
+}
+
+// changeAccount reads an account again under its lock, changes and writes it.
+// cr is what stands there afterwards.
+func (s *Service) changeAccount(ctx context.Context, cr *store.Credential, change func(cr *store.Credential) error) error {
+	var out *store.Credential
+	err := s.S.Tx(ctx, func(ctx context.Context) error {
+		if err := s.S.Lock(ctx, "account "+cr.Email); err != nil {
+			return err
+		}
+		n, err := s.S.GetCredential(ctx, cr.Email)
+		if err != nil {
+			return err
+		}
+		if err := change(n); err != nil {
+			return err
+		}
+		out = n
+		return s.S.PutCredential(ctx, n)
+	})
+	if err == nil {
+		*cr = *out
+	}
+	return err
+}
+
+// setMFA changes the second factor of an account and nothing else of it.
+func (s *Service) setMFA(ctx context.Context, cr *store.Credential, change func(m *store.MFA)) error {
+	return s.changeAccount(ctx, cr, func(n *store.Credential) error {
+		if n.MFA == nil {
+			n.MFA = &store.MFA{}
+		}
+		change(n.MFA)
+		return nil
+	})
+}
+
+// useTOTP takes a code of the authenticator, once.
+func useTOTP(m *store.MFA, code string, now time.Time) bool {
+	if m == nil || !m.Confirmed {
+		return false
+	}
+	st := checkTOTP(m.Secret, code, now, m.LastStep)
+	if st >= 0 {
+		m.LastStep = st
+	}
+	return st >= 0
+}
+
+// useRecovery takes one of the recovery codes, once.
+func useRecovery(m *store.MFA, code string) bool {
+	if m == nil {
+		return false
+	}
+	h := hashCode(code)
+	for i, r := range m.Recovery {
+		if subtle.ConstantTimeCompare([]byte(r), []byte(h)) == 1 {
+			m.Recovery = append(m.Recovery[:i:i], m.Recovery[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// useCode is one try with a code from the authenticator.
+func (s *Service) useCode(ctx context.Context, cr *store.Credential, code string) error {
+	ok, err := s.try(ctx, cr, func(n *store.Credential, now time.Time) bool { return useTOTP(n.MFA, code, now) })
+	if err == nil && !ok {
+		err = invalid("the code is not correct")
+	}
+	return err
 }
 
 func firstInfo(ci []ClientInfo) ClientInfo {

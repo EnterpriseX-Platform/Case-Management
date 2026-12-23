@@ -11,7 +11,6 @@ import (
 	"context"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -24,33 +23,34 @@ var SystemRights = []struct{ Key, Internal, Label string }{
 	{"designer", RoleDesigner, "App designer"},
 	{"approver", RoleApprover, "Version approver"},
 	{"orgadmin", RoleOrgAdmin, "Organisation administrator"},
-}
-
-type sysRoleCache struct {
-	mu sync.Mutex
-	at time.Time
-	m  map[string][]string
+	{"auditor", RoleAuditor, "Auditor"},
 }
 
 // SystemRoles returns the mapping right -> sign-in role names in use.
 func (s *Service) SystemRoles(ctx context.Context) map[string][]string {
-	s.sysroles.mu.Lock()
-	defer s.sysroles.mu.Unlock()
-	if s.sysroles.m == nil || time.Since(s.sysroles.at) > 15*time.Second {
+	m := s.sysroles.get(s.tenantOf(ctx), 15*time.Second, func() (map[string][]string, error) {
+		st, err := s.S.GetSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
 		m := map[string][]string{}
 		for _, r := range SystemRights {
 			m[r.Key] = []string{r.Internal}
 		}
-		if st, err := s.S.GetSettings(ctx); err == nil && st != nil {
-			for k, v := range st.SystemRoles {
-				if len(v) > 0 {
-					m[k] = v
-				}
+		for k, v := range st.SystemRoles {
+			if len(v) > 0 {
+				m[k] = v
 			}
 		}
-		s.sysroles.m, s.sysroles.at = m, time.Now()
+		return m, nil
+	})
+	if m == nil { // never read: only the built-in names grant rights
+		m = map[string][]string{}
+		for _, r := range SystemRights {
+			m[r.Key] = []string{r.Internal}
+		}
 	}
-	return s.sysroles.m
+	return m
 }
 
 func envAdminRoles() []string {
@@ -86,6 +86,7 @@ func (s *Service) ExpandActor(ctx context.Context, a Actor) Actor {
 		for _, sr := range SystemRights {
 			internal = internal || r == sr.Internal
 		}
+		internal = internal || strings.HasPrefix(r, appRolePrefix) || strings.HasPrefix(r, queuePrefix)
 		if !internal { // internal keys come only from the mapping
 			out.Roles = append(out.Roles, r)
 		}
@@ -95,6 +96,16 @@ func (s *Service) ExpandActor(ctx context.Context, a Actor) Actor {
 			out.Roles = append(out.Roles, k)
 		}
 	}
+	if a.Preview { // only administrators get here: they may name roles of apps
+		for _, r := range a.Roles {
+			if strings.HasPrefix(r, appRolePrefix) {
+				out.Roles = append(out.Roles, r)
+			}
+		}
+		out.Roles = append(out.Roles, s.appRolesOf(ctx, "", a.Roles)...)
+		return out
+	}
+	out.Roles = append(out.Roles, s.appRolesOf(ctx, a.ID, a.Roles)...)
 	return out
 }
 
@@ -124,18 +135,15 @@ func (s *Service) SaveSystemRoles(ctx context.Context, by Actor, signInRoles []s
 	if !keeps {
 		return nil, invalid("you would lose the Administrator right: include one of your own roles")
 	}
-	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil {
-		st = &store.Settings{}
-	}
-	st.SystemRoles = clean
-	if err := s.S.PutSettings(ctx, st); err != nil {
+	if err := s.record(ctx, by, "access.systemroles", "settings", "systemRoles", map[string]any{"roles": clean}, func(ctx context.Context) error {
+		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
+			st.SystemRoles = clean
+			return nil
+		})
+	}); err != nil {
 		return nil, err
 	}
-	s.sysroles.mu.Lock()
-	s.sysroles.m = nil
-	s.sysroles.mu.Unlock()
-	s.audit(ctx, by, "access.systemroles", "settings", "systemRoles", map[string]any{"roles": clean})
+	s.sysroles.flush(s.tenantOf(ctx))
 	return clean, nil
 }
 
@@ -164,14 +172,30 @@ func (s *Service) SaveUserAttributes(ctx context.Context, by Actor, attrs []stor
 			a.Label = a.Key
 		}
 	}
-	st, err := s.S.GetSettings(ctx)
-	if err != nil || st == nil {
-		st = &store.Settings{}
-	}
-	st.UserAttributes = attrs
-	if err := s.S.PutSettings(ctx, st); err != nil {
+	if err := s.record(ctx, by, "settings.attributes", "settings", "userAttributes", map[string]any{"attributes": attrs}, func(ctx context.Context) error {
+		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
+			st.UserAttributes = attrs
+			return nil
+		})
+	}); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, by, "settings.attributes", "settings", "userAttributes", map[string]any{"attributes": attrs})
 	return attrs, nil
+}
+
+// RoleNames are the roles of the organisation people have.
+func (s *Service) RoleNames(ctx context.Context) ([]string, error) {
+	us, err := s.S.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, u := range us {
+		for _, x := range u.Roles {
+			if !strings.HasPrefix(x, "cm:") && !strings.HasPrefix(x, queuePrefix) && !strings.HasPrefix(x, appRolePrefix) {
+				seen[x] = true
+			}
+		}
+	}
+	return keysOf(seen), nil
 }

@@ -1,25 +1,36 @@
 // Readiness checks of an app version, shared by the Stages checklist and the
 // submit / approve / publish confirmation. Role and form count whether they
 // were set on Stages or on Screens & routing.
-import { Lifecycle, LCStep, Step } from "./api";
-import { t } from "./i18n";
+import type { Lifecycle, LCStep, Panel, Step } from "./api";
+import { t } from "./i18n.ts";
+import { nodeId } from "./problems.ts";
 
-export type Check = { ok: boolean; text: string };
+/** code: what the server calls the same thing; steps: those to put right, by their id in the flow; fix: what to do there. */
+export type Check = { ok: boolean; text: string; code?: string; fix?: string; steps?: { node: string; name: string }[] };
+
+/** Codes of the server that say the same as a check here. */
+export const CHECKED = ["nobody", "connector-none", "decision-none"];
+
+/** Whether a group step knows whom to ask. */
+export const groupKnown = (p?: Panel | null) => !!p && (p.kind === "levels" ? !!p.levels?.length && p.levels.every((l) => !!l.role) : !!(p.role || p.field));
 
 export function readiness(l: Lifecycle | undefined, routed: Step[] | undefined): Check[] {
   const stages = l?.stages ?? [];
   const allSteps = stages.flatMap((x) => x.steps ?? []);
   const human = allSteps.filter((x) => x.kind === "task" || x.kind === "approval");
-  const bind = (x: LCStep) => (routed ?? []).find((r) => r.nodeId === x.key.replace(/-/g, "_"))?.binding;
-  const hasRole = (x: LCStep) => { const b = bind(x); return !!(x.role || b?.role || b?.route?.queue || b?.route?.user || b?.route?.expr); };
+  const bind = (x: LCStep) => (routed ?? []).find((r) => r.nodeId === nodeId(x.key))?.binding;
+  const hasRole = (x: LCStep) => {
+    if (x.group) return groupKnown(x.group);
+    const b = bind(x), r = b?.route;
+    return !!(x.role || b?.role || r?.queue || r?.user || r?.expr || r?.related);
+  };
   const hasForm = (x: LCStep) => { const b = bind(x); return !!(x.form || x.screen || x.url || b?.formKey || b?.url || b?.ui === "none"); };
-  const noRole = human.filter((x) => !hasRole(x)).map((x) => x.name);
-  const noForm = human.filter((x) => !hasForm(x)).map((x) => x.name);
+  const check = (bad: LCStep[], wrong: string, fix: string, right: string, code?: string): Check => (bad.length ? { ok: false, code, text: t(wrong), fix: t(fix), steps: bad.map((x) => ({ node: nodeId(x.key), name: x.name })) } : { ok: true, text: t(right) });
   return [
     { ok: stages.some((x) => x.kind === "primary" && (x.steps ?? []).length > 0), text: t("The case has at least one stage with steps") },
-    { ok: !noRole.length, text: noRole.length ? `${t("Steps without someone responsible")}: ${noRole.join(", ")}` : t("Every step has someone responsible") },
-    { ok: !noForm.length, text: noForm.length ? `${t("Steps without a form")}: ${noForm.join(", ")}` : t("Every task has a form") },
-    { ok: allSteps.filter((x) => x.kind === "automation").every((x) => !!x.connector), text: t("Every automation calls an integration") },
-    { ok: allSteps.filter((x) => x.kind === "decision").every((x) => !!x.decision), text: t("Every decision uses a rule table") },
+    check(human.filter((x) => !hasRole(x)), "Steps without someone responsible", "say who does it", "Every step has someone responsible", "nobody"),
+    check(human.filter((x) => !hasForm(x)), "Steps without a form", "choose a form", "Every task has a form"),
+    check(allSteps.filter((x) => x.kind === "automation" && !x.connector), "Automations without an integration", "choose the integration", "Every automation calls an integration", "connector-none"),
+    check(allSteps.filter((x) => x.kind === "decision" && !x.decision), "Decisions without a rule table", "choose the rule table", "Every decision uses a rule table", "decision-none"),
   ];
 }

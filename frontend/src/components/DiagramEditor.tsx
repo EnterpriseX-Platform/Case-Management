@@ -6,16 +6,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "@/components/TLink";
 import Dropdown from "@/components/Dropdown";
-import { api, Binding, Form, Queue, Step, Version } from "@/lib/api";
-import { durOpts } from "@/lib/format";
+import { api, Binding, Form, Panel, ProcessDef, Queue, Step, Version } from "@/lib/api";
+import { amountFields, peopleFields, rowFields } from "@/lib/datafields";
+import { condOf as lineCond, decides, isChoice, openLines, tidyFlow } from "@/lib/flowxml";
 import { t } from "@/lib/i18n";
 import { EMPTY } from "./Bpmn";
+import { Problem, problemText, whyText } from "@/lib/problems";
+import { useAskedStep } from "@/lib/useAskedStep";
+import DurPicker from "./DurPicker";
+import NotSame from "./NotSame";
+import { useDialog } from "./useDialog";
+import { useUnsaved } from "./useUnsaved";
+import { CondPicker, PickField, pickFields } from "./Pickers";
+import GroupStep, { readPanel } from "./GroupStep";
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
 import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
 import "diagram-js-minimap/assets/diagram-js-minimap.css";
 
-const TIME = durOpts(["PT4H", "PT8H", "P1D", "P2D", "P3D", "P5D", "P7D", "P14D", "P30D"]);
+const TIME = ["PT4H", "PT8H", "P1D", "P2D", "P3D", "P5D", "P7D", "P14D", "P30D"];
+// the system's own step settings, so their namespace is always written
+const CM = { cm: { name: "cm", uri: "http://enterprisex.io/schema/cm/1.0", prefix: "cm", types: [] } };
 const HUMAN = ["bpmn:UserTask", "bpmn:ManualTask"];
 const KIND: Record<string, string> = {
   "bpmn:StartEvent": "Start", "bpmn:EndEvent": "End", "bpmn:UserTask": "Task", "bpmn:ManualTask": "Manual task",
@@ -44,20 +55,29 @@ const PALETTE: (Pal | "-")[] = [
 
 type El = { id: string; type: string; businessObject: any; incoming: El[]; outgoing: El[]; source?: El; target?: El; x: number; y: number; width: number; height: number };
 
+// what the drawing shows wrong by itself; the server names the rest
+const SEEN = ["flow", "no-otherwise"];
+const NOT_NODES = ["bpmn:SequenceFlow", "bpmn:Participant", "bpmn:Lane", "bpmn:Process", "bpmn:Collaboration", "label", "bpmn:Association"];
+
 /** Problems that would stop the flow from running, in plain words. */
 function lint(els: El[]): { id: string; msg: string }[] {
   const out: { id: string; msg: string }[] = [];
-  const nodes = els.filter((e) => !["bpmn:SequenceFlow", "bpmn:Participant", "bpmn:Lane", "bpmn:Process", "label", "bpmn:Collaboration"].includes(e.type) && e.businessObject && !e.type.startsWith("bpmn:Text") && e.type !== "bpmn:Association");
+  const nodes = els.filter((e) => !NOT_NODES.includes(e.type) && e.businessObject && !e.type.startsWith("bpmn:Text"));
   if (!nodes.some((n) => n.type === "bpmn:StartEvent")) out.push({ id: "", msg: t("No start") });
   if (!nodes.some((n) => n.type === "bpmn:EndEvent")) out.push({ id: "", msg: t("No end") });
   for (const n of nodes) {
-    const name = n.businessObject.name || KIND[n.type] || n.type;
+    const name = n.businessObject.name || t(KIND[n.type] ?? n.type);
     const inc = (n.incoming ?? []).filter((c) => c.type === "bpmn:SequenceFlow").length;
     const outg = (n.outgoing ?? []).filter((c) => c.type === "bpmn:SequenceFlow").length;
     if (n.type !== "bpmn:StartEvent" && n.type !== "bpmn:BoundaryEvent" && !inc) out.push({ id: n.id, msg: `${name}: ${t("nothing leads here")}` });
     if (n.type !== "bpmn:EndEvent" && !outg) out.push({ id: n.id, msg: `${name}: ${t("no way out")}` });
     if (n.type === "bpmn:ExclusiveGateway" && outg === 1 && inc === 1) out.push({ id: n.id, msg: `${name}: ${t("a decision needs two or more outcomes")}` });
-    if (!n.businessObject.name && n.type.endsWith("Task")) out.push({ id: n.id, msg: `${KIND[n.type] ?? n.type}: ${t("no name")}` });
+    if (isChoice(n.businessObject)) {
+      const open = openLines(n.businessObject).length;
+      if (!open) out.push({ id: n.id, msg: `${name}: ${t("say where the case goes when no condition fits")}` });
+      if (open > 1 && n.type === "bpmn:ExclusiveGateway") out.push({ id: n.id, msg: `${name}: ${t("only one outcome can be for every other case")}` });
+    }
+    if (!n.businessObject.name && n.type.endsWith("Task")) out.push({ id: n.id, msg: `${t(KIND[n.type] ?? n.type)}: ${t("no name")}` });
   }
   return out;
 }
@@ -80,13 +100,20 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
   const [forms, setForms] = useState<Form[]>([]);
   const [roles, setRoles] = useState<string[]>([]);
   const [queues, setQueues] = useState<Queue[]>([]);
+  const [procs, setProcs] = useState<ProcessDef[]>([]);
+  const [found, setFound] = useState<Problem[]>([]); // what the server finds in the saved flow
+  const loadFound = () => api.get<Problem[]>(`/api/versions/${v.id}/problems`).then((x) => setFound((x ?? []).filter((p) => !SEEN.includes(p.code)))).catch(() => setFound([]));
+  const dlg = useDialog();
+  const unsaved = useUnsaved(dirty);
 
   useEffect(() => {
     api.get<Step[]>(`/api/versions/${v.id}/steps`).then((st) => setBinds(Object.fromEntries((st ?? []).map((x) => [x.nodeId, { ...x.binding, nodeId: x.nodeId }])))).catch(() => undefined);
     api.get<Form[]>("/api/forms").then((x) => setForms(x ?? [])).catch(() => undefined);
     api.get<string[]>("/api/role-names").then((x) => setRoles(x ?? [])).catch(() => undefined);
     api.get<Queue[]>("/api/queues").then((x) => setQueues(x ?? [])).catch(() => undefined);
-  }, [v.id]);
+    api.get<ProcessDef[]>("/api/processes").then((x) => setProcs(x ?? [])).catch(() => undefined);
+    loadFound();
+  }, [v.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let dead = false;
@@ -95,7 +122,7 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
       const { rfRendererModule } = await import("./rfRenderer");
       const minimap = (await import("diagram-js-minimap")).default;
       if (dead || !box.current) return;
-      const m = new Mod({ container: box.current, additionalModules: [rfRendererModule, minimap] });
+      const m = new Mod({ container: box.current, additionalModules: [rfRendererModule, minimap], moddleExtensions: CM });
       mod.current = m;
       await m.importXML(v.bpmn || EMPTY);
       const canvas = m.get("canvas") as any;
@@ -121,8 +148,8 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
 
   const get = (k: string) => mod.current?.get(k);
   const elements: El[] = useMemo(() => (mod.current ? get("elementRegistry").getAll() : []), [rev]); // eslint-disable-line react-hooks/exhaustive-deps
-  const problems = useMemo(() => lint(elements), [elements]);
-  const nodes = elements.filter((x) => x.businessObject && !["bpmn:SequenceFlow", "bpmn:Participant", "bpmn:Lane", "bpmn:Process", "bpmn:Collaboration", "label"].includes(x.type) && !x.type.startsWith("bpmn:Text") && x.type !== "bpmn:Association");
+  const problems = useMemo(() => [...lint(elements), ...found.map((p) => ({ id: p.node ?? "", msg: problemText(p) }))], [elements, found]);
+  const nodes = elements.filter((x) => x.businessObject && !NOT_NODES.includes(x.type) && !x.type.startsWith("bpmn:Text"));
   const humans = nodes.filter((x) => HUMAN.includes(x.type));
   const cur = sel ? (get("elementRegistry")?.get(sel.id) as El | undefined) : undefined;
 
@@ -153,11 +180,15 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
       setDirty(true); setRev((r) => r + 1);
     } catch (x) { setE((x as Error).message); }
   };
+  const xmlNow = async (): Promise<string> => {
+    tidyFlow(nodes.map((n) => n.businessObject), Object.values(binds).map((x) => x.condition));
+    return (await mod.current.saveXML({ format: true })).xml;
+  };
   const fileName = `${v.processKey}-v${v.no}`;
   const download = (blob: Blob, name: string) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
   const exportAs = async (k: "bpmn" | "svg" | "png") => {
     setMenu(false);
-    if (k === "bpmn") { const { xml } = await mod.current.saveXML({ format: true }); return download(new Blob([xml], { type: "application/xml" }), `${fileName}.bpmn`); }
+    if (k === "bpmn") return download(new Blob([await xmlNow()], { type: "application/xml" }), `${fileName}.bpmn`);
     const { svg } = await mod.current.saveSVG();
     // theme variables do not exist outside the page: resolve them first
     const cs = getComputedStyle(box.current!);
@@ -174,15 +205,19 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
   };
   const save = async () => {
     setE(undefined); setMsg(undefined);
+    // drawn from the stages so far: after this the drawing is what counts
+    const l = v.model?.lifecycle;
+    if (l?.stages?.length && !l.detached && !(await dlg.confirm(t("Save the drawing?"), { ok: t("Save"),
+      body: <p>{t("This flow is made from the Stages page. Once the drawing is saved, changes on Stages no longer change the flow.")}</p> }))) return;
     try {
-      const { xml } = await mod.current.saveXML({ format: true });
+      const xml = await xmlNow();
       const r = await api.put<{ version: Version; warnings: string[] }>(`/api/versions/${v.id}`, { bpmn: xml, fiscalYear: fy ? Number(fy) : 0 });
       const steps = await api.get<Step[]>(`/api/versions/${v.id}/steps`);
       await api.put(`/api/versions/${v.id}/bindings`, (steps ?? []).map((x) => ({ ...x.binding, ...(binds[x.nodeId] ?? {}), nodeId: x.nodeId })));
-      setDirty(false);
+      setDirty(false); loadFound();
       setMsg(r.warnings?.length ? r.warnings.join(" · ") : t("Saved"));
       onSaved(r.version);
-    } catch (x) { setE((x as Error).message); }
+    } catch (x) { setE(whyText((x as Error).message)); }
   };
   const focus = (id: string) => {
     const el = get("elementRegistry").get(id);
@@ -190,6 +225,7 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
     get("selection").select(el);
     get("canvas").scrollToElement(el);
   };
+  useAskedStep(nodes.length > 0, focus);
 
   // step settings
   const b: Binding = (cur && binds[cur.id]) || { nodeId: cur?.id ?? "", ui: "form" };
@@ -197,6 +233,37 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
   const route = (b.route ?? {}) as NonNullable<Binding["route"]>;
   const setR = (p: Partial<NonNullable<Binding["route"]>>) => setB({ route: { ...route, ...p } });
   const who = route.mode === "related" ? "related" : !route.mode || route.mode === "role" ? "role" : "rules";
+  // settings that belong to the drawing itself, so they are versioned with it
+  const ext = (el: El, k: string): string | undefined => el.businessObject.$attrs?.["cm:" + k];
+  const setExt = (el: El, k: string, x?: string) => get("modeling").updateProperties(el, { ["cm:" + k]: x || undefined });
+  const condOf = (el: El): string => lineCond(el.businessObject);
+  const setCond = (el: El, x?: string) => get("modeling").updateProperties(el, { conditionExpression: x ? get("moddle").create("bpmn:FormalExpression", { body: "${" + x + "}" }) : undefined });
+  // one piece of work, or one sub-case, for each row of a list
+  const rowsOf = (el: El): string | undefined => el.businessObject.loopCharacteristics?.$attrs?.["cm:collection"];
+  const setRows = (el: El, x?: string) => {
+    const has = el.businessObject.loopCharacteristics;
+    if (x && has?.$type === "bpmn:MultiInstanceLoopCharacteristics") { get("modeling").updateModdleProperties(el, has, { "cm:collection": x }); return; } // one after the other stays that way
+    const loop = x ? get("moddle").create("bpmn:MultiInstanceLoopCharacteristics") : undefined;
+    loop?.set("cm:collection", x); loop?.set("cm:elementVariable", "item");
+    get("modeling").updateProperties(el, { loopCharacteristics: loop });
+  };
+  const timerOf = (el: El): any => (el.type === "bpmn:StartEvent" ? undefined : el.businessObject.eventDefinitions?.find((x: any) => x.$type === "bpmn:TimerEventDefinition"));
+  const setTimer = (el: El, x?: string) => get("modeling").updateModdleProperties(el, timerOf(el), {
+    timeDuration: x ? get("moddle").create("bpmn:FormalExpression", { body: x }) : undefined, timeDate: undefined, timeCycle: undefined });
+  const usedForms = Object.values(binds).map((x) => forms.find((f) => f.key === x.formKey));
+  const labelOf = (k: string) => v.model?.data.find((f) => f.key === k)?.label ?? k;
+  // what conditions can ask about: case data, the forms of this flow and how each step ended
+  const picks: PickField[] = pickFields(v.model, usedForms, humans.filter((h) => h.type === "bpmn:UserTask").map((h) => (
+    { value: decides(h.businessObject, readPanel(ext(h, "panel"))?.decision), label: `${t("Outcome of")} ${h.businessObject.name || t(KIND[h.type])}`, type: "boolean",
+      options: [{ value: "true", label: t("Approved") }, { value: "false", label: t("Rejected") }] })));
+  const splits = (el?: El) => !!el && ["bpmn:ExclusiveGateway", "bpmn:InclusiveGateway"].includes(el.type);
+  /** How a line out of a choice without a condition is taken. */
+  const otherwise = (from: El | undefined, line: El) => {
+    if (!from || !splits(from) || !isChoice(from.businessObject) || condOf(line)) return null;
+    return from.type === "bpmn:ExclusiveGateway" && openLines(from.businessObject).length > 1
+      ? <div className="ferr">{t("Say when this one is taken: only one outcome can be for every other case.")}</div>
+      : <div className="small muted">{t("Otherwise: taken when no other condition fits.")}</div>;
+  };
   const rename = (el: El, name: string) => { get("modeling").updateLabel(el, name); };
   const related = [
     { value: "requester", label: t("The requester") },
@@ -205,6 +272,7 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
 
   return (
     <div className="dg">
+      {dlg.node}{unsaved}
       <nav className="dg-pal" aria-label={t("Elements")}>
         {PALETTE.map((p, i) => p === "-" ? <hr key={i} /> : (
           <button key={p.k} title={t(p.label)} aria-label={t(p.label)} draggable onDragStart={(ev) => { ev.preventDefault(); create(p, ev); }} onClick={(ev) => create(p, ev)}>
@@ -271,7 +339,8 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
             </div>
 
             {HUMAN.includes(cur.type) && <>
-              <div className="dg-sec"><h4>{t("WHO DOES IT")}</h4>
+              {/* a group says itself who takes part */}
+              {!ext(cur, "panel") && <div className="dg-sec"><h4>{t("WHO DOES IT")}</h4>
                 <div className="dg-radios">
                   {([["role", "A role", "Anyone with the role picks it up"], ["related", "Someone related to the case", "The requester, someone on their profile, or who did an earlier step"], ["rules", "By rules", "A work queue and how work is shared"]] as const).map(([k, l, d]) => (
                     <button key={k} className={who === k ? "on" : ""} onClick={() => setR({ mode: k === "role" ? "role" : k === "related" ? "related" : route.mode && !["role", "related"].includes(route.mode) ? route.mode : "queue" })}>
@@ -295,9 +364,22 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
                     value={route.fallbackQueue ? "q:" + route.fallbackQueue : route.fallbackRole ? "r:" + route.fallbackRole : undefined}
                     onChange={(x: string) => setR({ fallbackQueue: x.startsWith("q:") ? x.slice(2) : undefined, fallbackRole: x.startsWith("r:") ? x.slice(2) : undefined })} placeholder={t("Nobody")} />
                 </>}
-                <div className="lbl">{t("Not given to")}</div>
-                <Dropdown multiple options={[{ value: "requester", label: t("The requester") }, { value: "previous", label: t("Anyone who did an earlier step") }]} value={route.notSame ?? []} onChange={(x) => setR({ notSame: x })} placeholder={t("No limit")} />
-              </div>
+                <>
+                  <div className="lbl">{t("Not given to")}</div>
+                  <NotSame value={route.notSame} onChange={(notSame) => setR({ notSame })} />
+                  <div className="lbl">{t("One task per item of")}</div>
+                  <Dropdown options={rowFields(v.model)} fmt={labelOf} value={rowsOf(cur)} onChange={(x) => setRows(cur, x)} placeholder="Only one task" />
+                </>
+              </div>}
+
+              {cur.type === "bpmn:UserTask" && (
+                <div className="dg-sec"><h4>{t("HOW IT IS DECIDED")}</h4>
+                  <GroupStep key={cur.id} id={cur.id} panel={readPanel(ext(cur, "panel"))} sendBack={ext(cur, "sendBack")} roles={roles} fields={picks} people={peopleFields(v.model, usedForms)} amounts={amountFields(v.model)}
+                    own={decides(cur.businessObject)}
+                    earlier={humans.filter((h) => h.id !== cur.id && !ext(h, "panel")).map((h) => ({ value: h.id, label: h.businessObject.name || h.id }))}
+                    onPanel={(p?: Panel) => { if (p && rowsOf(cur)) setRows(cur); if (p && route.notSame?.length) setR({ notSame: undefined }); setExt(cur, "panel", p && JSON.stringify(p)); }} onSendBack={(x) => setExt(cur, "sendBack", x)} />
+                </div>
+              )}
 
               <div className="dg-sec"><h4>{t("SCREEN")}</h4>
                 <Dropdown options={forms.map((f) => ({ value: f.key, label: f.name }))} value={b.formKey} onChange={(x) => setB({ ui: "form", formKey: x })} placeholder={t("No form")} />
@@ -306,19 +388,60 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
 
               <div className="dg-sec"><h4>{t("TIME")}</h4>
                 <div className="dg-2">
-                  <div><div className="lbl">{t("Goal")}</div><Dropdown options={TIME} value={b.goal} onChange={(x) => setB({ goal: x })} allowCustom placeholder={t("None")} /></div>
-                  <div><div className="lbl">{t("Deadline")}</div><Dropdown options={TIME} value={b.sla} onChange={(x) => setB({ sla: x })} allowCustom placeholder={t("None")} /></div>
+                  <div><div className="lbl">{t("Goal")}</div><DurPicker key={cur.id} list={TIME} value={b.goal} onChange={(x) => setB({ goal: x })} placeholder={t("None")} /></div>
+                  <div><div className="lbl">{t("Deadline")}</div><DurPicker key={cur.id} list={TIME} value={b.sla} onChange={(x) => setB({ sla: x })} placeholder={t("None")} /></div>
                 </div>
               </div>
             </>}
 
+            {cur.type === "bpmn:CallActivity" && (
+              <div className="dg-sec"><h4>{t("SUB-CASE")}</h4>
+                <div className="lbl">{t("Case type")}</div>
+                <Dropdown options={procs.map((p) => ({ value: p.key, label: p.name }))} value={cur.businessObject.calledElement} onChange={(x) => get("modeling").updateProperties(cur, { calledElement: x || undefined })} />
+                <div className="lbl">{t("One sub-case per row of")}</div>
+                <Dropdown options={rowFields(v.model, true)} fmt={labelOf} value={rowsOf(cur)} onChange={(x) => setRows(cur, x)} placeholder="Only one sub-case" />
+                {rowsOf(cur) && <div className="small muted">{t("Each sub-case starts with the values of its row.")}</div>}
+              </div>
+            )}
+            {timerOf(cur) && (
+              <div className="dg-sec"><h4>{t("TIME")}</h4>
+                <div className="lbl">{t(cur.type === "bpmn:BoundaryEvent" ? "After" : "Wait")}</div>
+                <DurPicker key={cur.id} list={TIME} value={timerOf(cur).timeDuration?.body} onChange={(x) => setTimer(cur, x)} placeholder={timerOf(cur).timeDate?.body ?? timerOf(cur).timeCycle?.body ?? "—"} />
+              </div>
+            )}
+            {cur.type === "bpmn:BusinessRuleTask" && (
+              <div className="dg-sec"><h4>{t("RULE")}</h4>
+                <div className="lbl">{t("Decision table")}</div>
+                <Dropdown options={(v.model?.decisions ?? []).map((d) => ({ value: d.key, label: d.name }))} value={ext(cur, "decision")} onChange={(x) => setExt(cur, "decision", x)} />
+                {!v.model?.decisions?.length && <div className="small muted">{t("Make a rule table on the Rules page first.")}</div>}
+              </div>
+            )}
+            {cur.type === "bpmn:ServiceTask" && (
+              <div className="dg-sec"><h4>{t("AUTOMATION")}</h4>
+                <div className="lbl">{t("Integration")}</div>
+                <Dropdown options={(v.model?.connectors ?? []).map((c) => ({ value: c.key, label: c.name }))} value={ext(cur, "connector")} onChange={(x) => setExt(cur, "connector", x)} />
+                {!v.model?.connectors?.length && <div className="small muted">{t("Set up a connection on the Integrations page first.")}</div>}
+              </div>
+            )}
+            {["bpmn:SendTask", "bpmn:ReceiveTask"].includes(cur.type) && (
+              <div className="dg-sec"><h4>{t("MESSAGE")}</h4>
+                <div className="lbl">{t("Name of the message")}</div>
+                <input className="dg-in" value={ext(cur, "message") ?? ""} placeholder={cur.businessObject.name || ""}
+                  onChange={(x) => get("modeling").updateProperties(cur, { messageRef: undefined, "cm:message": x.target.value || undefined })} />
+                <div className="small muted">{t("The step that sends and the step that waits use the same name.")}</div>
+              </div>
+            )}
+
             {cur.type !== "bpmn:SequenceFlow" && cur.type !== "bpmn:EndEvent" && (
               <div className="dg-sec"><h4>{t("OUTCOMES")}</h4>
                 {(cur.outgoing ?? []).filter((c) => c.type === "bpmn:SequenceFlow").map((c) => (
-                  <div key={c.id} className="dg-out">
+                  <div key={c.id} className="dg-outc"><div className="dg-out">
                     <input className="dg-in" value={c.businessObject.name ?? ""} placeholder={t("Outcome name")} onChange={(x) => rename(c, x.target.value)} />
                     <Dropdown options={nodes.filter((n) => n.id !== cur.id).map((n) => ({ value: n.id, label: n.businessObject.name || t(KIND[n.type] ?? n.type) }))} value={c.target?.id}
                       onChange={(x: string) => { const tg = get("elementRegistry").get(x); if (tg) get("modeling").reconnectEnd(c, tg, { x: tg.x + tg.width / 2, y: tg.y + tg.height / 2 }); }} />
+                  </div>
+                  {splits(cur) && <CondPicker expr={condOf(c)} fields={picks} add="Taken when…" onChange={(x) => setCond(c, x)} />}
+                  {otherwise(cur, c)}
                   </div>
                 ))}
                 <Dropdown options={nodes.filter((n) => n.id !== cur.id).map((n) => ({ value: n.id, label: n.businessObject.name || t(KIND[n.type] ?? n.type) }))} value={undefined}
@@ -328,11 +451,8 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
 
             {cur.type === "bpmn:SequenceFlow" && (
               <div className="dg-sec"><h4>{t("TAKEN WHEN")}</h4>
-                <input className="dg-in mono" value={cur.businessObject.conditionExpression?.body ?? ""} placeholder="amount > 500000"
-                  onChange={(x) => {
-                    const moddle = get("moddle");
-                    get("modeling").updateProperties(cur, { conditionExpression: x.target.value ? moddle.create("bpmn:FormalExpression", { body: x.target.value }) : undefined });
-                  }} />
+                <CondPicker key={cur.id} expr={condOf(cur)} fields={picks} onChange={(x) => setCond(cur, x)} />
+                {otherwise(cur.source, cur)}
               </div>
             )}
 
@@ -342,7 +462,7 @@ export default function DiagramEditor({ v, onSaved }: { v: Version; onSaved: (v:
                   <button className={b.condition ? "" : "on"} onClick={() => setB({ condition: "" })}><span className="rb" /><span>{t("Always")}</span></button>
                   <button className={b.condition !== undefined && b.condition !== "" ? "on" : ""} onClick={() => setB({ condition: b.condition || " " })}><span className="rb" /><span>{t("Only when…")}</span></button>
                 </div>
-                {b.condition ? <><div className="lbl">{t("Condition")}</div><input className="dg-in mono" value={b.condition.trim()} placeholder="days > 5" onChange={(x) => setB({ condition: x.target.value || " " })} /></> : null}
+                {b.condition ? <><div className="lbl">{t("Condition")}</div><CondPicker key={cur.id} expr={b.condition.trim() || undefined} fields={picks} onChange={(x) => setB({ condition: x || " " })} /></> : null}
               </div>
             )}
           </>
