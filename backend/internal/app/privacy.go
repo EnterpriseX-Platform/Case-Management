@@ -8,14 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/report"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
 )
 
 // Personal data: why it is kept (register of purposes), what people were told
@@ -303,8 +304,8 @@ func (s *Service) formConsents(ctx context.Context, by Actor, c *store.Case, f *
 			IP: x.IP, Data: map[string]any{"case": c.ID, "no": p.No}}); err != nil {
 			return err
 		}
-		if was.Given && !v { // said yes earlier in this case
-			if err := s.applyConsent(ctx, by, c.App, p, false, []*store.Case{c}); err != nil {
+		if was.Given != v && !was.At.IsZero() { // another answer than earlier in this case
+			if err := s.applyConsent(ctx, by, c.App, p, v, []*store.Case{c}); err != nil {
 				return err
 			}
 		}
@@ -324,6 +325,9 @@ func langOf(ctx context.Context) string { l, _ := ctx.Value(langKey{}).(string);
 // back does what the purpose says: the values are put away, erased, or a
 // person decides.
 func (s *Service) SetConsent(ctx context.Context, by Actor, app, purposeKey string, given bool) (*Consent, error) {
+	if by.Outside {
+		return s.OutsideConsent(ctx, by, app, purposeKey, given)
+	}
 	p, err := s.purpose(ctx, purposeKey)
 	if err != nil {
 		return nil, err
@@ -391,26 +395,29 @@ func (s *Service) applyConsent(ctx context.Context, by Actor, app string, p *Pur
 			continue
 		}
 		if given {
-			if err := s.bringBack(ctx, by, c, p.Key); err != nil {
+			if err := s.bringBack(ctx, by, app, c, p.Key); err != nil {
 				return err
 			}
 			continue
 		}
 		keys := s.purposeFields(ctx, c.VersionID, p.Key)
+		if len(keys) == 0 {
+			continue
+		}
 		vals := map[string]any{}
 		for _, k := range keys {
 			if v, ok := c.Instance.Vars[k]; ok && v != nil {
 				vals[k] = v
 			}
-		}
-		if len(vals) == 0 {
-			continue
+			maps.Copy(vals, inRoundsOf(c.Instance.Vars, k))
 		}
 		if p.OnWithdraw == "ask" || c.Hold != nil && p.OnWithdraw == "erase" {
-			decide = append(decide, c.Number)
+			if len(vals) > 0 {
+				decide = append(decide, c.Number)
+			}
 			continue
 		}
-		if err := s.putAway(ctx, by, c, p, vals); err != nil {
+		if err := s.putAway(ctx, by, c, p, keys, vals); err != nil {
 			return err
 		}
 	}
@@ -434,34 +441,99 @@ type putAside struct {
 	Letters map[string]letterAway `json:"letters,omitempty"`
 }
 
-// putAway takes the values out of the case's data, so no list, search, chart
-// or export has them any more. "hide" keeps them encrypted beside the case
-// until the consent is given again; "erase" does not keep them.
-func (s *Service) putAway(ctx context.Context, by Actor, c *store.Case, p *Purpose, vals map[string]any) error {
-	names := []string{}
-	for k := range vals {
-		names = append(names, k)
-		delete(c.Instance.Vars, k)
+// with is both; what was put away last wins.
+func (a putAside) with(b putAside) putAside {
+	if len(a.Values)+len(a.Letters) == 0 {
+		return b
 	}
-	slices.Sort(names)
-	letters, err := s.stripLetters(ctx, c.ID, names)
+	out := putAside{map[string]any{}, map[string]letterAway{}}
+	for _, x := range []putAside{a, b} {
+		maps.Copy(out.Values, x.Values)
+		for id, l := range x.Letters {
+			out.Letters[id] = out.Letters[id].with(l)
+		}
+	}
+	return out
+}
+
+// withheldOf opens what was put away of a case for a purpose; empty: nothing.
+func (s *Service) withheldOf(ctx context.Context, caseID, purpose string) (out putAside, err error) {
+	var x withheld
+	if err := s.S.GetDoc(ctx, "withheld", caseID+"|"+purpose, &x); errors.Is(err, store.ErrNotFound) {
+		return out, nil
+	} else if err != nil {
+		return out, err
+	}
+	key, err := s.caseKey(ctx, caseID, false)
+	if err != nil {
+		return out, err
+	}
+	box, err := base64.RawStdEncoding.DecodeString(x.Box)
+	if err != nil {
+		return out, err
+	}
+	b, err := unlock(key, box, []byte("withheld "+caseID+" "+purpose))
+	if err != nil {
+		return out, err
+	}
+	return out, json.Unmarshal(b, &out)
+}
+
+func (s *Service) withhold(ctx context.Context, caseID, purpose string, x putAside) error {
+	key, err := s.caseKey(ctx, caseID, true)
 	if err != nil {
 		return err
 	}
+	b, err := json.Marshal(x)
+	if err != nil {
+		return err
+	}
+	box, err := lock(key, b, []byte("withheld "+caseID+" "+purpose))
+	if err != nil {
+		return err
+	}
+	return s.S.PutDoc(ctx, "withheld", caseID+"|"+purpose, withheld{purpose, base64.RawStdEncoding.EncodeToString(box)})
+}
+
+// putAway takes the values out of the case's data, so no list, search, chart
+// or export has them any more. "hide" keeps them encrypted beside the case
+// until the consent is given again; "erase" does not keep them. Letters and
+// copies are asked for all fields of the purpose (keys): they may say what the
+// case does not say any more.
+func (s *Service) putAway(ctx context.Context, by Actor, c *store.Case, p *Purpose, keys []string, vals map[string]any) error {
+	names := []string{}
+	for k := range vals {
+		f, row := atRound(c.Instance.Vars, k)
+		if delete(row, f); !contains(names, f) {
+			names = append(names, f)
+		}
+	}
+	slices.Sort(names)
+	letters, nos, err := s.stripLetters(ctx, c, keys)
+	if err != nil {
+		return err
+	}
+	if err := s.S.StripWork(ctx, c.ID, keys); err != nil {
+		return err
+	}
+	if err := s.stripKept(ctx, c.ID, keys); err != nil {
+		return err
+	}
+	if p.OnWithdraw != "hide" {
+		if err := s.S.DeleteDoc(ctx, "withheld", c.ID+"|"+p.Key); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+	}
+	if len(vals)+len(nos) == 0 {
+		return nil
+	}
 	if p.OnWithdraw == "hide" {
-		key, err := s.caseKey(ctx, c.ID, true)
+		// something may still wait there for a table that is away itself
+		was, err := s.withheldOf(ctx, c.ID, p.Key)
 		if err != nil {
 			return err
 		}
-		b, err := json.Marshal(putAside{vals, letters})
-		if err != nil {
-			return err
-		}
-		box, err := lock(key, b, []byte("withheld "+c.ID+" "+p.Key))
-		if err != nil {
-			return err
-		}
-		if err := s.S.PutDoc(ctx, "withheld", c.ID+"|"+p.Key, withheld{p.Key, base64.RawStdEncoding.EncodeToString(box)}); err != nil {
+		if err := s.withhold(ctx, c.ID, p.Key, was.with(putAside{vals, letters})); err != nil {
 			return err
 		}
 	} else {
@@ -473,55 +545,91 @@ func (s *Service) putAway(ctx context.Context, by Actor, c *store.Case, p *Purpo
 			return err
 		}
 	}
+	if err := s.noteLabels(ctx, c); err != nil {
+		return err
+	}
 	if err := s.S.RewriteCase(ctx, c); err != nil {
 		return err
 	}
-	if err := s.S.StripWork(ctx, c.ID, names); err != nil {
-		return err
-	}
 	s.markStale(ctx, c.ID)
-	return s.auditCase(ctx, by, "consent.applied", c, map[string]any{"purpose": p.Key, "then": p.OnWithdraw, "fields": names})
+	return s.auditCase(ctx, by, "consent.applied", c, withLetters(map[string]any{"purpose": p.Key, "then": p.OnWithdraw, "fields": names}, nos))
 }
 
-func (s *Service) bringBack(ctx context.Context, by Actor, c *store.Case, purpose string) error {
-	var x withheld
-	if err := s.S.GetDoc(ctx, "withheld", c.ID+"|"+purpose, &x); errors.Is(err, store.ErrNotFound) {
-		return nil
-	} else if err != nil {
+// bringBack gives a case and its letters back what was put away for a purpose.
+// Consents can lie over each other: one over a table of rounds, another over a
+// question in it. What comes back stays without what another one of the person
+// still forbids, and a column that waited for its table comes back with it.
+func (s *Service) bringBack(ctx context.Context, by Actor, app string, c *store.Case, purpose string) error {
+	table, err := s.unhide(ctx, by, c, purpose)
+	if err != nil || !table {
 		return err
 	}
-	key, err := s.caseKey(ctx, c.ID, false)
+	said, err := docs[Consent](ctx, s, "consent", by.ID+"|"+appOr(app)+"|")
 	if err != nil {
 		return err
 	}
-	box, err := base64.RawStdEncoding.DecodeString(x.Box)
-	if err != nil {
-		return err
-	}
-	b, err := unlock(key, box, []byte("withheld "+c.ID+" "+purpose))
-	if err != nil {
-		return err
-	}
-	var was putAside
-	if err := json.Unmarshal(b, &was); err != nil {
-		return err
-	}
-	if err := s.refillLetters(ctx, c.ID, was.Letters); err != nil {
-		return err
-	}
-	for k, v := range was.Values {
-		if c.Instance.Vars[k] == nil { // filled in again meanwhile: the newer value stays
-			c.Instance.Vars[k] = v
+	for _, x := range said {
+		if x.Case != c.ID || x.Purpose == purpose {
+			continue
+		}
+		if x.Given {
+			if _, err := s.unhide(ctx, by, c, x.Purpose); err != nil {
+				return err
+			}
+			continue
+		}
+		p, err := s.purpose(ctx, x.Purpose)
+		if err != nil {
+			return err
+		}
+		if err := s.applyConsent(ctx, by, app, p, false, []*store.Case{c}); err != nil {
+			return err
 		}
 	}
-	if err := s.S.DeleteDoc(ctx, "withheld", c.ID+"|"+purpose); err != nil {
-		return err
+	return nil
+}
+
+// unhide does it for one purpose. table: a table of rounds came back.
+func (s *Service) unhide(ctx context.Context, by Actor, c *store.Case, purpose string) (table bool, err error) {
+	was, err := s.withheldOf(ctx, c.ID, purpose)
+	if err != nil || len(was.Values)+len(was.Letters) == 0 {
+		return false, err
+	}
+	nos, wait, err := s.refillLetters(ctx, c.ID, was.Letters)
+	if err != nil {
+		return false, err
+	}
+	left := putAside{Values: map[string]any{}, Letters: wait}
+	for k, v := range was.Values {
+		f, row := atRound(c.Instance.Vars, k)
+		if row == nil {
+			left.Values[k] = v
+		} else if row[f] == nil { // filled in again meanwhile: the newer value stays
+			row[f] = v
+		}
+		table = table || strings.HasSuffix(k, roundsField(""))
+	}
+	for _, a := range was.Letters {
+		for k := range a.Tables {
+			table = table || strings.HasSuffix(k, roundsField(""))
+		}
+	}
+	if len(left.Values)+len(left.Letters) > 0 { // its table is away for another reason
+		err = s.withhold(ctx, c.ID, purpose, left)
+	} else {
+		err = s.S.DeleteDoc(ctx, "withheld", c.ID+"|"+purpose)
+	}
+	if err != nil || len(nos) == 0 && len(left.Values) == len(was.Values) {
+		return false, err // nothing came back
+	}
+	if err := s.noteLabels(ctx, c); err != nil {
+		return false, err
 	}
 	if err := s.S.RewriteCase(ctx, c); err != nil {
-		return err
+		return false, err
 	}
 	s.markStale(ctx, c.ID)
-	return s.auditCase(ctx, by, "consent.restored", c, map[string]any{"purpose": purpose})
+	return table, s.auditCase(ctx, by, "consent.restored", c, withLetters(map[string]any{"purpose": purpose}, nos))
 }
 
 // officers are the data protection officers of an app, else its owners, else
@@ -542,7 +650,7 @@ func (s *Service) officers(ctx context.Context, app string) []string {
 	}
 	us, _ := s.S.ListUsers(ctx)
 	for _, u := range us {
-		if u.Active && s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}).Has(RoleAdmin) {
+		if u.Works(s.Now()) && s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}).Has(RoleAdmin) {
 			out = append(out, u.ID)
 		}
 	}
@@ -595,6 +703,9 @@ type MyField struct {
 
 // MyData collects it; full also takes the values of the person's cases.
 func (s *Service) MyData(ctx context.Context, by Actor, full bool) (*MyData, error) {
+	if by.Outside {
+		return s.outsideData(ctx, by, full)
+	}
 	out := &MyData{Person: map[string]any{"id": by.ID, "name": by.Name}, Notices: []MyNotice{}, Consents: []MyConsent{}, Cases: []MyCase{}}
 	if u, err := s.S.GetUser(ctx, by.ID); err == nil {
 		out.Person = map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "organization": u.Organization, "attributes": u.Attributes}
@@ -693,23 +804,28 @@ func (s *Service) ROPA(ctx context.Context, by Actor, xlsx bool) ([][]any, []str
 	names := s.processNames(ctx)
 	cols := []string{"App", "Activity", "Purpose", "Legal basis", "Law", "Personal data", "Sensitive data", "Data subjects", "Recipients", "Sent abroad", "Kept for", "Who can open it", "Protection"}
 	rows := [][]any{}
-	add := func(app string, appName string, process, versionID string, roles []string) {
-		v, err := s.S.GetVersion(ctx, versionID)
-		if err != nil || v.Model == nil {
-			return
-		}
+	// versions are all those new cases can run on: an app may choose by rules
+	add := func(appName string, process string, versions []store.AppPart, roles []string) {
 		by := map[string][2][]string{}
-		for _, f := range v.Model.Data {
-			if f.Personal == "" {
+		for _, a := range versions {
+			v, err := s.S.GetVersion(ctx, a.VersionID)
+			if err != nil || v.Model == nil {
 				continue
 			}
-			x := by[f.Purpose]
-			i := 0
-			if f.Personal == "sensitive" {
-				i = 1
+			for _, f := range v.Model.Data {
+				if f.Personal == "" {
+					continue
+				}
+				x := by[f.Purpose]
+				i := 0
+				if f.Personal == "sensitive" {
+					i = 1
+				}
+				if n := firstNonEmpty(f.Label, f.Key); !contains(x[i], n) {
+					x[i] = append(x[i], n)
+				}
+				by[f.Purpose] = x
 			}
-			x[i] = append(x[i], firstNonEmpty(f.Label, f.Key))
-			by[f.Purpose] = x
 		}
 		for pk, x := range by {
 			p := pm[pk]
@@ -728,7 +844,7 @@ func (s *Service) ROPA(ctx context.Context, by Actor, xlsx bool) ([][]any, []str
 				"people who open the case", p.Recipients, p.Abroad, keep, strings.Join(roles, ", "), prot})
 		}
 	}
-	for k, la := range s.liveApps(ctx) {
+	for _, la := range s.liveApps(ctx) {
 		if la.content == nil {
 			continue
 		}
@@ -737,7 +853,7 @@ func (s *Service) ROPA(ctx context.Context, by Actor, xlsx bool) ([][]any, []str
 			roles = append(roles, firstNonEmpty(r.Name.String(), r.Key))
 		}
 		for _, p := range la.content.Parts {
-			add(k, la.content.Name.String(), p.Process, p.VersionID, roles)
+			add(la.content.Name.String(), p.Process, p.Each(), roles)
 		}
 	}
 	pds, err := s.S.ListProcesses(ctx)
@@ -746,7 +862,7 @@ func (s *Service) ROPA(ctx context.Context, by Actor, xlsx bool) ([][]any, []str
 	}
 	for _, p := range pds {
 		if v, err := s.ResolveVersion(ctx, p.Key, 0); err == nil {
-			add("", "-", p.Key, v.ID, nil)
+			add("-", p.Key, []store.AppPart{{VersionID: v.ID}}, nil)
 		}
 	}
 	slices.SortFunc(rows, func(a, b []any) int { return strings.Compare(fmt.Sprint(a...), fmt.Sprint(b...)) })

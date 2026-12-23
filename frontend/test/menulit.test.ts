@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { litEntry } from "../src/lib/menulit.ts";
+
+const menu = [{ key: "h", kind: "home" }, { key: "w", kind: "work" }, { key: "n1", kind: "new", ref: "a" }, { key: "n2", kind: "new", ref: "b" }, { key: "l1", kind: "list", ref: "late" }, { key: "l2", kind: "list", ref: "all" }, { key: "c", kind: "cases" },
+  { key: "d", kind: "dashboard", ref: "1" }, { key: "d2", kind: "dashboard", ref: "1/more" }, { key: "x", kind: "link", ref: "https://e.test" }] as const;
+const href = (m: { kind: string; ref?: string }) => ({ home: "/home", work: "/work", cases: "/cases", list: "/cases?list=" + m.ref, new: "/cases/new?type=" + m.ref, dashboard: "/dashboards/" + m.ref, link: m.ref ?? "" } as Record<string, string>)[m.kind];
+const lit = (path: string, more = {}) => litEntry([...menu], href, { path, ...more });
+
+test("one entry of the menu is lit, the one that fits best", () => {
+  assert.equal(lit("/home"), "h");
+  assert.equal(lit("/work/77"), "w");
+  assert.equal(lit("/cases"), "c");
+  assert.equal(lit("/cases", { list: "late" }), "l1");
+  assert.equal(lit("/cases", { list: "gone" }), "c");
+  assert.equal(lit("/cases/new", { type: "b" }), "n2");
+  assert.equal(lit("/cases/new", { type: "zz" }), undefined);
+  assert.equal(lit("/dashboards/1/more"), "d2");
+  assert.equal(lit("/dashboards/1"), "d");
+  assert.equal(lit("/profile"), undefined);
+});
+
+test("a case stays with the list it was opened from", () => {
+  assert.equal(lit("/cases/9", { from: "l2" }), "l2");
+  assert.equal(lit("/cases/9", { from: "h" }), "c");
+  assert.equal(lit("/cases/9"), "c");
+  assert.equal(litEntry([menu[0], menu[4]], href, { path: "/cases/9" }), "l1");
+});

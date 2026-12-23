@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 var (
@@ -45,6 +45,9 @@ type Actor struct {
 	// web: somebody without an account, known by what they sent in. Set only
 	// in public.go; such an actor reaches nothing but its own case.
 	web bool
+	// Outside: somebody with an account of the public (siteaccounts.go). It
+	// has no role and reaches only what internal/api/outside.go names.
+	Outside bool `json:"outside,omitempty"`
 	// only: another system, which works in this app and nowhere else. Set
 	// only in svcaccounts.go.
 	only string
@@ -100,23 +103,39 @@ type Service struct {
 	Broker Broker      // optional message broker for events
 	R      store.Store // optional read replica for reports and monitoring
 
-	mu       sync.Mutex
-	cache    map[string]*bpmn.Process // published versions only (immutable)
-	hooks    tenantCache[[]*store.Webhook]
-	rules    tenantCache[[]*store.AssignRule]
-	access   tenantCache[[]*store.AccessPolicy]
-	sysroles tenantCache[map[string][]string]
-	apps     tenantCache[map[string]*liveApp]
-	alerts   alertStates
-	seen     often
-	traffic  trafficNotes
-	icons    iconStore
+	mu        sync.Mutex
+	cache     map[string]*bpmn.Process // published versions only (immutable)
+	hooks     tenantCache[[]*store.Webhook]
+	rules     tenantCache[[]*store.AssignRule]
+	access    tenantCache[[]*store.AccessPolicy]
+	sysroles  tenantCache[map[string][]string]
+	titles    tenantCache[map[string]store.Text] // names of roles
+	apps      tenantCache[map[string]*liveApp]
+	alerts    alertStates
+	seen      often
+	traffic   trafficNotes
+	icons     iconStore
+	lists     listStore
+	answersOf tenantCache[[]comparable] // of one question, for a moment
+	words     tenantCache[*caseWords]   // of lists of cases
+	counters  counterCache
+	years     tenantCache[caseYears]
+	pages     pageNotes
+	orgsBelow tenantCache[orgParents]
+	figures   tenantCache[*serviceFigures] // of a service, for the pages of a site
+	domains   tenantCache[string]          // of an app: the domain its links use
+
+	// BuiltIn: people sign in here with an e-mail address and a password.
+	BuiltIn bool
+	// LookupTXT asks DNS for the proof of a domain; nil: as the computer does.
+	LookupTXT func(ctx context.Context, name string) ([]string, error)
 }
 
 func New(s store.Store, h engine.Handlers, secret []byte) *Service {
 	e := engine.New(h, id.New)
 	svc := &Service{S: s, E: e, Secret: secret, Now: time.Now, cache: map[string]*bpmn.Process{}}
 	e.Members = svc.members
+	e.Zone = svc.localZone
 	return svc
 }
 
@@ -174,7 +193,12 @@ type StartInput struct {
 	testParent bool           // the parent is a test run: so is this case
 	fromParent bool           // an action of the parent case opens it: its own rights were checked
 	number     string         // pre-allocated outside the transaction
+	unnumbered bool           // and it only stands in for the real one
 	RelatedIDs []string       `json:"relatedIds,omitempty"`
+	Round      string         `json:"round,omitempty"`     // when several rounds are open
+	Continues  string         `json:"continues,omitempty"` // the earlier case its answers come from
+	Loaded     bool           `json:"-"`                   // a row of an import: it was opened elsewhere, long ago
+	admitted   bool           // the rounds were looked at
 }
 
 func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*store.Case, error) {
@@ -216,14 +240,23 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 		}
 	}
 	ctx = engine.WithApp(ctx, app)
+	key := in.ProcessKey
+	if in.VersionID != "" {
+		if v, err := s.S.GetVersion(ctx, in.VersionID); err == nil {
+			key = v.ProcessKey
+		}
+	}
+	if err := s.admit(ctx, by, key, &in); err != nil {
+		return nil, err
+	}
 	if in.VersionID == "" {
-		if v, err := s.versionFor(ctx, in.ProcessKey, in.FiscalYear); err == nil {
+		if v, err := s.versionFor(ctx, in.ProcessKey, in.FiscalYear, in.Vars); err == nil {
 			fy := in.FiscalYear
 			if fy == 0 {
 				fy = v.FiscalYear
 			}
-			if n, _, err := s.caseNumber(ctx, v.ProcessKey, s.numberYear(ctx, fy), in.Test || in.testParent); err == nil {
-				in.number = n
+			if n, wait, err := s.caseNumber(ctx, v.ProcessKey, s.numberAsk(ctx, by, in, v.ID, fy)); err == nil {
+				in.number, in.unnumbered = n, wait
 			}
 		}
 	}
@@ -244,9 +277,14 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	ctx = engine.WithApp(ctx, app)
 	vid := in.VersionID
 	if vid == "" {
-		v, err := s.versionFor(ctx, in.ProcessKey, in.FiscalYear)
+		v, err := s.versionFor(ctx, in.ProcessKey, in.FiscalYear, in.Vars)
 		if err != nil {
 			return nil, err
+		}
+		if pin := s.pinned(ctx, app, in.ProcessKey); pin != nil && in.ParentID == "" && !in.Test && !in.Loaded && !isSystem(by) && !by.web {
+			if err := s.answered(ctx, pin, in.Vars); err != nil {
+				return nil, err
+			}
 		}
 		vid = v.ID
 	} else if !by.Has(RoleDesigner) && !isSystem(by) {
@@ -254,7 +292,7 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 		if err != nil {
 			return nil, err
 		}
-		if pin := s.pinned(ctx, app, v.ProcessKey); v.Status != store.Published && (pin == nil || pin.VersionID != vid) {
+		if pin := s.pinned(ctx, app, v.ProcessKey); v.Status != store.Published && (pin == nil || !pin.Uses(vid)) {
 			return nil, fmt.Errorf("%w: only designers can run unpublished versions", ErrForbidden)
 		}
 	}
@@ -265,24 +303,43 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	if in.Test && !by.Has(RoleDesigner) && !isSystem(by) {
 		return nil, fmt.Errorf("%w: only designers run tests", ErrForbidden)
 	}
-	if pin := s.pinned(ctx, app, v.ProcessKey); pin != nil && pin.VersionID != v.ID && !in.Test && !in.testParent && !superuser(by) && !isSystem(by) {
+	if pin := s.pinned(ctx, app, v.ProcessKey); pin != nil && s.picked(ctx, pin, in.Vars, in.FiscalYear) != v.ID && !in.Test && !in.testParent && !superuser(by) && !isSystem(by) {
 		return nil, fmt.Errorf("%w: the app uses version %d of %s", ErrForbidden, pin.VersionNo, v.ProcessKey)
+	}
+	if err := s.admit(ctx, by, v.ProcessKey, &in); err != nil {
+		return nil, err
+	}
+	earlier, err := s.carry(ctx, by, v, &in)
+	if err != nil {
+		return nil, err
 	}
 	fy := in.FiscalYear
 	if fy == 0 {
 		fy = v.FiscalYear
 	}
+	next := func() (string, error) {
+		n, wait, err := s.caseNumber(ctx, v.ProcessKey, s.numberAsk(ctx, by, in, v.ID, fy))
+		in.unnumbered = wait
+		return n, err
+	}
 	n := in.number
 	if n == "" {
-		var err error
-		if n, _, err = s.caseNumber(ctx, v.ProcessKey, s.numberYear(ctx, fy), in.Test || in.testParent); err != nil {
+		if n, err = next(); err != nil {
 			return nil, err
 		}
 	}
+	if n, err = s.claimNumber(ctx, n, next); err != nil {
+		return nil, err
+	}
 	now := s.Now()
-	c := &store.Case{ID: id.New(), Number: n,
-		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID, App: app,
+	c := &store.Case{ID: id.New(), Number: n, Unnumbered: in.unnumbered,
+		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID, App: app, Round: in.Round,
 		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now, Test: in.Test || in.testParent}
+	if earlier != nil {
+		if err := s.link(ctx, c, earlier); err != nil {
+			return nil, err
+		}
+	}
 	if !isSystem(by) {
 		c.Organization = s.orgOf(ctx, by.ID) // the requester's organisation, for organisation access
 	}
@@ -304,12 +361,27 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	if c.Title == "" {
 		c.Title = defaultTitle(ctx, s, v.ProcessKey, now)
 	}
-	vars := map[string]any{"fiscalYear": fy, "caseNumber": c.Number, "initiator": by.ID}
+	if !in.fromParent && !isSystem(by) {
+		if in.Vars, err = s.dropWorkedOut(ctx, v.ID, in.Vars); err != nil {
+			return nil, err
+		}
+		if err := s.checkDataLists(ctx, v.Model, in.Vars, map[string]any{"fiscalYear": float64(fy)}); err != nil {
+			return nil, err
+		}
+	}
+	year := fy
+	if year == 0 { // a version for every year: what is asked now belongs to the budget year of today
+		year = budgetYear(s.today(ctx))
+	}
+	vars := map[string]any{"fiscalYear": year, "caseNumber": c.Number, "initiator": by.ID}
 	for k, val := range in.Vars {
 		if k == "caseNumber" || k == "initiator" && !isSystem(by) {
 			continue // the number is the case's own, and nobody opens a case in another name
 		}
 		vars[k] = val
+	}
+	if err := s.titled(ctx, c, v, in.Vars); err != nil {
+		return nil, err
 	}
 	inst, fx, err := s.E.Start(ctx, p, c.ID, v.ID, in.StartEvent, vars)
 	if err != nil {
@@ -320,6 +392,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	}
 	c.Instance = inst
 	began := map[string]any{"version": v.No, "number": c.Number}
+	if earlier != nil {
+		began["continues"] = earlier.Number
+	}
 	if len(in.Vars) > 0 {
 		began["data"] = maps.Clone(in.Vars)
 	}
@@ -332,9 +407,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 
 // versionFor is the version a new case runs on: the one its app uses, else
 // the published one.
-func (s *Service) versionFor(ctx context.Context, key string, fy int) (*store.Version, error) {
+func (s *Service) versionFor(ctx context.Context, key string, fy int, vars map[string]any) (*store.Version, error) {
 	if p := s.pinned(ctx, engine.AppOf(ctx), key); p != nil {
-		return s.S.GetVersion(ctx, p.VersionID)
+		return s.S.GetVersion(ctx, s.picked(ctx, p, vars, fy))
 	}
 	return s.ResolveVersion(ctx, key, fy)
 }
@@ -383,7 +458,11 @@ func (s *Service) apply(ctx context.Context, by Actor, c *store.Case, p *bpmn.Pr
 		}
 		fx = next
 	}
-	return nil
+	if fx, err := s.straighten(ctx, c, p); err != nil || fx == nil {
+		return err
+	} else {
+		return s.apply(ctx, by, c, p, fx)
+	}
 }
 
 func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpmn.Process, fx *engine.Effects) (*engine.Effects, error) {
@@ -439,9 +518,13 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 		w := &store.Work{WorkItem: wi, CaseID: c.ID, CaseNumber: c.Number, CaseTitle: c.Title, Status: store.WorkOpen, CreatedAt: now, Test: c.Test, App: c.App}
 		w.Decision = decisionField(p, wi.Node)
 		if k := engine.RowsOf(p, wi.Node); k != "" && w.Input != nil { // which row this one is for
-			if x := s.rowLabel(ctx, c, k, w.Input); x != "" {
+			if x := firstNonEmpty(roundLabel(ctx, w.Input), s.rowLabel(ctx, c, k, w.Input)); x != "" {
 				w.Input["loopLabel"] = x
 			}
+		}
+		sc := scorePanel(p, wi.Node)
+		if sc != nil { // points say it, not yes or no
+			w.Decision = ""
 		}
 		b, bound := bmap[wi.Node]
 		if pn, _ := engine.PanelOf(p.Nodes[wi.Node]); pn != nil {
@@ -456,7 +539,10 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			w.URL = firstNonEmpty(b.URL, w.URL)
 			w.Embed = b.Embed
 			w.Role = firstNonEmpty(b.Role, w.Role)
-			if b.SLA != "" {
+			if sc != nil && engine.Chairs(wi.Input) { // the form is for who gives points
+				w.FormKey, w.ScreenKey = "", ""
+			}
+			if b.SLA != "" && w.Input[engine.RoundOf] == nil {
 				if d, err := engine.ParseDuration(b.SLA); err == nil {
 					due := now.Add(d)
 					w.SLA, w.DueAt = b.SLA, &due
@@ -476,6 +562,8 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			}
 		}
 		w.Role = s.appRole(ctx, c.App, w.Role)
+		s.forRequester(ctx, w, c, p)
+		due := w.DueAt
 		if err := s.prepareWork(ctx, w, &b, c, in.Vars, now); err != nil {
 			return nil, err
 		}
@@ -484,9 +572,13 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 				return nil, err
 			}
 		}
+		if x, _ := engine.RepeatOf(p.Nodes[wi.Node]); x != nil {
+			w.DueAt = due
+		}
 		if w.DueAt == nil { // no step deadline: the step is due when its stage is
 			w.DueAt = s.stageDue(ctx, c, wi.Node, now)
 		}
+		w.RemindAt = nextReminder(b.Escalate, w, s.calendar(ctx), now)
 		if err := s.S.PutWork(ctx, w); err != nil {
 			return nil, err
 		}
@@ -727,6 +819,13 @@ func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Wo
 // Release gives work back to the role or queue it came from. The draft stays
 // with the work, so the next person continues where this one stopped.
 func (s *Service) Release(ctx context.Context, by Actor, workID string) (*store.Work, error) {
+	if w, err := s.S.GetWork(ctx, workID); err != nil {
+		return nil, err
+	} else if w.Assignee == by.ID {
+		if right, err := s.comesRight(ctx, w); err != nil || right {
+			return w, err
+		}
+	}
 	var out *store.Work
 	err := s.S.Tx(ctx, func(ctx context.Context) error {
 		w, err := s.S.GetWork(ctx, workID)
@@ -875,6 +974,13 @@ func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data m
 }
 
 func (s *Service) Complete(ctx context.Context, by Actor, workID string, data map[string]any) (*store.Case, error) {
+	if w, err := s.S.GetWork(ctx, workID); err != nil {
+		return nil, err
+	} else if right, err := s.comesRight(ctx, w); err != nil {
+		return nil, err
+	} else if right {
+		return nil, conflict("this step came to you by mistake and has gone to who is responsible for it")
+	}
 	var out *store.Case
 	err := s.tx(ctx, func(ctx context.Context) error {
 		w, err := s.S.GetWork(ctx, workID)
@@ -897,6 +1003,9 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if s.barred(ctx, by.ID, w, c) {
 			return errBarred
 		}
+		if err := s.inTime(ctx, by, w, c); err != nil {
+			return err
+		}
 		proof, err := s.confirmed(ctx, by, w, c)
 		if err != nil {
 			return err
@@ -909,11 +1018,21 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if data == nil {
 			data = map[string]any{}
 		}
+		var given map[string]any
+		if pn := scorePanel(p, w.Node); pn != nil {
+			decision = ""
+			if given, err = takeScores(pn, c, w, data); err != nil {
+				return err
+			}
+		}
 		var asked *store.Form // with questions for consent, perhaps
 		if w.FormKey != "" {
 			if f, err := s.FormOf(ctx, c.VersionID, w.FormKey); err == nil {
 				asked = f
 				if err := s.taken(ctx, by, c, f, data, w.Input, decision); err != nil {
+					return err
+				}
+				if err := s.stays(ctx, by, c, w.Node, data); err != nil {
 					return err
 				}
 			}
@@ -935,11 +1054,25 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 			}
 		}
 		if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil {
-			if err := applyData(v.Model, c.Instance.Vars, data); err != nil {
+			if asked == nil && !isSystem(by) {
+				if err := s.checkDataLists(ctx, v.Model, data, c.Instance.Vars); err != nil {
+					return err
+				}
+			}
+			if err := applyData(asTheForm(v.Model, asked), c.Instance.Vars, data); err != nil {
 				return err
 			}
 		}
 		before := changed(c.Instance.Vars, data)
+		if err := s.numbered(ctx, by, c, w, data); err != nil {
+			return err
+		}
+		if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil {
+			if err := s.titled(ctx, c, v, data); err != nil {
+				return err
+			}
+		}
+		maps.Copy(data, given)
 		fx, err := s.E.CompleteTask(ctx, p, c.Instance, w.TokenID, by.ID, data)
 		if errors.Is(err, engine.ErrNotWaiting) {
 			// someone else completed (or moved) this step a moment earlier
@@ -964,15 +1097,31 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if proof != nil {
 			ad["confirmed"] = proof
 		}
+		if m := manyOf(ctx); m.n > 0 {
+			ad["together"] = m.n
+			if m.remark != "" {
+				ad["remark"] = m.remark
+			}
+		}
 		if err := s.audit(ctx, by, "work.complete", "case", c.ID, ad); err != nil {
 			return err
 		}
 		if err := s.formConsents(ctx, by, c, asked, data); err != nil {
 			return err
 		}
+		if err := s.stepDone(ctx, by, c, w); err != nil {
+			return err
+		}
 		s.emit(ctx, c, "work.completed", map[string]any{"work": map[string]any{"id": w.ID, "step": w.Node, "name": w.Name}, "by": by.ID})
 		out = c
-		return s.apply(ctx, by, c, p, fx)
+		if err := s.apply(ctx, by, c, p, fx); err != nil {
+			return err
+		}
+		if err := s.autoLetters(ctx, c, p, w); err != nil {
+			return err
+		}
+		s.tellStep(ctx, by, c, p, w)
+		return nil
 	})
 	return out, err
 }

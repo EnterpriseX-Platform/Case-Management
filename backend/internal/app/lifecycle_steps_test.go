@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 )
 
 func lcDraft(t *testing.T, key string) (*app.Service, context.Context, *store.Version) {

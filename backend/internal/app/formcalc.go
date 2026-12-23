@@ -2,10 +2,11 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // Calculated values of a form: a table column or a field with "calc" is
@@ -34,6 +35,7 @@ func ComputeForm(f *store.Form, data, caseVars map[string]any) {
 	dropCalc(fs, data, 0)
 	caseVars = layer(caseVars, map[string]any{}) // a copy: what was worked out before is not a part of it
 	dropCalc(fs, caseVars, 99)
+	scoreFields(fs, data)
 	for range 3 { // one may use another that stands further down
 		computeFields(fs, data, caseVars, 0)
 	}
@@ -75,6 +77,11 @@ func computeFields(fs []map[string]any, data, above map[string]any, depth int) {
 		k, _ := fd["key"].(string)
 		calc, _ := fd["calc"].(string)
 		if strings.TrimSpace(calc) == "" {
+			if dec, ok := decimalsOf(fd); ok {
+				if n, ok := data[k].(float64); ok {
+					data[k] = roundTo(n, dec)
+				}
+			}
 			continue
 		}
 		v, err := engine.EvalAny(calc, layer(above, data))
@@ -83,6 +90,9 @@ func computeFields(fs []map[string]any, data, above map[string]any, depth int) {
 			continue
 		}
 		if n, ok := number(v); ok {
+			if dec, ok := decimalsOf(fd); ok {
+				n = roundTo(n, dec)
+			}
 			v = n
 		}
 		data[k] = v
@@ -119,7 +129,9 @@ func layer(a, b map[string]any) map[string]any {
 const MaxRows = 2000
 
 // checkTable checks every cell of a table the way single fields are checked.
-func checkTable(fd map[string]any, label string, v any, depth int) (errs []string) {
+// Answered by a person, the cells of a read-only column are the ones the case
+// holds (keepCells): they cannot be put right there and are not checked.
+func checkTable(fd map[string]any, label string, v any, depth int, answered bool) (errs []string) {
 	rows, ok := v.([]any)
 	if !ok {
 		return []string{label + ": must be a list of rows"}
@@ -136,6 +148,9 @@ func checkTable(fd map[string]any, label string, v any, depth int) (errs []strin
 		for _, c := range cols {
 			k, _ := c["key"].(string)
 			t, _ := c["type"].(string)
+			if ro, _ := c["readOnly"].(bool); ro && answered {
+				continue
+			}
 			at := fmt.Sprintf("%s, row %d, %v", label, i+1, c["label"])
 			x := row[k]
 			if emptyValue(x) {
@@ -157,7 +172,7 @@ func checkTable(fd map[string]any, label string, v any, depth int) (errs []strin
 				}
 			case "table":
 				if depth < 3 {
-					errs = append(errs, checkTable(c, at, x, depth+1)...)
+					errs = append(errs, checkTable(c, at, x, depth+1, answered)...)
 				}
 			}
 		}
@@ -182,8 +197,11 @@ func emptyValue(v any) bool {
 
 func allowedOption(fd map[string]any, v any) bool {
 	opts := subFields(fd, "options")
-	if len(opts) == 0 {
+	if len(opts) == 0 || takesOther(fd) || choiceFrom(fd) != nil { // those of a list: checkLists
 		return true
+	}
+	if xs, several := v.([]any); several && fd["type"] == "multiselect" {
+		return !slices.ContainsFunc(xs, func(x any) bool { return !allowedOption(fd, x) })
 	}
 	for _, o := range opts {
 		if fmt.Sprint(o["value"]) == fmt.Sprint(v) {

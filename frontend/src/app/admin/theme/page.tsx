@@ -4,27 +4,34 @@
 import { t } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import DateInput from "@/components/DateInput";
+import DateInput from "@lowcode/ui/DateInput";
+import { LookStudio } from "@lowcode/look/LookStudio";
 import { ColorField, ThemeForm } from "@/components/ThemeForm";
+import { usePublicHome } from "@/lib/public";
+import { useSession } from "@/lib/useSession";
+import { tx } from "@lowcode/core/text";
 import { Err, Page } from "@/components/ui";
-import { setTheme, Theme, ThemeNow, TimedTheme } from "@/lib/theme";
+import { setTheme, Theme, ThemeNow, TimedTheme } from "@lowcode/look/theme";
 
 const reload = () => api.get<ThemeNow>("/api/theme").then((x) => { setTheme(x ?? {}); return x; });
 
 export default function ThemePage() {
   const [d, setD] = useState<Theme>();
   const [times, setTimes] = useState<TimedTheme[]>();
+  const [portal, setPortal] = useState<Theme>({});
+  const [tab, setTab] = useState<"org" | "portal">("org");
+  const me = useSession(), { data: open } = usePublicHome();
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   useEffect(() => {
-    api.get<ThemeNow>("/api/theme").then(({ now: _, ...x }) => setD(x)).catch((x) => setE(x.message));
+    api.get<ThemeNow>("/api/theme").then(({ now: _, portal: p, ...x }) => { setD(x); setPortal(p ?? {}); }).catch((x) => setE(x.message));
     api.get<TimedTheme[]>("/api/theme/times").then(setTimes).catch(() => setTimes([]));
   }, []);
   if (!d || !times) return <Err e={e} />;
   const save = async () => {
     try {
-      await api.put("/api/theme/times", times);
-      await api.put("/api/theme", d);
+      if (tab === "portal") await api.put("/api/theme/portal", Object.keys(portal).length ? portal : null);
+      else { await api.put("/api/theme/times", times); await api.put("/api/theme", d); }
       await reload();
       setMsg(t("Theme published")); setE(undefined);
     } catch (x: any) { setE(x.message); }
@@ -34,11 +41,14 @@ export default function ThemePage() {
   return (
     <Page title={t("Theme")} actions={<>
       {msg && <span className="small th-ok" role="status">{msg}</span>}
-      <button className="btn-o" onClick={() => { setD({}); setMsg(undefined); }}>{t("Reset to default")}</button>
+      <button className="btn-o" onClick={() => { if (tab === "org") setD({}); else setPortal({}); setMsg(undefined); }}>{t("Reset to default")}</button>
       <button className="btn" onClick={save}>{t("Publish theme")}</button>
     </>}>
       <Err e={e} />
-      <ThemeForm d={d} onChange={(x) => { setD(x); setMsg(undefined); }} onError={setE}>
+      <div className="tabs" role="tablist">{([["org", "The organisation"], ["portal", "Pages for everyone"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); setMsg(undefined); setE(undefined); }}>{t(l)}</button>)}</div>
+      {tab === "portal" && <LookStudio value={portal} base={d} under={[]} frame="cm-draft:" footer me={me?.id} admin onChange={(x) => { setPortal(x); setMsg(undefined); }} onError={setE}
+        pages={[{ value: "/public", label: t("Online services") }, ...(open?.services ?? []).map((o) => ({ value: `/public/s/${o.app}/${o.process}`, label: `${t("Service")}: ${tx(o.title)}` })), { value: "/public/track", label: t("Follow my request") }]} />}
+      {tab === "org" && <ThemeForm d={d} onChange={(x) => { setD(x); setMsg(undefined); }} onError={setE}>
         <h3 className="mt2">{t("Looks for some days")}</h3>
         {times.map((x, i) => (
           <div key={i} className="th-time">
@@ -52,7 +62,7 @@ export default function ThemePage() {
               <ColorField label={t("Header bar")} value={x.theme.header} fallback={d.header || "#161616"} onChange={(v) => put(i, { theme: { ...x.theme, header: v } })} /></div>}
           </div>))}
         <button className="btn-s" onClick={() => setTimes([...times, { name: "", from: today, to: today, theme: {}, grey: true }])}>{t("Add days")}</button>
-      </ThemeForm>
+      </ThemeForm>}
     </Page>
   );
 }

@@ -38,7 +38,7 @@ func WithConfirm(ctx context.Context, ticket string) context.Context {
 // elsewhere have no password here and get a code by e-mail.
 func (s *Service) confirmWay(ctx context.Context, by Actor) (string, *store.UserProfile, *store.Credential, error) {
 	u, err := s.S.GetUser(ctx, by.ID)
-	if err != nil || u == nil || !u.Active {
+	if err != nil || u == nil || !u.Works(s.Now()) {
 		return "", nil, nil, fmt.Errorf("%w: this step asks for a person with an account", ErrForbidden)
 	}
 	if cr, err := s.account(ctx, u); err == nil && cr.Hash != "" {
@@ -70,10 +70,11 @@ func (s *Service) confirmed(ctx context.Context, by Actor, w *store.Work, c *sto
 	if err != nil {
 		return nil, err
 	}
-	need := &ConfirmNeeded{Methods: []string{way}, Work: w.ID}
+	about := firstNonEmpty(manyOf(ctx).key, w.ID) // one proof for all that are decided together
+	need := &ConfirmNeeded{Methods: []string{way}, Work: about}
 	raw, _ := ctx.Value(confirmKey{}).(string)
 	t, ok := s.parseToken(raw)
-	if !ok || t.St != "confirm" || t.Sub != by.ID || t.T != s.tenantOf(ctx) || t.E != w.ID || s.Now().Unix() > t.Exp || t.V != credTime(cr) || !u.Active {
+	if !ok || t.St != "confirm" || t.Sub != by.ID || t.T != s.tenantOf(ctx) || t.E != about || s.Now().Unix() > t.Exp || t.V != credTime(cr) || !u.Works(s.Now()) {
 		return nil, need
 	}
 	return map[string]any{"by": t.Sid, "at": time.Unix(t.Exp, 0).Add(-confirmTTL).Format(time.RFC3339)}, nil
@@ -130,8 +131,8 @@ func (s *Service) ConfirmCode(ctx context.Context, by Actor, workID string) erro
 		if err := s.S.PutDoc(ctx, "confirm", by.ID, x); err != nil {
 			return err
 		}
-		return s.queueMail(ctx, []string{u.ProofAddress()}, "รหัสยืนยันการส่งงาน / Code to confirm your answer",
-			"รหัสยืนยันของคุณคือ "+code+" ใช้ได้ 10 นาที หากคุณไม่ได้กำลังส่งงาน ให้แจ้งผู้ดูแลระบบ\n\nYour code is "+code+". It expires in 10 minutes. If you are not sending an answer, tell your administrator.", nil)
+		return s.queuePersonal(ctx, u.ProofAddress(), "รหัสยืนยันการส่งงาน / Code to confirm your answer",
+			"รหัสยืนยันของคุณคือ "+code+" ใช้ได้ 10 นาที หากคุณไม่ได้กำลังส่งงาน ให้แจ้งผู้ดูแลระบบ\n\nYour code is "+code+". It expires in 10 minutes. If you are not sending an answer, tell your administrator.")
 	})
 }
 
@@ -150,6 +151,7 @@ func (s *Service) Confirm(ctx context.Context, by Actor, workID, password, code 
 	}
 	if way == "email" {
 		ok, locked := false, time.Time{}
+		sec := s.SecuritySettings(ctx)
 		err := s.S.Tx(ctx, func(ctx context.Context) error {
 			x, err := s.proofCode(ctx, by.ID)
 			if err != nil {
@@ -163,8 +165,8 @@ func (s *Service) Confirm(ctx context.Context, by Actor, workID, password, code 
 				ok = true
 				return s.S.DeleteDoc(ctx, "confirm", by.ID)
 			}
-			if x.Failed++; x.Failed >= maxFailures {
-				x.Failed, x.Hash, x.LockedUntil = 0, "", s.Now().Add(lockFor)
+			if x.Failed++; x.Failed >= sec.LockAfter {
+				x.Failed, x.Hash, x.LockedUntil = 0, "", s.Now().Add(time.Duration(sec.LockMinutes)*time.Minute)
 			}
 			return s.S.PutDoc(ctx, "confirm", by.ID, x)
 		})

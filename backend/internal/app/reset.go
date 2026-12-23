@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
 const (
@@ -36,6 +38,13 @@ type resetAsked struct {
 // sign in. Nothing tells the caller whether it did.
 func (s *Service) ForgotPassword(ctx context.Context, email string, ci ClientInfo) {
 	email = strings.ToLower(strings.TrimSpace(email))
+	if !isOutside(email) { // those have a page of their own: ForgotOutside
+		s.forgot(ctx, email, webBase()+s.TenantPath(ctx)+"/login/reset", ci)
+	}
+}
+
+// forgot sends the link for a sign-in address; page is where it leads.
+func (s *Service) forgot(ctx context.Context, email, page string, ci ClientInfo) {
 	if !s.ResetOpen() || email == "" {
 		return
 	}
@@ -43,8 +52,8 @@ func (s *Service) ForgotPassword(ctx context.Context, email string, ci ClientInf
 	if err != nil {
 		return
 	}
-	u, err := s.S.GetUser(ctx, cr.UserID)
-	if err != nil || !u.Active {
+	u, err := s.person(ctx, cr.UserID)
+	if err != nil || !u.Works(s.Now()) {
 		return
 	}
 	now := s.Now()
@@ -63,16 +72,16 @@ func (s *Service) ForgotPassword(ctx context.Context, email string, ci ClientInf
 		}
 		t := s.signToken(tokenClaims{Sub: u.ID, Exp: now.Add(resetTTL).Unix(), V: cr.ChangedAt.UnixNano(), St: "reset", T: s.tenantOf(ctx), E: email})
 		// after the #, so that it is in no log and no page is told where the person came from
-		link := webBase() + s.TenantPath(ctx) + "/login/reset#" + t
-		return s.queueMail(ctx, []string{email}, "ตั้งรหัสผ่านใหม่ / Choose a new password",
+		link := page + "#" + t
+		return s.queuePersonal(ctx, mailOf(email), "ตั้งรหัสผ่านใหม่ / Choose a new password",
 			"เปิดลิงก์นี้เพื่อตั้งรหัสผ่านใหม่ ลิงก์ใช้ได้ครั้งเดียวภายใน 30 นาที\nOpen this link to choose a new password. It works once, within 30 minutes.\n\n"+link+
-				"\n\nถ้าคุณไม่ได้ขอ ไม่ต้องทำอะไร รหัสผ่านเดิมยังใช้ได้\nIf you did not ask for this, do nothing: your password stays as it is.", nil)
+				"\n\nถ้าคุณไม่ได้ขอ ไม่ต้องทำอะไร รหัสผ่านเดิมยังใช้ได้\nIf you did not ask for this, do nothing: your password stays as it is.")
 	})
 	if err != nil {
 		slog.Error("the link for a new password cannot be sent", "error", err)
 		return
 	}
-	s.logSignIn(ctx, email, u.ID, "reset_asked", ci)
+	s.logSignIn(ctx, mailOf(email), u.ID, "reset_asked", ci)
 }
 
 // ResetPassword replaces the password of whoever holds a link. Every session
@@ -92,8 +101,8 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, ci 
 		if err != nil || cr.UserID != c.Sub || cr.ChangedAt.UnixNano() != c.V {
 			return bad
 		}
-		u, err := s.S.GetUser(ctx, c.Sub)
-		if err != nil || !u.Active {
+		u, err := s.person(ctx, c.Sub)
+		if err != nil || !u.Works(s.Now()) {
 			return bad
 		}
 		by.Name = u.Name
@@ -103,11 +112,11 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, ci 
 		if err := s.setPassword(ctx, c.E, c.Sub, password, false); err != nil {
 			return err
 		}
-		return s.queueMail(ctx, []string{c.E}, "รหัสผ่านถูกเปลี่ยนแล้ว / Your password was changed",
-			"รหัสผ่านของบัญชีนี้ถูกเปลี่ยนด้วยลิงก์ที่ส่งทางอีเมล ถ้าไม่ใช่คุณ แจ้งผู้ดูแลระบบทันที\nThe password of this account was changed with a link sent by e-mail. If that was not you, tell your administrator at once.", nil)
+		return s.queuePersonal(ctx, mailOf(c.E), "รหัสผ่านถูกเปลี่ยนแล้ว / Your password was changed",
+			"รหัสผ่านของบัญชีนี้ถูกเปลี่ยนด้วยลิงก์ที่ส่งทางอีเมล ถ้าไม่ใช่คุณ แจ้งผู้ดูแลระบบทันที\nThe password of this account was changed with a link sent by e-mail. If that was not you, tell your administrator at once.")
 	})
 	if err == nil {
-		s.logSignIn(ctx, c.E, c.Sub, "reset", ci)
+		s.logSignIn(ctx, mailOf(c.E), c.Sub, "reset", ci)
 	}
 	return err
 }
@@ -121,4 +130,53 @@ func (s *Service) PasswordSince(ctx context.Context, userID string, at time.Time
 	}
 	cr, err := s.account(ctx, u)
 	return err == nil && cr.ChangedAt.After(at)
+}
+
+// inviteTTL is long enough for somebody to come back from leave.
+const inviteTTL = 7 * 24 * time.Hour
+
+// InvitePerson sends somebody a link to choose a password. It goes to the
+// address they sign in with, never to the one their messages go to: whoever
+// reads that one must not get into the account.
+func (s *Service) InvitePerson(ctx context.Context, by Actor, userID string) error {
+	if !by.Has(RoleAdmin) {
+		return ErrForbidden
+	}
+	if !s.mayInvite() {
+		return invalid("the system cannot send e-mail yet")
+	}
+	u, err := s.S.GetUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	return s.record(ctx, by, "password.invite", "user", u.ID, nil, func(ctx context.Context) error { return s.invite(ctx, u) })
+}
+
+func (s *Service) mayInvite() bool { return s.BuiltIn && s.ResetOpen() }
+
+func (s *Service) invite(ctx context.Context, u *store.UserProfile) error {
+	if !u.Works(s.Now()) {
+		return invalid("this account is not active")
+	}
+	cr, err := s.account(ctx, u)
+	if isNotFound(err) {
+		email, err := normEmail(firstNonEmpty(u.Login, u.ID))
+		if err != nil {
+			if email, err = normEmail(u.ProofAddress()); err != nil {
+				return invalid("this person has no address to sign in with")
+			}
+		}
+		// "!" is the hash of no password: only the link opens the account
+		if err := s.keepPassword(ctx, email, u.ID, "!", false); err != nil {
+			return err
+		}
+		if cr, err = s.S.GetCredential(ctx, email); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	link := webBase() + s.TenantPath(ctx) + "/login/reset#" + s.signToken(tokenClaims{Sub: u.ID, Exp: s.Now().Add(inviteTTL).Unix(), V: cr.ChangedAt.UnixNano(), St: "reset", T: s.tenantOf(ctx), E: cr.Email})
+	return s.queueMail(ctx, []string{cr.Email}, "ตั้งรหัสผ่านเพื่อเข้าใช้ระบบ / Choose your password",
+		"มีบัญชีผู้ใช้สำหรับคุณในระบบแล้ว เปิดลิงก์นี้เพื่อตั้งรหัสผ่าน ลิงก์ใช้ได้ครั้งเดียวภายใน 7 วัน\nAn account was made for you. Open this link to choose a password. It works once, within 7 days.\n\n"+link, nil)
 }

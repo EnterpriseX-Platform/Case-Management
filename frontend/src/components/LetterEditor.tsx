@@ -4,10 +4,12 @@
 import { useState } from "react";
 import type { DataFieldDef, LetterDef } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { slugKey } from "@/lib/keys";
+import { slugKey } from "@lowcode/core/keys";
 import { OWN_SLOTS, sampleFill, slotsOf } from "@/lib/letters";
-import Dropdown from "./Dropdown";
-import RichText, { RichEdit } from "./RichText";
+import Dropdown from "@lowcode/ui/Dropdown";
+import RichText from "@lowcode/ui/RichText";
+import RichWrite from "@lowcode/ui/RichWrite";
+import { roleText } from "@/lib/app";
 
 type Opt = { value: string; label: string };
 const START = "## {{org.name}}\n\nที่ {{letter.no}}\n\nวันที่ {{letter.date}}\n\n";
@@ -28,11 +30,11 @@ export default function LetterEditor({ letters, fields, stages, roles, disabled,
     {l && <div className="lt-edit">
       <section className="card">
         <label className="fld"><span className="fld-l">{t("Name of the letter")}</span><input value={l.name} disabled={disabled} onChange={(x) => set({ name: x.target.value })} /></label>
-        {!disabled && <div className="fld"><span className="fld-l">{t("Text")}</span><RichEdit key={l.key} label={t("Text")} rows={16} value={l.body} slots={slots} onChange={(body) => set({ body })} />
+        {!disabled && <div className="fld"><span className="fld-l">{t("Text")}</span><RichWrite key={l.key} label={t("Text")} rows={16} value={l.body} slots={slots} onChange={(body) => set({ body })} />
           {unknown.length > 0 && <div className="err small">{t("The case has no such data")}: {unknown.join(", ")}</div>}</div>}
         <div className="row2">
           <div className="fld"><span className="fld-l">{t("Can be issued in")}</span><Dropdown multiple disabled={disabled} options={stages} value={l.stages ?? []} onChange={(x) => set({ stages: x })} placeholder={t("Any stage")} /></div>
-          <div className="fld"><span className="fld-l">{t("Issued by")}</span><Dropdown multiple allowCustom disabled={disabled} options={roles.map((r) => ({ value: r, label: r }))} value={l.roles ?? []} onChange={(x) => set({ roles: x })} placeholder={t("Whoever works on the case")} /></div>
+          <div className="fld"><span className="fld-l">{t("Issued by")}</span><Dropdown multiple allowCustom disabled={disabled} options={roles.map((r) => ({ value: r, label: roleText(r) || r }))} value={l.roles ?? []} onChange={(x) => set({ roles: x })} placeholder={t("Whoever works on the case, except who applied")} /></div>
         </div>
         <div className="fld"><span className="fld-l">{t("Shown when somebody checks the code")}</span><Dropdown multiple disabled={disabled} options={data} value={l.shows ?? []} onChange={(x) => set({ shows: x })} placeholder={t("Only number, date and whether it counts")} />
           <p className="small muted">{t("Choose what a forger would change, such as the amount. Everybody who has the paper can see it.")}</p></div>

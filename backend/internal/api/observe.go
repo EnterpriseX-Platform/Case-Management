@@ -159,6 +159,12 @@ func securityHeaders(h http.Header, r *http.Request) {
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
 	}
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		x := "max-age=31536000; includeSubDomains"
+		if r.Header.Get("X-Own-Domain") != "" { // the domain of a site: the names below it are not ours to rule
+			x = "max-age=31536000"
+		}
+		h.Set("Strict-Transport-Security", x)
 	}
+	// one address answers for every organisation, app and kind of session
+	h.Add("Vary", "X-Tenant, X-App, X-Site")
 }

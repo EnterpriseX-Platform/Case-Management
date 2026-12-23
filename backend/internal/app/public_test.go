@@ -15,7 +15,12 @@ const publicFlow = `<?xml version="1.0"?><definitions xmlns="http://www.omg.org/
 <userTask id="t" name="Request" cm:assignee="${initiator}" cm:form="ask"/><userTask id="u" name="Check" cm:role="clerk" cm:form="check" cm:sendBack="t"/><endEvent id="e"/>
 <sequenceFlow id="1" sourceRef="s" targetRef="t"/><sequenceFlow id="2" sourceRef="t" targetRef="u"/><sequenceFlow id="3" sourceRef="u" targetRef="e"/></process></definitions>`
 
-func publicApp(t *testing.T, s *app.Service, ctx context.Context) {
+func publicApp(t *testing.T, s *app.Service, ctx context.Context, more ...any) {
+	t.Helper()
+	publicAppOf(t, s, ctx, publicFlow, more...)
+}
+
+func publicAppOf(t *testing.T, s *app.Service, ctx context.Context, steps string, more ...any) {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -25,15 +30,15 @@ func publicApp(t *testing.T, s *app.Service, ctx context.Context) {
 	}
 	_, err := s.SavePurpose(ctx, sysAdmin, app.Purpose{Key: "news", Name: store.Text{En: "Send news"}, Text: store.Text{Th: "ส่งข่าว", En: "Send me news"}, Basis: "consent", OnWithdraw: "hide"})
 	must(err)
-	_, err = s.PutForm(ctx, designer, store.Form{Key: "ask", Name: "Ask", Schema: map[string]any{"fields": []any{
+	_, err = s.PutForm(ctx, designer, store.Form{Key: "ask", Name: "Ask", Schema: map[string]any{"fields": append(more, []any{
 		map[string]any{"key": "name", "label": "Name", "type": "text", "required": true}, map[string]any{"key": "mail", "label": "E-mail", "type": "text"},
-		map[string]any{"key": "letter", "label": "Letter", "type": "file"}, map[string]any{"key": "agree", "label": "News", "type": "consent", "purpose": "news", "required": true}}}})
+		map[string]any{"key": "letter", "label": "Letter", "type": "file"}, map[string]any{"key": "agree", "label": "News", "type": "consent", "purpose": "news", "required": true}}...)}})
 	must(err)
 	_, err = s.PutForm(ctx, designer, store.Form{Key: "check", Name: "Check", Schema: map[string]any{"fields": []any{map[string]any{"key": "secret", "label": "Remark", "type": "text"}}}})
 	must(err)
 	_, err = s.CreateProcess(ctx, designer, store.ProcessDef{Key: "ask", Name: "Ask"})
 	must(err)
-	v, _, err := s.CreateDraft(ctx, designer, "ask", publicFlow, "", 0)
+	v, _, err := s.CreateDraft(ctx, designer, "ask", steps, "", 0)
 	must(err)
 	_, err = s.PutModel(ctx, designer, v.ID, &app.CaseModel{Stages: []store.Stage{{Key: "in", Name: "Received", Kind: "primary", Steps: []string{"t"}}, {Key: "look", Name: "Checked", Kind: "primary", Steps: []string{"u"}}}})
 	must(err)

@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // Problem is something in a case type that would stop a running case
@@ -57,6 +57,22 @@ func problemText(p Problem) string {
 		return "a condition cannot be read: " + p.Args["why"]
 	case "cond-unknown":
 		return fmt.Sprintf("a condition asks for %q, which nothing in the case type fills in", p.Args["field"])
+	case "cond-open":
+		return "a condition is not finished: say what it is compared with"
+	case "rule-open":
+		return fmt.Sprintf("the validation rule %q does not say yet what must be true", p.Args["rule"])
+	case "rule-bad":
+		return fmt.Sprintf("the validation rule %q cannot be worked out: %s", p.Args["rule"], p.Args["why"])
+	case "form-open":
+		return fmt.Sprintf("form %q: the condition at %q is not finished", p.Args["form"], p.Args["field"])
+	case "form-sample":
+		return fmt.Sprintf("form %q: %q still has the words it started with (%s)", p.Args["form"], p.Args["field"], p.Args["words"])
+	case "form-shared":
+		return fmt.Sprintf("%q of the form %q and %q of the form %q are kept in the same place: the later answer replaces the earlier one", p.Args["field"], p.Args["form"], p.Args["field2"], p.Args["form2"])
+	case "key-types":
+		return fmt.Sprintf("%q of the form %q and %q of the form %q are kept in the same place but hold different kinds of answers", p.Args["field"], p.Args["form"], p.Args["field2"], p.Args["form2"])
+	case "key-word":
+		return fmt.Sprintf("%q of the form %q has the key %q, a word of conditions", p.Args["field"], p.Args["form"], p.Args["key"])
 	case "decision-none":
 		return "choose the decision table"
 	case "connector-none":
@@ -67,6 +83,8 @@ func problemText(p Problem) string {
 		return "nobody is responsible"
 	case "role-empty":
 		return fmt.Sprintf("nobody has the role %q", p.Args["role"])
+	case "letter-signer":
+		return fmt.Sprintf("the letter %q is signed by the role %q, which %s people have: nobody would be chosen", p.Args["letter"], p.Args["role"], p.Args["people"])
 	case "each-not-list":
 		return fmt.Sprintf("%q is not a table, so nothing can be done once per row of it", p.Args["field"])
 	case "no-otherwise":
@@ -108,6 +126,13 @@ func (s *Service) VersionProblems(ctx context.Context, by Actor, id string) ([]P
 
 func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, error) {
 	var out []Problem
+	mine := map[string]bool{} // defined by hand: forms share it on purpose
+	if v.Model != nil {
+		for _, d := range v.Model.Data {
+			mine[d.Key] = d.Form == ""
+		}
+		v = s.asked2data(ctx, v)
+	}
 	p, _, err := ValidateBPMN(v.BPMN)
 	if err != nil {
 		return []Problem{{Level: "error", Code: "flow", Args: map[string]string{"why": why(err)}}}, nil
@@ -159,6 +184,10 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 	known, lists := s.knownValues(ctx, v, p, binds)
 	cond := func(node, src string) {
 		uses, err := engine.CheckExpr(src)
+		if errors.Is(err, engine.ErrUnfinished) {
+			say("error", "cond-open", node)
+			return
+		}
 		if err != nil {
 			say("error", "cond-bad", node, "why", err.Error())
 			return
@@ -197,6 +226,17 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 			pn = nil
 		} else if pn != nil && v.Model != nil && pn.Amount != "" && !hasField(v.Model, pn.Amount) {
 			say("error", "panel", id, "why", fmt.Sprintf("the amount field %q is not in the case data", pn.Amount))
+		} else if pn != nil && v.Model != nil {
+			for _, k := range []string{pn.ScoreField, pn.OutcomeField} {
+				if k != "" && !hasField(v.Model, k) {
+					say("error", "panel", id, "why", fmt.Sprintf("the field %q is not in the case data", k))
+				}
+			}
+		}
+		if x, err := engine.RepeatOf(n); err != nil {
+			say("error", "flow", id, "why", err.Error())
+		} else if x != nil {
+			s.checkRepeat(ctx, v, n, x, say)
 		}
 		for _, t := range sendBackSteps(n) {
 			if t != "any" && p.Nodes[t] == nil {
@@ -266,18 +306,23 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 			}
 		}
 	}
+	s.checkSigners(ctx, v, p, say)
+	told := s.checkKeys(ctx, v, say)
 	if v.Model != nil {
 		for _, r := range v.Model.Rules {
 			for _, x := range []string{r.When, r.Check} {
-				if x == "" {
+				if x == "" && x == r.When && r.Check != "" {
 					continue
 				}
-				if _, err := engine.CheckExpr(x); err != nil {
-					say("error", "cond-bad", "", "why", err.Error())
+				if _, err := engine.CheckExpr(x); x == "" || errors.Is(err, engine.ErrUnfinished) {
+					say("error", "rule-open", "", "rule", firstNonEmpty(r.Message, r.Check))
+				} else if err != nil {
+					say("error", "rule-bad", "", "rule", firstNonEmpty(r.Message, x), "why", err.Error())
 				}
 			}
 		}
 	}
+	s.checkForms(ctx, v, mine, told, say)
 	return out, nil
 }
 
@@ -288,6 +333,9 @@ func (s *Service) checkPeople(ctx context.Context, v *store.Version, p *bpmn.Pro
 	case pn != nil:
 		if pn.Role != "" {
 			roles = append(roles, pn.Role)
+		}
+		if pn.Chair != "" {
+			roles = append(roles, pn.Chair)
 		}
 		for _, l := range pn.Levels {
 			roles = append(roles, l.Role)
@@ -316,24 +364,9 @@ func (s *Service) checkPeople(ctx context.Context, v *store.Version, p *bpmn.Pro
 			continue
 		}
 		if m, err := s.members(ctx, r, nil); err == nil && len(m) == 0 {
-			say("warning", "role-empty", n.ID, "role", r)
+			say("warning", "role-empty", n.ID, "role", s.roleName(ctx, r))
 		}
 	}
-}
-
-// rolesOfApps says that an app using the case type has this role itself.
-func (s *Service) rolesOfApps(ctx context.Context, process, role string) bool {
-	for _, la := range s.liveApps(ctx) {
-		if la.parts[process] == nil {
-			continue
-		}
-		for _, r := range la.content.Roles {
-			if r.Key == role {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // hasOtherwise: some way is taken whatever the values are.
@@ -435,8 +468,15 @@ func (s *Service) knownValues(ctx context.Context, v *store.Version, p *bpmn.Pro
 				known[f.Key] = true
 			}
 		}
+		if x, _ := engine.RepeatOf(n); x != nil {
+			known[engine.RowsOf(p, n.ID)] = true
+			lists[engine.RowsOf(p, n.ID)] = "yes"
+		}
 		if pn, err := engine.PanelOf(n); err == nil && pn != nil {
 			for _, k := range []string{pn.Decision, pn.Result, pn.Result + "Yes", pn.Result + "No"} {
+				known[k] = true
+			}
+			for _, k := range pn.ScoreVars() {
 				known[k] = true
 			}
 			lists[pn.Result] = "yes"
@@ -459,6 +499,8 @@ func (s *Service) knownValues(ctx context.Context, v *store.Version, p *bpmn.Pro
 			switch fd["type"] {
 			case "table", "multiselect", "file":
 				lists[key] = "yes"
+			case "score":
+				lists[key], known[key+scoreSum], known[key+scorePassed] = "yes", true, true
 			}
 		}
 	}
@@ -488,6 +530,11 @@ func (s *Service) rowLabel(ctx context.Context, c *store.Case, field string, row
 		}
 		for _, o := range f.Options {
 			if o.Value == x {
+				x = o.Label
+			}
+		}
+		if f.From != nil {
+			for _, o := range s.namesAt(ctx, c, row, f.Key, f.From.List) {
 				x = o.Label
 			}
 		}

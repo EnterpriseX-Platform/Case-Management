@@ -39,6 +39,9 @@ export const PARSERS = ["json", "logfmt", "pattern", "regexp", "unpack"];
 
 const q = (s: string) => JSON.stringify(s);
 
+/** Puts values into the {places} of a translated sentence. */
+export const put = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (all, k) => (k in v ? String(v[k]) : all));
+
 export function logToString(lq: LogQuery): string {
   let s = "{" + lq.matchers.map((m) => `${m.name}${m.op}${q(m.value)}`).join(", ") + "}";
   for (const st of lq.stages ?? []) {
@@ -138,6 +141,18 @@ export function rangeLabel(r: TimeRange) {
   return `${f(r.from)} → ${f(r.to)}`;
 }
 
+const SPAN: Record<string, string> = { s: "second", m: "minute", h: "hour", d: "day", w: "week" };
+/** A time of the query language ("5m") in words; anything else as it is. */
+export function durWords(s = "") {
+  const m = /^(\d+)([smhdw])$/.exec(s);
+  return m ? `${m[1]} ${t(m[1] === "1" ? SPAN[m[2]] : SPAN[m[2]] + "s")}` : s;
+}
+/** Milliseconds in words, in the largest unit that fits. */
+export function stepWords(ms: number) {
+  const u = ["d", "h", "m"].find((x) => ms >= UNIT[x] && ms % UNIT[x] === 0) ?? "s";
+  return durWords(`${Math.round(ms / UNIT[u])}${u}`);
+}
+
 export const resolved = (r: TimeRange) => ({ from: resolveTime(r.from), to: resolveTime(r.to) });
 
 export function fmtTime(t: number | string | Date, spanMs: number) {
@@ -152,12 +167,12 @@ export function fmtTime(t: number | string | Date, spanMs: number) {
 export type VarValues = Record<string, string[]>;
 
 /** Replaces $name / ${name} / [[name]]; several values become (a|b), "All" becomes ".*". */
-/** Text for titles and legends: "All", or values joined with commas. */
-export function interpolateText(s: string, vars: VarValues): string {
+/** Text for titles and legends: the word for all, or values joined with commas. */
+export function interpolateText(s: string, vars: VarValues, every = t("All")): string {
   return s.replace(/\$\{(\w+)\}|\$(\w+)|\[\[(\w+)\]\]/g, (all, a, b, c) => {
     const v = vars[a ?? b ?? c];
     if (!v) return all;
-    return v.includes("$__all") ? "All" : v.join(", ");
+    return v.includes("$__all") ? every : v.join(", ");
   });
 }
 
@@ -191,11 +206,11 @@ export function fmtValue(v: number | null | undefined, unit = "short", decimals?
   switch (unit) {
     case "percent": return d(v, 1) + "%";
     case "percentunit": return d(v * 100, 1) + "%";
-    case "ms": return v >= 1000 ? d(v / 1000) + " s" : d(v, 0) + " ms";
-    case "s": return v >= 3600 ? d(v / 3600, 1) + " h" : v >= 60 ? d(v / 60, 1) + " min" : d(v) + " s";
-    case "d": return d(v, 1) + " d";
+    case "ms": return v >= 1000 ? d(v / 1000) + " " + t("s") : d(v, 0) + " ms";
+    case "s": return v >= 3600 ? d(v / 3600, 1) + " " + t("h") : v >= 60 ? d(v / 60, 1) + " " + t("min") : d(v) + " " + t("s");
+    case "d": return d(v, 1) + " " + t("d");
     case "bytes": { const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (Math.abs(v) >= 1024 && i < 4) { v /= 1024; i++; } return d(v, 1) + " " + u[i]; }
-    case "reqps": return d(v, 3) + "/s";
+    case "reqps": return d(v, 3) + "/" + t("s");
     case "currency": return d(v, 2);
     case "none": return String(v);
   }

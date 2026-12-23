@@ -4,14 +4,14 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { tx } from "@/lib/app";
-import { date, dt } from "@/lib/format";
+import { date, dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { ASKS, kindText, Matter, MyData } from "@/lib/privacy";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
-import { Toggle } from "@/components/FieldParts";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { Toggle } from "@lowcode/ui/Toggle";
 import Link from "@/components/TLink";
-import { useDialog } from "@/components/useDialog";
+import { useDialog } from "@lowcode/ui/useDialog";
 import { Err, Field, Page, Status } from "@/components/ui";
 
 const THEN: Record<string, string> = { hide: "What rests on it is put away, and comes back when you agree again.", erase: "What rests on it is erased and does not come back.", ask: "The officer decides what happens to what rests on it, and tells you." };
@@ -43,7 +43,7 @@ export default function MyDataPage() {
        <div>
         <section className="card"><h3>{t("What I agreed to")}</h3>
           {data.consents.length ? <ul className="pv-l">{data.consents.map((c) => <li key={`${c.app}${c.purpose}`}>
-            <div><b>{tx(c.name) || c.purpose}</b><p>{c.text}</p><span className="small muted">{c.given ? t("Agreed") : t("Not agreed")} {dt(c.at)}{c.asked > 1 && <> · {c.yes}/{c.asked} {t("cases")}</>}{c.newer && <> · {t("The wording was changed since")}</>}</span></div>
+            <div><b>{tx(c.name) || c.purpose}</b><p>{c.text}</p><span className="small muted">{c.given ? t("Agreed") : t("Not agreed")} {dt(c.at)}{c.asked > 1 && <>, {c.yes}/{c.asked} {t("cases")}</>}{c.newer && <>, {t("The wording was changed since")}</>}</span></div>
             <Toggle label={c.given ? t("Agreed") : t("Not agreed")} on={c.given} set={() => change(c)} /></li>)}</ul>
             : <p className="muted">{t("You were not asked for a consent yet.")}</p>}
         </section>

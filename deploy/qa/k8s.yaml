@@ -129,7 +129,9 @@ spec:
         - name: web
           image: cm-web:placeholder
           ports: [{ containerPort: 3000 }]
-          readinessProbe: { httpGet: { path: /login, port: 3000 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          env: [{ name: PUBLIC_WEB_URL, value: "https://__HOST__" }] # the main address; every other name may be the domain of a site
+          # /welcome, not /login: that one opens a sign-in at the identity service, a new record at every check
+          readinessProbe: { httpGet: { path: /welcome, port: 3000 }, initialDelaySeconds: 5, periodSeconds: 10 }
           resources: { requests: { cpu: 100m, memory: 192Mi }, limits: { cpu: 500m, memory: 768Mi } }
 ---
 apiVersion: v1

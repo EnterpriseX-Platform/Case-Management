@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 type HTTP struct {

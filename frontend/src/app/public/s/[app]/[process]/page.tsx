@@ -2,21 +2,26 @@
 // One service: what it is, the form, and at the end the number and the code.
 import { useMemo, useRef, useState } from "react";
 import { NoticeText } from "@/components/Notice";
-import RichText from "@/components/RichText";
+import RoundLine from "@/components/RoundLine";
+import RichText from "@lowcode/ui/RichText";
 import TaskForm from "@/components/TaskForm";
 import Link from "@/components/TLink";
 import { Err, Page } from "@/components/ui";
 import { api, Form, Work } from "@/lib/api";
-import { date, dt } from "@/lib/format";
+import { date, dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { useParams } from "@/lib/nav";
-import { Outside, OutsideForm } from "@/lib/outside";
-import { keep, kept, PublicForm, Receipt, sendFile, setMyCode } from "@/lib/public";
-import { tx } from "@/lib/text";
-import { useLoad } from "@/lib/useLoad";
+import { Outside, OutsideForm } from "@lowcode/core/outside";
+import { keep, kept, PublicForm, Receipt, sendFile, setMyCode, usePublicLook } from "@/lib/public";
+import { useSiteInstead } from "@/lib/site";
+import { tx } from "@lowcode/core/text";
+import { useLoad } from "@lowcode/core/useLoad";
 
 export default function Service() {
   const { app, process } = useParams<{ app: string; process: string }>();
+  return useSiteInstead(decodeURIComponent(app), `/s/${process}`) === false ? <OneService app={app} process={process} /> : null;
+}
+function OneService({ app, process }: { app: string; process: string }) {
   const path = `/api/public/services/${app}/${process}`;
   const old = useRef<ReturnType<typeof kept>>(null);
   const since = useRef(0);
@@ -25,6 +30,7 @@ export default function Service() {
     since.current = old.current?.at ?? Date.now();
     return old.current ? { ...x, ticket: old.current.form.ticket } : x;
   }).catch((x) => { throw new Error(x.status === 404 ? t("This service is not open") : x.message); }), [path]);
+  usePublicLook(f?.look);
   const [done, setDone] = useState<Receipt>();
   const [read, setRead] = useState(false);
   const ctx = useMemo<OutsideForm | null>(() => f ? {
@@ -35,14 +41,25 @@ export default function Service() {
   } : null, [f, path, app, process]);
   if (!f || !ctx) return <Page title={t("Online services")} crumb={{ href: "/public", label: t("Online services") }}><Err e={error} /></Page>;
   if (done) return <Sent r={done} title={tx(f.title)} />;
+  const crumb = { href: "/public", label: t("Online services") };
+  if (!f.schema) return (
+    <Page title={tx(f.title)} crumb={crumb}>
+      <section className="card narrow">
+        <p><b>{t("This service does not take requests now")}</b></p>
+        <RoundLine s={f.round} full />
+        {tx(f.intro) && <div className="mt"><RichText text={tx(f.intro)} /></div>}
+      </section>
+    </Page>
+  );
   const form = { key: "public", name: tx(f.title), schema: f.schema } as Form;
   const work = { id: "new", name: tx(f.title), assignee: "", status: "open", draft: old.current?.data, draftAt: old.current ? new Date(old.current.at).toISOString() : undefined } as unknown as Work;
   return (
-    <Page title={tx(f.title)} crumb={{ href: "/public", label: t("Online services") }}>
+    <Page title={tx(f.title)} crumb={crumb}>
       <div className="pu-2 pu-form">
         <section className="card"><Outside.Provider value={ctx}><TaskForm key={f.ticket} work={work} form={form} rules={f.rules} me="" onDone={() => {}} /></Outside.Provider></section>
         <aside className="card pu-t">
           {tx(f.intro) && <RichText text={tx(f.intro)} />}
+          {f.round && <p><RoundLine s={f.round} /></p>}
           {!!f.days && <p><b>{t("Done within")} {f.days} {t("working days")}</b><br /><span className="small muted">{t("Sent outside working hours, it counts from the next working day.")}</span></p>}
           {f.notice && <p className="small">{t("What you write here is used only for this request.")} <button className="link" onClick={() => setRead(true)}>{t("Read the privacy notice")}</button></p>}
         </aside>

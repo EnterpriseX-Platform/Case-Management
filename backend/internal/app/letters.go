@@ -12,15 +12,16 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
-	"math"
+	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
 )
 
 // Issued is a letter as it was issued.
@@ -33,9 +34,14 @@ type Issued struct {
 	Body   string                 `json:"body"`
 	Values map[string]string      `json:"values"`
 	Tables map[string]LetterTable `json:"tables,omitempty"`
-	Shows  []LetterValue          `json:"shows,omitempty"` // what the check of the code tells
-	Uses   []string               `json:"uses,omitempty"`  // fields of the case in it
+	Shows  []LetterValue          `json:"shows,omitempty"`  // what the check of the code tells
+	Uses   []string               `json:"uses,omitempty"`   // fields of the case in it
+	Office string                 `json:"office,omitempty"` // the heading: the organisation, and the app it comes from
+	App    string                 `json:"app,omitempty"`
 	Public bool                   `json:"public,omitempty"`
+	Auto   bool                   `json:"auto,omitempty"`   // went out when a step ended
+	Step   string                 `json:"step,omitempty"`   // that step
+	Reason string                 `json:"reason,omitempty"` // why it was issued once more
 	Test   bool                   `json:"test,omitempty"`
 	Code   string                 `json:"code,omitempty"`
 	By     string                 `json:"by"`
@@ -44,12 +50,30 @@ type Issued struct {
 	Ended  *time.Time             `json:"ended,omitempty"`
 	Why    string                 `json:"why,omitempty"`
 	MayEnd bool                   `json:"mayEnd,omitempty"` // whoever asked may withdraw it; not stored
+	Check  string                 `json:"check,omitempty"`  // address of the page that checks the code; not stored
+}
+
+// checkedAt says where a letter can be checked: at the domain of the site of
+// its app, if there is one. Empty: the address is not set up here.
+func (s *Service) checkedAt(ctx context.Context, app string, l *Issued) *Issued {
+	if u := s.siteURL(ctx, app, "/verify"); l.Code != "" && strings.HasPrefix(u, "http") {
+		l.Check = u
+	}
+	return l
+}
+
+// line is a letter without what stands in it.
+func (l *Issued) line() *Issued {
+	return &Issued{ID: l.ID, Case: l.Case, Key: l.Key, No: l.No, Name: l.Name, Public: l.Public, Auto: l.Auto, Reason: l.Reason, By: l.By, ByName: l.ByName, At: l.At, Ended: l.Ended, Why: l.Why}
 }
 
 type LetterTable struct {
-	Head []string   `json:"head"`
-	Num  []bool     `json:"num"`
-	Rows [][]string `json:"rows"`
+	Head  []string   `json:"head"`
+	Num   []bool     `json:"num"`
+	Rows  [][]string `json:"rows"`
+	Keys  []string   `json:"keys,omitempty"`  // the question of each column
+	Units []string   `json:"units,omitempty"` // of each column; in the table it stands in the heading
+	Sum   bool       `json:"sum,omitempty"`   // the last row adds up the others
 }
 
 type LetterValue struct {
@@ -63,11 +87,13 @@ type LetterOffer struct {
 	Key     string   `json:"key"`
 	Name    string   `json:"name"`
 	Missing []string `json:"missing,omitempty"` // labels of what is not filled in yet
+	Again   bool     `json:"again,omitempty"`   // one that counts was issued already: say why there is another
 }
 
 type CaseLetters struct {
 	Issued []*Issued     `json:"issued"`
 	Offer  []LetterOffer `json:"offer"`
+	Sealed bool          `json:"sealed,omitempty"` // the person may not open or print them
 }
 
 var letterSlot = regexp.MustCompile(`\{\{\s*([\w.-]+)\s*\}\}`)
@@ -87,7 +113,7 @@ func letterKeys(body string) []string {
 	return out
 }
 
-func validLetters(m *CaseModel, stages map[string]bool) error {
+func validLetters(m *CaseModel, stages map[string]bool, p *bpmn.Process) error {
 	fields, seen := map[string]store.DataField{}, map[string]bool{}
 	for _, f := range m.Data {
 		fields[f.Key] = f
@@ -110,6 +136,9 @@ func validLetters(m *CaseModel, stages map[string]bool) error {
 			if !stages[x] {
 				return invalid("letter %s: unknown stage %q", l.Key, x)
 			}
+		}
+		if err := validAuto(l, p); err != nil {
+			return err
 		}
 		if len(m.Data) == 0 {
 			continue // the fields are those of the forms: told when it is issued
@@ -147,7 +176,52 @@ func (s *Service) mayIssue(ctx context.Context, by Actor, acc CaseAccess, c *sto
 	if !acc.Can("work") || c.Erased != nil || c.Status == "cancelled" || (len(l.Stages) > 0 && !contains(l.Stages, c.Stage)) {
 		return false
 	}
-	return len(l.Roles) == 0 || superuser(by) || intersects(l.Roles, s.inApp(ctx, by, c.App).Roles)
+	if len(l.Roles) == 0 {
+		return s.handles(ctx, by, acc, c)
+	}
+	return superuser(by) || intersects(l.Roles, s.inApp(ctx, by, c.App).Roles)
+}
+
+// handles: the person deals with the case as staff. Who asked for something
+// does not write their own letter about it, unless the letter names a role for
+// that.
+func (s *Service) handles(ctx context.Context, by Actor, acc CaseAccess, c *store.Case) bool {
+	if c.Test {
+		return true
+	}
+	if by.ID == "" || by.External() || strings.HasPrefix(by.ID, webPrefix) || by.ID == c.CreatedBy || by.ID == requesterOf(c) {
+		return false
+	}
+	if acc.Can("manage") {
+		return true
+	}
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+	return err == nil && (slices.ContainsFunc(ws, func(w *store.Work) bool { return w.CompletedBy == by.ID }) || len(s.WorkableBy(ctx, by, ws)) > 0)
+}
+
+// counting is the letter of a template that still counts, if there is one.
+func counting(all []*Issued, key string) *Issued {
+	for _, x := range all {
+		if x.Key == key && x.Ended == nil {
+			return x
+		}
+	}
+	return nil
+}
+
+// LetterAgain: the letter was issued already, and somebody has to say that
+// they want another one, and why.
+type LetterAgain struct{ No string }
+
+func (e *LetterAgain) Error() string {
+	return "this letter was issued already; say why there is another one"
+}
+func (e *LetterAgain) Is(err error) bool { return err == ErrConflict }
+
+// Reissue is the answer to it.
+type Reissue struct {
+	Again  bool   `json:"again"`
+	Reason string `json:"reason"`
 }
 
 // Letters are those issued in a case and those that can be issued now.
@@ -156,13 +230,15 @@ func (s *Service) Letters(ctx context.Context, by Actor, caseID string) (*CaseLe
 	if err != nil {
 		return nil, err
 	}
-	out := &CaseLetters{Issued: []*Issued{}, Offer: []LetterOffer{}}
+	out := &CaseLetters{Issued: []*Issued{}, Offer: []LetterOffer{}, Sealed: !acc.May(RightPrint)}
 	all, err := docs[Issued](ctx, s, "letter", c.ID+"/")
 	if err != nil {
 		return nil, err
 	}
 	for _, l := range all { // the text is read by opening it
-		out.Issued = append(out.Issued, &Issued{ID: l.ID, Case: l.Case, Key: l.Key, No: l.No, Name: l.Name, Public: l.Public, By: l.By, ByName: l.ByName, At: l.At, Ended: l.Ended, Why: l.Why, MayEnd: l.Ended == nil && mayEnd(by, acc, l)})
+		x := l.line()
+		x.MayEnd = l.Ended == nil && mayEnd(by, acc, l)
+		out.Issued = append(out.Issued, x)
 	}
 	slices.SortFunc(out.Issued, func(a, b *Issued) int { return b.At.Compare(a.At) })
 	if v.Model == nil {
@@ -171,7 +247,7 @@ func (s *Service) Letters(ctx context.Context, by Actor, caseID string) (*CaseLe
 	for _, l := range v.Model.Letters {
 		if s.mayIssue(ctx, by, acc, c, l) {
 			_, missing := s.fillLetter(ctx, c, v, l, "", s.Now(), "")
-			out.Offer = append(out.Offer, LetterOffer{Key: l.Key, Name: l.Name, Missing: missing})
+			out.Offer = append(out.Offer, LetterOffer{Key: l.Key, Name: l.Name, Missing: missing, Again: counting(all, l.Key) != nil})
 		}
 	}
 	return out, nil
@@ -180,14 +256,21 @@ func (s *Service) Letters(ctx context.Context, by Actor, caseID string) (*CaseLe
 // fillLetter puts the data of the case into a template.
 func (s *Service) fillLetter(ctx context.Context, c *store.Case, v *store.Version, l store.Letter, no string, now time.Time, byName string) (*Issued, []string) {
 	x := &Issued{ID: id.New(), Case: c.ID, Key: l.Key, No: no, Name: l.Name, Body: l.Body, Public: l.Public, Test: c.Test, At: now,
+		Office: s.officeName(ctx), App: s.appName(ctx, c.App),
 		Values: map[string]string{}, Tables: map[string]LetterTable{}}
 	fields := map[string]store.DataField{}
-	for _, f := range s.CaseFields(ctx, v) {
+	defs := s.ShownFields(ctx, v, nil)
+	for _, f := range defs {
 		fields[f.Key] = f
+	}
+	if c.Instance != nil {
+		for _, f := range s.NamedFields(ctx, c, c.Instance.Vars, defs) {
+			fields[f.Key] = f
+		}
 	}
 	loc := s.localZone(ctx)
 	own := map[string]string{"case.number": c.Number, "case.title": c.Title, "case.created": thaiDate(c.CreatedAt.In(loc)), "letter.no": no,
-		"letter.date": thaiDate(now.In(loc)), "letter.by": byName, "org.name": s.TenantName(ctx)}
+		"letter.date": thaiDate(now.In(loc)), "letter.by": byName, "org.name": firstNonEmpty(x.Office, x.App)}
 	vars := map[string]any{}
 	if c.Instance != nil {
 		var hidden FieldView
@@ -221,16 +304,15 @@ func (s *Service) fillLetter(ctx context.Context, c *store.Case, v *store.Versio
 			}
 			return "", false
 		}
+		if (f.Type == "list" || f.Type == "table") && len(f.Columns) > 0 {
+			x.Tables[k] = s.letterTable(ctx, f, vars[k], loc)
+			text = x.Tables[k].text() // always made of the table, so that a column can go out of both
+		}
 		return text, true
 	}
 	for _, k := range letterKeys(l.Body) {
-		val, ok := need(k)
-		if !ok {
-			continue
-		}
-		x.Values[k] = val
-		if f := fields[k]; (f.Type == "list" || f.Type == "table") && len(f.Columns) > 0 {
-			x.Tables[k] = s.letterTable(ctx, f, vars[k], loc)
+		if val, ok := need(k); ok {
+			x.Values[k] = val
 		}
 	}
 	for _, k := range l.Shows {
@@ -263,27 +345,20 @@ func (s *Service) localZone(ctx context.Context) *time.Location {
 }
 
 // withCommas writes a number with commas; dec < 0 keeps the decimals it has.
-func withCommas(v float64, dec int) string {
-	t := strconv.FormatFloat(math.Abs(v), 'f', dec, 64)
-	whole, frac, _ := strings.Cut(t, ".")
-	for i := len(whole) - 3; i > 0; i -= 3 {
-		whole = whole[:i] + "," + whole[i:]
-	}
-	if frac != "" {
-		whole += "." + frac
-	}
-	if v < 0 {
-		whole = "-" + whole
-	}
-	return whole
-}
+func withCommas(v float64, dec int) string { return report.Commas(v, dec) }
 
 // letterText is a value as people write it in a letter.
 func (s *Service) letterText(ctx context.Context, f store.DataField, v any, loc *time.Location) string {
+	if f.Type == "money" {
+		v = asAmount(v)
+	}
 	switch f.Type {
 	case "number", "money":
 		if n, ok := toFloat(v); ok {
-			return withCommas(n, map[bool]int{true: 2, false: -1}[f.Type == "money"])
+			if f.Unit != "" {
+				return numberText(f, n) + " " + f.Unit
+			}
+			return numberText(f, n)
 		}
 	case "date":
 		t := fmt.Sprint(v)
@@ -321,7 +396,7 @@ func (s *Service) letterText(ctx context.Context, f store.DataField, v any, loc 
 			one.Type = ""
 		}
 		for _, y := range x {
-			if m, ok := y.(map[string]any); ok {
+			if m, ok := y.(map[string]any); ok && len(f.Columns) > 0 {
 				var cells []string
 				for _, c := range f.Columns {
 					if !emptyValue(m[c.Key]) {
@@ -345,9 +420,12 @@ func strOf(v any) string { t, _ := v.(string); return t }
 func (s *Service) letterTable(ctx context.Context, f store.DataField, v any, loc *time.Location) LetterTable {
 	t := LetterTable{Head: []string{}, Rows: [][]string{}}
 	rows, _ := v.([]any)
-	sums, any1 := make([]float64, len(f.Columns)), false
-	for _, c := range f.Columns {
-		t.Head, t.Num = append(t.Head, firstNonEmpty(c.Label, c.Key)), append(t.Num, c.Type == "number" || c.Type == "money")
+	sums, some, any1 := make([]float64, len(f.Columns)), make([]bool, len(f.Columns)), false
+	f.Columns = slices.Clone(f.Columns)
+	t.Keys, t.Units = columnKeys(f.Columns)
+	for i, c := range f.Columns {
+		f.Columns[i].Unit = "" // stands once, in the heading
+		t.Head, t.Num = append(t.Head, labelUnit(c)), append(t.Num, c.Type == "number" || c.Type == "money")
 		any1 = any1 || c.Total
 	}
 	for _, r := range rows {
@@ -358,8 +436,12 @@ func (s *Service) letterTable(ctx context.Context, f store.DataField, v any, loc
 				continue
 			}
 			cells[i] = s.letterText(ctx, c, m[c.Key], loc)
-			if n, ok := toFloat(m[c.Key]); ok && c.Total {
-				sums[i] += n
+			v := m[c.Key]
+			if c.Type == "money" {
+				v = asAmount(v)
+			}
+			if n, ok := toFloat(v); ok && c.Total {
+				sums[i], some[i] = sums[i]+n, true
 			}
 		}
 		t.Rows = append(t.Rows, cells)
@@ -367,13 +449,13 @@ func (s *Service) letterTable(ctx context.Context, f store.DataField, v any, loc
 	if any1 && len(rows) > 0 {
 		cells := make([]string, len(f.Columns))
 		for i, c := range f.Columns {
-			if c.Total {
+			if some[i] { // no answer at all, such as one taken back, is not nought
 				cells[i] = s.letterText(ctx, c, sums[i], loc)
-			} else if i == 0 {
-				cells[i] = "รวม"
+			} else if i == 0 && !c.Total {
+				cells[i] = sumWord
 			}
 		}
-		t.Rows = append(t.Rows, cells)
+		t.Rows, t.Sum = append(t.Rows, cells), true
 	}
 	return t
 }
@@ -406,7 +488,7 @@ func letterCode() (string, error) {
 
 // IssueLetter writes a letter from a template. Everything it names must be
 // filled in.
-func (s *Service) IssueLetter(ctx context.Context, by Actor, caseID, key string) (*Issued, error) {
+func (s *Service) IssueLetter(ctx context.Context, by Actor, caseID, key string, again ...Reissue) (*Issued, error) {
 	var out *Issued
 	err := s.S.Tx(ctx, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "letter "+caseID); err != nil {
@@ -434,33 +516,62 @@ func (s *Service) IssueLetter(ctx context.Context, by Actor, caseID, key string)
 		if err != nil {
 			return err
 		}
-		if len(old) >= maxLetters {
-			return invalid("the case has %d letters already", len(old))
+		var why string
+		if x := counting(old, key); x != nil {
+			if len(again) == 0 || !again[0].Again {
+				return &LetterAgain{No: x.No}
+			}
+			if why = strings.TrimSpace(again[0].Reason); why == "" || len([]rune(why)) > 1000 {
+				return invalid("say why there is another one")
+			}
 		}
-		name := s.nameOf(ctx, by.ID)
-		x, missing := s.fillLetter(ctx, c, v, *l, fmt.Sprintf("%s/%d", c.Number, len(old)+1), s.Now(), name)
-		if len(missing) > 0 {
-			return invalid("not filled in yet: %s", strings.Join(missing, ", "))
+		x, err := s.writeLetter(ctx, c, v, *l, old, by.ID)
+		if err != nil {
+			return err
 		}
 		if err := s.letterSeen(ctx, by, c, x.Uses); err != nil {
 			return err
 		}
-		x.By, x.ByName = by.ID, name
-		if !c.Test { // a trial has no code anybody could trust
-			if x.Code, err = letterCode(); err != nil {
-				return err
-			}
-			if err := s.S.PutDoc(ctx, "lettercode", codeKey(x.Code), letterID(c.ID, x.ID)); err != nil {
-				return err
-			}
-		}
-		if err := s.S.PutDoc(ctx, "letter", letterID(c.ID, x.ID), x); err != nil {
+		x.Reason = why
+		if err := s.keepLetter(ctx, c, x); err != nil {
 			return err
 		}
-		out = x
-		return s.auditCase(ctx, by, "letter.issue", c, map[string]any{"no": x.No, "name": x.Name})
+		if out = s.checkedAt(ctx, c.App, x); !acc.May(RightPrint) { // it is issued, but not theirs to open
+			out = x.line()
+		}
+		told := map[string]any{"no": x.No, "name": x.Name}
+		if why != "" {
+			told["reason"] = why
+		}
+		return s.auditCase(ctx, by, "letter.issue", c, told)
 	})
 	return out, err
+}
+
+// writeLetter fills in the next letter of a case, in the name of somebody.
+func (s *Service) writeLetter(ctx context.Context, c *store.Case, v *store.Version, l store.Letter, old []*Issued, signer string) (*Issued, error) {
+	if len(old) >= maxLetters {
+		return nil, invalid("the case has %d letters already", len(old))
+	}
+	name := s.nameOf(ctx, signer)
+	x, missing := s.fillLetter(ctx, c, v, l, fmt.Sprintf("%s/%d", c.Number, len(old)+1), s.Now(), name)
+	if len(missing) > 0 {
+		return nil, invalid("not filled in yet: %s", strings.Join(missing, ", "))
+	}
+	x.By, x.ByName = signer, name
+	return x, nil
+}
+
+func (s *Service) keepLetter(ctx context.Context, c *store.Case, x *Issued) (err error) {
+	if !c.Test { // a trial has no code anybody could trust
+		if x.Code, err = letterCode(); err != nil {
+			return err
+		}
+		if err := s.S.PutDoc(ctx, "lettercode", codeKey(x.Code), letterID(c.ID, x.ID)); err != nil {
+			return err
+		}
+	}
+	return s.S.PutDoc(ctx, "letter", letterID(c.ID, x.ID), x)
 }
 
 func (s *Service) letter(ctx context.Context, caseID, lid string) (*Issued, error) {
@@ -470,7 +581,10 @@ func (s *Service) letter(ctx context.Context, caseID, lid string) (*Issued, erro
 
 // Letter opens an issued letter.
 func (s *Service) Letter(ctx context.Context, by Actor, caseID, lid string) (*Issued, error) {
-	c, _, _, err := s.letterCase(ctx, by, caseID)
+	c, _, acc, err := s.letterCase(ctx, by, caseID)
+	if err == nil { // on the screen a letter is the sheet that is printed
+		err = needRight(acc, RightPrint)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -481,7 +595,7 @@ func (s *Service) Letter(ctx context.Context, by Actor, caseID, lid string) (*Is
 	if err := s.letterSeen(ctx, by, c, x.Uses); err != nil {
 		return nil, err
 	}
-	return x, s.auditCase(ctx, by, "letter.open", c, map[string]any{"no": x.No, "name": x.Name})
+	return s.checkedAt(ctx, c.App, x), s.auditCase(ctx, by, "letter.open", c, map[string]any{"no": x.No, "name": x.Name})
 }
 
 func mayEnd(by Actor, acc CaseAccess, x *Issued) bool {
@@ -542,24 +656,45 @@ type letterAway struct {
 	Values map[string]string      `json:"values,omitempty"`
 	Tables map[string]LetterTable `json:"tables,omitempty"`
 	Shows  map[string]string      `json:"shows,omitempty"`
+	// columns of the tables of rounds: table -> question
+	Columns map[string]map[string]awayColumn `json:"columns,omitempty"`
+}
+
+func (a letterAway) with(b letterAway) letterAway {
+	out := letterAway{map[string]string{}, map[string]LetterTable{}, map[string]string{}, map[string]map[string]awayColumn{}}
+	for _, x := range []letterAway{a, b} {
+		maps.Copy(out.Values, x.Values)
+		maps.Copy(out.Tables, x.Tables)
+		maps.Copy(out.Shows, x.Shows)
+		for t, cols := range x.Columns {
+			if out.Columns[t] == nil {
+				out.Columns[t] = map[string]awayColumn{}
+			}
+			maps.Copy(out.Columns[t], cols)
+		}
+	}
+	return out
 }
 
 const awayText = "(ไม่แสดง: เจ้าของข้อมูลถอนความยินยอม)"
 
 // stripLetters takes fields out of the letters of a case: the paper is out of
 // our hands, but nobody reads them here or over the code any more. It returns
-// what was taken, by letter.
-func (s *Service) stripLetters(ctx context.Context, caseID string, keys []string) (map[string]letterAway, error) {
+// what was taken, by letter, and the numbers of all letters that changed.
+func (s *Service) stripLetters(ctx context.Context, c *store.Case, keys []string) (map[string]letterAway, []string, error) {
+	caseID := c.ID
 	if err := s.S.Lock(ctx, "letter "+caseID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	all, err := docs[Issued](ctx, s, "letter", caseID+"/")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]letterAway{}
+	out, nos := map[string]letterAway{}, []string{}
 	for _, x := range all {
 		a := letterAway{Values: map[string]string{}, Tables: map[string]LetterTable{}, Shows: map[string]string{}}
+		var lost bool
+		a.Columns, lost = s.stripRounds(ctx, c, x, keys)
 		for _, k := range keys {
 			if v, ok := x.Values[k]; ok && v != awayText {
 				a.Values[k], x.Values[k] = v, awayText
@@ -574,32 +709,43 @@ func (s *Service) stripLetters(ctx context.Context, caseID string, keys []string
 				a.Shows[v.Key], x.Shows[i].Value = v.Value, awayText
 			}
 		}
-		if len(a.Values)+len(a.Tables)+len(a.Shows) == 0 {
+		if len(a.Values)+len(a.Tables)+len(a.Shows)+len(a.Columns) > 0 {
+			out[x.ID] = a
+		} else if !lost {
 			continue
 		}
-		out[x.ID] = a
+		nos = append(nos, x.No)
 		if err := s.S.PutDoc(ctx, "letter", letterID(caseID, x.ID), x); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out, nos, nil
 }
 
-// refillLetters puts back what stripLetters took.
-func (s *Service) refillLetters(ctx context.Context, caseID string, back map[string]letterAway) error {
+// refillLetters puts back what stripLetters took, and gives the numbers of
+// these letters. wait: columns whose table is away itself.
+func (s *Service) refillLetters(ctx context.Context, caseID string, back map[string]letterAway) (nos []string, wait map[string]letterAway, err error) {
 	if len(back) == 0 {
-		return nil
+		return nil, nil, nil
 	}
 	if err := s.S.Lock(ctx, "letter "+caseID); err != nil {
-		return err
+		return nil, nil, err
 	}
+	wait = map[string]letterAway{}
 	for lid, a := range back {
 		x, err := s.letter(ctx, caseID, lid)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		} else if err != nil {
-			return err
+			return nil, nil, err
 		}
+		if left := x.refillRounds(a.Columns); len(left) > 0 {
+			wait[lid] = letterAway{Columns: left}
+			if len(left) == len(a.Columns) && len(a.Values)+len(a.Tables)+len(a.Shows) == 0 {
+				continue
+			}
+		}
+		nos = append(nos, x.No)
 		for k, v := range a.Values {
 			x.Values[k] = v
 		}
@@ -615,10 +761,11 @@ func (s *Service) refillLetters(ctx context.Context, caseID string, back map[str
 			}
 		}
 		if err := s.S.PutDoc(ctx, "letter", letterID(caseID, lid), x); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
-	return nil
+	slices.Sort(nos)
+	return nos, wait, nil
 }
 
 // LetterCheck is what anybody with the code learns.
@@ -642,7 +789,7 @@ func (s *Service) CheckLetter(ctx context.Context, code string) (*LetterCheck, e
 	if err := s.S.GetDoc(ctx, "letter", ref, &x); err != nil {
 		return nil, err
 	}
-	out := &LetterCheck{No: x.No, Name: x.Name, Office: s.TenantName(ctx), At: x.At, Ended: x.Ended, Shows: x.Shows}
+	out := &LetterCheck{No: x.No, Name: x.Name, Office: firstNonEmpty(x.Office, s.officeName(ctx), x.App), At: x.At, Ended: x.Ended, Shows: x.Shows}
 	if out.Shows == nil {
 		out.Shows = []LetterValue{}
 	}
@@ -650,13 +797,13 @@ func (s *Service) CheckLetter(ctx context.Context, code string) (*LetterCheck, e
 }
 
 // webLetters are the letters meant for who sent the case in.
-func (s *Service) webLetters(ctx context.Context, caseID string) ([]*Issued, error) {
+func (s *Service) webLetters(ctx context.Context, app, caseID string) ([]*Issued, error) {
 	all, err := docs[Issued](ctx, s, "letter", caseID+"/")
 	out := []*Issued{}
 	for _, x := range all {
 		if x.Public && x.Ended == nil {
 			x.By, x.ByName, x.Uses = "", "", nil
-			out = append(out, x)
+			out = append(out, s.checkedAt(ctx, app, x))
 		}
 	}
 	slices.SortFunc(out, func(a, b *Issued) int { return a.At.Compare(b.At) })

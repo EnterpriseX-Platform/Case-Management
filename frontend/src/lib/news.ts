@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, FileRef } from "./api";
 import { appKey } from "./tenant";
-import type { Text } from "./text";
+import type { Text } from "@lowcode/core/text";
 
 export type NewsItem = {
   id: string; app?: string; title: Text; summary?: Text; body?: Text; category?: string; image?: FileRef; imageAlt?: string; files?: FileRef[];

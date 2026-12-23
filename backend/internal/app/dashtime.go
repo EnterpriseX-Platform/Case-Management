@@ -300,10 +300,13 @@ type pageFilter struct {
 	has          map[string]map[string]bool // case type -> its fields; nil: no rule needs it
 	names        dashNames
 	skipped      map[string][2]string
+	rows         string // the table whose rows are counted
+	work         bool   // about pieces of work
+	only         func(process string, get func(string) any) bool
 }
 
-func (s *Service) pageFilter(ctx context.Context, f DashFilter, names dashNames) *pageFilter {
-	p := &pageFilter{rules: f.Where, match: f.Match, names: names, skipped: map[string][2]string{}}
+func (s *Service) pageFilter(ctx context.Context, w store.Widget, f DashFilter, names dashNames) *pageFilter {
+	p := &pageFilter{rules: f.Where, match: f.Match, names: names, skipped: map[string][2]string{}, rows: w.Rows, work: aboutWork(w), only: f.Only}
 	if slices.ContainsFunc(f.Where, func(r store.ViewRule) bool { return strings.HasPrefix(r.Field, "data.") }) {
 		p.has = s.typeFields(ctx)
 	}
@@ -321,15 +324,19 @@ func dataField(field string) string {
 }
 
 func (p *pageFilter) ok(process string, get getter) bool {
-	if !matchAll(p.match, get) {
+	if !matchAll(p.match, get) || p.only != nil && !p.only(process, get) {
 		return false
 	}
 	for _, r := range p.rules {
+		if !p.work && contains(workOnly, r.Field) || p.rows != MovesRows && strings.HasPrefix(r.Field, "move.") {
+			p.skipped[r.Field+"|"+process] = [2]string{firstNonEmpty(fieldWords[r.Field], r.Field), firstNonEmpty(p.names[process], process)}
+			continue
+		}
 		if k := dataField(r.Field); k != "" && p.has[process] != nil && !p.has[process][k] && get(r.Field) == nil {
 			p.skipped[r.Field+"|"+process] = [2]string{firstNonEmpty(p.names["field:"+r.Field], k), firstNonEmpty(p.names[process], process)}
 			continue
 		}
-		if !matchAll([]store.ViewRule{r}, get) {
+		if !p.holds(process, r, get) {
 			return false
 		}
 	}

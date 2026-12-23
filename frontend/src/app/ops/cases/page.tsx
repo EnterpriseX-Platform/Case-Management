@@ -4,14 +4,16 @@
 import Link from "@/components/TLink";
 import { useEffect, useState } from "react";
 import { api, Case, ProcessDef } from "@/lib/api";
-import { dt } from "@/lib/format";
+import { dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { nameWords } from "@/lib/words";
 import ExportCases from "@/components/ExportCases";
-import { Empty, Err, Page, Status } from "@/components/ui";
+import Nothing from "@/components/Nothing";
+import { Err, Page, Status } from "@/components/ui";
 
-type Row = Case & { steps?: string[] | null; stageName?: string; assignee: string; dueAt?: string; overdue: boolean; incident: boolean };
+type Row = Case & { steps?: string[] | null; stageName?: string; assignee: string; who?: string; dueAt?: string; overdue: boolean; incident: boolean };
 const KEYS = ["process", "version", "node", "stage", "status", "assignee", "sla", "q"] as const;
 
 export default function Explorer() {
@@ -27,6 +29,8 @@ export default function Explorer() {
   const { data, error } = useLoad(() => api.get<Row[]>(`/api/monitor/cases?${qs}`), [qs]);
   const set = (k: string, v: string) => setF({ ...f, [k]: v });
   const extra = (["version", "node", "stage", "assignee"] as const).filter((k) => f[k]);
+  // what the links of the overview ask for, by name and never by its key
+  const chosen = (k: string) => (k === "stage" ? nameWords(data?.[0]?.stageName) : k === "assignee" ? data?.find((x) => x.who)?.who : undefined) || t("the chosen one");
   return (
     <Page title={t("Cases")} actions={<ExportCases filter={{ process: f.process, stage: f.stage, status: f.status, assignee: f.assignee, sla: f.sla === "overdue" ? "overdue" : undefined, q: f.q }} title={t("Cases")} />}>
       <div className="filters">
@@ -38,22 +42,22 @@ export default function Explorer() {
       </div>
       {extra.length > 0 && (
         <div className="filters">
-          {extra.map((k) => <button key={k} className="btn-s" onClick={() => set(k, "")}>{t(k === "node" ? "Step" : k === "version" ? "Version" : k === "stage" ? "Stage" : "Assignee")}: {k === "version" ? "…" + f[k].slice(-6) : f[k]} ×</button>)}
+          {extra.map((k) => <button key={k} className="btn-s" onClick={() => set(k, "")}>{t(k === "node" ? "Step" : k === "version" ? "Version" : k === "stage" ? "Stage" : "Assignee")}: {chosen(k)} ×</button>)}
         </div>
       )}
       <Err e={error} />
       {data?.length ? (
-        <table className="tbl">
+        <div className="tbl-fit"><table className="tbl st">
           <thead><tr><th>{t("Case")}</th><th>{t("Stage")}</th><th>{t("Waiting at")}</th><th>{t("Assignee")}</th><th>{t("Due")}</th><th>{t("Status")}</th></tr></thead>
           <tbody>{data.map((c) => (
             <tr key={c.id} className={c.overdue || c.incident ? "late" : ""}>
-              <td><Link href={`/ops/cases/${c.id}`}>{c.number}</Link><div className="small muted">{c.title}</div></td>
-              <td>{c.stageName || c.stage || "-"}</td><td>{(c.steps ?? []).join(", ") || "-"}{c.incident && <div className="small late-t">{t("Incident")}</div>}</td>
-              <td>{c.assignee || "-"}</td><td className={"nw" + (c.overdue ? " late-t" : "")}>{dt(c.dueAt)}</td><td><Status s={c.status} /></td>
+              <td><Link href={`/ops/cases/${c.id}`}>{c.title || c.number}</Link><div className="small muted">{c.number}</div></td>
+              <td>{nameWords(c.stageName || c.stage) || "-"}</td><td>{(c.steps ?? []).join(", ") || "-"}{c.incident && <div className="small late-t">{t("Incident")}</div>}</td>
+              <td>{c.who || <span className="muted">{t("Nobody yet")}</span>}</td><td className={"nw" + (c.overdue ? " late-t" : "")}>{dt(c.dueAt)}</td><td><Status s={c.status} /></td>
             </tr>
           ))}</tbody>
-        </table>
-      ) : data && <Empty>-</Empty>}
+        </table></div>
+      ) : data && <Nothing title={t("No case fits this choice")} actions={<button type="button" className="btn-o" onClick={() => setF({ status: "running" })}>{t("Show all cases in progress")}</button>}>{t("Choose another status or case type, or clear the words.")}</Nothing>}
       {data && data.length >= 500 && <div className="small muted mt">{t("Showing the first 500 cases; narrow the filters")}</div>}
     </Page>
   );

@@ -37,7 +37,7 @@ export default function MfaSetup({ onDone }: { onDone?: () => void }) {
       {codes && <><Codes codes={codes} />{onDone && <button className="btn mt" onClick={onDone}>{t("Continue")}</button>}</>}
       {!codes && <>
         <Field label={t("Authenticator app")}>
-          <div className="display">{st.totp ? t("On") : t("Off")} {st.totp && <span className="muted small"> · {st.recoveryLeft} {t("recovery codes left")}</span>}</div>
+          <div className="display">{st.totp ? t("On") : t("Off")} {st.totp && <span className="muted small">, {st.recoveryLeft} {t("recovery codes left")}</span>}</div>
         </Field>
         {!st.totp && !en && <button className="btn-o" onClick={() => run(async () => setEn(await api.post("/api/auth/mfa/totp/start")))}>{t("Set up authenticator")}</button>}
         {en && !st.totp && <div className="mfa-enrol">

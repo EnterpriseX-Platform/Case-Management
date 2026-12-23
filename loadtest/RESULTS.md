@@ -16,5 +16,5 @@ drives 50 new cases/s, twice that peak, with no errors. Starting a case missed
 its 500 ms p95 goal on the shared laptop. Repeat on dedicated hardware (API and
 Postgres on separate machines) before sizing production.
 
-Engine-only benchmark (`go test ./internal/engine -bench Steps`): ~228,000 steps/s.
+Engine-only benchmark (`go test ./pkg/engine -bench Steps`): ~228,000 steps/s.
 End-to-end on Postgres (`TestParallelCasesThroughput`, 200 parallel cases): ~950 steps/s.

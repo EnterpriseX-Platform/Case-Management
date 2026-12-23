@@ -38,7 +38,7 @@ func blocks(layout map[string]any, do func(b map[string]any)) {
 func dashRefs(layout map[string]any) []string {
 	var out []string
 	blocks(layout, func(b map[string]any) {
-		if ref, _ := b["ref"].(string); b["widget"] == "dashboard" && ref != "" && !contains(out, ref) {
+		if ref, _ := b["ref"].(string); (b["widget"] == "dashboard" || b["widget"] == "tile" && b["source"] == "dashboard") && ref != "" && !contains(out, ref) {
 			out = append(out, ref)
 		}
 	})
@@ -59,6 +59,9 @@ func (s *Service) checkBlocks(ctx context.Context, sc *store.Screen) error {
 			}
 		}
 	}
+	if err := s.checkListBlocks(ctx, sc); err != nil {
+		return err
+	}
 	if sc.Kind == "case" && sc.Process != "" {
 		if _, err := s.S.GetProcess(ctx, sc.Process); err != nil {
 			return invalid("choose the case type of this page")
@@ -76,9 +79,12 @@ func dashFieldsOf(d *store.Dashboard, do func(panel, process, field string)) {
 		}
 	}
 	rules("", "", d.Where)
+	for _, f := range d.Filters {
+		do("", "", f.Field)
+	}
 	for _, w := range d.Widgets {
 		rules(w.Title, w.Process, w.Where)
-		for _, f := range slices.Concat([]string{w.GroupBy, w.SplitBy, w.DateField}, w.Columns) {
+		for _, f := range slices.Concat([]string{w.GroupBy, w.SplitBy, w.DateField, w.Rows, w.Switch}, w.Columns) {
 			do(w.Title, w.Process, f)
 		}
 		for _, m := range w.Measures {
@@ -171,7 +177,7 @@ func (s *Service) uses(ctx context.Context, kind, key string) ([]Use, error) {
 			}
 		}
 	}
-	if kind == "dashboard" || kind == "screen" || kind == "process" {
+	if kind == "dashboard" || kind == "screen" || kind == "process" || kind == "report" {
 		if err := s.appUses(ctx, kind, key, add); err != nil {
 			return nil, err
 		}
@@ -209,6 +215,19 @@ func (s *Service) uses(ctx context.Context, kind, key string) ([]Use, error) {
 			return nil, err
 		}
 		for _, t := range ts {
+			if t.Kind == documentKind {
+				for _, c := range []*store.ReportTemplate{t, t.Draft} {
+					if c == nil {
+						continue
+					}
+					dashFieldsOf(reportPanels(c), func(_, p, f string) {
+						if kind == "process" && p == process || kind == "field" && dataField(f) == field && (p == "" || p == process) {
+							add(Use{Kind: "report", Key: t.ID, Name: t.Name})
+						}
+					})
+				}
+				continue
+			}
 			fs := slices.Concat(t.Columns, []string{t.GroupBy}, ruleFields(t.Where))
 			if kind == "process" && t.Process == process || kind == "field" && (t.Process == "" || t.Process == process) &&
 				slices.ContainsFunc(fs, func(f string) bool { return dataField(f) == field }) {
@@ -231,7 +250,7 @@ func (s *Service) appUses(ctx context.Context, kind, key string, add func(Use)) 
 	if err != nil {
 		return err
 	}
-	place := map[string]string{"dashboard": "dashboard", "screen": "page"}[kind]
+	place := map[string]string{"dashboard": "dashboard", "screen": "page", "report": "report"}[kind]
 	for _, a := range as {
 		cs := []*store.AppContent{&a.Draft}
 		if a.Live > 0 {
@@ -243,7 +262,8 @@ func (s *Service) appUses(ctx context.Context, kind, key string, add func(Use)) 
 		}
 		for _, c := range cs {
 			if slices.ContainsFunc(c.Menu, func(m store.AppMenu) bool { return m.Kind == place && m.Ref == key }) ||
-				slices.ContainsFunc(c.Homes, func(h store.AppHome) bool { return h.Kind == place && h.Ref == key }) {
+				slices.ContainsFunc(c.Homes, func(h store.AppHome) bool { return h.Kind == place && h.Ref == key }) ||
+				kind == "screen" && contains(siteScreens(c), key) {
 				add(Use{Kind: "app", Key: a.Key, Name: a.Draft.Name.String()})
 			}
 		}

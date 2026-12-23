@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 var assignModes = map[string]bool{"keep": true, "role": true, "queue": true, "user": true, "workload": true, "roundrobin": true, "skill": true}

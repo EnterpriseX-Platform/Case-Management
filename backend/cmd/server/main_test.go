@@ -20,3 +20,18 @@ func TestParseMode(t *testing.T) {
 		t.Error("unknown service accepted")
 	}
 }
+
+// With a database the API does not start until somebody chose a sign-in.
+func TestSignInSet(t *testing.T) {
+	for _, c := range []struct {
+		db, auth, issuer string
+		want             bool
+	}{{"", "", "", true}, {"db", "", "", false}, {"db", "typo", "", false}, {"db", "local", "", true}, {"db", "dev", "", true}, {"db", "", "https://sso", true}} {
+		t.Setenv("DATABASE_URL", c.db)
+		t.Setenv("AUTH", c.auth)
+		t.Setenv("OIDC_ISSUER", c.issuer)
+		if signInSet() != c.want {
+			t.Errorf("%+v", c)
+		}
+	}
+}

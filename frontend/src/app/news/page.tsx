@@ -4,14 +4,15 @@
 import { useState } from "react";
 import Link from "@/components/TLink";
 import { NewsCards, newsState } from "@/components/News";
+import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { tx } from "@/lib/app";
-import { date, dt } from "@/lib/format";
+import { date, dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { NewsRow, useNews } from "@/lib/news";
 import { useSearchParams } from "@/lib/nav";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { useSession } from "@/lib/useSession";
 
 export default function News() {
@@ -32,7 +33,7 @@ export default function News() {
       </div>}
       {write ? <Drafts /> : <>
         {cats.length > 1 && <div className="wq-chips nw-cats">{["", ...cats].map((c) => <button key={c} className={"wq-chip" + (cat === c ? " on" : "")} aria-pressed={cat === c} onClick={() => setCat(c)}>{c || t("All")}</button>)}</div>}
-        {now.length ? <NewsCards items={now} /> : <div className="wq-empty">{t("No news right now")}</div>}
+        {now.length ? <NewsCards items={now} /> : <Nothing title={t("No news right now")} actions={l.mayWrite && <Link className="btn" href="/news/edit/new">{t("Write news")}</Link>}>{t("What the organisation tells everybody stands here, the newest first.")}</Nothing>}
         {old.length > 0 && (older ? <><h3 className="mt2">{t("Older news")}</h3><ul className="nw-old">{old.map((n) => <li key={n.id}><Link href={`/news/${n.id}`}>{tx(n.title)}</Link> <span className="small muted">{date(n.at)}</span></li>)}</ul></>
           : <div className="bar"><button className="link" onClick={() => setOlder(true)}>{t("Older news")} ({old.length})</button></div>)}
       </>}
@@ -43,8 +44,8 @@ export default function News() {
 function Drafts() {
   const { data, error } = useLoad(() => api.get<NewsRow[]>("/api/news-drafts"));
   if (!data) return <Err e={error} />;
-  if (!data.length) return <div className="wq-empty">{t("Nothing written yet")}</div>;
+  if (!data.length) return <Nothing title={t("Nothing written yet")} actions={<Link className="btn" href="/news/edit/new">{t("Write news")}</Link>}>{t("Drafts and what waits for approval stand here until they are shown to everybody.")}</Nothing>;
   const first = (r: NewsRow) => (r.state === "review" ? 0 : r.state === "draft" ? 1 : 2);
   return <div className="tbl-wrap"><table className="tbl"><thead><tr><th>{t("Title")}</th><th>{t("Status")}</th><th>{t("By")}</th><th>{t("Updated")}</th></tr></thead>
-    <tbody>{data.slice().sort((a, b) => first(a) - first(b)).map((r) => <tr key={r.id}><td><Link href={`/news/edit/${r.id}`}>{tx(r.draft.title)}</Link></td><td>{newsState(r)}</td><td>{r.authorName ?? r.author}</td><td className="small nw">{dt(r.updatedAt)}</td></tr>)}</tbody></table></div>;
+    <tbody>{data.slice().sort((a, b) => first(a) - first(b)).map((r) => <tr key={r.id}><td><Link href={`/news/edit/${r.id}`}>{tx(r.draft.title)}</Link></td><td>{newsState(r)}</td><td>{r.authorName || "-"}</td><td className="small nw">{dt(r.updatedAt)}</td></tr>)}</tbody></table></div>;
 }

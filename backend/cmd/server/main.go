@@ -33,7 +33,11 @@
 //	               optional), SSO_SCOPES, SSO_AUTO_CREATE=on with SSO_DEFAULT_ROLES,
 //	               SSO_SYNC_ROLES=on with SSO_ROLES_CLAIM
 //	CM_CONNECTOR_ALLOW  hosts studio connectors may call, e.g. "erp.example.com,.internal.example" (empty = any)
-//	CM_SECRET_<NAME>    secrets referenced by connectors as ${secret:NAME}
+//	CM_SECRET_<NAME>    secrets referenced by connectors as ${secret:NAME}, webhooks, data
+//	                    sources and inbound calls; of another organisation than the home one:
+//	                    CM_SECRET_<ORGANISATION>__<NAME>
+//	PLATFORM_HOSTS      further names this system answers at, which no app may take as its
+//	                    domain (comma separated; ".example.go.th" = every name below)
 //	LOG_FORMAT     json for one JSON object per line (default text); LOG_LEVEL=debug logs every request
 //	RATE_LIMIT     requests per second per user (default 30, burst 2x; 0 = off)
 //	EVENTS_NATS_URL     publish case events to NATS (JetStream when available), subjects <tenant>.cm.<event>
@@ -76,6 +80,18 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+
+	roles, err := parseMode(os.Getenv("MODE"))
+	if err != nil {
+		slog.Error("MODE", "err", err)
+		os.Exit(1)
+	}
+	// before the database is brought up to date: the version that still runs
+	// would be left with tables it does not know
+	if roles["api"] && !roles["identity"] && !signInSet() {
+		slog.Error("no sign-in is set up: set AUTH=local or OIDC_ISSUER (AUTH=dev trusts the X-User header, for development only)")
+		os.Exit(1)
 	}
 
 	var st store.Store
@@ -138,11 +154,6 @@ func main() {
 	}
 
 	connector.KeyFunc = app.IdempotencyKey
-	roles, err := parseMode(os.Getenv("MODE"))
-	if err != nil {
-		slog.Error("MODE", "err", err)
-		os.Exit(1)
-	}
 	worker := os.Getenv("WORKER_ID")
 	if worker == "" {
 		h, _ := os.Hostname()
@@ -177,6 +188,9 @@ func main() {
 		return
 	}
 
+	for _, p := range append(svc.TenantProblems(ctx), svc.SecretProblems(ctx)...) {
+		slog.Warn(p)
+	}
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = ":8080"
@@ -217,6 +231,13 @@ func main() {
 	}
 }
 
+// signInSet: without a sign-in anybody can claim to be anybody. With a real
+// database that has to be asked for by name (AUTH=dev).
+func signInSet() bool {
+	auth := os.Getenv("AUTH")
+	return os.Getenv("DATABASE_URL") == "" || os.Getenv("OIDC_ISSUER") != "" || strings.EqualFold(auth, "local") || strings.EqualFold(auth, "dev")
+}
+
 // apiServer picks the authentication: OIDC bearer tokens when OIDC_ISSUER is
 // set (production), otherwise trusted X-User / X-Roles headers (development).
 func apiServer(svc *app.Service) *api.Server {
@@ -245,12 +266,6 @@ func apiServer(svc *app.Service) *api.Server {
 		srv.Auth = o.Auth
 		slog.Info("auth: OIDC", "issuer", iss)
 	} else {
-		// anybody can claim to be anybody in this mode: with a real database
-		// it has to be asked for by name
-		if os.Getenv("DATABASE_URL") != "" && !strings.EqualFold(os.Getenv("AUTH"), "dev") {
-			slog.Error("no sign-in is set up: set AUTH=local or OIDC_ISSUER (AUTH=dev trusts the X-User header, for development only)")
-			os.Exit(1)
-		}
 		slog.Warn("auth: development headers (set AUTH=local or OIDC_ISSUER in production)")
 		srv.DevLogin = true
 	}
@@ -299,7 +314,7 @@ func keys(m map[string]bool) string {
 func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 	run := func(ctx context.Context) {
 		slog.Info("scheduler: active")
-		done := make(chan struct{}, 12)
+		done := make(chan struct{}, 13)
 		go func() {
 			loop(ctx, 5*time.Second, "timers", func(ctx context.Context) (int, error) { return svc.RunTimers(ctx) })
 			done <- struct{}{}
@@ -329,7 +344,8 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 			loop(ctx, time.Hour, "log retention", func(ctx context.Context) (int, error) {
 				n, err := svc.RunLogRetention(ctx)
 				_, err2 := svc.RunTrafficRetention(ctx)
-				return n, errors.Join(err, err2)
+				_, err3 := svc.RunSignInRetention(ctx)
+				return n, errors.Join(err, err2, err3)
 			})
 			done <- struct{}{}
 		}()
@@ -354,6 +370,10 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 			done <- struct{}{}
 		}()
 		go func() {
+			loop(ctx, time.Hour, "sites", func(ctx context.Context) (int, error) { return svc.RunSites(ctx) })
+			done <- struct{}{}
+		}()
+		go func() {
 			loop(ctx, time.Hour, "audit check", func(ctx context.Context) (int, error) { return svc.RunAuditCheck(ctx) })
 			done <- struct{}{}
 		}()
@@ -361,7 +381,7 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 			loop(ctx, time.Minute, "reports", func(ctx context.Context) (int, error) { return svc.RunReports(ctx) })
 			done <- struct{}{}
 		}()
-		for i := 0; i < 12; i++ {
+		for i := 0; i < 13; i++ {
 			<-done
 		}
 		if ctx.Err() != nil {

@@ -4,10 +4,13 @@
 import { t } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { api, DataFieldDef, ProcessDef, Queue, UserProfile } from "@/lib/api";
-import { useLoad } from "@/lib/useLoad";
-import { useDialog } from "@/components/useDialog";
-import Dropdown from "@/components/Dropdown";
+import { useLoad } from "@lowcode/core/useLoad";
+import { useDialog } from "@lowcode/ui/useDialog";
+import Dropdown from "@lowcode/ui/Dropdown";
 import { Err, Page } from "@/components/ui";
+import { roleOptions } from "@/lib/rolenames";
+import { roleText } from "@/lib/app";
+import { personLabel } from "@lowcode/core/people";
 
 type Cond = { field: string; op: string; value?: string };
 type Action = { mode: string; queue?: string; role?: string; user?: string; skill?: string; maxPerPerson?: number; urgency?: number; sla?: string; goal?: string };
@@ -60,7 +63,7 @@ export default function RulesPage() {
   const valueOpts = (field: string, r?: Rule) => {
     if (field === "caseType") return (procs ?? []).map((p) => ({ value: p.key, label: p.name }));
     if (field === "step") { const ct = caseTypeIn(r); return (steps ?? []).filter((s) => !ct || s.caseType === ct).map((s) => ({ value: s.step, label: s.name, hint: ct ? undefined : procName(s.caseType) })); }
-    if (field === "role") return roles.map((x) => ({ value: x, label: x }));
+    if (field === "role") return roleOptions(roles);
     if (field.startsWith("data.")) return fields?.find((f) => "data." + f.key === field)?.options?.map((o) => ({ value: String(o.value), label: o.label }));
     return undefined;
   };
@@ -73,8 +76,8 @@ export default function RulesPage() {
   const thenText = (a: Action) => {
     const q = queues?.find((x) => x.key === a.queue)?.name ?? a.queue;
     const who = a.mode === "workload" ? `${t("least busy in")} ${q}` : a.mode === "roundrobin" ? `${t("in turn in")} ${q}` : a.mode === "skill" ? `${t("skill")} ${a.skill} ${t("in")} ${q}`
-      : a.mode === "queue" ? `${t("queue")} ${q}` : a.mode === "role" ? `${t("role")} ${a.role}` : a.mode === "user" ? a.user : t("step's own routing");
-    return [who, a.maxPerPerson ? `${t("max")} ${a.maxPerPerson}/${t("person")}` : "", a.urgency ? `${t("urgency")} ${a.urgency > 0 ? "+" : ""}${a.urgency}` : "", a.sla ? `SLA ${a.sla}` : ""].filter(Boolean).join(" · ");
+      : a.mode === "queue" ? `${t("queue")} ${q}` : a.mode === "role" ? `${t("role")} ${roleText(a.role)}` : a.mode === "user" ? a.user : t("step's own routing");
+    return [who, a.maxPerPerson ? `${t("max")} ${a.maxPerPerson}/${t("person")}` : "", a.urgency ? `${t("urgency")} ${a.urgency > 0 ? "+" : ""}${a.urgency}` : "", a.sla ? `SLA ${a.sla}` : ""].filter(Boolean).join(", ");
   };
 
   const add = () => { const n = [...rules, { ...blank(), name: `${t("Rule")} ${rules.length + 1}` }]; setRules(n); setSel(n.length - 1); setDirty(true); };
@@ -126,7 +129,7 @@ export default function RulesPage() {
             <div key={r.id ?? "n" + i} className={"ar-item" + (i === sel ? " on" : "") + (r.active ? "" : " off")} onClick={() => setSel(i)}>
               <div className="ar-ord">{i + 1}</div>
               <div className="ar-body">
-                <div className="ar-name">{r.name || "—"}{!r.active && <span className="small muted"> · {t("paused")}</span>}</div>
+                <div className="ar-name">{r.name || "—"}{!r.active && <span className="small muted">, {t("paused")}</span>}</div>
                 <div className="small"><span className="muted">{t("When")}</span> {r.when.length ? r.when.map((c) => condText(c, r)).join(r.any ? ` ${t("or")} ` : ` ${t("and")} `) : t("any new work")}</div>
                 <div className="small"><span className="muted">{t("Give to")}</span> {thenText(r.then)}</div>
               </div>
@@ -175,8 +178,8 @@ export default function RulesPage() {
               <label className="fb-prop"><span>{t("Work queue")}</span><Dropdown options={(queues ?? []).map((q) => ({ value: q.key, label: q.name, hint: `${(q.members ?? []).length} ${t("people")}` }))} value={cur.then.queue} onChange={(v) => updThen({ queue: v })} placeholder={t("Choose a queue")} /></label>
             )}
             {cur.then.mode === "skill" && <label className="fb-prop"><span>{t("Skill")}</span><Dropdown allowCustom options={skills.map((x) => ({ value: x, label: x }))} value={cur.then.skill} onChange={(v) => updThen({ skill: v })} /></label>}
-            {cur.then.mode === "role" && <label className="fb-prop"><span>{t("Role")}</span><Dropdown allowCustom options={roles.map((x) => ({ value: x, label: x }))} value={cur.then.role} onChange={(v) => updThen({ role: v })} /></label>}
-            {cur.then.mode === "user" && <label className="fb-prop"><span>{t("Person")}</span><Dropdown options={(users ?? []).map((u) => ({ value: u.id, label: u.name || u.id, hint: u.id }))} value={cur.then.user} onChange={(v) => updThen({ user: v })} /></label>}
+            {cur.then.mode === "role" && <label className="fb-prop"><span>{t("Role")}</span><Dropdown allowCustom options={roleOptions(roles)} value={cur.then.role} onChange={(v) => updThen({ role: v })} /></label>}
+            {cur.then.mode === "user" && <label className="fb-prop"><span>{t("Person")}</span><Dropdown options={(users ?? []).map((u) => ({ value: u.id, label: personLabel(u), hint: u.id }))} value={cur.then.user} onChange={(v) => updThen({ user: v })} /></label>}
             <div className="ar-grid">
               {["workload", "roundrobin", "skill"].includes(cur.then.mode) && (
                 <label className="fb-prop"><span>{t("Max open items per person")}</span><input inputMode="numeric" value={cur.then.maxPerPerson ?? ""} placeholder={t("No limit")} onChange={(x) => updThen({ maxPerPerson: x.target.value === "" ? undefined : Number(x.target.value) })} /></label>
@@ -206,9 +209,9 @@ export default function RulesPage() {
             {pv && (
               <div className="ar-result">
                 <div><span className="muted">{t("Rule")}</span> {pv.rule ?? t("none")}</div>
-                <div><span className="muted">{t("Goes to")}</span> {pv.assignee ? pv.assignee : pv.queue ? `${t("queue")} ${queues?.find((q) => q.key === pv.queue)?.name ?? pv.queue}` : pv.role ? `${t("role")} ${pv.role}` : "—"}</div>
+                <div><span className="muted">{t("Goes to")}</span> {pv.assignee ? pv.assignee : pv.queue ? `${t("queue")} ${queues?.find((q) => q.key === pv.queue)?.name ?? pv.queue}` : pv.role ? `${t("role")} ${roleText(pv.role)}` : "—"}</div>
                 {pv.pool && <div><span className="muted">{t("Available (open items)")}</span> {pv.pool.join(", ")}</div>}
-                <div><span className="muted">{t("Urgency")}</span> {pv.urgency}{pv.sla ? ` · SLA ${pv.sla}` : ""}</div>
+                <div><span className="muted">{t("Urgency")}</span> {pv.urgency}{pv.sla ? `, SLA ${pv.sla}` : ""}</div>
                 {pv.note && <div className="muted small">{t(pv.note)}</div>}
               </div>
             )}

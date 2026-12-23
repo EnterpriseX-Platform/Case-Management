@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -70,8 +70,9 @@ const appRole = "cm_app"
 // (created by migration 021), when that role is usable in this database.
 func (p *Postgres) restrict(ctx context.Context) error {
 	var ok bool
+	// from PostgreSQL 16 a member may lack the right to work as the role
 	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_roles r WHERE r.rolname='cm_app' AND NOT r.rolsuper AND NOT r.rolbypassrls
-		AND pg_has_role(session_user, r.oid, 'MEMBER')
+		AND pg_has_role(session_user, r.oid, CASE WHEN current_setting('server_version_num')::int >= 160000 THEN 'SET' ELSE 'MEMBER' END)
 		AND has_table_privilege(r.oid, to_regclass('cm_doc'), 'SELECT,INSERT,UPDATE,DELETE'))`).Scan(&ok)
 	if err == nil && ok {
 		p.limited.Store(true)
@@ -305,8 +306,8 @@ func (p *Postgres) PutCase(ctx context.Context, c *Case) error {
 			VALUES($1,$2,$3,$4,$5,NULLIF($6,0),NULLIF($7,''),$8,$9,1,$10) ON CONFLICT (tenant_id,id) DO NOTHING`,
 			p.tenant(ctx), c.ID, c.Number, c.ProcessKey, c.VersionID, c.FiscalYear, c.ParentID, c.Status, c.CreatedAt, data)
 	} else {
-		tag, err = p.q(ctx).Exec(ctx, `UPDATE cm_case SET version_id=$3, status=$4, revision=$5, data=$6
-			WHERE tenant_id=$1 AND id=$2 AND revision=$7`, p.tenant(ctx), c.ID, c.VersionID, c.Status, next, data, next-1)
+		tag, err = p.q(ctx).Exec(ctx, `UPDATE cm_case SET version_id=$3, status=$4, revision=$5, data=$6, number=$8
+			WHERE tenant_id=$1 AND id=$2 AND revision=$7`, p.tenant(ctx), c.ID, c.VersionID, c.Status, next, data, next-1, c.Number)
 	}
 	if err != nil {
 		return err
@@ -385,7 +386,7 @@ func (p *Postgres) NextCaseNumber(ctx context.Context, prefix string) (int, erro
 
 func (p *Postgres) PutWork(ctx context.Context, w *Work) error {
 	open := w.Status == WorkOpen || w.Status == WorkClaimed
-	sla := open && ((w.GoalAt != nil && !w.GoalDone) || (w.DueAt != nil && !w.DeadlineDone))
+	sla := open && ((w.GoalAt != nil && !w.GoalDone) || (w.DueAt != nil && !w.DeadlineDone) || w.RemindAt != nil)
 	return p.exec(ctx, `INSERT INTO cm_work(tenant_id,id,case_id,role,assignee,status,due_at,created_at,goal_at,sla_open,data)
 		VALUES($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10,$11)
 		ON CONFLICT (tenant_id,id) DO UPDATE SET role=EXCLUDED.role, assignee=EXCLUDED.assignee,

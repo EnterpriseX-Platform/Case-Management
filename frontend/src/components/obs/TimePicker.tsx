@@ -2,9 +2,9 @@
 // Time range picker: quick relative ranges, an absolute range typed as
 // text ("2026-11-23 08:00" or "now-2d"), zoom out and shift.
 import { useEffect, useRef, useState } from "react";
-import DateInput from "@/components/DateInput";
+import DateInput from "@lowcode/ui/DateInput";
 import { t } from "@/lib/i18n";
-import Dropdown from "@/components/Dropdown";
+import Dropdown from "@lowcode/ui/Dropdown";
 import { rangeLabel, RELATIVE, resolveTime, TimeRange } from "@/lib/logql";
 
 const fmt = (d: Date) => d.toLocaleString("sv-SE").slice(0, 16);

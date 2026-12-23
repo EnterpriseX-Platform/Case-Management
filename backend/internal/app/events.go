@@ -129,7 +129,11 @@ func (s *Service) deliverWebhook(ctx context.Context, m *store.OutboxMsg) error 
 	req.Header.Set("X-CM-Delivery", m.ID)
 	req.Header.Set("X-CM-Timestamp", ts)
 	if hook.Secret != "" {
-		req.Header.Set("X-CM-Signature", "sha256="+Sign(SecretValue(hook.Secret), ts, []byte(m.Body)))
+		key := s.SecretValue(ctx, hook.Secret)
+		if key == "" { // signed with nothing, anybody could have sent it
+			return fmt.Errorf("webhook %s: the secret %s is not set (%s)", hook.Name, hook.Secret, s.secretEnv(ctx, hook.Secret))
+		}
+		req.Header.Set("X-CM-Signature", "sha256="+Sign(key, ts, []byte(m.Body)))
 	}
 	res, err := HookClient.Do(req)
 	now := s.Now()
@@ -172,11 +176,6 @@ func VerifySignature(secret, ts, sig string, body []byte, now time.Time) bool {
 	return hmac.Equal([]byte(want), []byte(sig))
 }
 
-// SecretValue reads a named secret from CM_SECRET_<NAME>.
-func SecretValue(name string) string {
-	return os.Getenv("CM_SECRET_" + strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name)))
-}
-
 // ---- webhook admin
 
 func (s *Service) Webhooks(ctx context.Context, by Actor) ([]*store.Webhook, error) {
@@ -210,7 +209,7 @@ func (s *Service) SaveWebhook(ctx context.Context, by Actor, h *store.Webhook) (
 		}
 	}
 	if h.Secret != "" && !keyPattern.MatchString(strings.ToLower(strings.ReplaceAll(h.Secret, "_", "-"))) {
-		return nil, invalid("secret must be a name such as erp_webhook (its value is set as CM_SECRET_ERP_WEBHOOK)")
+		return nil, invalid("secret must be a name such as erp_webhook (its value is set on the server as %s)", s.secretEnv(ctx, "erp_webhook"))
 	}
 	if h.ID == "" {
 		h.ID = id.New()

@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,7 +105,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, linkBase strin
 		return nil, err
 	}
 	link := strings.TrimRight(linkBase, "/") + "/signup/verify?token=" + url.QueryEscape(t)
-	_ = s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: email, Subject: "Confirm your e-mail address",
+	_ = s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", Personal: true, To: email, Subject: "Confirm your e-mail address",
 		Body: "Open this link to confirm your e-mail address (valid for 48 hours):\n\n" + link, Status: "pending", NextRunAt: now, CreatedAt: now})
 	s.writeLog(ctx, "account.registered", "Registration: "+email, map[string]any{"user": email, "organization": org})
 	return &RegisterResult{Status: "unverified"}, nil
@@ -183,8 +184,24 @@ func (s *Service) Registrations(ctx context.Context, by Actor, status string) ([
 	return out, nil
 }
 
-// DecideRegistration approves or rejects a verified registration.
+// DecideRegistration approves or rejects a verified registration as it is.
 func (s *Service) DecideRegistration(ctx context.Context, by Actor, email string, approve bool) (*store.Registration, error) {
+	return s.DecideSignUp(ctx, by, email, approve, SignUpDecision{})
+}
+
+// SignUpDecision is what goes with the answer to somebody who signed up.
+type SignUpDecision struct {
+	Reason       string    `json:"reason"` // of a refusal
+	UserType     *string   `json:"userType,omitempty"`
+	Until        *string   `json:"until,omitempty"`
+	Roles        *[]string `json:"roles,omitempty"`        // administrators only; else those of the user type
+	Organization *string   `json:"organization,omitempty"` // administrators only
+}
+
+// DecideSignUp approves a verified registration with what the person gets, or
+// refuses it with a reason. An organisation administrator chooses among the
+// kinds of users, never roles or another organisation.
+func (s *Service) DecideSignUp(ctx context.Context, by Actor, email string, approve bool, d SignUpDecision) (*store.Registration, error) {
 	r, err := s.S.GetRegistration(ctx, email)
 	if err != nil {
 		return nil, err
@@ -194,33 +211,100 @@ func (s *Service) DecideRegistration(ctx context.Context, by Actor, email string
 		if !contains(by.Roles, RoleOrgAdmin) || mine == "" || !strings.EqualFold(r.Organization, mine) {
 			return nil, ErrForbidden
 		}
+		if d.Roles != nil || d.Organization != nil {
+			return nil, fmt.Errorf("%w: only administrators choose roles and the organisation", ErrForbidden)
+		}
 	}
 	if r.Status != "pending" {
 		return nil, invalid("this registration is %s", r.Status)
 	}
 	now := s.Now()
 	r.Status, r.DecidedBy, r.DecidedAt = "rejected", by.ID, &now
-	if approve {
-		r.Status = "approved"
+	if r.Reason = cut(strings.TrimSpace(d.Reason), 1000); r.Reason == "" && !approve {
+		return nil, invalid("say why, the person gets the reason by e-mail")
 	}
-	subject, body := "Your account was not approved", "Your registration was not approved. Contact your organisation's administrator for details."
-	if approve {
-		subject, body = "Your account is ready", "Your registration was approved. You can now sign in."
+	subject, body := "บัญชีของคุณไม่ได้รับอนุมัติ / Your account was not approved",
+		"การลงทะเบียนของคุณไม่ได้รับอนุมัติ ติดต่อผู้ดูแลระบบของหน่วยงานหากต้องการสอบถาม\nYour registration was not approved. Contact the administrator of your organisation if you have questions."
+	if r.Reason != "" {
+		body += "\n\nเหตุผล / Reason:\n" + r.Reason
 	}
-	if err := s.record(ctx, by, "registration."+r.Status, "user", r.Email, map[string]any{"organization": r.Organization}, func(ctx context.Context) error {
+	if approve {
+		r.Status, r.Reason = "approved", ""
+		subject, body = "บัญชีของคุณพร้อมใช้งานแล้ว / Your account is ready", "การลงทะเบียนได้รับอนุมัติแล้ว คุณเข้าสู่ระบบได้\nYour registration was approved. You can now sign in."
+		if b := webBase(); b != "" {
+			body += "\n\n" + b + s.TenantPath(ctx)
+		}
+	}
+	said := map[string]any{"organization": r.Organization, "reason": r.Reason}
+	if err := s.record(ctx, by, "registration."+r.Status, "user", r.Email, said, func(ctx context.Context) error {
+		if approve {
+			if err := s.giveAtSignUp(ctx, r, d, said); err != nil {
+				return err
+			}
+		}
 		if err := s.activate(ctx, r.Email, approve); err != nil {
 			return err
 		}
 		if err := s.S.PutRegistration(ctx, r); err != nil {
 			return err
 		}
-		return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: r.Email, Subject: subject, Body: body, Status: "pending", NextRunAt: now, CreatedAt: now})
+		return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", Personal: true, To: r.Email, Subject: subject, Body: body, Status: "pending", NextRunAt: now, CreatedAt: now})
 	}); err != nil {
 		return nil, err
 	}
 	c := *r
 	c.TokenHash = ""
 	return &c, nil
+}
+
+// giveAtSignUp puts the kind of user, roles, organisation and last day that
+// were decided onto the account; said takes them for the trail.
+func (s *Service) giveAtSignUp(ctx context.Context, r *store.Registration, d SignUpDecision, said map[string]any) error {
+	cr, err := s.S.GetCredential(ctx, r.Email)
+	if err != nil {
+		return err
+	}
+	u, err := s.S.GetUser(ctx, cr.UserID)
+	if err != nil {
+		return err
+	}
+	if d.UserType != nil && *d.UserType != u.UserType {
+		ut, ok := s.userType(ctx, *d.UserType)
+		if !ok {
+			return invalid("unknown user type %q", *d.UserType)
+		}
+		u.UserType, u.Roles = ut.Key, slices.Clone(ut.Roles)
+	}
+	if d.Roles != nil {
+		roles := []string{}
+		for _, x := range *d.Roles {
+			if x = strings.TrimSpace(x); strings.HasPrefix(x, "cm:") {
+				return invalid("the role is reserved: %s", x)
+			} else if x != "" && !contains(roles, x) {
+				roles = append(roles, x)
+			}
+		}
+		u.Roles = roles
+	}
+	if d.Organization != nil {
+		if *d.Organization != "" {
+			o, err := s.S.GetOrg(ctx, *d.Organization)
+			if err != nil {
+				return invalid("there is no organisation with this code: %s", *d.Organization)
+			}
+			d.Organization = &o.Code
+		}
+		u.Organization = *d.Organization
+	}
+	if d.Until != nil {
+		if err := checkUntil(*d.Until); err != nil {
+			return err
+		}
+		u.Until = *d.Until
+	}
+	r.UserType, r.Organization = u.UserType, u.Organization
+	said["organization"], said["roles"], said["userType"], said["until"] = u.Organization, u.Roles, u.UserType, u.Until
+	return s.S.PutUser(ctx, u)
 }
 
 // SignUpOptions is what the registration page offers.

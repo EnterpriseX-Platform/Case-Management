@@ -5,11 +5,12 @@ import { useRef, useState } from "react";
 import { useRouter } from "@/lib/nav";
 import { api, ProcessDef } from "@/lib/api";
 import { Text, tx } from "@/lib/app";
-import { dt } from "@/lib/format";
+import { dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { has, useSession } from "@/lib/useSession";
 import NewItem from "@/components/NewItem";
+import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
 
 type Row = { key: string; name: Text; status: string; live?: number; waiting?: number; changed?: boolean; parts?: string[]; updatedAt: string; mayDecide?: boolean };
@@ -49,14 +50,14 @@ export default function Apps() {
             <tr key={a.key}>
               <td><Link href={`/designer/apps/${a.key}${a.waiting && a.mayDecide ? "?tab=publish" : ""}`}>{tx(a.name)}</Link><div className="small muted">/a/{a.key}</div></td>
               <td>{(a.parts ?? []).map(name).join(", ") || "-"}</td>
-              <td>{a.live ? `${t("Release")} ${a.live}` : t("Not published yet")}{a.status === "paused" && <> · {t("closed")}</>}
+              <td>{a.live ? `${t("Release")} ${a.live}` : t("Not published yet")}{a.status === "paused" && <>, {t("closed")}</>}
                 {a.waiting ? <div className="small">{t("Release")} {a.waiting} {t("waits for approval")}</div> : a.changed ? <div className="small muted">{t("The draft has changes")}</div> : null}</td>
               <td className="small nw">{dt(a.updatedAt)}</td>
             </tr>
           ))}</tbody>
         </table></div>
-      ) : data && !creating && <div className="wq-empty">{t("An app puts micro apps together under one address, with its own menu, first page and people.")}
-        {make && <div className="mt"><button className="btn" onClick={() => setCreating(true)}>{t("New app")}</button></div>}</div>}
+      ) : data && !creating && <Nothing title={t("No app yet")} actions={make && <><button type="button" className="btn" onClick={() => setCreating(true)}>{t("New app")}</button><button type="button" className="btn-s" onClick={() => file.current?.click()}>{t("From a file")}</button></>}>
+        {t("An app puts micro apps together under one address, with its own menu, first page and people.")}</Nothing>}
     </Page>
   );
 }

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // Memory is an in-process store for development and tests. Values are deep

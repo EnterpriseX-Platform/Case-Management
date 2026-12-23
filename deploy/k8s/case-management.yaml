@@ -5,13 +5,22 @@
 # Create the secret first (values are examples):
 #   kubectl -n case-management-qa create secret generic cm-secrets \
 #     --from-literal=DATABASE_URL='postgres://cm:...@db:5432/cm?sslmode=require' \
-#     --from-literal=CALLBACK_SECRET='...'
+#     --from-literal=CALLBACK_SECRET='...' \
+#     --from-literal=ADMIN_EMAIL='admin@example.com' --from-literal=ADMIN_PASSWORD='...'
+# ADMIN_* is the first administrator (AUTH: local), made at the first start.
+# Before a new version runs in an existing namespace, compare its cm-config
+# with the one below: the Jenkinsfile changes images only, and the API does
+# not start without AUTH or OIDC_ISSUER.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: cm-config
 data:
   PUBLIC_URL: "https://cases.example.com"
+  # where people open the system: links in e-mails and for a forgotten password
+  PUBLIC_WEB_URL: "https://cases.example.com"
+  # further names of the system itself, which no app can take as the domain of its site (docs/SITES.md)
+  # PLATFORM_HOSTS: "cases.internal.example.com, .apps.example.com"
   TENANT: "default"
   # Sign-in is required: the server does not start with a database and no
   # sign-in. Built-in accounts (AUTH: local) or your own provider (OIDC_*).
@@ -154,7 +163,13 @@ spec:
         - name: web
           image: registry.example.com/cm/cm-web:latest
           ports: [{ containerPort: 3000 }]
-          readinessProbe: { httpGet: { path: /login, port: 3000 }, periodSeconds: 10 }
+          # whose site a domain is, and where officials sign in
+          env:
+            - { name: API_URL, value: "http://cm-api:8080" }
+            - { name: PUBLIC_WEB_URL, valueFrom: { configMapKeyRef: { name: cm-config, key: PUBLIC_WEB_URL } } }
+            - { name: PLATFORM_HOSTS, valueFrom: { configMapKeyRef: { name: cm-config, key: PLATFORM_HOSTS, optional: true } } }
+          # /welcome, not /login: that one opens a sign-in at the identity service, a new record at every check
+          readinessProbe: { httpGet: { path: /welcome, port: 3000 }, periodSeconds: 10 }
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { memory: 512Mi }

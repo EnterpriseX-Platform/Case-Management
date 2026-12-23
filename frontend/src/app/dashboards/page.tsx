@@ -1,19 +1,23 @@
 "use client";
-// Dashboards the person can see (their own and those shared with their roles).
+// Dashboards the person can see (their own and those shared with their roles):
+// found by name, owner or app, copied, or taken from a file.
 import { t } from "@/lib/i18n";
 import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
 import { api } from "@/lib/api";
-import { dt } from "@/lib/format";
-import { useLoad } from "@/lib/useLoad";
+import { dt } from "@lowcode/core/format";
+import { useLoad } from "@lowcode/core/useLoad";
 import { useMyAccess } from "@/lib/access";
 import { useSession } from "@/lib/useSession";
-import { useState } from "react";
-import Dropdown from "@/components/Dropdown";
-import Modal from "@/components/Modal";
+import { useMemo, useState } from "react";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Modal from "@lowcode/ui/Modal";
+import { sharedWith } from "@/lib/words";
+import Nothing from "@/components/Nothing";
 import { Err, Field, Page } from "@/components/ui";
-import type { Subject } from "./fields";
-import { Dash, starterDashboard } from "./model";
+import type { Subject } from "@lowcode/ui/RuleList";
+import ImportDash from "./ImportDash";
+import { Dash, starterDashboard } from "@lowcode/dashboards/model";
 
 export default function DashboardsPage() {
   const s = useSession();
@@ -21,28 +25,47 @@ export default function DashboardsPage() {
   const r = useRouter();
   const { data, error } = useLoad(() => api.get<Dash[]>("/api/dashboards"));
   const canBuild = acc?.areas.dashboards === "work" || acc?.areas.dashboards === "manage";
-  const [making, setMaking] = useState(false);
-  const create = () => setMaking(true);
+  const { data: more } = useLoad(() => api.get<Gallery>("/api/dashboards/gallery").catch(() => undefined));
+  const [making, setMaking] = useState<"new" | "file">();
+  const [q, setQ] = useState(""), [owner, setOwner] = useState(""), [app, setApp] = useState(""), [e, setE] = useState<string>();
+  const create = () => setMaking("new"), open = (id: string) => r.push(`/dashboards/${id}?edit=1`);
+  const ownerOf = (d: Dash) => (d.owner === s?.id ? t("Yours") : (more?.cards[d.id!]?.owner === "system" ? t("The system") : more?.cards[d.id!]?.owner ?? ""));
+  const owners = useMemo(() => Array.from(new Map((data ?? []).map((d) => [d.owner ?? "", ownerOf(d)]))).map(([value, label]) => ({ value, label })), [data, more, s]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = (data ?? []).filter((d) => (!owner || d.owner === owner) && (!app || more?.cards[d.id!]?.apps.includes(app))
+    && q.toLowerCase().split(/\s+/).every((x) => `${d.name} ${d.folder ?? ""} ${ownerOf(d)} ${(d.widgets ?? []).map((w) => w.title).join(" ")}`.toLowerCase().includes(x)));
+  const copy = (d: Dash) => api.post<Dash>(`/api/dashboards/${d.id}/copy`, { name: `${d.name} (${t("copy")})` }).then((x) => open(x.id!)).catch((x) => setE(x.message));
+  const clear = () => { setQ(""); setOwner(""); setApp(""); };
   return (
-    <Page title={t("Dashboards")} actions={canBuild ? <button className="btn" onClick={create}>+ {t("Dashboard")}</button> : null}>
-      <Err e={error} />
-      {making && <NewDashboard onClose={() => setMaking(false)} onMade={(id) => r.push(`/dashboards/${id}?edit=1`)} />}
-      {data?.length ? (
+    <Page title={t("Dashboards")} actions={canBuild ? <><button className="btn-s" onClick={() => setMaking("file")}>{t("Import")}</button><button className="btn" onClick={create}>{t("New dashboard")}</button></> : null}>
+      <Err e={error ?? e} />
+      {making === "new" && <NewDashboard onClose={() => setMaking(undefined)} onMade={open} />}
+      {making === "file" && <ImportDash onClose={() => setMaking(undefined)} onMade={open} />}
+      {!!data?.length && <div className="dg-bar">
+        <input type="search" value={q} aria-label={t("Search")} placeholder={t("Search by name, panel or owner")} onChange={(x) => setQ(x.target.value)} />
+        {owners.length > 1 && <Dropdown options={[{ value: "", label: t("All owners") }, ...owners]} value={owner} placeholder={t("All owners")} onChange={setOwner} />}
+        {!!more?.apps.length && <Dropdown options={[{ value: "", label: t("All apps") }, ...more.apps]} value={app} placeholder={t("All apps")} onChange={setApp} />}</div>}
+      {data?.length ? (shown.length ? (
         <table className="tbl">
-          <thead><tr><th>{t("Name")}</th><th className="wide">{t("Shared with")}</th><th className="wide">{t("Widgets")}</th><th>{t("Updated")}</th></tr></thead>
-          <tbody>{data.map((d) => (
+          <thead><tr><th>{t("Name")}</th><th className="wide">{t("Owner")}</th><th className="wide">{t("Shared with")}</th><th className="wide r">{t("Panels")}</th><th className="wide">{t("Updated")}</th>{canBuild && <th><span className="sr-only">{t("Actions")}</span></th>}</tr></thead>
+          <tbody>{shown.map((d) => (
             <tr key={d.id}>
-              <td><Link href={`/dashboards/${d.id}`}>{d.name}</Link>{d.owner === s?.id && <span className="small muted"> · {t("yours")}</span>}{d.official && <> <span className="tag kp-t">{t("Official")}</span></>}{d.draft?.status === "sent" && <> <span className="tag kp-t">{t("Waits for approval")}</span></>}</td>
-              <td className="small wide">{d.roles?.length ? d.roles.map((x) => (x === "*" ? t("everyone") : x)).join(", ") : t("only the owner")}</td>
+              <td><Link href={`/dashboards/${d.id}`}>{d.name}</Link>{d.folder && <span className="small muted">, {d.folder}</span>}{d.official && <> <span className="tag kp-t">{t("Official")}</span></>}{d.draft?.status === "sent" && <> <span className="tag kp-t">{t("Waits for approval")}</span></>}</td>
+              <td className="small wide">{ownerOf(d)}</td>
+              <td className="small wide">{d.roles?.length ? sharedWith(d.roles) : t("only the owner")}</td>
               <td className="r wide">{(d.widgets ?? []).length}</td>
-              <td className="small nw">{dt(d.updatedAt)}</td>
+              <td className="small nw wide">{dt(d.updatedAt)}</td>
+              {canBuild && <td className="dg-act"><button type="button" className="link small" aria-label={`${t("Duplicate")}: ${d.name}`} onClick={() => copy(d)}>{t("Duplicate")}</button></td>}
             </tr>
           ))}</tbody>
-        </table>
-      ) : data && <div className="wq-empty">{t("No dashboards shared with you yet.")}{canBuild && <div className="mt"><button className="btn" onClick={create}>+ {t("Dashboard")}</button></div>}</div>}
+        </table>) : <Nothing title={t("No dashboard fits these words")} actions={<button type="button" className="btn-o" onClick={clear}>{t("Show all")}</button>} />
+      ) : data && <Nothing title={t(canBuild ? "No dashboard yet" : "No dashboard is shared with you yet")} actions={canBuild && <><button type="button" className="btn" onClick={create}>{t("New dashboard")}</button><button type="button" className="btn-s" onClick={() => setMaking("file")}>{t("Import")}</button></>}>
+        {t(canBuild ? "A dashboard shows how the cases go: how many, how long they take, where they wait. Choose case types and the first panels are made." : "A dashboard shows how the cases go. Ask whoever looks after them to share one with your role.")}</Nothing>}
     </Page>
   );
 }
+
+/** What the list of dashboards does not say itself: names of owners, and the apps that show them. */
+type Gallery = { cards: Record<string, { owner: string; apps: string[] }>; apps: { value: string; label: string }[] };
 
 /** What it is called and which case types it is about: the first panels are about them. */
 function NewDashboard({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {

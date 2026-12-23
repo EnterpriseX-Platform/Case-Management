@@ -3,24 +3,25 @@
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import Modal from "./Modal";
+import Modal from "@lowcode/ui/Modal";
 import { Err, Field } from "./ui";
 
 type Way = "password" | "password+code" | "email";
 
 /** send() runs a call; when the server asks who it is, it asks the person and runs it again with the proof. Undefined: the person changed their mind. */
-export function useConfirmWho(workId: string) {
-  const [ask, setAsk] = useState<{ way: Way; done: (ticket?: string) => void }>();
+export function useConfirmWho(workId = "") {
+  const [ask, setAsk] = useState<{ way: Way; about: string; done: (ticket?: string) => void }>();
   const send = async <T,>(call: (ticket?: string) => Promise<T>): Promise<T | undefined> => {
     try { return await call(); } catch (x) {
-      const way = x instanceof ApiError && x.status === 428 ? x.body?.confirm?.methods?.[0] : undefined;
+      const need = x instanceof ApiError && x.status === 428 ? x.body?.confirm : undefined, way = need?.methods?.[0];
       if (!way) throw x;
-      const ticket = await new Promise<string | undefined>((done) => setAsk({ way, done }));
+      // several decided together are proved together: the server says what the proof is about
+      const ticket = await new Promise<string | undefined>((done) => setAsk({ way, about: need.work || workId, done }));
       setAsk(undefined);
       return ticket ? call(ticket) : undefined;
     }
   };
-  return { send, node: ask ? <Who key={workId} workId={workId} way={ask.way} done={ask.done} /> : null };
+  return { send, node: ask ? <Who key={ask.about} workId={ask.about} way={ask.way} done={ask.done} /> : null };
 }
 
 function Who({ workId, way, done }: { workId: string; way: Way; done: (ticket?: string) => void }) {

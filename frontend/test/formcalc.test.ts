@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { computeForm, startValues } from "../src/lib/formcalc.ts";
+import { computeForm, startValues } from "../packages/forms/src/formcalc.ts";
 import type { Field } from "../src/lib/api.ts";
 
 const F = (key: string, type: string, m: Partial<Field> = {}) => ({ key, label: key, type, ...m }) as Field;

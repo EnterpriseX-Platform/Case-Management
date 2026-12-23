@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { linkable, parse } from "../src/lib/richtext.ts";
+import { linkable, parse } from "../packages/ui/src/markup.ts";
 
 test("text becomes blocks", () => {
   assert.deepEqual(parse("## หัวข้อ\nบรรทัด 1\nบรรทัด 2\n\n- ก\n- ข\n  ต่อ\n\n3. สาม\n4. สี่\n> อ้าง\n---\n| a | b |\n|---|---|\n| 1 | 2 |\nจบ"), [

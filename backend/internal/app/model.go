@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 type CaseModel = store.CaseModel
@@ -33,12 +33,15 @@ var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 var fieldPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 var dataTypes = map[string]bool{"text": true, "longtext": true, "number": true, "money": true, "date": true,
-	"boolean": true, "enum": true, "list": true, "user": true, "org": true, "reference": true}
+	"boolean": true, "enum": true, "list": true, "user": true, "org": true, "reference": true, "file": true}
 
 // ValidateModel checks a case model against the flow it belongs to.
 func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 	if m == nil {
 		return nil
+	}
+	if err := checkMessages(m, p); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	owner := map[string]string{}
@@ -51,6 +54,9 @@ func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 			return invalid("stage %q is duplicated", st.Key)
 		}
 		seen[st.Key] = true
+		if !validTone(st.Color) {
+			return invalid("stage %s: unknown colour %q", st.Key, st.Color)
+		}
 		switch st.Kind {
 		case "primary":
 			primary++
@@ -144,7 +150,7 @@ func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 			return invalid("action %s: kind must be update, stage or child", a.Key)
 		}
 	}
-	return validLetters(m, seen)
+	return validLetters(m, seen, p)
 }
 
 // stageOf returns the stage key that owns a flow step.
@@ -224,7 +230,7 @@ func applyData(m *CaseModel, vars map[string]any, submitted map[string]any) erro
 	var errs []string
 	for _, f := range m.Data {
 		v, ok := submitted[f.Key]
-		if !ok || v == nil {
+		if !ok || v == nil || f.Form != "" { // its form checked it
 			continue
 		}
 		cv, err := coerce(f, v)
@@ -284,7 +290,10 @@ func checkDataFields(fs []store.DataField, depth int) (map[string]bool, error) {
 		if !dataTypes[f.Type] {
 			return nil, invalid("field %s: unknown type %q", f.Key, f.Type)
 		}
-		if f.Type == "enum" && len(f.Options) == 0 {
+		if f.Decimals != nil && (*f.Decimals < 0 || *f.Decimals > maxDecimals) {
+			return nil, invalid("field %s: the decimals must be 0 to %d", f.Key, maxDecimals)
+		}
+		if f.Type == "enum" && len(f.Options) == 0 && (f.From == nil || f.From.List == "") {
 			return nil, invalid("field %s: enum needs options", f.Key)
 		}
 		if len(f.Columns) > 0 {
@@ -318,7 +327,7 @@ func recalcRows(fs []store.DataField, vars, above map[string]any) {
 					continue
 				}
 				if v, err := engine.EvalAny(c.Calc, layer(all, row)); err == nil {
-					row[c.Key] = v
+					row[c.Key] = roundField(c, v)
 				}
 			}
 		}
@@ -333,7 +342,7 @@ func recalc(m *CaseModel, vars map[string]any) {
 				continue
 			}
 			if v, err := engine.EvalAny(f.Calc, vars); err == nil {
-				vars[f.Key] = v
+				vars[f.Key] = roundField(f, v)
 			}
 		}
 	}
@@ -364,7 +373,7 @@ func coerce(f store.DataField, v any) (any, error) {
 	case "number", "money":
 		switch x := v.(type) {
 		case float64:
-			return x, nil
+			return roundField(f, x), nil
 		case int:
 			return float64(x), nil
 		case string:
@@ -372,7 +381,7 @@ func coerce(f store.DataField, v any) (any, error) {
 			if _, err := fmt.Sscan(strings.ReplaceAll(x, ",", ""), &n); err != nil {
 				return nil, fmt.Errorf("must be a number")
 			}
-			return n, nil
+			return roundField(f, n), nil
 		}
 		return nil, fmt.Errorf("must be a number")
 	case "boolean":
@@ -394,6 +403,9 @@ func coerce(f store.DataField, v any) (any, error) {
 			if o.Value == s {
 				return s, nil
 			}
+		}
+		if f.From != nil || f.Other { // checked against the list, or written by hand
+			return s, nil
 		}
 		return nil, fmt.Errorf("%q is not an allowed value", s)
 	case "list":
@@ -447,7 +459,18 @@ func (s *Service) PutModel(ctx context.Context, by Actor, vid string, m *CaseMod
 	if err != nil {
 		return nil, err
 	}
+	// the questions of the forms belong to it, also of a form an action got just now
+	keys := s.formsInOrder(ctx, vid)
+	for _, a := range m.Actions {
+		if a.FormKey != "" && !contains(keys, a.FormKey) {
+			keys = append(keys, a.FormKey)
+		}
+	}
+	m.Data = withQuestions(m.Data, s.questions(ctx, vid, keys), true)
 	if err := ValidateModel(m, p); err != nil {
+		return nil, err
+	}
+	if err := s.checkSources(ctx, m.Data); err != nil {
 		return nil, err
 	}
 	v.Model = m
@@ -463,6 +486,8 @@ type StageView struct {
 	Entered *time.Time `json:"entered,omitempty"`
 	Left    *time.Time `json:"left,omitempty"`
 	DueAt   *time.Time `json:"dueAt,omitempty"`
+	Color   string     `json:"color,omitempty"`
+	NameEn  string     `json:"nameEn,omitempty"` // only of a name made for who applied
 }
 
 // ActionView is an action the caller may run now.
@@ -504,7 +529,7 @@ func (s *Service) CaseOverview(ctx context.Context, by Actor, c *store.Case) ([]
 		}
 	}
 	for i, st := range m.Stages {
-		x := StageView{Key: st.Key, Name: st.Name, Kind: st.Kind, State: "upcoming"}
+		x := StageView{Key: st.Key, Name: st.Name, Kind: st.Kind, State: "upcoming", Color: st.Color}
 		if h := visited[st.Key]; h != nil {
 			x.Entered, x.Left = h.Entered, h.Left
 			x.State = "done"
@@ -627,12 +652,15 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 		if err := unasked(c, data); err != nil {
 			return nil, err
 		}
+		if err := s.checkDataLists(ctx, v.Model, data, c.Instance.Vars); err != nil {
+			return nil, err
+		}
 	}
 
 	switch act.Kind {
 	case "update":
 		return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
-			if err := applyData(v.Model, c.Instance.Vars, data); err != nil {
+			if err := applyData(asTheForm(v.Model, asked), c.Instance.Vars, data); err != nil {
 				return nil, err
 			}
 			before := changed(c.Instance.Vars, data)

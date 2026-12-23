@@ -5,13 +5,18 @@
 import { t } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { api, CaseModel, ProcessDef, Queue, UserProfile, Version } from "@/lib/api";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { setViewAs } from "@/lib/access";
-import Dropdown from "@/components/Dropdown";
+import Dropdown from "@lowcode/ui/Dropdown";
+import RoleNames from "@/components/RoleNames";
+import RoleTable from "@/components/RoleTable";
+import TakeOut, { RIGHTS_OUT } from "@/components/TakeOut";
 import { Err, Page } from "@/components/ui";
+import { roleText } from "@/lib/app";
+import { roleOptions } from "@/lib/rolenames";
 
 type Rule = { field: string; op: string; value?: string };
-type Entry = { target: string; level: string; scope?: Rule[]; any?: boolean; actions?: string[]; allActions?: boolean; ownOrganization?: boolean };
+type Entry = { target: string; level: string; scope?: Rule[]; any?: boolean; actions?: string[]; allActions?: boolean; ownOrganization?: boolean; andBelow?: boolean; without?: string[] };
 type Policy = { role: string; entries: Entry[]; onlyListed?: boolean };
 type SysRoles = { rights: { Key: string; Internal: string; Label: string }[]; roles: Record<string, string[]>; envAdmin?: string };
 type Field = { key: string; label: string; type: string; hiddenFor?: string[]; readOnlyFor?: string[]; mask?: boolean; unmaskFor?: string[]; logView?: boolean };
@@ -27,19 +32,19 @@ const OPS = [{ value: "eq", label: "is" }, { value: "ne", label: "is not" }, { v
 
 const scopeKind = (e?: Entry) => {
   const s = e?.scope ?? [];
-  if (!s.length) return e?.ownOrganization ? "org" : "all";
+  if (!s.length) return e?.ownOrganization ? (e.andBelow ? "below" : "org") : "all";
   if (e?.ownOrganization) return "custom";
   if (s.length === 1 && s[0].field === "createdBy" && s[0].value === "$me") return "own";
   if (s.length === 2 && e?.any && s[0].value === "$me" && s[1].value?.startsWith("$user.") && s[1].field === "data." + s[1].value.slice(6)) return "same:" + s[1].value.slice(6);
   return "custom";
 };
-const scopeFor = (k: string): Pick<Entry, "scope" | "any" | "ownOrganization"> =>
-  k === "own" ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }], any: false, ownOrganization: false }
-    : k.startsWith("same:") ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }, { field: "data." + k.slice(5), op: "eq", value: "$user." + k.slice(5) }], any: true, ownOrganization: false }
-    : { scope: [], any: false, ownOrganization: k === "org" };
+const scopeFor = (k: string): Pick<Entry, "scope" | "any" | "ownOrganization" | "andBelow"> =>
+  k === "own" ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }], any: false, ownOrganization: false, andBelow: false }
+    : k.startsWith("same:") ? { scope: [{ field: "createdBy", op: "eq", value: "$me" }, { field: "data." + k.slice(5), op: "eq", value: "$user." + k.slice(5) }], any: true, ownOrganization: false, andBelow: false }
+    : { scope: [], any: false, ownOrganization: k === "org" || k === "below", andBelow: k === "below" };
 
 export default function AccessPage() {
-  const [tab, setTab] = useState<"roles" | "fields" | "system">("roles");
+  const [tab, setTab] = useState<"roles" | "names" | "fields" | "system" | "table">("roles");
   const { data: sys, reload: reloadSys } = useLoad(() => api.get<SysRoles>("/api/system-roles").catch(() => null as unknown as SysRoles));
   const { data: saved, reload, error } = useLoad(() => api.get<Policy[]>("/api/access"));
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
@@ -68,7 +73,7 @@ export default function AccessPage() {
   const attrs = useMemo(() => (attrDefs ?? []).map((a) => a.key), [attrDefs]);
   const attrLabel = (k: string) => attrDefs?.find((a) => a.key === k)?.label ?? k;
   // presets: all, own, and "own or same <attribute>" for every attribute the organisation keeps
-  const scopes = [{ value: "all", label: t("All cases") }, { value: "own", label: t("Own cases") }, { value: "org", label: t("Own organisation's cases") },
+  const scopes = [{ value: "all", label: t("All cases") }, { value: "own", label: t("Own cases") }, { value: "org", label: t("Own organisation's cases") }, { value: "below", label: t("Own organisation's cases and those below it") },
     ...(attrDefs ?? []).map((a) => ({ value: "same:" + a.key, label: `${t("Own or same")} ${a.label.toLowerCase()}` })), { value: "custom", label: t("Custom") }];
 
   const pol = pols.find((p) => p.role === role) ?? { role, entries: [] };
@@ -107,18 +112,21 @@ export default function AccessPage() {
     </>}>
       <div className="tabs">
         <button className={tab === "roles" ? "on" : ""} onClick={() => setTab("roles")}>{t("Roles")}</button>
+        <button className={tab === "names" ? "on" : ""} onClick={() => setTab("names")}>{t("Names of roles")}</button>
         <button className={tab === "fields" ? "on" : ""} onClick={() => setTab("fields")}>{t("Fields")}</button>
         <button className={tab === "system" ? "on" : ""} onClick={() => setTab("system")}>{t("System roles")}</button>
+        <button className={tab === "table" ? "on" : ""} onClick={() => setTab("table")}>{t("Side by side")}</button>
       </div>
       <Err e={error ?? e} />
       {tab === "roles" ? (
         <div className="acx">
           <aside className="acx-roles">
-            <div className="acx-grp">{t("Roles from sign-in")}</div>
-            {roles.map((r) => <button key={r} className={r === role ? "on" : ""} onClick={() => { setRole(r); setOpen(""); }}>{r}{dirty.has(r) && " ·"}<span>{summary(r)}</span></button>)}
+            <div className="acx-grp">{t("Roles")}</div>
+            {roles.map((r) => <button key={r} className={r === role ? "on" : ""} onClick={() => { setRole(r); setOpen(""); }}><b>{roleText(r)}{dirty.has(r) && <i className="acx-ch" title={t("Changed, not published yet")} />}</b><span>{summary(r)}</span></button>)}
           </aside>
           <div className="acx-main">
-            <div className="acx-title"><b>{role}</b><span className="muted small">{people} {t(people === 1 ? "person" : "people")}</span></div>
+            <div className="acx-pick"><Dropdown value={role} onChange={(v) => { setRole(v); setOpen(""); }} options={roleOptions(roles).map((x) => ({ ...x, hint: summary(x.value) }))} a={{ "aria-label": t("Role") }} /></div>
+            <div className="acx-title"><b>{roleText(role)}</b><span className="muted small">{people} {t(people === 1 ? "person" : "people")}</span></div>
             <label className="acx-only"><button type="button" className={"check" + (pol.onlyListed ? " on" : "")}
               onClick={() => { setPols([...pols.filter((x) => x.role !== role), { ...pol, onlyListed: !pol.onlyListed }]); setDirty(new Set(dirty).add(role)); setMsg(undefined); }}>{pol.onlyListed ? "✓" : ""}</button>{t("Only the case types set here (others hidden, including new ones)")}</label>
             {rightsOf(role).length > 0 && <div className="small muted acx-rights">{t("System rights")}: {rightsOf(role).map((x) => t(x)).join(", ")}</div>}
@@ -135,17 +143,18 @@ export default function AccessPage() {
                     return [
                       <tr key={tg} className={isOpen ? "acx-open" : ""} onClick={() => setOpen(isOpen ? "" : tg)}>
                         <td>{p.name}</td>
-                        <td onClick={(x) => x.stopPropagation()}><Dropdown options={LEVELS.map((l) => ({ ...l, label: t(l.value === "unset" && pol.onlyListed ? "Not set (hidden)" : l.label) }))} value={lvl} onChange={(v) => v === "unset" ? clearEntry(tg) : setEntry(tg, { level: v, ...(v === "none" ? { scope: [], actions: [], allActions: false } : {}), ...(!en && v !== "none" ? { allActions: true } : {}) })} /></td>
-                        <td onClick={(x) => x.stopPropagation()}>{lvl === "none" || lvl === "unset" ? <span className="muted">—</span>
+                        <td data-l={t("Can")} onClick={(x) => x.stopPropagation()}><Dropdown options={LEVELS.map((l) => ({ ...l, label: t(l.value === "unset" && pol.onlyListed ? "Not set (hidden)" : l.label) }))} value={lvl} onChange={(v) => v === "unset" ? clearEntry(tg) : setEntry(tg, { level: v, ...(v === "none" ? { scope: [], actions: [], allActions: false, without: undefined } : {}), ...(!en && v !== "none" ? { allActions: true } : {}) })} /></td>
+                        <td data-l={t("Which cases")} onClick={(x) => x.stopPropagation()}>{lvl === "none" || lvl === "unset" ? <span className="muted">—</span>
                           : <Dropdown options={scopes} value={scopeKind(en)} onChange={(v) => { if (v === "custom") { setOpen(tg); if (scopeKind(en) === "all") setEntry(tg, { scope: [{ field: "createdBy", op: "eq", value: "$me" }] }); } else setEntry(tg, scopeFor(v)); }} />}</td>
-                        <td className="muted">{lvl === "none" || lvl === "unset" ? "—" : `${allowedN} ${t("of")} ${acts.length}`}</td>
+                        <td data-l={t("Actions")} className="muted">{lvl === "none" || lvl === "unset" ? "—" : [`${allowedN} ${t("of")} ${acts.length}`, ...RIGHTS_OUT.filter((r) => en?.without?.includes(r.key)).map((r) => t(r.no))].join(", ")}</td>
                       </tr>,
                       isOpen && lvl !== "none" && lvl !== "unset" ? (
                         <tr key={tg + "-e"} className="acx-edit"><td colSpan={4}>
                           <div className="acx-ed">
                             <div>
                               <div className="small muted">{t("Which cases")}</div>
-                              <label className="ig-ev"><input type="checkbox" checked={!!en?.ownOrganization} onChange={(x) => setEntry(tg, { ownOrganization: x.target.checked })} />{t("Only cases requested by my organisation")}</label>
+                              <label className="ig-ev"><input type="checkbox" checked={!!en?.ownOrganization} onChange={(x) => setEntry(tg, { ownOrganization: x.target.checked, andBelow: x.target.checked && en?.andBelow })} />{t("Only cases requested by my organisation")}</label>
+                              {en?.ownOrganization && <label className="ig-ev"><input type="checkbox" checked={!!en?.andBelow} onChange={(x) => setEntry(tg, { andBelow: x.target.checked })} />{t("Also those of the organisations below it")}</label>}
                               {(en?.scope ?? []).length === 0 && !en?.ownOrganization && <div className="small">{t("All cases of this type")}</div>}
                               {(en?.scope ?? []).map((r, i) => (
                                 <div key={i}>
@@ -169,6 +178,8 @@ export default function AccessPage() {
                                 <label key={a.key} className="ig-ev"><input type="checkbox" checked={!!en?.actions?.includes(a.key)}
                                   onChange={(x) => setEntry(tg, { actions: x.target.checked ? [...(en?.actions ?? []), a.key] : (en?.actions ?? []).filter((k) => k !== a.key) })} />{a.label}</label>
                               ))}
+                              <div className="small muted mt">{t("Take out of the system")}</div>
+                              <TakeOut without={en?.without} onChange={(without) => setEntry(tg, { without })} />
                             </div>
                           </div>
                         </td></tr>
@@ -181,7 +192,7 @@ export default function AccessPage() {
                 <thead><tr><th>{t("Area")}</th><th>{t("Can")}</th><th /><th /></tr></thead>
                 <tbody>{AREAS.map((a) => (
                   <tr key={a.key}><td>{t(a.label)}</td>
-                    <td><Dropdown options={AREA_LEVELS[a.key].map((l) => ({ ...l, label: t(l.label) }))} value={entry("area:" + a.key)?.level ?? "none"} onChange={(v) => setEntry("area:" + a.key, { level: v })} /></td><td /><td /></tr>
+                    <td data-l={t("Can")}><Dropdown options={AREA_LEVELS[a.key].map((l) => ({ ...l, label: t(l.label) }))} value={entry("area:" + a.key)?.level ?? "none"} onChange={(v) => setEntry("area:" + a.key, { level: v })} /></td><td /><td /></tr>
                 ))}</tbody>
               </table>
               <div className="small muted mt">{t("A case type nobody has access set for stays open to everyone. Whoever opened a case, worked on it, or can pick up its open task can always read it.")}</div>
@@ -189,6 +200,8 @@ export default function AccessPage() {
           </div>
         </div>
       ) : tab === "fields" ? <FieldsTab procs={procs ?? []} models={models} roles={roles} onSaved={(k, m) => setModels((x) => ({ ...x, [k]: { ...x[k], model: m } }))} />
+        : tab === "table" ? <RoleTable />
+        : tab === "names" ? <RoleNames roles={roles} people={(r) => (users ?? []).filter((u) => u.roles?.includes(r)).length} onSaved={() => setTab("names")} />
         : <SystemTab sys={sys} roles={roles} onSaved={reloadSys} />}
     </Page>
   );
@@ -203,14 +216,14 @@ function FieldsTab({ procs, models, roles, onSaved }: { procs: ProcessDef[]; mod
   const [open, setOpen] = useState("");
   const [msg, setMsg] = useState<string>();
   const [e, setE] = useState<string>();
-  const roleOpts = roles.map((r) => ({ value: r, label: r }));
+  const roleOpts = roleOptions(roles);
   const set = (k: string, p: Partial<Field>) => { setRows(rows.map((f) => (f.key === k ? { ...f, ...p } : f))); setMsg(undefined); };
   const save = () => {
     const body: Record<string, Partial<Field>> = {};
     for (const f of rows) body[f.key] = { hiddenFor: f.hiddenFor, readOnlyFor: f.readOnlyFor, mask: f.mask, unmaskFor: f.unmaskFor, logView: f.logView };
     api.put<Version>(`/api/versions/${cur.vid}/field-access`, body).then((v) => { setMsg(t("Saved")); if (v.model) onSaved(pk, v.model as CaseModel); }).catch((x) => setE(x.message));
   };
-  const list = (l?: string[]) => (l?.length ? l.join(", ") : <span className="muted">—</span>);
+  const list = (l?: string[]) => (l?.length ? l.map(roleText).join(", ") : <span className="muted">—</span>);
   return (
     <div>
       <div className="acx-bar">
@@ -223,8 +236,8 @@ function FieldsTab({ procs, models, roles, onSaved }: { procs: ProcessDef[]; mod
         <thead><tr><th>{t("Field")}</th><th>{t("Hidden from")}</th><th>{t("Read-only for")}</th><th>{t("Sensitive")}</th></tr></thead>
         <tbody>{rows.map((f) => [
           <tr key={f.key} className={open === f.key ? "acx-open" : ""} onClick={() => setOpen(open === f.key ? "" : f.key)}>
-            <td>{f.label}<div className="small muted dev-only mono">{f.key}</div></td><td>{list(f.hiddenFor)}</td><td>{list(f.readOnlyFor)}</td>
-            <td className="small">{[f.mask ? t("Masked") : "", f.logView ? t("Views recorded") : ""].filter(Boolean).join(" · ") || <span className="muted">—</span>}</td>
+            <td>{f.label}<div className="small muted dev-only mono">{f.key}</div></td><td data-l={t("Hidden from")}>{list(f.hiddenFor)}</td><td data-l={t("Read-only for")}>{list(f.readOnlyFor)}</td>
+            <td className="small" data-l={t("Sensitive")}>{[f.mask ? t("Masked") : "", f.logView ? t("Views recorded") : ""].filter(Boolean).join(", ") || <span className="muted">—</span>}</td>
           </tr>,
           open === f.key ? (
             <tr key={f.key + "-e"} className="acx-edit"><td colSpan={4}>
@@ -255,7 +268,7 @@ function SystemTab({ sys, roles, onSaved }: { sys: SysRoles | null | undefined; 
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   if (!sys) return null;
-  const opts = Array.from(new Set([...roles, ...Object.values(m).flat()])).sort().map((r) => ({ value: r, label: r }));
+  const opts = roleOptions([...roles, ...Object.values(m).flat()]);
   const desc: Record<string, string> = {
     admin: "Users, access, settings, import and every other right",
     supervisor: "Operations, work queues and rules, reassign and fix cases, build dashboards",
@@ -269,16 +282,16 @@ function SystemTab({ sys, roles, onSaved }: { sys: SysRoles | null | undefined; 
     <div>
       <Err e={e} />
       <table className="tbl acx-tbl">
-        <thead><tr><th>{t("System right")}</th><th>{t("Granted by these sign-in roles")}</th></tr></thead>
+        <thead><tr><th>{t("System right")}</th><th>{t("Given by these roles")}</th></tr></thead>
         <tbody>{sys.rights.map((r) => (
           <tr key={r.Key} style={{ cursor: "default" }}>
             <td><b>{t(r.Label)}</b><div className="small muted">{t(desc[r.Key])}</div></td>
-            <td><Dropdown multiple allowCustom options={opts} value={m[r.Key] ?? []} onChange={(v: any) => { setM({ ...m, [r.Key]: v }); setMsg(undefined); }} placeholder={t("Type a role name")} />
-              {r.Key === "admin" && sys.envAdmin && <div className="small muted">{t("Also from the server setting")} CM_ADMIN_ROLES: {sys.envAdmin}</div>}</td>
+            <td data-l={t("Given by these roles")}><Dropdown multiple allowCustom options={opts} value={m[r.Key] ?? []} onChange={(v: any) => { setM({ ...m, [r.Key]: v }); setMsg(undefined); }} placeholder={t("Type a role name")} />
+              {r.Key === "admin" && sys.envAdmin && <div className="small muted">{t("Set by whoever runs the server, too")}: {sys.envAdmin}</div>}</td>
           </tr>
         ))}</tbody>
       </table>
-      <div className="acx-bar mt"><span className="small muted">{t("Use the role names your sign-in (SSO) sends. You must keep one of your own roles under Administrator.")}</span><span className="fb-sp" />
+      <div className="acx-bar mt"><span className="small muted">{t("One of your own roles has to stay under Administrator, so that you do not lock yourself out.")}</span><span className="fb-sp" />
         {msg && <span className="small th-ok">{msg}</span>}<button className="btn" onClick={save}>{t("Save")}</button></div>
     </div>
   );

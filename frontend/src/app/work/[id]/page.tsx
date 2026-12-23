@@ -5,18 +5,25 @@ import { t } from "@/lib/i18n";
 import Link from "@/components/TLink";
 import { useParams, useRouter } from "@/lib/nav";
 import { useEffect, useMemo, useState } from "react";
-import { api, Audit, BackStep, Case, DataFieldDef, DataRuleDef, Form, GroupState, Screen, Version, Work, workChanged } from "@/lib/api";
-import { useDialog } from "@/components/useDialog";
+import { useAbout } from "@/lib/app";
+import { api, Audit, BackStep, Can, Case, DataFieldDef, DataRuleDef, Form, GroupState, Repeated, Screen, Version, Work, workChanged } from "@/lib/api";
+import { useDialog } from "@lowcode/ui/useDialog";
 import CaseData from "@/components/CaseData";
-import { dt, overdue } from "@/lib/format";
-import { useLoad } from "@/lib/useLoad";
+import { dt, loopLabel, overdue } from "@lowcode/core/format";
+import { useLoad } from "@lowcode/core/useLoad";
 import { useSession } from "@/lib/useSession";
 import ScreenRenderer from "@/components/ScreenRenderer";
-import TaskForm, { TaskFacts } from "@/components/TaskForm";
+import { ScoreResult } from "@/components/Scores";
+import TaskForm from "@/components/TaskForm";
+import Rounds from "@/components/case/Rounds";
+import Request, { useHandedIn } from "@/components/case/Request";
+import { shownHere } from "@/lib/request";
+import { mayTake, useMyAccess } from "@/lib/access";
+import { Point, repeats } from "@lowcode/forms/differences";
 import { readQueue, writeQueue } from "@/lib/workQueue";
 import { Err, Page, Status } from "@/components/ui";
 
-type WorkView = { work: Work; canTake?: boolean; form?: Form; screen?: Screen; vars?: Record<string, any>; callback?: string; fields?: DataFieldDef[] | null; rules?: DataRuleDef[] | null; sendBack?: BackStep[] | null; group?: GroupState | null };
+type WorkView = { work: Work; sendBy?: string; canTake?: boolean; form?: Form; screen?: Screen; vars?: Record<string, any>; callback?: string; fields?: DataFieldDef[] | null; rules?: DataRuleDef[] | null; sendBack?: BackStep[] | null; group?: GroupState | null; reasons?: string[]; points?: Point[]; corrected?: Point[]; others?: string[]; /** finished: what was written here, where the case holds later words */ own?: Record<string, unknown>; can?: Can; repeats?: Repeated[] | null };
 type CaseView = { case: Case; audit: Audit[]; version: Version; children: Case[]; people?: Record<string, string> | null };
 
 export default function TaskPage() {
@@ -28,9 +35,12 @@ export default function TaskPage() {
   const [flash, setFlash] = useState("");
   const [e, setE] = useState<string>();
   const dlg = useDialog();
+  useAbout(cv?.case.processKey);
   useEffect(() => { try { setFlash(sessionStorage.getItem("cm.flash") ?? ""); sessionStorage.removeItem("cm.flash"); } catch { /* storage blocked */ } }, [id]);
   const caseId = data?.work.caseId;
   useEffect(() => { if (caseId) api.get<CaseView>(`/api/cases/${caseId}`).then(setCv).catch(() => {}); }, [caseId]);
+  const sent = useHandedIn(data?.work), take = useMyAccess();
+  const here = useMemo(() => shownHere(data?.form?.schema.fields, data?.others), [data?.form, data?.others]);
   // the form shows these itself
   const asked = useMemo(() => new Set((data?.form?.schema.fields ?? []).filter((f) => !f.readOnly).map((f) => f.key)), [data?.form]);
 
@@ -70,30 +80,32 @@ export default function TaskPage() {
     );
   } else {
     // a step without fields to read still needs the case in front of the person
-    const bare = !(data.form?.schema.fields ?? []).length;
+    const bare = !(data.form?.schema.fields ?? []).length && !sent?.forms.length;
     body = (
       <>
         {bare && <CaseData fields={data.fields} vars={data.vars} />}
-        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.vars} rules={data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined}
-          onHeld={(mine) => { if (!mine) r.push(queue ? "/work" : "/home"); }} onDone={(m) => finished(`${w.caseTitle || w.caseNumber} · ${m}`)} />
+        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.own ? { ...data.vars, ...data.own } : data.vars} rules={data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined} reasons={data.reasons} points={data.points} corrected={data.corrected} group={data.group ?? undefined} others={data.others} mayPrint={data.can?.print ?? mayTake(take, "print", cv?.case.processKey)}
+          onHeld={(mine) => { if (!mine) r.push(queue ? "/work" : "/home"); }} onDone={(m) => finished(`${w.caseTitle || w.caseNumber}, ${m}`)} />
       </>
     );
   }
 
   return (
-    <Page kind="task" title={w.name} crumb={{ href: queue ? "/work" : "/home", label: `← ${t("Back to my work")}` }}
+    <Page kind="task" title={w.name + (w.input?.round ? loopLabel(w.input, w.assignee) : "")} crumb={{ href: queue ? "/work" : "/home", label: `← ${t("Back to my work")}` }}
       actions={<>{queue && at >= 0 && queue.length > 1 && <span className="tf-nth small">
           <button className="link" disabled={!near(-1)} onClick={() => r.push(`/work/${near(-1)}`)} aria-label={t("Previous work")}>‹</button>
           {at + 1}/{queue.length}
           <button className="link" disabled={!near(1)} onClick={() => r.push(`/work/${near(1)}`)} aria-label={t("Next work")}>›</button></span>}
-        {w.dueAt && !done && <span className={"small" + (overdue(w.dueAt) ? " late-t" : " muted")}>{t("Due")} {dt(w.dueAt)}</span>}{(done || taken) && <Status s={w.status} />}</>}>
+        {w.dueAt && !done && <span className={"small" + (overdue(w.dueAt) ? " late-t" : " muted")}>{t("Due")} {dt(w.dueAt)}</span>}{data.sendBy && !done && <span className={"small" + (overdue(data.sendBy) ? " late-t" : "")}>{t(overdue(data.sendBy) ? "Could be sent in until" : "Send in by")} {dt(data.sendBy)}</span>}{(done || taken) && <Status s={w.status} />}</>}>
       {flash && <div className="ok" role="status">{flash}</div>}
       {dlg.node}<Err e={e} />
       {taken && <div className="warn tf-taken"><span>{holder} {t("is working on this")}</span>{data.canTake && <button className="btn-o" onClick={takeOver}>{t("Take over")}</button>}</div>}
-      {w.note && !done && <div className="tf-asked"><b>{cv?.people?.[w.noteBy ?? ""] ?? w.noteBy} {t("sent this back to be changed")}</b><p>{w.note}</p>
+      {w.note && !done && <div className="tf-asked"><b>{cv?.people?.[w.noteBy ?? ""] ?? w.noteBy} {t("sent this back to be changed")}</b>{!repeats(w.note, data.points ?? []) && <p>{w.note}</p>}
         <span className="small muted">{t("When you submit, it returns straight to them.")}</span></div>}
-      {data.group && !done && <GroupLine g={data.group} at={Number((w.input as any)?.loopCounter ?? 0)} />}
-      <TaskFacts title={w.caseTitle} fields={data.fields} vars={data.vars} skip={asked} />
+      {!!w.input?.round && <Rounds list={(data.repeats ?? []).filter((x) => x.node === w.node)} mine={[]} />}
+      <Request title={w.caseTitle} fields={data.fields} vars={data.vars} sent={sent} skip={here} asked={asked} deciding={!!w.decision || !!data.group || (!!sent?.forms.length && !w.note && (data.form?.schema?.fields ?? []).filter((x) => x.type !== "section").length <= 4)}>
+        {data.group && !done && <GroupLine g={data.group} at={Number((w.input as any)?.loopCounter ?? 0)} />}
+      </Request>
       <ScreenRenderer screen={data.screen ?? undefined} fold
         ctx={{ form: body, c: cv?.case, version: cv?.version, audit: cv?.audit ?? [], children: cv?.children ?? [], vars: data.vars, fields: data.fields, people: cv?.people ?? {} }} />
       <div className="small"><Link href={`/cases/${w.caseId}`}>{t("Open the whole case")} {w.caseNumber}</Link></div>
@@ -103,7 +115,9 @@ export default function TaskPage() {
 
 /** Where a group step stands: a vote says how many answered, levels show who said what before. */
 function GroupLine({ g, at }: { g: GroupState; at: number }) {
-  const said = (g.before ?? []).map((a, i) => <div key={i} className="small"><b>{a.level ?? a.who}</b> {a.level && a.level !== a.who ? a.who : ""} · {t(a.approved === false ? "Rejected" : "Approved")}{a.text ? ` · “${a.text}”` : ""}{a.at ? <span className="muted"> · {dt(a.at)}</span> : null}</div>);
+  const said = (g.before ?? []).map((a, i) => <div key={i} className="small"><b>{a.level ?? a.who}</b> {a.level && a.level !== a.who ? a.who : ""}, {t(a.approved === false ? "Rejected" : "Approved")}{a.text ? `, “${a.text}”` : ""}{a.at ? <span className="muted">, {dt(a.at)}</span> : null}</div>);
+  if (g.score && g.done) return <div className="tf-group"><b>{g.step}</b><ScoreResult s={g.score} /></div>;
+  if (g.kind === "score") return g.score?.chairs ? null : <div className="tf-group"><b>{t("Committee")}</b> {t("Answered")} {g.answered}/{g.total}<span className="small muted">{t("Nobody sees your points until the scoring is over.")}</span></div>;
   if (g.done) return <div className="tf-group"><b>{g.step}</b> {t("Approved")} {(g.before ?? []).filter((a) => a.approved !== false).length}/{g.total}{said}</div>;
   if (g.kind === "vote") return <div className="tf-group"><b>{t("Committee")}</b> {t("Answered")} {g.answered}/{g.total}<span className="small muted">{t("Nobody sees your answer until the vote is over.")}</span></div>;
   return (

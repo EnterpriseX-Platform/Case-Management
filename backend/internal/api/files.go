@@ -20,7 +20,8 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 	h("GET /api/files/limits", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.FileLimits(r.Context()), nil
 	})
-	// multipart: one or more "file" parts, optional "caseId"
+	// multipart: one or more "file" parts, optional "caseId" and "field", the key of
+	// the field they are for: who may not see it cannot open them
 	h("POST /api/files", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		lim := s.S.FileLimits(r.Context())
 		r.Body = http.MaxBytesReader(w, r.Body, lim.MaxBytes*10+(1<<20))
@@ -33,7 +34,7 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 			data []byte
 		}
 		var parts []part
-		caseID := r.URL.Query().Get("caseId")
+		caseID, field := r.URL.Query().Get("caseId"), r.URL.Query().Get("field")
 		for {
 			p, err := mr.NextPart()
 			if err == io.EOF {
@@ -46,6 +47,9 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 			case "caseId":
 				b, _ := io.ReadAll(io.LimitReader(p, 200))
 				caseID = strings.TrimSpace(string(b))
+			case "field":
+				b, _ := io.ReadAll(io.LimitReader(p, 200))
+				field = strings.TrimSpace(string(b))
 			case "file":
 				b, err := io.ReadAll(io.LimitReader(p, lim.MaxBytes+1))
 				if err != nil {
@@ -59,7 +63,7 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 		}
 		out := []*store.FileMeta{}
 		for _, p := range parts {
-			f, err := s.S.UploadFile(r.Context(), actor(r), caseID, p.name, p.data)
+			f, err := s.S.UploadFor(r.Context(), actor(r), caseID, field, p.name, p.data)
 			if err != nil {
 				return nil, err
 			}
@@ -71,7 +75,11 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 		return s.S.Letters(r.Context(), actor(r), r.PathValue("id"))
 	})
 	h("POST /api/cases/{id}/letters/{letter}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		return s.S.IssueLetter(r.Context(), actor(r), r.PathValue("id"), r.PathValue("letter"))
+		var in app.Reissue
+		if err := decode(r, &in); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		return s.S.IssueLetter(r.Context(), actor(r), r.PathValue("id"), r.PathValue("letter"), in)
 	})
 	h("GET /api/cases/{id}/letters/{letter}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.Letter(r.Context(), actor(r), r.PathValue("id"), r.PathValue("letter"))
@@ -94,7 +102,8 @@ func (s *Server) fileRoutes(m *http.ServeMux, h route) {
 		for _, f := range fs {
 			ids = append(ids, f.UploadedBy)
 		}
-		return map[string]any{"files": fs, "people": s.S.People(r.Context(), ids...)}, nil
+		may, err := s.S.FileRights(r.Context(), actor(r), r.PathValue("id"), fs)
+		return map[string]any{"files": fs, "people": s.S.People(r.Context(), ids...), "may": may}, err
 	})
 	// a new version of a document: the request body is the file, its name in ?name=
 	h("POST /api/files/{id}/version", func(w http.ResponseWriter, r *http.Request) (any, error) {

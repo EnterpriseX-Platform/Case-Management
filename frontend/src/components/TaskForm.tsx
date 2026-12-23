@@ -3,18 +3,30 @@
 // next thing to press. The layout follows the form: pages to fill in get a
 // list of parts with what is still missing; a form that also has pages to read
 // shows those beside the answer. Input is kept as a draft while typing.
+import { said } from "@lowcode/core/said";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, BackStep, DataFieldDef, DataRuleDef, Field, Form, SESSION_BACK, Work, workChanged } from "@/lib/api";
-import { computeForm, startValues, still } from "@/lib/formcalc";
-import { brokenRules } from "@/lib/rules";
-import { fieldValue, loopLabel } from "@/lib/format";
+import { api, BackStep, DataFieldDef, DataRuleDef, Field, Form, GroupState, SESSION_BACK, Work, workChanged } from "@/lib/api";
+import { asksNothing, computeForm, startValues, still } from "@lowcode/forms/formcalc";
+import { brokenRules } from "@lowcode/forms/rules";
+import { loopLabel } from "@lowcode/core/format";
 import { locale, t } from "@/lib/i18n";
-import { useOutside } from "@/lib/outside";
-import { useOrgNames } from "@/lib/orgs";
+import { useRouter } from "@/lib/nav";
+import { shown } from "@lowcode/ui/Tone";
+import { Mark, Point } from "@lowcode/forms/differences";
+import { wrongPoints } from "@lowcode/flow/scores";
+import { useOutside } from "@lowcode/core/outside";
+import { useOrgNames } from "@lowcode/core/orgs";
 import { useConfirmWho } from "./ConfirmWho";
-import Dropdown from "./Dropdown";
-import FormRenderer, { activePages, isShown, validate } from "./FormRenderer";
-import ReadOnlyForm, { partsOf } from "./ReadOnlyForm";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { ComparedWork } from "@lowcode/forms/Similar";
+import { Ask, asking, Corrected, SendBack, ToCorrect } from "@lowcode/forms/Points";
+import { ConfirmOutcome, GivePoints } from "./Scores";
+import FormRenderer, { activePages, isShown, validate } from "@lowcode/forms/FormRenderer";
+import ReadOnlyForm, { partsOf } from "@lowcode/forms/ReadOnlyForm";
+import { alive, arrange, layoutOf, summary } from "@lowcode/forms/arrange";
+import FormSummary from "@lowcode/forms/FormSummary";
+import StepHead from "@lowcode/forms/StepHead";
+import { useShown } from "@lowcode/look/theme";
 
 /** Confirmation shown after a step is done. */
 export const doneText = (w: Work, approve?: boolean) =>
@@ -34,7 +46,7 @@ export function TaskFacts({ title, fields, vars, skip }: {
   return (
     <div className="tf-facts">
       {title && <b className="tf-title">{title}</b>}
-      {facts.length > 0 && <dl>{facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd className={f.type === "money" ? "tf-money" : ""}>{fieldValue(vars![f.key], f)}</dd></div>)}</dl>}
+      {facts.length > 0 && <dl>{facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd className={f.type === "money" ? "tf-money" : ""}>{shown(vars![f.key], f)}</dd></div>)}</dl>}
     </div>
   );
 }
@@ -47,31 +59,44 @@ function decisionOf(fields: Field[], asked: Field[]) {
   return one.length === 1 && asked.length <= 6 && fields.length > 0 ? one[0] : undefined;
 }
 
-export default function TaskForm({ work: w, form, vars, rules, me, readOnly, back, onDone, onHeld }: {
+export default function TaskForm({ work: w, form, vars, rules, me, readOnly, back, reasons, points, corrected, group, others, mayPrint, onDone, onHeld }: {
   work: Work; form?: Form; vars?: Record<string, unknown>; me: string; readOnly?: boolean;
   /** Rules across the fields of the case type. */
   rules?: DataRuleDef[];
   /** Earlier steps this work may be sent back to. */
   back?: BackStep[];
+  /** Standard reasons for sending back; points to correct here; points that came back corrected. */
+  reasons?: string[]; points?: Point[]; corrected?: Point[];
+  /** How far a group is, with the criteria when it gives points. */
+  group?: GroupState;
+  /** Boxes in which the case holds the words of who decided before: they start empty here. */
+  others?: string[];
+  mayPrint?: boolean;
   onDone: (message: string) => void;
   /** Called when the work was taken (true) or given back (false). */
   onHeld?: (mine: boolean) => void;
 }) {
-  const fields = useMemo(() => form?.schema.fields ?? [], [form]);
-  const pages = form?.schema.pages;
-  const [d, setD] = useState<Record<string, any>>(() => startValues(w, form?.schema.fields, vars));
+  // laid out as the form says, else as the look of the app has it
+  const usual = useShown().design?.form, layout = readOnly ? "sections" : layoutOf(form?.schema.layout, usual);
+  const laid = useMemo(() => arrange(form?.schema.fields ?? [], form?.schema.pages, layout), [form, layout]);
+  const { fields, pages } = laid;
+  const [d, setD] = useState<Record<string, any>>(() => startValues(w, form?.schema.fields, vars, readOnly ? [] : others));
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [e, setE] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [pi, setPi] = useState(0);
-  const [ask, setAsk] = useState<"" | "back" | "reject">(""); // the small question above the buttons
+  const [ask, setAsk] = useState<"" | "back" | "reject" | "points">(""); // the small question above the buttons
   const [to, setTo] = useState(back?.[0]?.node);
   const [why, setWhy] = useState("");
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [todo, setTodo] = useState<Point[]>(points ?? []);
+  const yes = useRef<boolean | undefined>(undefined); // the answer that waits for a word about open points
   const [mine, setMine] = useState(w.assignee === me);
   const [saved, setSaved] = useState<Saved>(w.draft ? "saved" : "");
   const [savedAt, setSavedAt] = useState(w.draftAt);
   const root = useRef<HTMLDivElement>(null);
-  const outside = useOutside(); // somebody without an account: nothing to take, and the draft stays on the device
+  const r = useRouter();
+  const outside = useOutside(); // somebody without an account: nothing to take, and the draft stays in this tab
 
   // ---- draft: written shortly after the last key, and when the page is left.
   // The first change takes the work, so two people never fill in the same form.
@@ -80,6 +105,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const held = useRef(w.assignee === me);
   const closed = useRef(!!readOnly);
+  const own = useRef(!!w.draft); // something is written here that was not sent
   const take = useCallback(async () => {
     if (held.current || outside) return;
     await api.post(`/api/work/${w.id}/claim`);
@@ -101,7 +127,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   }, [w.id, take]); // eslint-disable-line react-hooks/exhaustive-deps
   // what is missing or wrong: field by field, then the rules across fields
   const wrong = (x: Record<string, any>) => ({ ...brokenRules(rules, fields, { ...vars, ...x }), ...validate(fields, x, pages, vars) });
-  const change = (typed: Record<string, any>) => {
+  const change = (typed: Record<string, any>, auto?: boolean) => {
     const n = computeForm(fields, typed, vars);
     setD(n);
     if (closed.current) return;
@@ -111,7 +137,10 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
       const now = wrong(n);
       return Object.fromEntries(Object.keys(old).filter((k) => now[k]).map((k) => [k, now[k]]));
     });
+    // looking at work that waits for anybody does not take it: first values go along with the first thing typed
+    if (auto && !held.current && !last.current) return;
     last.current = n;
+    if (!auto) own.current = true;
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, 1200);
   };
@@ -121,7 +150,8 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     return () => window.removeEventListener(SESSION_BACK, back);
   }, [flush]);
   useEffect(() => {
-    const leave = (ev: BeforeUnloadEvent) => { if (last.current && !closed.current) { flush(); ev.preventDefault(); } };
+    // without an account the draft goes with the tab, so closing it is asked about until the form is sent
+    const leave = (ev: BeforeUnloadEvent) => { if ((last.current || (outside && !outside.stays && own.current)) && !closed.current) { flush(); ev.preventDefault(); } };
     const hide = () => { if (document.visibilityState === "hidden") flush(); };
     window.addEventListener("beforeunload", leave);
     document.addEventListener("visibilitychange", hide);
@@ -134,9 +164,9 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
 
   // ---- pages: to read, and to fill in
   const all = { ...vars, ...d };
-  const act = activePages(pages, all);
+  const act = activePages(alive(laid, (f) => isShown(f, all)), all);
   const pageOf = (f: Field) => f.page ?? pages?.[0]?.key;
-  const toRead = readOnly ? [] : act.filter((p) => { const x = fields.filter((f) => pageOf(f) === p.key && f.type !== "section"); return x.length > 0 && x.every(still); });
+  const toRead = readOnly ? [] : act.filter((p) => { const x = fields.filter((f) => pageOf(f) === p.key && !asksNothing(f)); return x.length > 0 && x.every(still); });
   const toFill = act.filter((p) => !toRead.includes(p));
   const split = toRead.length > 0 && toFill.length > 0;
   const steps = split ? toFill : act;
@@ -154,25 +184,36 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     flush();
     requestAnimationFrame(() => root.current?.scrollIntoView({ block: "start" }));
   };
-  const show = (key: string) => {
+  const show = (key: string, row?: number) => {
     const f = fields.find((x) => x.key === key);
     const j = f ? steps.findIndex((p) => p.key === pageOf(f)) : -1;
     if (j >= 0) setPi(j);
     setTimeout(() => {
       const cell = root.current?.querySelector<HTMLElement>(`.form-wrap [data-field="${CSS.escape(key)}"]`);
       cell?.scrollIntoView({ block: "center" });
-      cell?.querySelector<HTMLElement>("input,textarea,button")?.focus({ preventScroll: true });
+      const line = row ? cell?.querySelectorAll<HTMLElement>("tbody > tr:not(.tin-sub)")[row - 1] : undefined;
+      line?.scrollIntoView({ block: "center" });
+      (line ?? cell)?.querySelector<HTMLElement>("input,textarea,button:not(.fl-ask)")?.focus({ preventScroll: true });
     }, 60);
   };
+
+  // points of a group are handed in beside the form; the server takes them out again
+  const score = group?.done || readOnly ? undefined : group?.score;
+  const [tried, setTried] = useState(false);
+  const lack = !score ? undefined : score.chairs ? ((d._outcome ?? score.tally?.outcome) !== score.tally?.outcome && !d._why?.trim() ? "Write why the outcome is changed" : undefined) : wrongPoints(score, d._scores).length ? "Points are missing" : undefined;
+  const sheet = score && (score.chairs ? <ConfirmOutcome s={score} of={group!.total} is={d._outcome} why={d._why} tried={tried} onChange={(is, why) => change({ ...d, _outcome: is, _why: why })} />
+    : <GivePoints s={score} value={d._scores} tried={tried} onChange={(x) => change({ ...d, _scores: x })} />);
 
   const missing = useMemo(() => wrong(d), [fields, d, pages, vars, rules]); // eslint-disable-line react-hooks/exhaustive-deps
   const missingOn = (key: string) => fields.filter((f) => missing[f.key] && pageOf(f) === key).length;
   const wrongOn = (key: string) => fields.filter((f) => errs[f.key] && pageOf(f) === key).length;
-  const submit = async (approve?: boolean) => {
+  const submit = async (approve?: boolean, anyway?: boolean) => {
     setErrs(missing);
     setE(undefined);
     const first = fields.find((f) => missing[f.key]);
-    if (first) { show(first.key); return; }
+    if (first) { setAsk(""); show(first.key); return; }
+    if (lack) { setTried(true); setE(t(lack)); requestAnimationFrame(() => root.current?.querySelector(".fl-score .bad, .fl-score .ferr")?.scrollIntoView({ block: "center" })); return; }
+    if (!anyway && todo.some((p) => !p.done)) { yes.current = approve; setAsk("points"); return; }
     setBusy(true);
     clearTimeout(timer.current);
     try {
@@ -180,10 +221,13 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
       await take();
       const out = { ...d };
       for (const f of fields) {
-        if (f.type === "display" || f.type === "section") delete out[f.key];
+        if (f.type === "score") { delete out[`${f.key}_score`]; delete out[`${f.key}_passed`]; } // worked out by the server
+        if (f.type === "display" || asksNothing(f)) delete out[f.key];
+        else if (others?.includes(f.key) && !has(out[f.key])) delete out[f.key]; // not a word of mine: theirs stay
         else if (!still(f) && out[f.key] === undefined && vars?.[f.key] != null) out[f.key] = null; // emptied: the old value goes too
       }
       if (w.decision && approve !== undefined) out[w.decision] = approve;
+      if (score?.chairs) out._outcome ??= score.tally?.outcome;
       if (outside) await outside.send(out);
       else if (!(await who.send((proof) => api.post(`/api/work/${w.id}/complete`, out, proof ? { "X-Confirm": proof } : undefined)))) return; // changed their mind
       closed.current = true;
@@ -191,7 +235,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
       workChanged();
       onDone(answer ? `${w.name}: ${answer}` : doneText(w, w.decision ? approve : undefined));
     } catch (x: any) {
-      setE(x.message);
+      setE(said(x));
     } finally {
       setBusy(false);
     }
@@ -203,16 +247,16 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     setAsk("reject");
   };
   const sendBack = async () => {
-    if (!to || !why.trim()) return;
+    if (!to || !(why.trim() || marks.length)) return;
     setBusy(true); setE(undefined);
     try {
       await flush();
       await take();
-      await api.post(`/api/work/${w.id}/send-back`, { to, reason: why.trim() });
+      await api.post(`/api/work/${w.id}/send-back`, { to, reason: why.trim(), points: marks });
       closed.current = true; last.current = undefined;
       workChanged();
       onDone(`${t("Sent back to")} ${back?.find((b) => b.node === to)?.name ?? ""}`);
-    } catch (x: any) { setE(x.message); } finally { setBusy(false); }
+    } catch (x: any) { setE(said(x)); } finally { setBusy(false); }
   };
   const giveBack = async () => {
     await flush();
@@ -232,9 +276,10 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     </div>
   );
   const fill = form
-    ? <FormRenderer fields={fillFields} pages={many ? steps : undefined} data={d} onChange={change} readOnly={readOnly} errors={errs} page={at} onPage={go} above={vars} />
-    : <div className="muted">{t("This step has no form")}{loopLabel(w.input)}</div>;
-  const parts = many && (
+    ? <ComparedWork.Provider value={outside ? "" : w.id}><FormRenderer fields={fillFields} pages={many ? steps : undefined} data={d} onChange={change} readOnly={readOnly} errors={errs} page={at} onPage={go} above={vars} /></ComparedWork.Provider>
+    : score ? null : <div className="muted">{t("This step has no form")}{loopLabel(w.input)}</div>;
+  const inSteps = many && layout === "steps" && !split, beside = layout === "aside" && !split && !readOnly && !!form;
+  const parts = inSteps ? <StepHead at={at} onGo={go} steps={steps.map((p) => ({ key: p.key, title: p.title, help: laid.helps?.[p.key], bad: wrongOn(p.key), left: missingOn(p.key) }))} /> : many && !beside && (
     <ol className="tf-parts" aria-label={t("Parts")}>
       {steps.map((p, j) => {
         const bad = wrongOn(p.key), left = readOnly ? 0 : missingOn(p.key);
@@ -247,6 +292,13 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
           </li>
         );
       })}
+    </ol>
+  );
+  // a long form on one page: its headings beside it, as a list that leads to each
+  const heads = many ? [] : fillFields.filter((f) => f.type === "section" && f.label && isShown(f, all));
+  const contents = heads.length > 2 && !beside && (
+    <ol className="tf-parts tf-toc" aria-label={t("On this page")}>
+      {heads.map((f) => <li key={f.key}><button type="button" onClick={() => Array.from(root.current?.querySelectorAll(".fsection") ?? []).find((h) => h.textContent === f.label)?.scrollIntoView({ block: "start", behavior: "smooth" })}><span>{f.label}</span></button></li>)}
     </ol>
   );
   const bar = readOnly ? (many && (
@@ -264,45 +316,51 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
             <button type="button" className="btn danger" disabled={busy} autoFocus onClick={() => submit(false)}>{t("Reject")}</button></div>
         </div>
       )}
-      {ask === "back" && (
-        <div className="tf-ask" role="group" aria-label={t("Send back")}>
-          <label className="lbl" htmlFor="tf-why">{t("What must be changed")}</label>
-          <textarea id="tf-why" rows={3} autoFocus value={why} onChange={(x) => setWhy(x.target.value)} />
-          {(back?.length ?? 0) > 1 ? <><div className="lbl">{t("Send to")}</div><Dropdown options={back!.map((b) => ({ value: b.node, label: b.who ? `${b.name} (${b.who})` : b.name }))} value={to} onChange={setTo} /></>
-            : <p className="small muted">{t("Send to")} {back?.[0]?.name}{back?.[0]?.who ? ` (${back[0].who})` : ""}</p>}
-          <p className="small muted">{t("loopCounter" in (w.input ?? {}) ? "When the change is made, everyone in the group is asked again." : "It comes back to you when the change is made.")}</p>
-          <div className="tf-row"><span className="tf-state" /><button type="button" className="btn-o" onClick={() => setAsk("")}>{t("Cancel")}</button>
-            <button type="button" className="btn" disabled={busy || !why.trim() || !to} onClick={sendBack}>{t("Send back")}</button></div>
+      {ask === "points" && (
+        <div className="tf-ask" role="group" aria-label={t("Points to correct")}>
+          <b>{todo.filter((p) => !p.done).length} {t("points are not marked as dealt with")}</b>
+          <div className="tf-row"><span className="tf-state" /><button type="button" className="btn-o" onClick={() => { setAsk(""); root.current?.querySelector(".fl-pts")?.scrollIntoView({ block: "center" }); }}>{t("Back to the points")}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => submit(yes.current, true)}>{t("Send anyway")}</button></div>
         </div>
       )}
+      {ask === "back" && <SendBack back={back ?? []} to={to} setTo={(x) => { setTo(x); setMarks([]); }} why={why} setWhy={setWhy} marks={marks} setMarks={setMarks} reasons={reasons} vars={vars ?? {}} group={"loopCounter" in (w.input ?? {})} busy={busy} onCancel={() => setAsk("")} onSend={sendBack} />}
       {!ask && <div className="tf-row">
         {many && <button type="button" className="btn-o" disabled={at === 0} onClick={() => go(at - 1)}>{t("Back")}</button>}
         <span className="tf-state small" aria-live="polite">
           {form && (saved === "saving" ? <span>{t("Saving draft")}</span>
             : saved === "failed" ? <span className="late-t">{t("Draft not saved")} <button type="button" className="link" onClick={() => flush()}>{t("Try again")}</button></span>
-            : saved === "saved" ? <span>{t("Draft saved")} {time}</span> : null)}
+            : saved === "saved" ? <span>{t(outside && !outside.stays ? "Kept until this tab is closed" : "Draft saved")} {time}</span> : null)}
+          {form && mayPrint && !outside && <button type="button" className="link" onClick={async () => { await flush(); r.push(`/work/${w.id}/print`); }}>{t("Print or save as PDF")}</button>}
           {mine && w.role && <button type="button" className="link" onClick={giveBack}>{t("Give back")}</button>}
         </span>
         {!!back?.length && <button type="button" className="btn-o" disabled={busy} onClick={() => setAsk("back")}>{t("Send back")}</button>}
         {canSubmit && (w.decision ? <>
           <button type="button" className="btn-o danger" disabled={busy} onClick={refuse}>{t("Reject")}</button>
           <button type="button" className="btn" disabled={busy} onClick={() => submit(true)}>{t("Approve")}</button>
-        </> : <button type="button" className={lastPage ? "btn" : "btn-o"} disabled={busy} onClick={() => submit()}>{answer ? `${t("Confirm")}: ${answer}` : form ? t("Submit") : t("Mark as done")}</button>)}
+        </> : <button type="button" className={lastPage ? "btn" : "btn-o"} disabled={busy} onClick={() => submit()}>{answer ? `${t("Confirm")}: ${answer}` : form ? t(outside?.submit ?? "Submit") : t("Mark as done")}</button>)}
         {many && !lastPage && <button type="button" className={w.decision ? "btn-o" : "btn"} onClick={() => go(at + 1)}>{t("Next")}</button>}
       </div>}
     </div>
   );
 
+  const about = <>{!readOnly && todo.length > 0 && <ToCorrect work={w.id} points={todo} onShow={show} onChange={setTodo} />}{!!corrected?.length && <Corrected points={corrected} />}</>;
+  const mark = ask === "back" ? asking(back?.find((b) => b.node === to), marks, setMarks) : null;
   if (split) return (
-    <div className="tf tf-split" ref={root}>
-      <div className="tf-read"><ReadOnlyForm parts={partsOf(toRead, fields, all, pages?.[0]?.key)} data={d} /></div>
-      <div className="tf-side"><div className="tf-side-b">{parts}{errors}{fill}</div>{bar}</div>{who.node}
-    </div>
+    <Ask.Provider value={mark}><div className="tf tf-split" ref={root}>
+      <div className="tf-read">{about}<ReadOnlyForm parts={partsOf(toRead, fields, all, pages?.[0]?.key)} data={d} /></div>
+      <div className="tf-side"><div className="tf-side-b">{parts}{errors}{sheet}{fill}</div>{bar}</div>{who.node}
+    </div></Ask.Provider>
   );
+  const open = beside ? asked.filter((f) => missing[f.key]) : [];
+  // headings of the form, or its pages, with what is still open under each
+  const under = (key: string) => { const i = fillFields.findIndex((f) => f.key === key); let n = 0; for (const f of fillFields.slice(i + 1)) { if (f.type === "section") break; if (missing[f.key]) n++; } return n; };
+  const jumps = many ? steps.map((p) => ({ key: p.key, label: p.title, left: missingOn(p.key) })) : heads.length > 1 ? heads.map((f) => ({ key: f.key, label: f.label, left: under(f.key) })) : [];
   return (
-    <div className={"tf" + (many ? " tf-many" : "")} ref={root}>
-      {parts}
-      <div className="tf-main">{errors}{fill}{bar}</div>{who.node}
-    </div>
+    <Ask.Provider value={mark}><div className={"tf" + (beside ? " fs-2" : inSteps ? " tf-steps" : many || contents ? " tf-many" : "")} ref={root}>
+      {parts || contents}
+      <div className="tf-main">{about}{errors}{sheet}{fill}{bar}</div>
+      {beside && <FormSummary lines={summary(fields, all, (f) => isShown(f, all))} open={open} all={asked.filter((f) => f.required || missing[f.key]).length} heads={jumps}
+        onShow={(k) => { const j = steps.findIndex((p) => p.key === k); if (many && j >= 0) go(j); else show(k); }} />}{who.node}
+    </div></Ask.Provider>
   );
 }

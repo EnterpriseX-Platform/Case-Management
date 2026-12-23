@@ -36,6 +36,10 @@ func (p *Postgres) ListFiles(ctx context.Context, caseID string) ([]*FileMeta, e
 	return p.fileRows(ctx, `SELECT data, text FROM cm_file WHERE tenant_id=$1 AND case_id=$2 ORDER BY uploaded_at`, p.tenant(ctx), caseID)
 }
 
+func (p *Postgres) FilesOfCases(ctx context.Context, caseIDs []string) ([]*FileMeta, error) {
+	return p.fileRows(ctx, `SELECT data, NULL::text FROM cm_file WHERE tenant_id=$1 AND case_id<>'' AND case_id=ANY($2) ORDER BY uploaded_at`, p.tenant(ctx), caseIDs)
+}
+
 func (p *Postgres) UnscannedFiles(ctx context.Context, limit int) ([]*FileMeta, error) {
 	return p.fileRows(ctx, `SELECT data, NULL::text FROM cm_file WHERE tenant_id=$1 AND data->>'scan'='pending' AND NOT deleted
 		ORDER BY uploaded_at LIMIT $2`, p.tenant(ctx), limit)
@@ -123,11 +127,9 @@ func likeArg(t string) string {
 	return "%" + r.Replace(t) + "%"
 }
 
-// SearchCases matches terms with ILIKE, served by the trigram GIN index
-// (pg_trgm), so partial words match in scripts without spaces. Ranked by
-// word similarity to the query, then recency.
-func (p *Postgres) SearchCases(ctx context.Context, q SearchQuery) ([]*SearchDoc, error) {
-	args := []any{p.tenant(ctx), q.Raw}
+// searchWhere is the condition a query stands for, and its values.
+func searchWhere(tenant string, q SearchQuery) (string, []any) {
+	args := []any{tenant}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	where := []string{"tenant_id=$1"}
 	for _, g := range q.Groups {
@@ -152,12 +154,23 @@ func (p *Postgres) SearchCases(ctx context.Context, q SearchQuery) ([]*SearchDoc
 	if q.To != nil {
 		where = append(where, "created_at<"+arg(*q.To))
 	}
+	return strings.Join(where, " AND "), args
+}
+
+// SearchCases matches terms with ILIKE, served by the trigram GIN index
+// (pg_trgm), so partial words match in scripts without spaces. Ranked by
+// word similarity to the query, then recency.
+func (p *Postgres) SearchCases(ctx context.Context, q SearchQuery) ([]*SearchDoc, error) {
+	w, args := searchWhere(p.tenant(ctx), q)
+	args = append(args, q.Raw)
+	raw := fmt.Sprintf("$%d", len(args))
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 200
 	}
-	sql := `SELECT case_id,process_key,status,created_at,updated_at,revision,body FROM cm_search WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY word_similarity($2, body) + 0.3 / (1 + extract(epoch FROM now() - updated_at) / 2592000) DESC LIMIT ` + arg(limit)
+	args = append(args, limit)
+	sql := `SELECT case_id,process_key,status,created_at,updated_at,revision,body FROM cm_search WHERE ` + w +
+		` ORDER BY word_similarity(` + raw + `, body) + 0.3 / (1 + extract(epoch FROM now() - updated_at) / 2592000) DESC LIMIT ` + fmt.Sprintf("$%d", len(args))
 	rows, err := p.q(ctx).Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err

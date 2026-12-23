@@ -112,6 +112,9 @@ func recoveryCodes() (plain, hashed []string) {
 
 // mfaNeeded says whether policy requires a second factor for a person.
 func (s *Service) mfaNeeded(ctx context.Context, u *store.UserProfile) bool {
+	if isOutside(u.ID) { // the policy is about the people of the organisation; they may set one up
+		return false
+	}
 	sec := s.SecuritySettings(ctx)
 	if sec.MFA != "required" {
 		return false
@@ -143,7 +146,7 @@ type MFAStatus struct {
 }
 
 func (s *Service) credOf(ctx context.Context, by Actor) (*store.UserProfile, *store.Credential, error) {
-	u, err := s.S.GetUser(ctx, by.ID)
+	u, err := s.person(ctx, by.ID)
 	if err != nil || u == nil {
 		return nil, nil, invalid("this account has no built-in sign-in")
 	}
@@ -200,7 +203,7 @@ func (s *Service) StartTOTP(ctx context.Context, by Actor, issuer string) (*MFAE
 	if strings.TrimSpace(issuer) == "" {
 		issuer = "Case Management"
 	}
-	label := url.PathEscape(issuer + ":" + cr.Email)
+	label := url.PathEscape(issuer + ":" + mailOf(cr.Email))
 	q := url.Values{"secret": {sec}, "issuer": {issuer}, "algorithm": {"SHA1"}, "digits": {"6"}, "period": {"30"}}
 	return &MFAEnrolment{Secret: sec, URI: "otpauth://totp/" + label + "?" + q.Encode()}, nil
 }
@@ -344,7 +347,7 @@ func (s *Service) sendEmailCode(ctx context.Context, u *store.UserProfile, cr *s
 		return err
 	}
 	now := s.Now()
-	return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: cr.Email, Subject: "Your sign-in code",
+	return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", Personal: true, To: mailOf(cr.Email), Subject: "Your sign-in code",
 		Body:   "Your sign-in code is " + code + ". It expires in 10 minutes. If you did not try to sign in, change your password.",
 		Status: "pending", NextRunAt: now, CreatedAt: now})
 }
@@ -354,8 +357,8 @@ func (s *Service) ticket(ctx context.Context, ticket string) (*store.UserProfile
 	if !ok || c.St != "mfa" || s.Now().Unix() > c.Exp {
 		return nil, nil, fmt.Errorf("%w: the sign-in took too long, start again", ErrBadLogin)
 	}
-	u, err := s.S.GetUser(ctx, c.Sub)
-	if err != nil || u == nil || !u.Active {
+	u, err := s.person(ctx, c.Sub)
+	if err != nil || u == nil || !u.Works(s.Now()) {
 		return nil, nil, ErrBadLogin
 	}
 	cr, err := s.account(ctx, u)
@@ -382,10 +385,16 @@ var ErrBadCode = fmt.Errorf("%w: the code is not correct", ErrBadLogin)
 
 // SignInMFA finishes a sign-in with a code (authenticator, recovery or e-mail).
 func (s *Service) SignInMFA(ctx context.Context, ticket, method, code string, ci ...ClientInfo) (*SignInResult, error) {
-	info := firstInfo(ci)
+	return s.signInMFA(ctx, false, ticket, method, code, firstInfo(ci))
+}
+
+func (s *Service) signInMFA(ctx context.Context, outside bool, ticket, method, code string, info ClientInfo) (*SignInResult, error) {
 	u, cr, err := s.ticket(ctx, ticket)
 	if err != nil {
 		return nil, err
+	}
+	if isOutside(u.ID) != outside {
+		return nil, ErrBadLogin
 	}
 	if !contains([]string{"", "totp", "recovery", "email"}, method) {
 		return nil, invalid("unknown method %q", method)
@@ -409,16 +418,16 @@ func (s *Service) SignInMFA(ctx context.Context, ticket, method, code string, ci
 	})
 	if err != nil {
 		if errors.Is(err, ErrForbidden) {
-			s.logSignIn(ctx, cr.Email, u.ID, "locked", info)
+			s.logSignIn(ctx, mailOf(cr.Email), u.ID, "locked", info)
 		}
 		return nil, err
 	}
 	if !ok {
-		s.logSignIn(ctx, cr.Email, u.ID, "mfa_failed", info)
+		s.logSignIn(ctx, mailOf(cr.Email), u.ID, "mfa_failed", info)
 		return nil, ErrBadCode
 	}
-	s.logSignIn(ctx, cr.Email, u.ID, "success", info)
-	s.writeLog(ctx, "signin", "Signed in: "+cr.Email, map[string]any{"user": cr.Email, "mfa": method})
+	s.logSignIn(ctx, mailOf(cr.Email), u.ID, "success", info)
+	s.writeLog(ctx, "signin", "Signed in: "+mailOf(cr.Email), map[string]any{"user": mailOf(cr.Email), "mfa": method})
 	return s.issue(ctx, u, cr, false)
 }
 
@@ -428,6 +437,7 @@ func (s *Service) SignInMFA(ctx context.Context, ticket, method, code string, ci
 // change it. An account whose password changed meanwhile is a failed attempt.
 func (s *Service) try(ctx context.Context, cr *store.Credential, right func(cr *store.Credential, now time.Time) bool) (bool, error) {
 	ok, locked := false, false
+	sec := s.SecuritySettings(ctx)
 	err := s.changeAccount(ctx, cr, func(n *store.Credential) error {
 		now := s.Now()
 		if locked = n.LockedUntil != nil && now.Before(*n.LockedUntil); locked {
@@ -437,8 +447,8 @@ func (s *Service) try(ctx context.Context, cr *store.Credential, right func(cr *
 			n.Failed, n.LockedUntil = 0, nil
 			return nil
 		}
-		if n.Failed++; n.Failed >= maxFailures {
-			t := now.Add(lockFor)
+		if n.Failed++; n.Failed >= sec.LockAfter {
+			t := now.Add(time.Duration(sec.LockMinutes) * time.Minute)
 			n.LockedUntil, n.Failed = &t, 0
 		}
 		return nil

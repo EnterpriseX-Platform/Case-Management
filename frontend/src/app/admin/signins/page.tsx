@@ -1,12 +1,14 @@
 "use client";
 // Sign-in log: every attempt on the built-in sign-in.
-import DateInput from "@/components/DateInput";
+import DateInput from "@lowcode/ui/DateInput";
 import { t } from "@/lib/i18n";
 import { useState } from "react";
+import { browserOf } from "@/lib/agent";
 import { api, fetchBlob, SignInEvent } from "@/lib/api";
-import { dt } from "@/lib/format";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
+import { dt } from "@lowcode/core/format";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
 
 const RESULTS = [{ value: "", label: "All results" }, { value: "success", label: "Success" }, { value: "failure", label: "Wrong password" }, { value: "locked", label: "Locked" },
@@ -29,24 +31,24 @@ export default function SignIns() {
   };
   return (
     <Page title={t("Sign-in log")} actions={<button className="btn-o" onClick={exportCsv}>{t("Export CSV")}</button>}>
-      <div className="filters">
-        <input placeholder={t("E-mail")} value={f.email} onChange={(x) => setF({ ...f, email: x.target.value })} />
-        <input placeholder={t("IP address")} value={f.ip} onChange={(x) => setF({ ...f, ip: x.target.value })} />
+      <div className="filters au-f">
+        <input type="search" aria-label={t("E-mail")} placeholder={t("E-mail")} value={f.email} onChange={(x) => setF({ ...f, email: x.target.value })} />
+        <input type="search" aria-label={t("IP address")} placeholder={t("IP address")} value={f.ip} onChange={(x) => setF({ ...f, ip: x.target.value })} />
         <Dropdown options={RESULTS.map((r) => ({ ...r, label: t(r.label) }))} value={f.result} onChange={(v) => setF({ ...f, result: v })} placeholder={t("All results")} />
         <DateInput label={t("From")} value={f.from} onChange={(v) => setF({ ...f, from: v })} />
         <DateInput label={t("To")} value={f.to} onChange={(v) => setF({ ...f, to: v })} />
       </div>
       <Err e={e ?? error} />
-      <div className="tbl-fit"><table className="tbl">
+      {data && !data.length ? <Nothing title={t("No sign-in fits")} actions={qs && <button type="button" className="btn-o" onClick={() => setF({ email: "", ip: "", result: "", from: "", to: "" })}>{t("Show all")}</button>}>{t("Every try to sign in is written here, also those that failed.")}</Nothing> : <div className="tbl-fit"><table className="tbl st">
         <thead><tr><th>{t("Time")}</th><th>{t("E-mail")}</th><th>{t("Result")}</th><th>{t("IP address")}</th><th>{t("Browser")}</th></tr></thead>
         <tbody>{(data ?? []).map((x) => (
           <tr key={x.id}>
             <td className="nw">{dt(x.at)}</td><td>{x.email}</td>
             <td style={["success", "signout", "mfa_required", "reset_asked", "reset"].includes(x.result) ? undefined : { color: "var(--cds-support-error)" }}>{label(x.result)}</td>
-            <td className="mono small">{x.ip || "-"}</td><td className="small muted" title={x.agent}>{x.agent ? (x.agent.length > 60 ? x.agent.slice(0, 60) + "…" : x.agent) : "-"}</td>
+            <td className="nw">{x.ip || "-"}</td><td title={x.agent}>{browserOf(x.agent)}</td>
           </tr>
         ))}</tbody>
-      </table></div>
+      </table></div>}
     </Page>
   );
 }

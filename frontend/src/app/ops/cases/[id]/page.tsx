@@ -2,18 +2,20 @@
 // Process inspector: where a case stands in its flow and what is pending
 // (work, jobs, timers, incidents), with operator actions: fix data, skip,
 // move, retry and cancel. Every action asks for a reason and is audited.
-import { roleText } from "@/lib/app";
+import { roleWords } from "@/lib/words";
 import Link from "@/components/TLink";
-import { useOrgNames } from "@/lib/orgs";
+import { useOrgNames } from "@lowcode/core/orgs";
 import { useParams } from "@/lib/nav";
 import { useState } from "react";
 import { api, Case, Version, Work } from "@/lib/api";
-import { dt } from "@/lib/format";
+import { dt, fieldValue, money } from "@lowcode/core/format";
+import { isNumber } from "@lowcode/core/numbers";
+import type { DataFieldDef } from "@lowcode/core/types";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
-import { Viewer } from "@/components/Bpmn";
-import { useDialog } from "@/components/useDialog";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { Viewer } from "@lowcode/flow/Bpmn";
+import { useDialog } from "@lowcode/ui/useDialog";
 import { Err, Page, Status } from "@/components/ui";
 
 type Token = { id: string; node: string; wait?: string; error?: string; miInner?: boolean };
@@ -27,8 +29,9 @@ type Insp = {
 const WAIT: Record<string, string> = { user: "Waiting for a person", job: "Calling another system", timer: "Waiting for a time", message: "Waiting for a message",
   signal: "Waiting for a signal", incident: "Stopped by an error", join: "Waiting for parallel branches", scope: "Inside a sub-process", multi: "Per-item tasks", call: "Waiting for a sub-case", eventgw: "Waiting for the first event", condition: "Waiting for a condition" };
 
-const show = (v: unknown) =>
-  Array.isArray(v) ? v.join(", ") : typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(v);
+/** Numbers as their field says; of one the case data does not name nobody knows whether it is an amount. */
+const show = (v: unknown, f?: DataFieldDef) =>
+  Array.isArray(v) ? v.join(", ") : typeof v === "number" ? (f && isNumber(f) ? fieldValue(v, f) : money(v)) : String(v);
 
 export default function Inspector() {
   useOrgNames();
@@ -47,7 +50,7 @@ export default function Inspector() {
   const done = (m: string) => { setMsg(m); setE(undefined); reload(); };
   const fail = (x: any) => setE(x.message);
   const reason = (title: string) => dlg.prompt(title, t("Reason (kept in the audit log)"), "", { ok: t("Confirm") });
-  const skip = async (tk: Token) => { const r = await reason(`${t("Skip")} · ${d.steps[tk.node]}`); if (r) api.post(`/api/cases/${id}/skip`, { token: tk.id, reason: r }).then(() => done(t("Step skipped"))).catch(fail); };
+  const skip = async (tk: Token) => { const r = await reason(`${t("Skip")}, ${d.steps[tk.node]}`); if (r) api.post(`/api/cases/${id}/skip`, { token: tk.id, reason: r }).then(() => done(t("Step skipped"))).catch(fail); };
   const move = async () => { const r = await reason(`${t("Move to")} ${d.steps[moveTo]}`); if (r) api.post(`/api/cases/${id}/move`, { token: moveTok, to: moveTo, reason: r }).then(() => { setMoveTok(undefined); done(t("Moved")); }).catch(fail); };
   const retry = (incId: string) => api.post(`/api/incidents/${incId}/retry`, {}).then(() => done(t("Retried"))).catch(fail);
   const cancel = async () => { const r = await dlg.prompt(t("Cancel case"), t("Reason for cancelling"), "", { ok: t("Cancel case"), danger: true }); if (r) api.post(`/api/cases/${id}/cancel`, { reason: r }).then(() => done(t("Cancelled"))).catch(fail); };
@@ -63,7 +66,7 @@ export default function Inspector() {
   const openIncidents = (d.incidents ?? []).filter((i) => i.status === "open");
 
   return (
-    <Page crumb={{ href: "/ops/cases", label: t("Cases") }} title={c.title && c.title !== c.number ? `${c.number} · ${c.title}` : c.number} actions={<>
+    <Page crumb={{ href: "/ops/cases", label: t("Cases") }} title={c.title && c.title !== c.number ? `${c.number}, ${c.title}` : c.number} actions={<>
       <Status s={c.status} />
       <Link className="btn-o" href={`/cases/${c.id}`}>{t("Open case page")}</Link>
       {running && <button className="btn-o danger" onClick={cancel}>{t("Cancel case")}</button>}
@@ -79,7 +82,7 @@ export default function Inspector() {
             <thead><tr><th>{t("Step")}</th><th>{t("State")}</th><th /></tr></thead>
             <tbody>{tokens.length ? tokens.map((tk) => (
               <tr key={tk.id}>
-                <td>{d.steps[tk.node] ?? tk.node}<div className="small muted dev-only mono">{tk.id} · {tk.node}</div></td>
+                <td>{d.steps[tk.node] ?? tk.node}<div className="small muted dev-only mono">{tk.id}, {tk.node}</div></td>
                 <td className={tk.wait === "incident" ? "late-t" : ""}>{t(WAIT[tk.wait ?? ""] ?? tk.wait ?? "-")}{tk.error && <div className="small">{tk.error}</div>}</td>
                 <td className="nw">{running && <>
                   {tk.wait === "incident" && openIncidents[0] && <button className="btn-s" onClick={() => retry(openIncidents[0].id)}>{t("Retry")}</button>}
@@ -105,7 +108,7 @@ export default function Inspector() {
                   <td className="small">{k}</td>
                   <td>{edit?.key === k
                     ? <div className="row-url"><button className="btn-s" onClick={saveVar}>{t("Save")}</button><input value={edit.value} onChange={(x) => setEdit({ key: k, value: x.target.value })} /></div>
-                    : <span>{show(v)}</span>}</td>
+                    : <span>{show(v, d.version.model?.data?.find((f) => f.key === k))}</span>}</td>
                   <td>{running && edit?.key !== k && <button className="link" onClick={() => setEdit({ key: k, value: typeof v === "string" ? v : JSON.stringify(v) })}>{t("Edit")}</button>}</td>
                 </tr>
               ))}
@@ -114,7 +117,7 @@ export default function Inspector() {
           <section className="card mt">
             <h3>{t("Pending")}</h3>
             <table className="tbl"><tbody>
-              {(d.work ?? []).filter((w) => w.status === "open" || w.status === "claimed").map((w) => <tr key={w.id}><td>{w.name}</td><td className="small">{w.assignee || (w.queue ? `${t("Queue")} ${w.queue}` : roleText(w.role))}</td><td className="small nw">{dt(w.dueAt)}</td></tr>)}
+              {(d.work ?? []).filter((w) => w.status === "open" || w.status === "claimed").map((w) => <tr key={w.id}><td>{w.name}</td><td className="small">{w.assignee || (w.queue ? `${t("Queue")} ${w.queue}` : roleWords(w.role) || t("Those responsible for this step"))}</td><td className="small nw">{dt(w.dueAt)}</td></tr>)}
               {(d.jobs ?? []).map((j) => <tr key={j.id}><td>{d.steps[j.node]}</td><td className="small">{t("Attempt")} {j.attempts + 1}/{j.maxAttempts}{j.lastError && <div className="late-t">{j.lastError}</div>}</td><td className="small nw">{dt(j.nextRunAt)}</td></tr>)}
               {(d.timers ?? []).map((x) => <tr key={x.id}><td>{d.steps[x.node]}</td><td className="small">{t("Timer")}</td><td className="small nw">{dt(x.dueAt)}</td></tr>)}
             </tbody></table>

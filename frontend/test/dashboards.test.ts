@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isUsed, limitTo, named, periodDate, regroup, starterDashboard, timeGroup, timeOf, usable, without, type Measure, type Widget } from "../src/app/dashboards/model.ts";
-import { colName, groupName } from "../src/app/dashboards/words.ts";
-import { begin, redo, step, taken, undo } from "../src/lib/history.ts";
+import { isUsed, limitTo, named, periodDate, regroup, starterDashboard, timeGroup, timeOf, usable, without, type Measure, type Widget } from "../packages/dashboards/src/model.ts";
+import { colName, groupName } from "../packages/dashboards/src/words.ts";
+import { yearTurn } from "../packages/dashboards/src/reader.ts";
+import { begin, redo, step, taken, undo } from "../packages/core/src/steps.ts";
 
 const w = (p: Partial<Widget>): Widget => ({ type: "chart", title: "", w: 6, ...p });
 const m = (p: Partial<Measure>): Measure => ({ label: "", agg: "count", ...p });
@@ -81,4 +82,15 @@ test("what is typed while a save is on its way stays", () => {
   assert.equal(taken(begin(sent), server, sent).now, server);
   const later = step(begin(sent), { n: 2 }, 0, true);
   assert.deepEqual(taken(later, server, sent).now, { n: 2 });
+});
+
+test("the year of the header sets the period when it changes, and not over a link", () => {
+  const a = (year: number) => ({ of: "a", year });
+  assert.equal(yearTurn(undefined, a(2026), false), "year");
+  assert.equal(yearTurn(undefined, a(2026), true), undefined); // sent with a period of its own
+  assert.equal(yearTurn(a(2026), a(2026), true), undefined);
+  assert.equal(yearTurn(a(2026), a(2025), true), "year");
+  assert.equal(yearTurn(a(2026), a(0), false), "own"); // every year
+  assert.equal(yearTurn(undefined, a(0), false), undefined);
+  assert.equal(yearTurn(a(2026), { of: "b", year: 2026 }, false), "year");
 });

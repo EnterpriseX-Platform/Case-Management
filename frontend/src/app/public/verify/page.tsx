@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Err, Field, Page } from "@/components/ui";
 import { api } from "@/lib/api";
-import { date } from "@/lib/format";
+import { date } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { LetterCheck, spaced } from "@/lib/letters";
 

@@ -1,7 +1,7 @@
 // Working on the draft of an app: what the checks say, what adding a micro app
 // brings along, and what differs from the release people use now.
 import type { AppContent, AppMenu, AppPart, AppRule } from "./app";
-import { part, tx, withPart } from "./text.ts";
+import { part, tx, withPart } from "@lowcode/core/text";
 import { t } from "./i18n.ts";
 
 export type Check = { level: "error" | "warning"; code: string; args?: Record<string, string>; tab?: string };
@@ -20,6 +20,10 @@ export type AppDetail = {
 export type Needs = { roles: string[]; children: string[]; noPublic?: string; lines?: { key: string; label: string }[] | null };
 
 const CHECKS: Record<string, string> = {
+  "pick-empty": "{part}: rule {no} for the version has no condition",
+  "pick-question": "{part}: choose the questions the rules for the version look at",
+  "pick-public": "{part}: on the web only the rules by year choose the version, the other answers are not known yet",
+  "pick-unasked": "{part}: version {no} does not ask “{field}” on its first form, so the answer is not shown there",
   "no-parts": "Choose at least one micro app",
   "part-missing": "{part}: the chosen version is gone, choose another",
   "part-unpublished": "{part}: version {no} is published together with the app",
@@ -36,7 +40,11 @@ const CHECKS: Record<string, string> = {
   "no-menu": "The menu is empty",
   "menu-unnamed": "Menu entry {entry} has no name",
   "menu-broken": "Menu or first page “{entry}” leads nowhere: choose what it opens",
+  "data-broken": "The data set “{entry}” uses something that is not there any more: open it and choose again",
+  "data-closed": "Open data “{entry}”: the column “{column}” holds personal or protected data",
   "page-dashboard": "Page “{page}” shows a dashboard that is not there any more: choose another",
+  "page-list": "Page “{page}” shows a list that this app does not have: choose another",
+  "menu-count": "Menu entry “{entry}” counts a list that is not there any more: choose another",
   "menu-nobody": "No role of the app sees the menu entry “{entry}”",
   "menu-cannot-create": "The people who see “{entry}” may not open such a case",
   "nobody-enters": "Say who may open the app",
@@ -44,6 +52,13 @@ const CHECKS: Record<string, string> = {
   "no-purpose": "{part}: say what the personal data is used for: {fields}",
   "public-form": "{part} cannot be open to everyone: {why}",
   "no-notice": "Write the privacy notice of the app",
+  "site-untitled": "Give the site a name",
+  "site-page": "A page of the site, “{page}”, is not there any more: choose another",
+  "site-block": "Page “{page}” holds parts that only people of the organisation see: they are left out on the site",
+  "site-page-untitled": "Give the page “{page}” of the site a title",
+  "site-menu": "The site menu entry “{entry}” leads nowhere: choose what it opens",
+  "site-empty": "The site shows nothing yet: choose a first page or open a service to everyone",
+  "site-accounts": "Accounts on the site need e-mail and sign-in with a password, which are not set up here",
 };
 /** A finding of the check in words. */
 export const checkText = (c: Check) => (CHECKS[c.code] ? t(CHECKS[c.code]) : c.code).replace(/\{(\w+)\}/g, (_, k) => k === "why" ? (c.args?.why ?? "").split(": ").map((y, i) => (i ? y : t(y))).join(": ") : c.args?.[k] ?? "");
@@ -57,7 +72,9 @@ export function addPart(c: AppContent, p: AppPart, name: string, needs: Needs): 
   const roles = [...(c.roles ?? [])];
   for (const r of needs.roles) if (!roles.some((x) => x.key === r)) roles.push({ key: r, name: r });
   const isChild = p.rules === undefined; // opened by another part: nobody starts it from the menu
-  return { ...c, roles, parts: [...(c.parts ?? []), { ...p, rules: p.rules ?? [] }], menu: isChild ? c.menu : [newEntry(p.process, name), ...(c.menu ?? [])] };
+  // files are what a decision rests on: nobody deletes them until the app says so
+  const rules: AppRule[] = p.rules?.length ? p.rules : [{ role: "*", without: ["delete"] }];
+  return { ...c, roles, parts: [...(c.parts ?? []), { ...p, rules }], menu: isChild ? c.menu : [newEntry(p.process, name), ...(c.menu ?? [])] };
 }
 
 /** Takes a micro app out, with what only it needed. */
@@ -75,11 +92,13 @@ export function removePart(c: AppContent, process: string, left: Needs[]): AppCo
 
 /** Changes what one role may do with a micro app; a rule that gives nothing goes. */
 export function setRule(p: AppPart, role: string, change: Partial<AppRule>): AppPart {
-  const old = p.rules?.find((r) => r.role === role) ?? { role };
+  const every = p.rules?.find((r) => r.role === "*")?.without;
+  // a first rule of a role starts with what everybody in the app may not do
+  const old = p.rules?.find((r) => r.role === role) ?? { role, ...(every?.length ? { without: every } : {}) };
   const n: AppRule = { ...old, ...change };
   if (n.manage && !n.see) n.see = "all";
   const rest = (p.rules ?? []).filter((r) => r.role !== role);
-  return { ...p, rules: n.create || n.see || n.manage ? [...rest, n] : rest };
+  return { ...p, rules: n.create || n.see || n.manage || n.without?.length || "without" in change ? [...rest, n] : rest };
 }
 
 /** The same role under another key-free name. */
@@ -109,7 +128,7 @@ export function changes(from: AppContent | undefined, to: AppContent, nameOf: (p
   };
   if (!same(from.name, to.name)) out.push(`${t("Name of the app")}: ${tx(from.name)} → ${tx(to.name)}`);
   both(from.parts, to.parts, (p) => p.process, (p) => nameOf(p.process), "Micro app", (x, y) => {
-    const d = [x.versionId !== y.versionId && `${t("version")} ${x.versionNo} → ${y.versionNo}`, !same(x.rules, y.rules) && t("who may do what changed"), (x.prefix ?? "") !== (y.prefix ?? "") && t("case number prefix changed")].filter(Boolean);
+    const d = [x.versionId !== y.versionId && `${t("version")} ${x.versionNo} → ${y.versionNo}`, !same(x.rules, y.rules) && t("who may do what changed"), (x.prefix ?? "") !== (y.prefix ?? "") && t("case number prefix changed"), !same(x.pick, y.pick) && t("the rules for the version changed")].filter(Boolean);
     return d.length ? d.join(", ") : undefined;
   });
   both(from.roles, to.roles, (r) => r.key, (r) => tx(r.name) || r.key, "Role");

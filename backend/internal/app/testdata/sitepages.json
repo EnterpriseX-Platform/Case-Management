@@ -1,0 +1,2352 @@
+{
+ "templates": [
+  {
+   "key": "agency",
+   "use": "site",
+   "home": {
+    "key": "front-site",
+    "name": "กองทุน หน้าแรกของเว็บไซต์",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "tint",
+       "width": "full",
+       "space": "large",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "search",
+         "motif": "city",
+         "title": "วันนี้ต้องการติดต่อเรื่องอะไร",
+         "text": "ค้นหาบริการของกองทุน แล้วยื่นเรื่องทางออนไลน์ได้เลย"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 12,
+         "look": "tiles",
+         "title": "บริการทั้งหมด"
+        }
+       ]
+      },
+      {
+       "ground": "deep",
+       "motif": "lattice",
+       "space": "small",
+       "cols": [
+        {
+         "widget": "codebox",
+         "width": 12,
+         "title": "ติดตามเรื่องที่ยื่นไว้",
+         "text": "กรอกรหัสที่ได้รับตอนยื่น เพื่อดูว่าเรื่องอยู่ขั้นตอนไหน"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "news",
+         "width": 12,
+         "title": "ข่าวและประกาศ",
+         "count": 5
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "faq",
+         "width": 12,
+         "title": "คำถามที่พบบ่อย",
+         "items": [
+          {
+           "title": "จะรู้ได้อย่างไรว่าเรื่องไปถึงไหนแล้ว",
+           "text": "ใช้รหัสที่ได้รับตอนยื่นคำขอเปิดดูได้ทุกเวลา หากเจ้าหน้าที่ขอข้อมูลเพิ่ม จะเห็นในหน้าเดียวกันและตอบกลับได้ทันที"
+          },
+          {
+           "title": "กรอกแบบฟอร์มไม่เสร็จในครั้งเดียวได้หรือไม่",
+           "text": "ได้ กลับมาที่เครื่องและหน้าต่างเดิมแล้วกรอกต่อจากที่ค้างไว้ได้ ตราบใดที่ยังไม่ได้กดส่ง"
+          },
+          {
+           "title": "ทำรหัสติดตามหาย ทำอย่างไร",
+           "text": "ติดต่อหน่วยงานตามช่องทางด้านล่าง และเตรียมเลขที่คำขอหรือชื่อผู้ยื่นไว้ให้เจ้าหน้าที่ค้นหา"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "contact",
+         "width": 12,
+         "title": "ติดต่อเรา"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [
+    {
+     "key": "front-about",
+     "name": "เกี่ยวกับเรา",
+     "kind": "portal",
+     "layout": {
+      "rows": [
+       {
+        "ground": "plain",
+        "cols": [
+         {
+          "widget": "beside",
+          "width": 12,
+          "motif": "people",
+          "title": "เกี่ยวกับกองทุน",
+          "text": "เขียนแนะนำหน่วยงานสั้น ๆ ว่าดูแลเรื่องใด ให้บริการใคร และพื้นที่ใดบ้าง\n\n- ภารกิจหลัก\n- กลุ่มผู้รับบริการ\n- กฎหมายหรือประกาศที่เกี่ยวข้อง"
+         }
+        ]
+       },
+       {
+        "ground": "tint",
+        "cols": [
+         {
+          "widget": "contact",
+          "width": 12,
+          "title": "มาที่สำนักงาน"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "theme": {
+    "accent": "#1d4f91",
+    "header": "#ffffff",
+    "font": "Anuphan",
+    "radius": 6,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#16243a",
+     "title": "#14315c",
+     "cardRadius": 6,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#1d4f91",
+      "#d99a2b",
+      "#2f8f83",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "agency",
+   "use": "home",
+   "home": {
+    "key": "front-home",
+    "name": "กองทุน หน้าแรก",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "split",
+         "motif": "city",
+         "title": "กองทุน",
+         "text": "งานที่รอดำเนินการและเรื่องของประชาชนอยู่ในหน้าเดียว",
+         "buttons": [
+          {
+           "to": "work",
+           "title": "ไปที่งานของฉัน"
+          },
+          {
+           "to": "cases",
+           "title": "ค้นหาเรื่อง"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "worklist",
+         "width": 8
+        },
+        {
+         "widget": "kpi",
+         "width": 4
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 12,
+         "look": "tiles",
+         "title": "เปิดเรื่องแทนผู้มาติดต่อ"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "news",
+         "width": 12,
+         "title": "ข่าวภายใน",
+         "count": 4
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [],
+   "theme": {
+    "accent": "#1d4f91",
+    "header": "#ffffff",
+    "font": "Anuphan",
+    "radius": 6,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#16243a",
+     "title": "#14315c",
+     "cardRadius": 6,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#1d4f91",
+      "#d99a2b",
+      "#2f8f83",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "grants",
+   "use": "site",
+   "home": {
+    "key": "front-site",
+    "name": "กองทุน หน้าแรกของเว็บไซต์",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "deep",
+       "space": "large",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "split",
+         "motif": "fields",
+         "title": "เงินทุนสำหรับโครงการที่ทำให้ชุมชนดีขึ้น",
+         "text": "กองทุนเปิดรับข้อเสนอโครงการทางออนไลน์ ตั้งแต่ยื่นคำขอจนถึงรายงานผล",
+         "buttons": [
+          {
+           "to": "service",
+           "title": "ยื่นขอรับทุน",
+           "ref": "ask"
+          },
+          {
+           "to": "track",
+           "title": "ติดตามคำขอ"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 12,
+         "look": "list",
+         "title": "ทุนที่เปิดรับ",
+         "text": "อ่านวัตถุประสงค์และกำหนดเวลาให้ครบก่อนเริ่มกรอก"
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "steps",
+         "width": 12,
+         "title": "จากข้อเสนอถึงเงินทุน",
+         "items": [
+          {
+           "title": "ยื่นข้อเสนอ",
+           "text": "กรอกแบบฟอร์มและแนบเอกสารโครงการ"
+          },
+          {
+           "title": "ตรวจความครบถ้วน",
+           "text": "เจ้าหน้าที่ขอข้อมูลเพิ่มได้หากยังไม่ครบ"
+          },
+          {
+           "title": "คณะกรรมการพิจารณา",
+           "text": "ให้คะแนนตามเกณฑ์ที่ประกาศ"
+          },
+          {
+           "title": "ทำสัญญาและรับเงิน",
+           "text": "ตามงวดที่ได้รับอนุมัติ"
+          },
+          {
+           "title": "รายงานผล",
+           "text": "ส่งผลงานและหลักฐานการใช้เงิน"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "beside",
+         "width": 12,
+         "look": "left",
+         "motif": "people",
+         "title": "ใครขอรับทุนได้บ้าง",
+         "text": "ระบุคุณสมบัติของผู้ขอรับทุนให้ชัดเจน เช่น\n\n- กลุ่มหรือองค์กรชุมชนที่จดแจ้งแล้ว\n- สถาบันการศึกษาและหน่วยงานของรัฐ\n- มีผู้รับผิดชอบโครงการและแผนการใช้เงิน"
+        }
+       ]
+      },
+      {
+       "ground": "deep",
+       "motif": "waves",
+       "cols": [
+        {
+         "widget": "figures",
+         "width": 12,
+         "title": "ผลการให้บริการ",
+         "items": [
+          {
+           "ref": "ask",
+           "count": "received",
+           "title": "คำขอที่ได้รับ"
+          },
+          {
+           "ref": "ask",
+           "count": "finished",
+           "title": "ดำเนินการเสร็จแล้ว"
+          },
+          {
+           "ref": "ask",
+           "count": "days",
+           "title": "ใช้เวลาโดยทั่วไป"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "files",
+         "width": 7,
+         "title": "เอกสารประกอบ",
+         "items": [
+          {
+           "title": "คู่มือการเขียนข้อเสนอโครงการ"
+          },
+          {
+           "title": "แบบฟอร์มแผนการใช้เงิน"
+          },
+          {
+           "title": "ประกาศหลักเกณฑ์การให้ทุน"
+          }
+         ]
+        },
+        {
+         "widget": "codebox",
+         "width": 5,
+         "title": "ติดตามเรื่องที่ยื่นไว้",
+         "text": "กรอกรหัสที่ได้รับตอนยื่น เพื่อดูว่าเรื่องอยู่ขั้นตอนไหน"
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "faq",
+         "width": 12,
+         "title": "ก่อนยื่นขอรับทุน",
+         "items": [
+          {
+           "title": "ยื่นได้มากกว่าหนึ่งโครงการหรือไม่",
+           "text": "ระบุเงื่อนไขของหน่วยงานที่นี่"
+          },
+          {
+           "title": "กรอกแบบฟอร์มไม่เสร็จในครั้งเดียวได้หรือไม่",
+           "text": "ได้ กลับมาที่เครื่องและหน้าต่างเดิมแล้วกรอกต่อจากที่ค้างไว้ได้ ตราบใดที่ยังไม่ได้กดส่ง"
+          },
+          {
+           "title": "จะรู้ได้อย่างไรว่าเรื่องไปถึงไหนแล้ว",
+           "text": "ใช้รหัสที่ได้รับตอนยื่นคำขอเปิดดูได้ทุกเวลา หากเจ้าหน้าที่ขอข้อมูลเพิ่ม จะเห็นในหน้าเดียวกันและตอบกลับได้ทันที"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "contact",
+         "width": 12,
+         "title": "ปรึกษาก่อนยื่น"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [
+    {
+     "key": "front-about",
+     "name": "เกี่ยวกับเรา",
+     "kind": "portal",
+     "layout": {
+      "rows": [
+       {
+        "ground": "tint",
+        "cols": [
+         {
+          "widget": "heading",
+          "width": 12,
+          "title": "เกี่ยวกับกองทุน",
+          "text": "ทุนนี้ตั้งขึ้นเพื่ออะไร และสนับสนุนงานแบบใด"
+         }
+        ]
+       },
+       {
+        "ground": "plain",
+        "width": "text",
+        "cols": [
+         {
+          "widget": "markdown",
+          "width": 12,
+          "text": "## วัตถุประสงค์\n\nเขียนวัตถุประสงค์ของกองทุน\n\n## เกณฑ์การพิจารณา\n\n- ประโยชน์ต่อชุมชน\n- ความเป็นไปได้ของแผนงาน\n- ความคุ้มค่าของงบประมาณ"
+         }
+        ]
+       },
+       {
+        "ground": "plain",
+        "cols": [
+         {
+          "widget": "contact",
+          "width": 12,
+          "title": "สำนักงานกองทุน"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "theme": {
+    "accent": "#1e6b45",
+    "header": "#ffffff",
+    "font": "Noto Sans Thai",
+    "radius": 10,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#17291f",
+     "title": "#124a2f",
+     "heading": "Bai Jamjuree",
+     "cardRadius": 10,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#1e6b45",
+      "#e0a526",
+      "#3a78a8",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "grants",
+   "use": "home",
+   "home": {
+    "key": "front-home",
+    "name": "กองทุน หน้าแรก",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "deep",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "split",
+         "motif": "fields",
+         "title": "กองทุน",
+         "text": "ตรวจข้อเสนอ ให้คะแนน และติดตามโครงการที่ได้รับทุน",
+         "buttons": [
+          {
+           "to": "work",
+           "title": "ข้อเสนอที่รอฉัน"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "kpi",
+         "width": 4
+        },
+        {
+         "widget": "worklist",
+         "width": 8
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "steps",
+         "width": 12,
+         "title": "งานในหนึ่งรอบทุน",
+         "items": [
+          {
+           "title": "ตรวจเอกสาร",
+           "text": "ขอข้อมูลเพิ่มผ่านระบบ"
+          },
+          {
+           "title": "ให้คะแนน",
+           "text": "ตามเกณฑ์ของรอบ"
+          },
+          {
+           "title": "สรุปผลเสนอคณะกรรมการ"
+          },
+          {
+           "title": "ติดตามรายงาน",
+           "text": "ก่อนจ่ายงวดถัดไป"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "myCases",
+         "width": 12
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [],
+   "theme": {
+    "accent": "#1e6b45",
+    "header": "#ffffff",
+    "font": "Noto Sans Thai",
+    "radius": 10,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#17291f",
+     "title": "#124a2f",
+     "heading": "Bai Jamjuree",
+     "cardRadius": 10,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#1e6b45",
+      "#e0a526",
+      "#3a78a8",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "permits",
+   "use": "site",
+   "home": {
+    "key": "front-site",
+    "name": "กองทุน หน้าแรกของเว็บไซต์",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "split",
+         "motif": "papers",
+         "title": "ยื่นขอใบอนุญาต ครบถูกต้องในครั้งเดียว",
+         "text": "ดูเอกสารที่ต้องใช้ ยื่นคำขอ และรับแจ้งผลได้จากที่นี่",
+         "search": true
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 8,
+         "look": "list",
+         "title": "ใบอนุญาตและการรับรอง"
+        },
+        {
+         "widget": "codebox",
+         "width": 4,
+         "title": "ติดตามเรื่องที่ยื่นไว้",
+         "text": "กรอกรหัสที่ได้รับตอนยื่น เพื่อดูว่าเรื่องอยู่ขั้นตอนไหน"
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "steps",
+         "width": 12,
+         "title": "ขั้นตอนการขออนุญาต",
+         "items": [
+          {
+           "title": "เตรียมเอกสาร",
+           "text": "ตรวจรายการในหน้าของแต่ละใบอนุญาต"
+          },
+          {
+           "title": "ยื่นคำขอ",
+           "text": "ส่งไฟล์แทนเอกสารฉบับกระดาษ"
+          },
+          {
+           "title": "เจ้าหน้าที่ตรวจสอบ",
+           "text": "อาจนัดตรวจสถานที่"
+          },
+          {
+           "title": "รับใบอนุญาต",
+           "text": "ดาวน์โหลดหรือรับที่สำนักงาน"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "beside",
+         "width": 12,
+         "motif": "roads",
+         "title": "ก่อนเริ่มยื่น",
+         "text": "เตรียมสิ่งเหล่านี้ให้พร้อม จะกรอกได้ต่อเนื่อง\n\n- เอกสารแสดงตัวตนของผู้ขอ\n- หลักฐานเกี่ยวกับสถานที่หรือกิจการ\n- หนังสือมอบอำนาจ หากให้ผู้อื่นยื่นแทน"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "width": "text",
+       "cols": [
+        {
+         "widget": "files",
+         "width": 12,
+         "title": "แบบฟอร์มและกฎหมายที่เกี่ยวข้อง",
+         "items": [
+          {
+           "title": "ตัวอย่างหนังสือมอบอำนาจ"
+          },
+          {
+           "title": "อัตราค่าธรรมเนียม"
+          },
+          {
+           "title": "กฎหมายและประกาศที่เกี่ยวข้อง"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "faq",
+         "width": 12,
+         "title": "คำถามเรื่องใบอนุญาต",
+         "items": [
+          {
+           "title": "ให้ผู้อื่นยื่นแทนได้หรือไม่",
+           "text": "ได้ โดยแนบหนังสือมอบอำนาจและเอกสารแสดงตัวตนของทั้งสองฝ่าย"
+          },
+          {
+           "title": "ต่ออายุใบอนุญาตต้องทำเมื่อใด",
+           "text": "ระบุช่วงเวลาที่ให้ต่ออายุได้ของแต่ละใบอนุญาต"
+          },
+          {
+           "title": "จะรู้ได้อย่างไรว่าเรื่องไปถึงไหนแล้ว",
+           "text": "ใช้รหัสที่ได้รับตอนยื่นคำขอเปิดดูได้ทุกเวลา หากเจ้าหน้าที่ขอข้อมูลเพิ่ม จะเห็นในหน้าเดียวกันและตอบกลับได้ทันที"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "deep",
+       "motif": "grid",
+       "space": "small",
+       "cols": [
+        {
+         "widget": "contact",
+         "width": 12,
+         "title": "ติดต่อกองทุน"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [
+    {
+     "key": "front-about",
+     "name": "เกี่ยวกับเรา",
+     "kind": "portal",
+     "layout": {
+      "rows": [
+       {
+        "ground": "plain",
+        "cols": [
+         {
+          "widget": "heading",
+          "width": 12,
+          "title": "สิทธิของผู้ขออนุญาต",
+          "text": "สิ่งที่ผู้ยื่นคำขอควรรู้"
+         }
+        ]
+       },
+       {
+        "ground": "plain",
+        "width": "text",
+        "cols": [
+         {
+          "widget": "markdown",
+          "width": 12,
+          "text": "## ระยะเวลาพิจารณา\n\nระบุระยะเวลาตามคู่มือสำหรับประชาชนของแต่ละใบอนุญาต\n\n## หากไม่เห็นด้วยกับผลการพิจารณา\n\nระบุวิธีและกำหนดเวลายื่นอุทธรณ์"
+         }
+        ]
+       },
+       {
+        "ground": "tint",
+        "cols": [
+         {
+          "widget": "contact",
+          "width": 12,
+          "title": "สอบถามเพิ่มเติม"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "theme": {
+    "accent": "#0f5e75",
+    "header": "#ffffff",
+    "font": "IBM Plex Sans Thai",
+    "radius": 2,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#152a31",
+     "title": "#0b4354",
+     "cardRadius": 2,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#0f5e75",
+      "#cf6a1c",
+      "#5b7f2b",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "permits",
+   "use": "home",
+   "home": {
+    "key": "front-home",
+    "name": "กองทุน หน้าแรก",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "split",
+         "motif": "papers",
+         "title": "กองทุน",
+         "text": "ตรวจคำขอ นัดตรวจสถานที่ และออกใบอนุญาต",
+         "buttons": [
+          {
+           "to": "work",
+           "title": "คำขอที่รอตรวจ"
+          },
+          {
+           "to": "cases",
+           "title": "ค้นหาใบอนุญาต"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "worklist",
+         "width": 12
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 8,
+         "look": "list",
+         "title": "รับคำขอที่เคาน์เตอร์"
+        },
+        {
+         "widget": "kpi",
+         "width": 4
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "activities",
+         "width": 12,
+         "title": "นัดตรวจสถานที่"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [],
+   "theme": {
+    "accent": "#0f5e75",
+    "header": "#ffffff",
+    "font": "IBM Plex Sans Thai",
+    "radius": 2,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#152a31",
+     "title": "#0b4354",
+     "cardRadius": 2,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#0f5e75",
+      "#cf6a1c",
+      "#5b7f2b",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "complaints",
+   "use": "site",
+   "home": {
+    "key": "front-site",
+    "name": "กองทุน หน้าแรกของเว็บไซต์",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "picture",
+       "motif": "roads",
+       "space": "large",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "picture",
+         "motif": "roads",
+         "title": "พบปัญหาในพื้นที่ แจ้งเราได้ทันที",
+         "text": "ถนนชำรุด ไฟดับ น้ำท่วม หรือเรื่องที่ต้องการความช่วยเหลือ ส่งพร้อมรูปถ่ายและที่ตั้งได้",
+         "buttons": [
+          {
+           "to": "service",
+           "title": "แจ้งเรื่อง",
+           "ref": "ask"
+          },
+          {
+           "to": "track",
+           "title": "ดูเรื่องที่แจ้งไว้"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 12,
+         "look": "tiles",
+         "title": "เลือกเรื่องที่ต้องการแจ้ง"
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "steps",
+         "width": 12,
+         "title": "หลังจากแจ้งแล้ว",
+         "items": [
+          {
+           "title": "รับเรื่อง",
+           "text": "ได้รหัสสำหรับติดตามทันที"
+          },
+          {
+           "title": "ส่งต่อผู้รับผิดชอบ",
+           "text": "หน่วยงานในพื้นที่รับไปดำเนินการ"
+          },
+          {
+           "title": "แจ้งผล",
+           "text": "ดูผลและรูปหลังแก้ไขได้จากรหัสเดิม"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "figures",
+         "width": 12,
+         "title": "ผลการให้บริการ",
+         "items": [
+          {
+           "ref": "ask",
+           "count": "received",
+           "title": "คำขอที่ได้รับ"
+          },
+          {
+           "ref": "ask",
+           "count": "finished",
+           "title": "ดำเนินการเสร็จแล้ว"
+          },
+          {
+           "ref": "ask",
+           "count": "days",
+           "title": "ใช้เวลาโดยทั่วไป"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "deep",
+       "space": "small",
+       "cols": [
+        {
+         "widget": "codebox",
+         "width": 12,
+         "title": "ดูเรื่องที่แจ้งไว้",
+         "text": "กรอกรหัสที่ได้รับตอนยื่น เพื่อดูว่าเรื่องอยู่ขั้นตอนไหน"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "faq",
+         "width": 12,
+         "title": "ข้อสงสัยเรื่องการแจ้ง",
+         "items": [
+          {
+           "title": "ข้อมูลของผู้แจ้งจะถูกเปิดเผยหรือไม่",
+           "text": "ระบุแนวทางการคุ้มครองข้อมูลของผู้แจ้งเรื่อง"
+          },
+          {
+           "title": "แจ้งแทนผู้อื่นได้หรือไม่",
+           "text": "ได้ โปรดให้ช่องทางติดต่อผู้เดือดร้อนไว้ด้วย เพื่อให้เจ้าหน้าที่ประสานงานได้"
+          },
+          {
+           "title": "ทำรหัสติดตามหาย ทำอย่างไร",
+           "text": "ติดต่อหน่วยงานตามช่องทางด้านล่าง และเตรียมเลขที่คำขอหรือชื่อผู้ยื่นไว้ให้เจ้าหน้าที่ค้นหา"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "contact",
+         "width": 12,
+         "title": "เหตุเร่งด่วน ติดต่อโดยตรง",
+         "text": "กรณีอันตรายต่อชีวิต โทรแจ้งหน่วยฉุกเฉินก่อน แล้วจึงแจ้งกองทุน"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [
+    {
+     "key": "front-about",
+     "name": "เกี่ยวกับเรา",
+     "kind": "portal",
+     "layout": {
+      "rows": [
+       {
+        "ground": "tint",
+        "cols": [
+         {
+          "widget": "beside",
+          "width": 12,
+          "motif": "people",
+          "title": "เรื่องของคุณไปที่ไหน",
+          "text": "กองทุนรับเรื่องแล้วส่งต่อให้ผู้รับผิดชอบโดยตรง\n\n- ทุกเรื่องมีผู้รับผิดชอบ\n- ติดตามได้ตั้งแต่วันแรก\n- เจ้าหน้าที่สอบถามเพิ่มเติมได้ในหน้าเดียวกัน"
+         }
+        ]
+       },
+       {
+        "ground": "plain",
+        "cols": [
+         {
+          "widget": "contact",
+          "width": 12,
+          "title": "ช่องทางอื่น"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "theme": {
+    "accent": "#86245f",
+    "header": "#ffffff",
+    "font": "Prompt",
+    "radius": 12,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#2b1a26",
+     "title": "#5f1743",
+     "cardRadius": 12,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#86245f",
+      "#efb71b",
+      "#2c7a86",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "complaints",
+   "use": "home",
+   "home": {
+    "key": "front-home",
+    "name": "กองทุน หน้าแรก",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "picture",
+       "motif": "roads",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "picture",
+         "motif": "roads",
+         "title": "เรื่องที่ประชาชนรออยู่",
+         "text": "กองทุน",
+         "buttons": [
+          {
+           "to": "work",
+           "title": "รับเรื่องถัดไป"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "kpi",
+         "width": 4
+        },
+        {
+         "widget": "worklist",
+         "width": 8
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 12,
+         "look": "tiles",
+         "title": "บันทึกเรื่องที่รับทางโทรศัพท์"
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "contact",
+         "width": 12,
+         "title": "ผู้ประสานงานในพื้นที่",
+         "items": [
+          {
+           "title": "หน่วยปฏิบัติการ",
+           "text": "ระบุพื้นที่ที่ดูแลและเวลาทำการ"
+          },
+          {
+           "title": "ฝ่ายสาธารณูปโภค",
+           "text": "ไฟฟ้า ประปา ทางเท้า"
+          },
+          {
+           "title": "ฝ่ายช่วยเหลือผู้เดือดร้อน",
+           "text": "ที่พัก เครื่องอุปโภคบริโภค"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [],
+   "theme": {
+    "accent": "#86245f",
+    "header": "#ffffff",
+    "font": "Prompt",
+    "radius": 12,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#2b1a26",
+     "title": "#5f1743",
+     "cardRadius": 12,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#86245f",
+      "#efb71b",
+      "#2c7a86",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "budget",
+   "use": "site",
+   "home": {
+    "key": "front-site",
+    "name": "กองทุน หน้าแรกของเว็บไซต์",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "split",
+         "motif": "ledger",
+         "title": "จัดทำคำของบประมาณและติดตามแผนงาน",
+         "text": "ระบบของกองทุนสำหรับหน่วยงานที่เสนอคำขอ รายงานผล และดูภาพรวมของปี",
+         "buttons": [
+          {
+           "to": "service",
+           "title": "เริ่มทำคำขอ",
+           "ref": "ask"
+          },
+          {
+           "to": "news",
+           "title": "ปฏิทินและหนังสือเวียน"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "space": "small",
+       "cols": [
+        {
+         "widget": "steps",
+         "width": 12,
+         "title": "ปฏิทินงบประมาณ",
+         "text": "แก้ชื่อช่วงเวลาให้ตรงกับหนังสือเวียนของปีนี้",
+         "items": [
+          {
+           "title": "เปิดรับคำขอ",
+           "text": "หน่วยงานกรอกแผนงานและวงเงิน"
+          },
+          {
+           "title": "ตรวจและปรับปรุง",
+           "text": "เจ้าหน้าที่ส่งกลับให้แก้ไขได้"
+          },
+          {
+           "title": "พิจารณาจัดสรร",
+           "text": "คณะกรรมการพิจารณาตามลำดับความสำคัญ"
+          },
+          {
+           "title": "แจ้งผล",
+           "text": "หน่วยงานรับทราบวงเงิน"
+          },
+          {
+           "title": "รายงานรายไตรมาส",
+           "text": "ผลงานและผลการเบิกจ่าย"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 7,
+         "look": "list",
+         "title": "รายการที่เปิดรับ"
+        },
+        {
+         "widget": "files",
+         "width": 5,
+         "title": "คู่มือและแบบฟอร์ม",
+         "items": [
+          {
+           "title": "หลักเกณฑ์การจัดทำคำของบประมาณ"
+          },
+          {
+           "title": "แบบแจกแจงรายการค่าใช้จ่าย"
+          },
+          {
+           "title": "บัญชีราคามาตรฐาน"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "deep",
+       "motif": "grid",
+       "cols": [
+        {
+         "widget": "figures",
+         "width": 12,
+         "title": "ผลการให้บริการ",
+         "items": [
+          {
+           "ref": "ask",
+           "count": "received",
+           "title": "คำขอที่ได้รับ"
+          },
+          {
+           "ref": "ask",
+           "count": "finished",
+           "title": "ดำเนินการเสร็จแล้ว"
+          },
+          {
+           "ref": "ask",
+           "count": "days",
+           "title": "ใช้เวลาโดยทั่วไป"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "news",
+         "width": 12,
+         "title": "หนังสือเวียนและประกาศ",
+         "count": 5
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "contact",
+         "width": 12,
+         "title": "ผู้ประสานงาน",
+         "items": [
+          {
+           "title": "ด้านแผนงาน",
+           "text": "ระบุชื่อและเรื่องที่ดูแล"
+          },
+          {
+           "title": "ด้านงบประมาณ",
+           "text": "ระบุชื่อและเรื่องที่ดูแล"
+          },
+          {
+           "title": "ด้านการใช้งานระบบ",
+           "text": "ระบุชื่อและเรื่องที่ดูแล"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [
+    {
+     "key": "front-about",
+     "name": "เกี่ยวกับเรา",
+     "kind": "portal",
+     "layout": {
+      "rows": [
+       {
+        "ground": "plain",
+        "cols": [
+         {
+          "widget": "beside",
+          "width": 12,
+          "motif": "ledger",
+          "title": "หลักเกณฑ์การจัดสรร",
+          "text": "สรุปหลักเกณฑ์ที่ใช้พิจารณาคำขอ\n\n1. ความสอดคล้องกับแผนระดับชาติ\n2. ความพร้อมในการดำเนินงาน\n3. ผลลัพธ์ที่วัดได้"
+         }
+        ]
+       },
+       {
+        "ground": "tint",
+        "cols": [
+         {
+          "widget": "files",
+          "width": 12,
+          "title": "เอกสารอ้างอิง",
+          "items": [
+           {
+            "title": "แผนปฏิบัติราชการ"
+           },
+           {
+            "title": "ระเบียบที่เกี่ยวข้อง"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "theme": {
+    "accent": "#4b3a8f",
+    "header": "#ffffff",
+    "font": "Sarabun",
+    "radius": 4,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#211d35",
+     "title": "#33276a",
+     "cardRadius": 4,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#4b3a8f",
+      "#dd9a14",
+      "#2f8f83",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "budget",
+   "use": "home",
+   "home": {
+    "key": "front-home",
+    "name": "กองทุน หน้าแรก",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "deep",
+       "motif": "grid",
+       "space": "small",
+       "cols": [
+        {
+         "widget": "heading",
+         "width": 12,
+         "title": "กองทุน",
+         "text": "คำขอ การจัดสรร และรายงานผลของปีนี้"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "newCase",
+         "width": 5
+        },
+        {
+         "widget": "worklist",
+         "width": 7
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "myCases",
+         "width": 12
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "steps",
+         "width": 12,
+         "title": "ปฏิทินของปีนี้",
+         "items": [
+          {
+           "title": "เปิดรับคำขอ"
+          },
+          {
+           "title": "ตรวจและปรับปรุง"
+          },
+          {
+           "title": "พิจารณาจัดสรร"
+          },
+          {
+           "title": "รายงานรายไตรมาส"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "news",
+         "width": 12,
+         "title": "หนังสือเวียน",
+         "count": 4
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [],
+   "theme": {
+    "accent": "#4b3a8f",
+    "header": "#ffffff",
+    "font": "Sarabun",
+    "radius": 4,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#211d35",
+     "title": "#33276a",
+     "cardRadius": 4,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#4b3a8f",
+      "#dd9a14",
+      "#2f8f83",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "internal",
+   "use": "site",
+   "home": {
+    "key": "front-site",
+    "name": "กองทุน หน้าแรกของเว็บไซต์",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "deep",
+       "width": "full",
+       "cols": [
+        {
+         "widget": "hero",
+         "width": 12,
+         "look": "search",
+         "motif": "people",
+         "title": "ให้ช่วยเรื่องอะไรดี",
+         "text": "บริการของกองทุนสำหรับบุคลากร ตั้งแต่เบิกพัสดุ แจ้งซ่อม ไปจนถึงจองห้องประชุม"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 12,
+         "look": "tiles",
+         "title": "เรื่องที่ขอได้"
+        }
+       ]
+      },
+      {
+       "ground": "tint",
+       "cols": [
+        {
+         "widget": "news",
+         "width": 7,
+         "title": "ประกาศถึงบุคลากร",
+         "count": 4
+        },
+        {
+         "widget": "codebox",
+         "width": 5,
+         "title": "ดูคำขอของฉัน",
+         "text": "กรอกรหัสที่ได้รับตอนส่งคำขอ"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "contact",
+         "width": 12,
+         "title": "ใครดูแลเรื่องไหน",
+         "items": [
+          {
+           "title": "งานอาคารสถานที่",
+           "text": "แจ้งซ่อม ห้องประชุม ยานพาหนะ"
+          },
+          {
+           "title": "งานพัสดุ",
+           "text": "เบิกวัสดุ ครุภัณฑ์"
+          },
+          {
+           "title": "งานบุคคล",
+           "text": "การลา สวัสดิการ หนังสือรับรอง"
+          },
+          {
+           "title": "งานเทคโนโลยี",
+           "text": "คอมพิวเตอร์ บัญชีผู้ใช้ อินเทอร์เน็ต"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [
+    {
+     "key": "front-about",
+     "name": "เกี่ยวกับเรา",
+     "kind": "portal",
+     "layout": {
+      "rows": [
+       {
+        "ground": "tint",
+        "cols": [
+         {
+          "widget": "beside",
+          "width": 12,
+          "motif": "people",
+          "title": "ทีมกองทุน",
+          "text": "แนะนำทีมงาน เวลาทำการ และเรื่องที่ช่วยได้"
+         }
+        ]
+       },
+       {
+        "ground": "plain",
+        "cols": [
+         {
+          "widget": "faq",
+          "width": 12,
+          "title": "ถามกันบ่อย",
+          "items": [
+           {
+            "title": "ขอแทนเพื่อนร่วมงานได้หรือไม่",
+            "text": "ระบุเงื่อนไขของหน่วยงานที่นี่"
+           },
+           {
+            "title": "กรอกแบบฟอร์มไม่เสร็จในครั้งเดียวได้หรือไม่",
+            "text": "ได้ กลับมาที่เครื่องและหน้าต่างเดิมแล้วกรอกต่อจากที่ค้างไว้ได้ ตราบใดที่ยังไม่ได้กดส่ง"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "theme": {
+    "accent": "#a8430d",
+    "header": "#ffffff",
+    "font": "Kanit",
+    "radius": 14,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#2e2019",
+     "title": "#6f2c08",
+     "heading": "Kanit",
+     "cardRadius": 14,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#a8430d",
+      "#2f74b5",
+      "#3d8361",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  },
+  {
+   "key": "internal",
+   "use": "home",
+   "home": {
+    "key": "front-home",
+    "name": "กองทุน หน้าแรก",
+    "kind": "portal",
+    "layout": {
+     "rows": [
+      {
+       "ground": "tint",
+       "space": "small",
+       "cols": [
+        {
+         "widget": "greeting",
+         "width": 12,
+         "title": "สวัสดี"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "services",
+         "width": 12,
+         "look": "tiles",
+         "title": "ขอใช้บริการกองทุน"
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "myCases",
+         "width": 7
+        },
+        {
+         "widget": "worklist",
+         "width": 5
+        }
+       ]
+      },
+      {
+       "ground": "deep",
+       "space": "small",
+       "cols": [
+        {
+         "widget": "banner",
+         "width": 12,
+         "look": "call",
+         "title": "มีเรื่องที่ไม่อยู่ในรายการ",
+         "text": "ติดต่อผู้ดูแลระบบเพื่อขอเพิ่มบริการใหม่",
+         "buttons": [
+          {
+           "to": "news",
+           "title": "อ่านประกาศล่าสุด"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "ground": "plain",
+       "cols": [
+        {
+         "widget": "files",
+         "width": 12,
+         "title": "คู่มือและระเบียบ",
+         "items": [
+          {
+           "title": "ระเบียบการลา"
+          },
+          {
+           "title": "คู่มือการเบิกพัสดุ"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "pages": [],
+   "theme": {
+    "accent": "#a8430d",
+    "header": "#ffffff",
+    "font": "Kanit",
+    "radius": 14,
+    "design": {
+     "ground": "#ffffff",
+     "surface": "#ffffff",
+     "ink": "#2e2019",
+     "title": "#6f2c08",
+     "heading": "Kanit",
+     "cardRadius": 14,
+     "icons": "on",
+     "mark": "tint",
+     "button": "corner",
+     "field": "box",
+     "card": "line",
+     "table": "lines",
+     "headingSize": 26,
+     "charts": [
+      "#a8430d",
+      "#2f74b5",
+      "#3d8361",
+      "#8a4f7d",
+      "#66727f"
+     ]
+    }
+   }
+  }
+ ],
+ "sections": [
+  {
+   "key": "sample-hero-split",
+   "name": "Words beside a drawing",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "tint",
+      "cols": [
+       {
+        "widget": "hero",
+        "width": 12,
+        "look": "split",
+        "motif": "city",
+        "title": "หัวข้อใหญ่ของหน้านี้",
+        "text": "บอกสั้น ๆ ว่าที่นี่ช่วยเรื่องอะไร และเหมาะกับใคร",
+        "buttons": [
+         {
+          "to": "services",
+          "title": "ดูบริการ"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-hero-search",
+   "name": "Search in the middle",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "tint",
+      "width": "full",
+      "cols": [
+       {
+        "widget": "hero",
+        "width": 12,
+        "look": "search",
+        "motif": "city",
+        "title": "ต้องการทำเรื่องอะไร",
+        "text": "พิมพ์ชื่อบริการหรือคำที่เกี่ยวข้อง"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-hero-picture",
+   "name": "Words over a picture",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "picture",
+      "motif": "city",
+      "space": "large",
+      "cols": [
+       {
+        "widget": "hero",
+        "width": 12,
+        "look": "picture",
+        "title": "หัวข้อใหญ่บนภาพ",
+        "text": "เลือกภาพของหน่วยงานได้ที่ด้านข้าง",
+        "buttons": [
+         {
+          "to": "services",
+          "title": "เริ่มยื่นเรื่อง"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-tiles",
+   "name": "Services with drawings",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "services",
+        "width": 12,
+        "look": "tiles",
+        "title": "บริการของเรา"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-list",
+   "name": "Services as a list",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "services",
+        "width": 12,
+        "look": "list",
+        "title": "บริการที่เปิดรับ"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-code",
+   "name": "Services and the box for a code",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "services",
+        "width": 8,
+        "look": "list",
+        "title": "บริการที่เปิดรับ"
+       },
+       {
+        "widget": "codebox",
+        "width": 4,
+        "title": "ติดตามเรื่องที่ยื่นไว้",
+        "text": "กรอกรหัสที่ได้รับตอนยื่น เพื่อดูว่าเรื่องอยู่ขั้นตอนไหน"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-codebox",
+   "name": "Following a request",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "deep",
+      "space": "small",
+      "motif": "lattice",
+      "cols": [
+       {
+        "widget": "codebox",
+        "width": 12,
+        "title": "ติดตามเรื่องที่ยื่นไว้",
+        "text": "กรอกรหัสที่ได้รับตอนยื่น เพื่อดูว่าเรื่องอยู่ขั้นตอนไหน"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-steps",
+   "name": "Steps",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "tint",
+      "cols": [
+       {
+        "widget": "steps",
+        "width": 12,
+        "title": "ขั้นตอน",
+        "items": [
+         {
+          "title": "ขั้นตอนแรก",
+          "text": "สิ่งที่ผู้ขอต้องทำ"
+         },
+         {
+          "title": "ขั้นตอนต่อมา",
+          "text": "สิ่งที่หน่วยงานดำเนินการ"
+         },
+         {
+          "title": "ขั้นตอนสุดท้าย",
+          "text": "ผลที่ได้รับ"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-beside",
+   "name": "Words beside a picture",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "beside",
+        "width": 12,
+        "motif": "people",
+        "title": "เรื่องที่อยากบอก",
+        "text": "เขียนรายละเอียดที่นี่ ใส่รูปหรือเลือกภาพวาดได้ที่ด้านข้าง"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-figures",
+   "name": "Live figures",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "figures",
+        "width": 12,
+        "title": "ผลการให้บริการ",
+        "items": [
+         {
+          "count": "received",
+          "title": "คำขอที่ได้รับ"
+         },
+         {
+          "count": "finished",
+          "title": "ดำเนินการเสร็จแล้ว"
+         },
+         {
+          "count": "days",
+          "title": "ใช้เวลาโดยทั่วไป"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-news",
+   "name": "News",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "news",
+        "width": 12,
+        "title": "ข่าวและประกาศ",
+        "count": 5
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-text",
+   "name": "Text",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "width": "text",
+      "cols": [
+       {
+        "widget": "markdown",
+        "width": 12,
+        "text": "## หัวข้อ\n\nเขียนเนื้อหาที่นี่"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-picture",
+   "name": "Wide picture",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "image",
+        "width": 12,
+        "motif": "fields"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-faq",
+   "name": "Questions and answers",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "tint",
+      "cols": [
+       {
+        "widget": "faq",
+        "width": 12,
+        "title": "คำถามที่พบบ่อย",
+        "items": [
+         {
+          "title": "จะรู้ได้อย่างไรว่าเรื่องไปถึงไหนแล้ว",
+          "text": "ใช้รหัสที่ได้รับตอนยื่นคำขอเปิดดูได้ทุกเวลา หากเจ้าหน้าที่ขอข้อมูลเพิ่ม จะเห็นในหน้าเดียวกันและตอบกลับได้ทันที"
+         },
+         {
+          "title": "กรอกแบบฟอร์มไม่เสร็จในครั้งเดียวได้หรือไม่",
+          "text": "ได้ กลับมาที่เครื่องและหน้าต่างเดิมแล้วกรอกต่อจากที่ค้างไว้ได้ ตราบใดที่ยังไม่ได้กดส่ง"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-files",
+   "name": "Files to load",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "files",
+        "width": 12,
+        "title": "เอกสารและแบบฟอร์ม",
+        "items": [
+         {
+          "title": "ชื่อเอกสาร"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-contact",
+   "name": "Contact",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "contact",
+        "width": 12,
+        "title": "ติดต่อเรา"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-logos",
+   "name": "Logos",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "space": "small",
+      "cols": [
+       {
+        "widget": "logos",
+        "width": 12,
+        "title": "ร่วมดำเนินงานกับ",
+        "items": [
+         {
+          "title": "หน่วยงานที่หนึ่ง"
+         },
+         {
+          "title": "หน่วยงานที่สอง"
+         },
+         {
+          "title": "หน่วยงานที่สาม"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-call",
+   "name": "Call to do something",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "deep",
+      "space": "small",
+      "motif": "waves",
+      "cols": [
+       {
+        "widget": "banner",
+        "width": 12,
+        "look": "call",
+        "title": "พร้อมยื่นเรื่องแล้วหรือยัง",
+        "text": "เตรียมเอกสารให้ครบ แล้วเริ่มได้เลย",
+        "buttons": [
+         {
+          "to": "services",
+          "title": "เริ่มยื่นเรื่อง"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-work",
+   "name": "My work and figures",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "worklist",
+        "width": 8
+       },
+       {
+        "widget": "kpi",
+        "width": 4
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "sample-mine",
+   "name": "New case and my cases",
+   "kind": "portal",
+   "layout": {
+    "rows": [
+     {
+      "ground": "plain",
+      "cols": [
+       {
+        "widget": "newCase",
+        "width": 5
+       },
+       {
+        "widget": "myCases",
+        "width": 7
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

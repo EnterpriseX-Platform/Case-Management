@@ -6,8 +6,9 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
+    "parts": "node --experimental-strip-types packages/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test 'test/*.test.ts'"
+    "test": "node --experimental-strip-types --import ./test/parts.mjs --test 'test/*.test.ts'"
   },
   "dependencies": {
     "bpmn-auto-layout": "^1.3.0",

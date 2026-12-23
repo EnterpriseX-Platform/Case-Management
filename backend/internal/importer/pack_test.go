@@ -54,3 +54,49 @@ func TestPackDashboardsCanBeSaved(t *testing.T) {
 		}
 	}
 }
+
+// What stops publishing now does not stop the sample pack: a copy of every
+// version can be handed in as it came.
+func TestPackCanBePublishedAgain(t *testing.T) {
+	data, err := os.ReadFile("../../../packs/dbis.cmpack")
+	if err != nil {
+		t.Skip(err)
+	}
+	s, ctx := app.New(store.NewMemory(), nil, []byte("x")), context.Background()
+	by := app.Actor{ID: "adm", Roles: []string{app.RoleAdmin, app.RoleDesigner, app.RoleApprover}}
+	b, err := importer.Parse("dbis.cmpack", data, importer.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importer.Commit(ctx, s, by, b, "dbis.cmpack"); err != nil {
+		t.Fatal(err)
+	}
+	pds, err := s.S.ListProcesses(ctx)
+	if err != nil || len(pds) == 0 {
+		t.Fatal("no case types", err)
+	}
+	for _, pd := range pds {
+		vs, err := s.S.ListVersions(ctx, pd.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range vs {
+			n, err := s.Clone(ctx, by, v.ID, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ps, err := s.VersionProblems(ctx, by, n.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range ps {
+				if p.Code != "role-empty" && p.Code != "nobody" {
+					t.Logf("%s v%d: %+v", pd.Key, v.No, p)
+				}
+			}
+			if _, err := s.Transition(ctx, by, n.ID, "submit"); err != nil {
+				t.Errorf("%s v%d: %v", pd.Key, v.No, err)
+			}
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ func isAdmin(by Actor) bool { return contains(by.Roles, RoleAdmin) }
 
 // orgOf returns the organisation code of a person.
 func (s *Service) orgOf(ctx context.Context, userID string) string {
-	if u, err := s.S.GetUser(ctx, userID); err == nil && u != nil {
+	if u := s.userOf(ctx, userID); u != nil {
 		return u.Organization
 	}
 	return ""
@@ -54,7 +55,11 @@ func (s *Service) SaveOrgSettings(ctx context.Context, by Actor, in store.OrgSet
 		}
 	}
 	in.Types = clean
-	if err := s.record(ctx, by, "org.settings", "settings", "organizations", map[string]any{"types": in.Types}, func(ctx context.Context) error {
+	var err error
+	if in.Attributes, err = checkOrgAttributes(in.Attributes); err != nil {
+		return in, err
+	}
+	if err := s.record(ctx, by, "org.settings", "settings", "organizations", map[string]any{"types": in.Types, "attributes": in.Attributes}, func(ctx context.Context) error {
 		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
 			st.Organizations = &in
 			return nil
@@ -72,7 +77,13 @@ func (s *Service) Orgs(ctx context.Context, by Actor, q string) ([]*store.Organi
 	if err != nil {
 		return nil, err
 	}
-	return filterOrgs(all, q, !isAdmin(by), s.Now()), nil
+	out := filterOrgs(all, q, !isAdmin(by), s.Now())
+	if !isAdmin(by) {
+		for _, o := range out {
+			o.Attrs = nil
+		}
+	}
+	return out, nil
 }
 
 // PublicOrgs is the organisation search of the registration page.
@@ -120,7 +131,7 @@ func (s *Service) validOrg(ctx context.Context, o *store.Organization) error {
 	}
 	if o.Type != "" {
 		if ts := s.orgSettings(ctx).Types; len(ts) > 0 && !contains(ts, o.Type) {
-			return invalid("unknown organisation type %q", o.Type)
+			return invalid("Type: is not one of the choices: %s", o.Type)
 		}
 	}
 	if o.EffectiveFrom != nil && o.EffectiveTo != nil && o.EffectiveTo.Before(*o.EffectiveFrom) {
@@ -137,10 +148,33 @@ func (s *Service) SaveOrg(ctx context.Context, by Actor, o *store.Organization) 
 		return nil, err
 	}
 	o.UpdatedAt = s.Now()
-	if err := s.record(ctx, by, "org.save", "organization", o.Code, map[string]any{"name": o.Name, "type": o.Type, "active": o.Active}, func(ctx context.Context) error { return s.S.PutOrg(ctx, o) }); err != nil {
+	defer s.orgsBelow.flush(s.tenantOf(ctx))
+	if err := s.record(ctx, by, "org.save", "organization", o.Code, orgChange(o), func(ctx context.Context) error {
+		if err := s.S.Lock(ctx, "orgs"); err != nil { // two moves at once could make a loop
+			return err
+		}
+		all, err := s.S.ListOrgs(ctx)
+		if err != nil {
+			return err
+		}
+		tree := parentsOf(all)
+		tree[strings.ToUpper(o.Code)] = strings.ToUpper(strings.TrimSpace(o.Parent))
+		var was *store.Organization
+		if i := slices.IndexFunc(all, func(x *store.Organization) bool { return strings.EqualFold(x.Code, o.Code) }); i >= 0 {
+			was = all[i]
+		}
+		if err := checkOrgPlace(o, tree, s.orgSettings(ctx).Attributes, was); err != nil {
+			return err
+		}
+		return s.S.PutOrg(ctx, o)
+	}); err != nil {
 		return nil, err
 	}
 	return o, nil
+}
+
+func orgChange(o *store.Organization) map[string]any {
+	return map[string]any{"name": o.Name, "type": o.Type, "active": o.Active, "parent": o.Parent, "attrs": o.Attrs}
 }
 
 func (s *Service) DeleteOrg(ctx context.Context, by Actor, code string) error {
@@ -150,10 +184,25 @@ func (s *Service) DeleteOrg(ctx context.Context, by Actor, code string) error {
 	us, _ := s.S.ListUsers(ctx)
 	for _, u := range us {
 		if strings.EqualFold(u.Organization, code) {
-			return invalid("people still belong to %s; end its effective period instead", code)
+			return invalid("people still belong to it, end its effective period instead: %s", u.ID)
 		}
 	}
-	return s.record(ctx, by, "org.delete", "organization", code, nil, func(ctx context.Context) error { return s.S.DeleteOrg(ctx, code) })
+	defer s.orgsBelow.flush(s.tenantOf(ctx))
+	return s.record(ctx, by, "org.delete", "organization", code, nil, func(ctx context.Context) error {
+		if err := s.S.Lock(ctx, "orgs"); err != nil {
+			return err
+		}
+		all, err := s.S.ListOrgs(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range all {
+			if strings.EqualFold(o.Parent, code) {
+				return invalid("other organisations belong to it, move them first: %s", o.Code)
+			}
+		}
+		return s.S.DeleteOrg(ctx, code)
+	})
 }
 
 // OrgImportResult reports a CSV import.
@@ -239,7 +288,8 @@ func (s *Service) ImportOrgs(ctx context.Context, by Actor, r io.Reader, dryRun 
 		rows = append(rows, o)
 	}
 	for _, o := range rows {
-		if _, err := s.S.GetOrg(ctx, o.Code); err == nil {
+		if was, err := s.S.GetOrg(ctx, o.Code); err == nil {
+			o.Parent, o.Attrs = was.Parent, was.Attrs // not in this file
 			res.Updated++
 		} else {
 			res.Created++
@@ -249,6 +299,7 @@ func (s *Service) ImportOrgs(ctx context.Context, by Actor, r io.Reader, dryRun 
 		return res, nil
 	}
 	now := s.Now()
+	defer s.orgsBelow.flush(s.tenantOf(ctx))
 	if err := s.record(ctx, by, "org.import", "organization", "", map[string]any{"created": res.Created, "updated": res.Updated}, func(ctx context.Context) error {
 		for _, o := range rows {
 			o.UpdatedAt = now
@@ -358,7 +409,12 @@ func (s *Service) SaveOrgUser(ctx context.Context, by Actor, userID string, in O
 		}
 		u.UserType, u.Roles = ut.Key, roles
 	}
-	if err := s.record(ctx, by, "orguser.update", "user", u.ID, map[string]any{"active": u.Active, "userType": u.UserType, "organization": u.Organization}, func(ctx context.Context) error { return s.S.PutUser(ctx, u) }); err != nil {
+	if err := s.record(ctx, by, "orguser.update", "user", u.ID, map[string]any{"active": u.Active, "userType": u.UserType, "organization": u.Organization}, func(ctx context.Context) error {
+		if err := s.keepAnAdmin(ctx, u); err != nil {
+			return err
+		}
+		return s.S.PutUser(ctx, u)
+	}); err != nil {
 		return nil, err
 	}
 	return u, nil
@@ -378,7 +434,7 @@ func (s *Service) approvers(ctx context.Context, org string) []string {
 	us, _ := s.S.ListUsers(ctx)
 	var out []string
 	for _, u := range us {
-		if !u.Active {
+		if !u.Works(s.Now()) {
 			continue
 		}
 		x := s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles})

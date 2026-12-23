@@ -2,12 +2,13 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { changes, checkText, Release } from "@/lib/appdraft";
-import { dt } from "@/lib/format";
+import { dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { useRouter } from "@/lib/nav";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { useSession } from "@/lib/useSession";
-import { useDialog } from "@/components/useDialog";
+import { useDialog } from "@lowcode/ui/useDialog";
+import Icon from "@lowcode/ui/Icon";
 import { Err, Field } from "@/components/ui";
 import type { Shared } from "./page";
 
@@ -22,7 +23,7 @@ export function PublishTab({ d, c, users, nameOf, open, flush, reload }: Shared 
   const [msg, setMsg] = useState<string>();
   const who = (id?: string) => users.find((u) => u.id === id)?.name || id || "";
   const errors = d.checks.filter((x) => x.level === "error"), warnings = d.checks.filter((x) => x.level !== "error");
-  const waiting = d.releases.find((x) => x.status === "requested");
+  const waiting = d.releases.find((x) => x.status === "requested"), now = d.releases.find((x) => x.status === "live");
   const { data: asked } = useLoad(() => (waiting ? api.get<Release>(`/api/apps/${d.key}/releases/${waiting.no}`) : Promise.resolve(undefined)), [waiting?.no]);
   const diff = changes(d.liveNow, waiting && asked ? asked.content : c, nameOf);
   const act = async (f: () => Promise<unknown>, done?: string) => { try { await flush(); await f(); setE(undefined); setMsg(done); reload(); } catch (x: any) { setE(x.message); } };
@@ -33,6 +34,10 @@ export function PublishTab({ d, c, users, nameOf, open, flush, reload }: Shared 
   return (<>
     <Err e={e} />
     {msg && <div className="ok" role="status">{msg}</div>}
+    <section className={"card pb-s" + (waiting ? " pb-w" : d.live ? " pb-on" : "")}><Icon name={waiting ? "clock" : d.live ? "check" : "box"} size={24} /><div>
+      <h3>{waiting ? `${t("Release")} ${waiting.no} ${t("waits for approval")}` : d.status === "paused" ? t("The app is closed") : d.live ? `${t("People use release")} ${d.live}` : t("Nobody can use this app yet")}</h3>
+      <p>{waiting ? <>{who(waiting.requestedBy)} {t("asked for it on")} {dt(waiting.requestedAt)}{waiting.note && <q>{waiting.note}</q>}</>
+        : now?.decidedAt ? <>{t("Approved by")} {who(now.decidedBy)}, {dt(now.decidedAt)}</> : errors.length ? t("Put the points below right, then send it for approval.") : t("Send it for approval. Once approved, the people you chose can open it.")}</p></div></section>
     {(errors.length > 0 || warnings.length > 0) && !waiting && <section className="card">
       <h3>{errors.length ? `${t("To put right before publishing")} (${errors.length})` : t("Worth a look")}</h3>
       <ul className="ap-checks">{[...errors, ...warnings].map((x, i) => (
@@ -40,10 +45,7 @@ export function PublishTab({ d, c, users, nameOf, open, flush, reload }: Shared 
           : x.tab && <button className="link" onClick={() => open(x.tab!)}>{t("Put it right")}</button>}</li>))}</ul>
     </section>}
     <section className="card">
-      {waiting ? <>
-        <h3>{t("Release")} {waiting.no} {t("waits for approval")}</h3>
-        <p>{who(waiting.requestedBy)} · {dt(waiting.requestedAt)}{waiting.note && <> · “{waiting.note}”</>}</p>
-      </> : <h3>{d.live ? t("What changes for people") : t("First release")}</h3>}
+      <h3>{d.live ? t("What changes for people") : t("First release")}</h3>
       {d.live ? diff.length ? <ul className="ap-diff">{diff.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="muted">{t("Nothing differs from the release in use. Pages and dashboards are copied again when you publish.")}</p>
         : <p className="muted">{t("When the release is approved, the people you chose can open the app.")}</p>}
       {waiting ? <div className="bar">
@@ -63,10 +65,10 @@ export function PublishTab({ d, c, users, nameOf, open, flush, reload }: Shared 
     </section>}
     {d.releases.length > 0 && <section className="card">
       <h3>{t("Releases")}</h3>
-      <div className="tbl-wrap"><table className="tbl"><tbody>{d.releases.map((x) => (
-        <tr key={x.no}><td className="nw"><b>{x.no}</b> · {t(STATE[x.status])}</td>
-          <td className="small">{who(x.requestedBy)} · {dt(x.requestedAt)}{x.note && <div className="muted">{x.note}</div>}</td>
-          <td className="small">{x.decidedBy && <>{who(x.decidedBy)} · {dt(x.decidedAt)}{x.solo && <div className="muted">{t("asked for and approved by one person")}</div>}{x.reason && <div className="muted">{x.reason}</div>}</>}</td>
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>{t("Release")}</th><th>{t("Asked for by")}</th><th>{t("Decided by")}</th><th><span className="sr">{t("Actions")}</span></th></tr></thead><tbody>{d.releases.map((x) => (
+        <tr key={x.no}><td className="nw"><b>{t("Release")} {x.no}</b><div className={"small" + (x.status === "live" ? " pb-live" : " muted")}>{t(STATE[x.status])}</div></td>
+          <td className="small">{who(x.requestedBy)}, {dt(x.requestedAt)}{x.note && <div className="muted">{x.note}</div>}</td>
+          <td className="small">{x.decidedBy && <>{who(x.decidedBy)}, {dt(x.decidedAt)}{x.solo && <div className="muted">{t("asked for and approved by one person")}</div>}{x.reason && <div className="muted">{x.reason}</div>}</>}</td>
           <td className="r">{x.status === "replaced" && d.mayDecide && <button className="link" onClick={() => back(x.no)}>{t("Go back to it")}</button>}</td></tr>))}</tbody></table></div>
     </section>}
     <div className="bar">

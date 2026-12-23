@@ -1,16 +1,15 @@
 "use client";
 // Create an account (only when an administrator has opened sign-up).
 import { t } from "@/lib/i18n";
+import SignInPage from "@/components/SignInPage";
 import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
-import Dropdown from "@/components/Dropdown";
+import Dropdown from "@lowcode/ui/Dropdown";
 import { Err, Field } from "@/components/ui";
 import { authConfig, localSignUp, SignUpOptions, signUpOptions } from "@/lib/localAuth";
-import { useTheme } from "@/lib/theme";
 
 export default function SignUp() {
-  const theme = useTheme();
   const r = useRouter();
   const [open, setOpen] = useState<boolean | null>(null);
   const [opt, setOpt] = useState<SignUpOptions | null>(null);
@@ -36,8 +35,7 @@ export default function SignUp() {
   const set = (k: keyof typeof f) => (x: { target: { value: string } }) => setF({ ...f, [k]: x.target.value });
   const ready = !!f.email && !!f.name && pw.length >= min && pw === again && (!opt?.userTypes.length || !!f.userType) && (!opt?.requireOrganization || !!f.organization);
   return (
-    <div className="login">
-      <div className="login-brand">{theme.logo && <img className="login-logo" src={theme.logo} alt="" />}<span>{theme.product || "Case Management"}</span></div>
+    <SignInPage>
       {open === false && <div className="login-card"><h2>{t("Sign-up is closed")}</h2><div className="small">{t("Ask an administrator for an account.")}</div><Link className="small" href="/login">{t("Back to sign in")}</Link></div>}
       {sent && <div className="login-card"><h2>{t("Check your e-mail")}</h2><div className="small">{f.email}</div><Link className="small" href="/login">{t("Back to sign in")}</Link></div>}
       {open && !sent && (
@@ -65,6 +63,6 @@ export default function SignUp() {
           <div className="small login-alt">{t("Have an account?")} <Link href="/login">{t("Sign in")}</Link></div>
         </form>
       )}
-    </div>
+    </SignInPage>
   );
 }

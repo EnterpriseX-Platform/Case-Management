@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { Field } from "./ui";
-import { slugKey } from "@/lib/keys";
+import { slugKey } from "@lowcode/core/keys";
 
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 

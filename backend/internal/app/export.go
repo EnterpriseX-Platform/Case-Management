@@ -7,6 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
@@ -17,10 +20,11 @@ type packer struct {
 	buf  bytes.Buffer
 	z    *zip.Writer
 	seen map[string]bool
+	form map[string]int // the forms packed, with their revision
 }
 
 func (s *Service) newPacker() *packer {
-	p := &packer{s: s, seen: map[string]bool{}}
+	p := &packer{s: s, seen: map[string]bool{}, form: map[string]int{}}
 	p.z = zip.NewWriter(&p.buf)
 	return p
 }
@@ -61,39 +65,29 @@ func (p *packer) screen(ctx context.Context, key string) error {
 // pictures puts the pictures of a page into its layout; the place it is
 // imported to keeps them as files of its own.
 func (p *packer) pictures(ctx context.Context, layout map[string]any) error {
-	rows, _ := layout["rows"].([]any)
-	for _, r := range rows {
-		rm, _ := r.(map[string]any)
-		cols, _ := rm["cols"].([]any)
-		for _, c := range cols {
-			cm, _ := c.(map[string]any)
-			m, ok := cm["image"].(map[string]any)
-			if !ok {
-				continue
-			}
-			fid, _ := m["id"].(string)
-			fs, err := p.s.files()
-			if err != nil {
-				return err
-			}
-			f, err := fs.GetFile(ctx, fid)
-			if err != nil || f.Deleted {
-				delete(cm, "image")
-				continue
-			}
-			data, err := p.s.getBlob(ctx, fs, f)
-			if err != nil {
-				return err
-			}
-			cm["image"] = map[string]any{"name": f.Name, "data": base64.StdEncoding.EncodeToString(data)}
+	return eachPicture(layout, func(cm, m map[string]any, at string) error {
+		fid, _ := m["id"].(string)
+		fs, err := p.s.files()
+		if err != nil {
+			return err
 		}
-	}
-	return nil
+		f, err := fs.GetFile(ctx, fid)
+		if err != nil || f.Deleted {
+			delete(cm, at)
+			return nil
+		}
+		data, err := p.s.getBlob(ctx, fs, f)
+		if err != nil {
+			return err
+		}
+		cm[at] = map[string]any{"name": f.Name, "data": base64.StdEncoding.EncodeToString(data)}
+		return nil
+	})
 }
 
 // process adds a version of a case type with every form and screen it uses,
 // and returns its line in the manifest.
-func (p *packer) process(ctx context.Context, key, vid string) (map[string]any, *store.Version, error) {
+func (p *packer) process(ctx context.Context, key, vid string, variant ...string) (map[string]any, *store.Version, error) {
 	s := p.s
 	pd, err := s.S.GetProcess(ctx, key)
 	if err != nil {
@@ -131,32 +125,88 @@ func (p *packer) process(ctx context.Context, key, vid string) (map[string]any, 
 			}
 		}
 	}
-	proc := map[string]any{"key": key, "name": pd.Name, "category": pd.Category, "parentKey": pd.ParentKey,
-		"numberPrefix": pd.NumberPrefix, "fiscalYear": v.FiscalYear, "bpmn": "flows/" + key + ".bpmn"}
-	if err := p.put("flows/"+key+".bpmn", v.BPMN); err != nil {
-		return nil, nil, err
-	}
-	if len(binds) > 0 {
-		proc["bindings"] = "bindings/" + key + ".json"
-		if err := p.put("bindings/"+key+".json", binds); err != nil {
-			return nil, nil, err
-		}
-	}
-	if v.Model != nil {
-		proc["model"] = "models/" + key + ".json"
-		if err := p.put("models/"+key+".json", v.Model); err != nil {
-			return nil, nil, err
-		}
-	}
+	// the forms as this version keeps them. Two versions in one pack can keep
+	// different revisions of a form: the second goes under a name of its own.
+	packed := map[string]*store.Form{}
+	flow, model := v.BPMN, v.Model
 	for _, k := range keysOf(forms) {
-		f, err := s.S.GetForm(ctx, k)
+		f, err := s.FormOf(ctx, vid, k)
 		if err != nil {
 			if isNotFound(err) {
 				continue
 			}
 			return nil, nil, err
 		}
-		if err := p.put("forms/"+k+".json", map[string]any{"key": f.Key, "name": f.Name, "schema": f.Schema}); err != nil {
+		if rev, ok := p.form[k]; ok && rev != f.Version {
+			x := *f
+			x.Key, x.Name = fmt.Sprintf("%s-r%d", k, f.Version), fmt.Sprintf("%s (%d)", f.Name, f.Version)
+			f = &x
+			flow = renameForm(flow, k, f.Key)
+			binds = slices.Clone(binds)
+			for i := range binds {
+				if binds[i].FormKey == k {
+					binds[i].FormKey = f.Key
+				}
+			}
+			if model != nil {
+				m := *model
+				m.Actions = slices.Clone(m.Actions)
+				for i := range m.Actions {
+					if m.Actions[i].FormKey == k {
+						m.Actions[i].FormKey = f.Key
+					}
+				}
+				m.Data = slices.Clone(m.Data)
+				for i := range m.Data {
+					if m.Data[i].Form == k {
+						m.Data[i].Form = f.Key
+					}
+				}
+				model = &m
+			}
+		}
+		p.form[f.Key] = f.Version
+		packed[f.Key] = f
+	}
+	file := key + strings.Join(variant, "") // another version of a type in the same pack
+	proc := map[string]any{"key": key, "name": pd.Name, "category": pd.Category, "parentKey": pd.ParentKey,
+		"numberPrefix": pd.NumberPrefix, "fiscalYear": v.FiscalYear, "bpmn": "flows/" + file + ".bpmn"}
+	if len(variant) > 0 {
+		proc["variant"] = variant[0]
+	}
+	if pd.Number != nil {
+		proc["number"] = pd.Number
+	}
+	if r := s.packedRounds(ctx, key); r != nil {
+		proc["rounds"] = r
+	}
+	if err := p.put("flows/"+file+".bpmn", flow); err != nil {
+		return nil, nil, err
+	}
+	if len(binds) > 0 {
+		proc["bindings"] = "bindings/" + file + ".json"
+		if err := p.put("bindings/"+file+".json", binds); err != nil {
+			return nil, nil, err
+		}
+	}
+	if model != nil {
+		proc["model"] = "models/" + file + ".json"
+		if err := p.put("models/"+file+".json", model); err != nil {
+			return nil, nil, err
+		}
+		if err := p.modelLists(ctx, model); err != nil {
+			return nil, nil, err
+		}
+	}
+	for k, f := range packed {
+		schema, err := p.formPack(ctx, f.Schema)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := p.put("forms/"+k+".json", map[string]any{"key": f.Key, "name": f.Name, "schema": schema}); err != nil {
+			return nil, nil, err
+		}
+		if err := p.formLists(ctx, f); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -167,6 +217,13 @@ func (p *packer) process(ctx context.Context, key, vid string) (map[string]any, 
 	}
 	return proc, v, nil
 }
+
+// renameForm lets the steps of a flow ask another form.
+func renameForm(flow, was, now string) string {
+	return regexp.MustCompile(`(:form\s*=\s*["'])`+regexp.QuoteMeta(xmlText.Replace(was))+`(["'])`).ReplaceAllString(flow, "${1}"+strings.ReplaceAll(xmlText.Replace(now), "$", "$$")+"${2}")
+}
+
+var xmlText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
 
 // ExportApp packages a case type version as a solution pack that the importer
 // (or `cm push`) reads back: flow, case model, step screens and every form /
@@ -179,7 +236,7 @@ func (s *Service) ExportApp(ctx context.Context, key, vid string) ([]byte, strin
 		return nil, "", err
 	}
 	if err := p.put("manifest.json", map[string]any{"name": proc["name"], "version": fmt.Sprintf("v%d", v.No),
-		"processes": []any{proc}, "forms": []string{"forms/*.json"}, "screens": []string{"screens/*.json"}}); err != nil {
+		"processes": []any{proc}, "forms": []string{"forms/*.json"}, "screens": []string{"screens/*.json"}, "lists": []string{"lists/*.json"}}); err != nil {
 		return nil, "", err
 	}
 	if err := p.z.Close(); err != nil {
@@ -187,6 +244,9 @@ func (s *Service) ExportApp(ctx context.Context, key, vid string) ([]byte, strin
 	}
 	return p.buf.Bytes(), fmt.Sprintf("%s-v%d.cmpack", key, v.No), nil
 }
+
+// variantOf names a further version of a case type in a pack.
+func variantOf(no int) string { return fmt.Sprintf("~v%d", no) }
 
 // AppFile is an app in a pack: what a release holds, with the case types
 // named by key. Who may open the app and people by name stay behind.
@@ -211,13 +271,41 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 	if err != nil {
 		return nil, "", err
 	}
+	c.Menu = slices.Clone(c.Menu)
+	for i := range c.Menu { // the calendars of the app stay here: there the entry shows those made there
+		if c.Menu[i].Kind == "calendar" {
+			c.Menu[i].Ref = ""
+		}
+	}
 	parts := make([]store.AppPart, 0, len(c.Parts))
 	for _, x := range c.Parts {
 		proc, _, err := p.process(ctx, x.Process, x.VersionID)
 		if err != nil {
 			return nil, "", err
 		}
-		procs = append(procs, proc)
+		if x.Pick != nil {
+			k := *x.Pick
+			k.Rules = slices.Clone(k.Rules)
+			if k.On {
+				for _, y := range x.Each()[1:] {
+					other, _, err := p.process(ctx, y.Process, y.VersionID, variantOf(y.VersionNo))
+					if err != nil {
+						return nil, "", err
+					}
+					procs = append(procs, other)
+				}
+			} else {
+				k.Rules = nil // versions nobody uses
+			}
+			for i := range k.Rules {
+				if k.Rules[i].VersionID == x.VersionID {
+					k.Rules[i].VersionNo = 0
+				}
+				k.Rules[i].VersionID = ""
+			}
+			x.Pick = &k
+		}
+		procs = append(procs, proc)      // last: the newest draft where it is imported is the usual one
 		x.VersionID, x.VersionNo = "", 0 // versions are numbered anew where it is imported
 		parts = append(parts, x)
 	}
@@ -235,12 +323,19 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 			return nil, "", err
 		}
 	}
-	c.Screens, c.Dashboards = nil, nil
+	for _, t := range c.Reports {
+		t.Owner, t.Roles, t.Rev, t.UpdatedBy = "", nil, 0, ""
+		if err := p.put("reports/"+t.ID+".json", t); err != nil {
+			return nil, "", err
+		}
+	}
+	c.Lists = slices.Concat(c.Lists, c.Views) // shared views its pages show become lists of the app
+	c.Screens, c.Dashboards, c.Reports, c.Views = nil, nil, nil, nil
 	if err := p.put("app.json", AppFile{Key: key, Content: c}); err != nil {
 		return nil, "", err
 	}
 	if err := p.put("manifest.json", map[string]any{"name": c.Name.String(), "version": fmt.Sprintf("r%d", a.Live), "app": "app.json", "processes": procs,
-		"forms": []string{"forms/*.json"}, "screens": []string{"screens/*.json"}, "dashboards": []string{"dashboards/*.json"}}); err != nil {
+		"forms": []string{"forms/*.json"}, "screens": []string{"screens/*.json"}, "dashboards": []string{"dashboards/*.json"}, "reports": []string{"reports/*.json"}, "lists": []string{"lists/*.json"}}); err != nil {
 		return nil, "", err
 	}
 	if err := p.z.Close(); err != nil {
@@ -275,6 +370,19 @@ func (s *Service) ImportAppDraft(ctx context.Context, by Actor, f *AppFile, vers
 			}
 		}
 		c.Parts[i].VersionID = vid
+		if p.Pick != nil {
+			k := *p.Pick
+			k.Rules = nil
+			for _, r := range p.Pick.Rules {
+				if r.VersionID = vid; r.VersionNo != 0 {
+					r.VersionID = versions[p.Process+variantOf(r.VersionNo)]
+				}
+				if r.VersionID != "" {
+					k.Rules = append(k.Rules, r)
+				}
+			}
+			c.Parts[i].Pick = &k
+		}
 	}
 	// roles of the organisation are named by each organisation itself: keep
 	// what was chosen here, and of the pack only names that exist here

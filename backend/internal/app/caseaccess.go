@@ -6,10 +6,11 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // ViewCase loads a case the caller may view.
@@ -25,6 +26,7 @@ type Viewer struct {
 	by    Actor
 	rules map[string]map[string]*fieldRule
 	as    map[string]Actor // the person inside each app
+	orgs  *caseOrgs        // read when a fact about an organisation is asked for
 }
 
 func (v *Viewer) in(ctx context.Context, app string) Actor {
@@ -49,8 +51,11 @@ func (v *Viewer) Field(ctx context.Context, c *store.Case, key string) any {
 		return nil
 	}
 	val := c.Instance.Vars[key]
-	if val != nil && contains(v.s.openVotes(ctx, c, &FieldView{}), key) {
-		return nil // secret until everybody has answered
+	if val != nil && (contains(v.s.openVotes(ctx, c, &FieldView{}), key) || contains(v.s.hidePoints(ctx, v.by, c, &FieldView{}), key)) {
+		return nil // secret until everybody has answered; points stay with who may read them
+	}
+	if rows := roundsIn(map[string]any{key: val}); rows != nil {
+		val = v.rounds(ctx, c, rows[key])
 	}
 	return v.show(v.in(ctx, c.App), v.of(ctx, c.VersionID)[key], val)
 }
@@ -79,10 +84,27 @@ func (v *Viewer) show(by Actor, r *fieldRule, val any) any {
 	return val
 }
 
+// rounds shows the answers of a step done in rounds like the fields they are.
+func (v *Viewer) rounds(ctx context.Context, c *store.Case, rows []map[string]any) []any {
+	rules, who := v.of(ctx, c.VersionID), v.in(ctx, c.App)
+	out := make([]any, len(rows))
+	for i, r := range rows {
+		row := make(map[string]any, len(r))
+		for k, x := range r {
+			if x = v.show(who, rules[k], x); x != nil {
+				row[k] = x
+			}
+		}
+		out[i] = row
+	}
+	return out
+}
+
 // Card is a case as shown in a list or as a linked case: where it is, and
 // the data this person may see.
 func (v *Viewer) Card(ctx context.Context, c *store.Case) *store.Case {
 	out := *c
+	out.Labels = nil // names tell as much as the codes
 	if c.Instance == nil {
 		return &out
 	}
@@ -95,8 +117,11 @@ func (v *Viewer) Card(ctx context.Context, c *store.Case) *store.Case {
 			in.Vars[k] = x
 		}
 	}
-	for _, k := range v.s.openVotes(ctx, c, &FieldView{}) {
+	for _, k := range append(v.s.openVotes(ctx, c, &FieldView{}), v.s.hidePoints(ctx, v.by, c, &FieldView{})...) {
 		delete(in.Vars, k)
+	}
+	for t, rows := range roundsIn(in.Vars) {
+		in.Vars[t] = v.rounds(ctx, c, rows)
 	}
 	out.Instance = &in
 	return &out
@@ -106,8 +131,9 @@ func (v *Viewer) Card(ctx context.Context, c *store.Case) *store.Case {
 // who has it and by when.
 type CaseRow struct {
 	*store.Case
-	StageName string    `json:"stageName,omitempty"`
-	Now       []CaseNow `json:"now"`
+	StageName  string    `json:"stageName,omitempty"`
+	StageColor string    `json:"stageColor,omitempty"`
+	Now        []CaseNow `json:"now"`
 }
 
 // CaseNow is one step a case is waiting at.
@@ -131,7 +157,7 @@ func (s *Service) CaseRows(ctx context.Context, cs []*store.Case) ([]CaseRow, er
 		if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil && v.Model != nil {
 			for _, st := range v.Model.Stages {
 				if st.Key == c.Stage {
-					out[i].StageName = st.Name
+					out[i].StageName, out[i].StageColor = st.Name, st.Color
 				}
 			}
 		}
@@ -277,7 +303,11 @@ func (s *Service) CaseEvents(ctx context.Context, by Actor, caseID string) ([]*s
 		return nil, err
 	}
 	_, fv := s.RedactVars(ctx, by, c, nil, "")
-	return s.EventsFor(ctx, caseID, fv)
+	es, err := s.EventsFor(ctx, caseID, fv)
+	if v, verr := s.S.GetVersion(ctx, c.VersionID); err == nil && verr == nil {
+		s.CaseWords(ctx, v, nil, es, nil)
+	}
+	return es, err
 }
 
 // EventsFor is CaseEvents for a caller that has already checked the case.
@@ -316,27 +346,63 @@ func (s *Service) OpenWork(ctx context.Context, by Actor, workID string) (w *sto
 	return w, c, can, take, nil
 }
 
-// hiddenFiles are the files a person may not open: those only referenced
-// from fields hidden from them.
+// hiddenFiles are the files a person may not open: those of documents only
+// referenced from fields hidden from them, in every version, and those that
+// stood in such a field before they were replaced.
 func (s *Service) hiddenFiles(ctx context.Context, by Actor, c *store.Case) map[string]bool {
+	return s.hiddenAmong(ctx, by, c, nil)
+}
+
+// hiddenAmong is hiddenFiles for who has read the files of the case already.
+func (s *Service) hiddenAmong(ctx context.Context, by Actor, c *store.Case, all []*store.FileMeta) map[string]bool {
 	out := map[string]bool{}
 	if c.Instance == nil || superuser(by) {
 		return out
 	}
-	rules := s.fieldRules(ctx, c.VersionID, "")
 	by = s.inApp(ctx, by, c.App)
-	var seen []string
-	for k, v := range c.Instance.Vars {
-		if r := rules[k]; r != nil && (anyOf(by, r.hidden) || (r.mask && !anyOf(by, r.unmask))) {
-			for _, f := range fileRefs(v) {
-				out[f] = true
-			}
-		} else {
-			seen = append(seen, fileRefs(v)...)
+	hidden := map[string]bool{}
+	for k, r := range s.fieldRules(ctx, c.VersionID, "") {
+		if anyOf(by, r.hidden) || (r.mask && !anyOf(by, r.unmask)) {
+			hidden[k] = true
 		}
 	}
-	for _, f := range seen {
+	if len(hidden) == 0 && !onlyOpen(by, c) {
+		return out
+	}
+	if fs, err := s.files(); err == nil && all == nil {
+		all, _ = fs.FilesOfCases(ctx, []string{c.ID})
+	}
+	first := map[string]string{} // the first version of each file
+	for _, f := range all {
+		first[f.ID] = firstNonEmpty(f.Doc, f.ID)
+	}
+	doc := func(id string) string { return firstNonEmpty(first[id], id) }
+	seen := map[string]bool{}
+	for k, v := range c.Instance.Vars {
+		for _, f := range fileRefs(v) {
+			if hidden[k] {
+				out[doc(f)] = true
+			} else {
+				seen[doc(f)] = true
+			}
+		}
+	}
+	if len(hidden) > 0 && slices.ContainsFunc(all, func(f *store.FileMeta) bool { return !out[doc(f.ID)] && !seen[doc(f.ID)] }) {
+		was, _ := docs[filePlace](ctx, s, "fileplace", c.ID+"|")
+		for _, x := range was {
+			if hidden[x.Field] {
+				out[doc(x.File)] = true
+			}
+		}
+	}
+	for f := range seen {
 		delete(out, f)
+	}
+	s.secretTalkFiles(ctx, by, c, out)
+	for _, f := range all {
+		if out[doc(f.ID)] {
+			out[f.ID] = true
+		}
 	}
 	return out
 }

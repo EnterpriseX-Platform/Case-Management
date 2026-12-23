@@ -22,8 +22,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 var levelRank = map[string]int{"none": 0, "view": 1, "work": 2, "manage": 3}
@@ -40,8 +40,9 @@ func (s *Service) flushAccess(ctx context.Context) { s.access.flush(s.tenantOf(c
 // CaseAccess is what a person may do with one case (or case type).
 type CaseAccess struct {
 	Level   string          `json:"level"`
-	Actions map[string]bool `json:"actions"`        // nil (null) = every action; empty = none
-	Apps    []string        `json:"apps,omitempty"` // apps in which the person opens such cases
+	Actions map[string]bool `json:"actions"`           // nil (null) = every action; empty = none
+	Apps    []string        `json:"apps,omitempty"`    // apps in which the person opens such cases
+	Without []string        `json:"without,omitempty"` // rights taken away: export | print | delete
 }
 
 func (a CaseAccess) Can(level string) bool { return levelRank[a.Level] >= levelRank[level] }
@@ -112,6 +113,7 @@ func merge(es []store.AccessEntry, ok func(store.AccessEntry) bool) CaseAccess {
 	if all {
 		out.Actions = nil
 	}
+	out.Without = entriesWithout(es, ok)
 	return out
 }
 
@@ -137,9 +139,9 @@ func (s *Service) Access(ctx context.Context, by Actor, c *store.Case) CaseAcces
 			return true
 		}
 		if user == nil {
-			user, _ = s.S.GetUser(ctx, by.ID)
+			user = s.userOf(ctx, by.ID)
 		}
-		return scopeMatches(e, c, by, user)
+		return s.ownCases(ctx, e, c, user) && scopeMatches(e, c, by, user)
 	})
 	if c.CreatedBy == by.ID && a.Level == "none" {
 		// whoever opened a case can always follow it
@@ -152,6 +154,9 @@ func (s *Service) Access(ctx context.Context, by Actor, c *store.Case) CaseAcces
 }
 
 func (s *Service) participant(ctx context.Context, by Actor, caseID string) bool {
+	if g := glanceOf(ctx); g != nil {
+		return g.participant(ctx, s, by, caseID)
+	}
 	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: caseID})
 	for _, w := range ws {
 		open := w.Status == store.WorkOpen || w.Status == store.WorkClaimed
@@ -163,12 +168,10 @@ func (s *Service) participant(ctx context.Context, by Actor, caseID string) bool
 	return false
 }
 
-// scopeMatches evaluates an entry's scope against a case. Values may be
+// scopeMatches evaluates the conditions of an entry against a case (ownCases
+// checks its organisation). Values may be
 // $me (the person) or $user.<attribute> (from their profile).
 func scopeMatches(e store.AccessEntry, c *store.Case, by Actor, u *store.UserProfile) bool {
-	if e.OwnOrganization && (u == nil || u.Organization == "" || !strings.EqualFold(u.Organization, c.Organization)) {
-		return false // only cases requested from the person's own organisation
-	}
 	if len(e.Scope) == 0 {
 		return true
 	}
@@ -263,6 +266,9 @@ func (s *Service) MyAccess(ctx context.Context, by Actor) (*MyAccess, error) {
 		}
 	}
 	out.Explore = s.canExplore(ctx, by)
+	if s.KeepsLists(ctx, by) {
+		out.Areas["lists"] = "work"
+	}
 	return out, nil
 }
 
@@ -301,6 +307,9 @@ func (s *Service) SaveAccessPolicy(ctx context.Context, by Actor, p *store.Acces
 			return nil, invalid("%s is listed twice", e.Target)
 		}
 		seen[e.Target] = true
+		if err := checkWithout(e.Without); err != nil {
+			return nil, err
+		}
 		for _, r := range e.Scope {
 			if r.Field == "" || r.Op == "" {
 				return nil, invalid("entry %d: incomplete scope condition", i+1)
@@ -347,7 +356,7 @@ func (s *Service) poolAllowed(ctx context.Context, by Actor, w *store.Work) bool
 	if w.Assignee != "" {
 		return true
 	}
-	c, err := s.S.GetCase(ctx, w.CaseID)
+	c, err := s.glanced(ctx, w.CaseID)
 	if err != nil {
 		return false
 	}
@@ -366,8 +375,8 @@ func (s *Service) poolAllowed(ctx context.Context, by Actor, w *store.Work) bool
 			return true
 		}
 		if user == nil {
-			user, _ = s.S.GetUser(ctx, by.ID)
+			user = s.userOf(ctx, by.ID)
 		}
-		return user != nil && user.Organization != "" && strings.EqualFold(user.Organization, c.Organization)
+		return s.ownCases(ctx, e, c, user)
 	}).Can("work")
 }

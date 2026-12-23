@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // Counters exported on /metrics.
@@ -84,7 +84,7 @@ func (s *Service) applyOps(ctx context.Context, c *store.Case, p *bpmn.Process, 
 // into the append-only event log, refreshes the subscription index and
 // closes incidents whose token was moved or cancelled.
 func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) error {
-	in := c.Instance
+	in, from, over, last := c.Instance, c.Stage, false, lastBy(c.Instance.History)
 	ended := "" // end event reached in this step, if any
 	for _, h := range in.History {
 		if n := p.Nodes[h.Node]; n != nil && n.Type == bpmn.EndEvent && h.Event == "enter" {
@@ -104,14 +104,16 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 	}
 	s.trackStage(ctx, c, p, ended)
 	if !c.Closed && (in.Status == engine.Completed || in.Status == engine.Cancelled) {
-		c.Closed = true
+		c.Closed, over = true, true
 		ev := "case.completed"
 		if in.Status == engine.Cancelled {
 			ev = "case.cancelled"
 		}
 		s.emit(ctx, c, ev, nil)
 		if strings.HasPrefix(c.CreatedBy, webPrefix) {
-			s.mailVisitor(ctx, c.CreatedBy, ev)
+			if !s.tellsRequester(ctx, c) {
+				s.mailVisitor(ctx, c.CreatedBy, ev)
+			}
 		}
 	}
 	var open []*store.IncidentRec
@@ -122,10 +124,13 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 		}
 		c.Incidents = 0
 		for _, inc := range open {
-			if t := findToken(in, inc.TokenID); t != nil && t.Wait == engine.WaitIncident {
+			if stands(in, inc) {
 				c.Incidents++
 			}
 		}
+	}
+	if err := s.noteLabels(ctx, c); err != nil {
+		return err
 	}
 	if err := s.S.PutCase(ctx, c); err != nil {
 		return err
@@ -138,7 +143,7 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 	}
 	c.Subscribed = len(subs) > 0
 	for _, inc := range open {
-		if t := findToken(in, inc.TokenID); t == nil || t.Wait != engine.WaitIncident {
+		if !stands(in, inc) {
 			now := s.Now()
 			inc.Status, inc.ResolvedAt = store.IncidentResolved, &now
 			if inc.Resolution == "" {
@@ -152,7 +157,17 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 			}
 		}
 	}
+	s.tellMoved(ctx, c, p, from, over, last)
 	return nil
+}
+
+// stands: the step still waits for somebody to help, or a letter is missing.
+func stands(in *engine.Instance, inc *store.IncidentRec) bool {
+	if inc.Letter != "" {
+		return in.Status != engine.Cancelled
+	}
+	t := findToken(in, inc.TokenID)
+	return t != nil && t.Wait == engine.WaitIncident
 }
 
 func findToken(in *engine.Instance, id string) *engine.Token {
@@ -259,7 +274,7 @@ func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
 	if fn := action(n.Ext["action"]); fn != nil {
 		in := map[string]string{}
 		for k, v := range n.Ext {
-			in[k] = expand(v, j.Vars)
+			in[k] = s.expand(ctx, v, j.Vars)
 		}
 		out, callErr = fn(jctx, s, c, in)
 		handled = true
@@ -355,7 +370,16 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 	if inc.Status != store.IncidentOpen {
 		return nil, conflict("incident is already %s", inc.Status)
 	}
+	if inc.Letter != "" && action != "cancel" {
+		if err := s.resolveLetter(ctx, by, inc, action, note); err != nil {
+			return nil, err
+		}
+		return s.S.GetIncident(ctx, incidentID)
+	}
 	_, err = s.withCase(ctx, inc.CaseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+		if err := s.keepPlaces(ctx, c, vars); err != nil {
+			return nil, err
+		}
 		for k, v := range vars {
 			c.Instance.Vars[k] = v
 		}

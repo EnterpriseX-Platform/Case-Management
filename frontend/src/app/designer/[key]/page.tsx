@@ -1,20 +1,20 @@
 "use client";
 import { fiscal, t } from "@/lib/i18n";
-import { useDialog } from "@/components/useDialog";
+import { useDialog } from "@lowcode/ui/useDialog";
 import Link from "@/components/TLink";
 import { useParams, useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, ProcessDef, Version } from "@/lib/api";
-import { dt } from "@/lib/format";
-import { useLoad } from "@/lib/useLoad";
+import { dt, th } from "@lowcode/core/format";
+import { useLoad } from "@lowcode/core/useLoad";
 import { has, useSession } from "@/lib/useSession";
-import { BLANK, DIAGRAM } from "@/lib/flowxml";
-import Dropdown from "@/components/Dropdown";
-import DropZone from "@/components/DropZone";
+import { BLANK, DIAGRAM } from "@lowcode/flow/flowxml";
+import Dropdown from "@lowcode/ui/Dropdown";
+import DropZone from "@lowcode/ui/DropZone";
+import { Said, SaidRow } from "@/components/Said";
 import { Err, Page, Status } from "@/components/ui";
 
-type Diff = { added: Ch[]; removed: Ch[]; changed: Ch[] };
-type Ch = { id: string; name: string; type: string; fields?: string[] };
+type Diff = { said?: SaidRow[] };
 
 const actions: Record<string, { a: string; label: string; role: string }[]> = {
   draft: [{ a: "submit", label: t("Submit for review"), role: "cm:designer" }],
@@ -41,8 +41,10 @@ export default function Versions() {
   const [warn, setWarn] = useState<string[]>([]);
   const [a, setA] = useState(""), [b, setB] = useState("");
   const [diff, setDiff] = useState<Diff>();
-  const act = (p: Promise<unknown>) => p.then(reload).catch((x) => setE(x.message));
-  const opts = (data ?? []).map((v) => ({ value: v.id, label: `v${v.no} · ${fiscal(v.fiscalYear)} · ${v.status}` }));
+  // the frame of the studio changes the status too: the table follows
+  useEffect(() => { const f = () => reload(); window.addEventListener("cm-version", f); return () => window.removeEventListener("cm-version", f); }, [reload]);
+  const act = (p: Promise<unknown>) => p.then(() => window.dispatchEvent(new Event("cm-version"))).catch((x) => setE(x.message));
+  const opts = (data ?? []).map((v) => ({ value: v.id, label: `v${v.no}, ${fiscal(v.fiscalYear)}, ${th(v.status)}` }));
 
   const newDraft = async (xml: string, note: string) => {
     try {
@@ -107,16 +109,7 @@ export default function Versions() {
           <Dropdown placeholder={t("To")} value={b} onChange={setB} options={opts} />
           <div><button className="btn-o" disabled={!a || !b} onClick={() => api.get<Diff>(`/api/versions/${a}/diff?to=${b}`).then(setDiff).catch((x) => setE(x.message))}>{t("Compare")}</button></div>
         </div>
-        {diff && (
-          <table className="tbl mt">
-            <thead><tr><th>{t("Change")}</th><th>{t("Step")}</th><th>{t("Type")}</th><th>{t("Details")}</th></tr></thead>
-            <tbody>
-              {diff.added.map((c) => <tr key={"a" + c.id} className="d-add"><td>{t("Added")}</td><td>{c.name || c.id}</td><td>{c.type}</td><td /></tr>)}
-              {diff.removed.map((c) => <tr key={"r" + c.id} className="d-del"><td>{t("Remove")}</td><td>{c.name || c.id}</td><td>{c.type}</td><td /></tr>)}
-              {diff.changed.map((c) => <tr key={"c" + c.id} className="d-chg"><td>{t("Changed")}</td><td>{c.name || c.id}</td><td>{c.type}</td><td>{c.fields?.join(", ")}</td></tr>)}
-            </tbody>
-          </table>
-        )}
+        {diff && <div className="mt"><Said rows={diff.said ?? []} /></div>}
       </section>
     </Page>
   );

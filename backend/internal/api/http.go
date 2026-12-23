@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,9 +22,9 @@ import (
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/importer"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 var httpRequests atomic.Int64
@@ -84,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	if s.Auth == nil {
 		s.Auth = HeaderAuth
 	}
+	s.S.BuiltIn = s.Local
 	m := http.NewServeMux()
 	h := func(pattern string, fn func(w http.ResponseWriter, r *http.Request) (any, error)) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -173,15 +175,28 @@ func (s *Server) Handler() http.Handler {
 		if us == nil {
 			us = []*store.UserProfile{}
 		}
+		same := s.S.SameNames(r.Context(), us) // what tells people of one name apart
 		if a := actor(r); !a.Has(app.RoleAdmin) && !a.Has(app.RoleSupervisor) {
 			// people pickers only: no roles, attributes or sign-in times
 			out := make([]map[string]any, 0, len(us))
 			for _, u := range us {
-				out = append(out, map[string]any{"id": u.ID, "name": u.Name, "active": u.Active})
+				x := map[string]any{"id": u.ID, "name": u.Name, "active": u.Active}
+				if same[u.ID] != "" {
+					x["same"] = same[u.ID]
+				}
+				out = append(out, x)
 			}
 			return out, err
 		}
-		return us, err
+		type person struct {
+			*store.UserProfile
+			Same string `json:"same,omitempty"`
+		}
+		out := make([]person, 0, len(us))
+		for _, u := range us {
+			out = append(out, person{u, same[u.ID]})
+		}
+		return out, err
 	})
 	h("GET /api/role-names", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		// role names in use, for sharing and assignment settings
@@ -190,6 +205,28 @@ func (s *Server) Handler() http.Handler {
 			return nil, app.ErrForbidden
 		}
 		return s.S.RoleNames(r.Context())
+	})
+	h("GET /api/role-titles", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.RoleTitles(r.Context()), nil // the names of roles, for every page that shows one
+	})
+	h("PUT /api/role-titles", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in map[string]store.Text
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.SaveRoleTitles(r.Context(), actor(r), in)
+	})
+	h("GET /api/role-list", func(w http.ResponseWriter, r *http.Request) (any, error) { // the same with their names, and the roles of apps
+		a := actor(r)
+		if !a.Has(app.RoleAdmin) && !a.Has(app.RoleSupervisor) && !a.Has(app.RoleDesigner) && !s.S.AreaAllowed(r.Context(), a, "dashboards", "work") && !s.S.LooksAfterApps(r.Context(), a) {
+			return nil, app.ErrForbidden
+		}
+		rs, err := s.S.DoerRoles(r.Context(), "")
+		return map[string]any{"roles": rs}, err
+	})
+	h("GET /api/versions/{id}/doers", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		rs, err := s.S.DoersOf(r.Context(), actor(r), r.PathValue("id"))
+		return map[string]any{"roles": rs}, err
 	})
 	h("PUT /api/users/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var u store.UserProfile
@@ -290,6 +327,29 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.S.SaveThemeTimes(r.Context(), actor(r), t)
 	})
+	h("PUT /api/theme/portal", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var t *store.Theme
+		if err := decode(r, &t); err != nil {
+			return nil, err
+		}
+		return s.S.SavePortalLook(r.Context(), actor(r), t)
+	})
+	h("GET /api/looks", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.Looks(r.Context(), actor(r))
+	})
+	h("POST /api/looks", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct {
+			Name  string      `json:"name"`
+			Theme store.Theme `json:"theme"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.KeepLook(r.Context(), actor(r), in.Name, in.Theme)
+	})
+	h("DELETE /api/looks/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return nil, s.S.DropLook(r.Context(), actor(r), r.PathValue("id"))
+	})
 	h("PUT /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var t store.Theme
 		if err := decode(r, &t); err != nil {
@@ -300,8 +360,18 @@ func (s *Server) Handler() http.Handler {
 	s.fileRoutes(m, h)
 	s.appRoutes(m, h)
 	s.newsRoutes(h)
+	s.formRoutes(h)
+	s.listRoutes(m, h)
+	s.startRoutes(h)
+	s.caseListRoutes(h)
+	s.flowRoutes(h)
 	s.privacyRoutes(h)
 	s.publicRoutes(m, h)
+	s.siteRoutes(m, h)
+	s.adminRoutes(m, h)
+	s.starterRoutes(m, h)
+	s.specRoutes(m, h)
+	s.specImportRoutes(m, h)
 	h("GET /api/settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.GeneralSettings(r.Context())
 	})
@@ -376,7 +446,7 @@ func (s *Server) Handler() http.Handler {
 		return map[string]any{"version": v, "warnings": warn}, err
 	})
 	h("GET /api/versions/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		return s.S.S.GetVersion(r.Context(), r.PathValue("id"))
+		return s.S.VersionOf(r.Context(), r.PathValue("id"))
 	})
 	h("PUT /api/versions/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
@@ -405,10 +475,10 @@ func (s *Server) Handler() http.Handler {
 		return s.S.VersionProblems(r.Context(), actor(r), r.PathValue("id"))
 	})
 	h("GET /api/versions/{id}/diff", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		return s.S.Diff(r.Context(), r.PathValue("id"), r.URL.Query().Get("to"))
+		return s.S.DiffFor(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("to"))
 	})
 	h("GET /api/versions/{id}/model", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		v, err := s.S.S.GetVersion(r.Context(), r.PathValue("id"))
+		v, err := s.S.VersionOf(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return nil, err
 		}
@@ -551,7 +621,7 @@ func (s *Server) Handler() http.Handler {
 		f.Key = r.PathValue("key")
 		return s.S.PutForm(r.Context(), actor(r), f)
 	})
-	h("GET /api/screens", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.S.ListScreens(r.Context()) })
+	h("GET /api/screens", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.ScreenList(r.Context(), actor(r)) })
 	h("GET /api/screens/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.Screen(r.Context(), actor(r), r.PathValue("key"))
 	})
@@ -665,7 +735,7 @@ func (s *Server) Handler() http.Handler {
 		for _, wk := range work {
 			ids = append(ids, wk.Assignee)
 		}
-		fields := s.S.CaseFields(ctx, v)
+		fields := s.S.ShownFields(ctx, v, c.Instance.Vars)
 		if len(fv.Hidden) > 0 {
 			kept := fields[:0:0]
 			for _, f := range fields {
@@ -675,10 +745,18 @@ func (s *Server) Handler() http.Handler {
 			}
 			fields = kept
 		}
-		return map[string]any{"case": c, "work": work, "audit": audit, "version": v, "children": kids, "incidents": inc,
-			"fields": fields, "people": s.S.People(ctx, ids...),
+		copies, err := s.S.Copies(ctx, actor(r), c.ID)
+		if err != nil {
+			return nil, err
+		}
+		fields = s.S.NamedFields(ctx, c, c.Instance.Vars, fields)
+		c.Labels = nil
+		repeats := s.S.CaseRepeats(ctx, c, fv)
+		roles := s.S.CaseWords(ctx, v, audit, ev, work)
+		return map[string]any{"copies": len(copies), "waits": s.S.CaseWaits(ctx, c), "talk": s.S.TalkCount(ctx, actor(r), c), "scores": s.S.CaseScores(ctx, actor(r), c, fv), "case": c, "work": work, "audit": audit, "version": v, "children": kids, "incidents": inc,
+			"fields": fields, "roles": roles, "people": s.S.People(ctx, ids...),
 			"stages": stages, "actions": actions, "missing": missing, "related": related, "parent": parent, "events": ev,
-			"mine": s.S.WorkableBy(ctx, actor(r), work), "public": s.S.PublicOf(ctx, c)}, nil
+			"can": s.S.CanDo(ctx, actor(r), c), "repeats": repeats, "mine": s.S.WorkableBy(ctx, actor(r), work), "public": s.S.PublicOf(ctx, c)}, nil
 	})
 	h("POST /api/cases/{id}/cancel", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Reason string }
@@ -739,39 +817,49 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		out := map[string]any{"work": wk, "canTake": take}
+		if at := s.S.SendBy(ctx, wk, c); at != nil {
+			out["sendBy"] = at
+		}
 		var form *store.Form
 		if wk.FormKey != "" {
 			form, _ = s.S.FormOf(ctx, c.VersionID, wk.FormKey)
 			out["form"] = form
 		}
 		if wk.ScreenKey != "" {
-			out["screen"], _ = s.S.Layout(ctx, wk.App, wk.ScreenKey)
+			out["screen"], _ = s.S.Layout(ctx, actor(r), wk.App, wk.ScreenKey)
 		}
 		var hidden map[string]bool
 		{
 			vars, fv := s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, wk.FormKey)
 			out["vars"], hidden = vars, fv.Hidden
+			out["can"] = s.S.CanDo(ctx, actor(r), c)
+			if x := s.S.CaseRepeats(ctx, c, fv); len(x) > 0 {
+				out["repeats"] = x
+			}
 			if v, err := s.S.S.GetVersion(ctx, c.VersionID); err == nil {
 				var fields []store.DataField
-				for _, f := range s.S.CaseFields(ctx, v) {
+				for _, f := range s.S.ShownFields(ctx, v, c.Instance.Vars) {
 					if !fv.Hidden[f.Key] {
 						fields = append(fields, f)
 					}
 				}
-				out["fields"] = fields
+				out["fields"] = s.S.NamedFields(ctx, c, vars, fields)
 				if form != nil {
 					out["rules"] = app.RulesFor(v.Model, func(k string) bool { return !fv.Hidden[k] && !fv.Masked[k] })
 				}
 			}
 			if form != nil {
-				out["form"] = app.RedactForm(form, fv)
+				out["form"] = s.S.NamedForm(ctx, c, vars, app.RedactForm(form, fv))
 			}
 		}
-		if back, group := s.S.WorkExtras(ctx, wk, c, hidden); can || group != nil {
+		if back, group := s.S.WorkExtras(ctx, actor(r), wk, c, hidden); can || group != nil {
 			out["group"] = group
 			if can {
 				out["sendBack"] = back
 			}
+		}
+		if err := s.flowWork(ctx, actor(r), wk, c, can, out); err != nil {
+			return nil, err
 		}
 		// the link completes the step: only for who may do it. It would outlive the
 		// secret of another system, which can complete the step itself.
@@ -784,11 +872,14 @@ func (s *Server) Handler() http.Handler {
 		return s.S.Claim(r.Context(), actor(r), r.PathValue("id"))
 	})
 	h("POST /api/work/{id}/send-back", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct{ To, Reason string }
+		var in struct {
+			To, Reason string
+			Points     []app.Point
+		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.shown(r)(s.S.SendBack(r.Context(), actor(r), r.PathValue("id"), in.To, in.Reason))
+		return s.shown(r)(s.S.SendBack(r.Context(), actor(r), r.PathValue("id"), in.To, in.Reason, in.Points...))
 	})
 	h("POST /api/work/{id}/take", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.TakeOver(r.Context(), actor(r), r.PathValue("id"))
@@ -880,6 +971,11 @@ func (s *Server) Handler() http.Handler {
 		return map[string]bool{"ok": true}, s.S.SendReportNow(r.Context(), actor(r), r.PathValue("id"))
 	})
 	s.exportRoutes(h)
+	s.dashRoutes(h)
+	s.reportRoutes(h)
+	s.documentRoutes(h)
+	s.datasetRoutes(h)
+	s.activityRoutes(h)
 	h("POST /api/dashboards/query", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
 			Widget store.Widget
@@ -1077,7 +1173,8 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/extensions", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]any{"events": app.EventTypes, "actions": app.Actions()}, nil
 	})
-	// Inbound message from another system, signed with CM_SECRET_INBOUND_<NAME>:
+	// Inbound message from another system, signed with CM_SECRET_INBOUND_<NAME>
+	// (CM_SECRET_<ORGANISATION>__INBOUND_<NAME> outside the home organisation):
 	//   X-CM-Timestamp: unix seconds, X-CM-Signature: sha256=hex(HMAC(secret, ts + "." + body))
 	//   body: {"caseId"?, "correlationKey"?, "vars"?}
 	m.HandleFunc("POST /api/inbound/{name}", func(w http.ResponseWriter, r *http.Request) {
@@ -1087,7 +1184,7 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, err)
 			return
 		}
-		secret := app.SecretValue("inbound_" + name)
+		secret := s.S.SecretValue(r.Context(), "inbound_"+name)
 		if !app.VerifySignature(secret, r.Header.Get("X-CM-Timestamp"), r.Header.Get("X-CM-Signature"), body, time.Now()) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "bad or missing signature"})
 			return
@@ -1330,6 +1427,9 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 				if w.by != nil {
 					who = *w.by
 				}
+				if who.Outside { // use of the system is counted for the people who work here
+					who.ID = ""
+				}
 				s.S.NoteTraffic(r.Context(), store.TrafficUse{At: start, User: who.ID, IP: s.clientIP(r), Method: r.Method, Path: r.URL.Path, Status: w.code, App: r.Header.Get("X-App"), Agent: r.UserAgent()})
 			}
 			switch {
@@ -1377,17 +1477,37 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 			(s.OIDCSignIn != nil && (r.URL.Path == "/api/auth/oidc/start" || r.URL.Path == "/api/auth/oidc/callback" || r.URL.Path == "/api/auth/oidc/backchannel")) ||
 			(r.URL.Path == "/api/dev/accounts" && r.Method == http.MethodGet)
 		if strings.HasPrefix(r.URL.Path, "/api/") && !public {
-			if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && app.IsServiceSecret(tok) {
+			if tok, ok := serviceSecret(r); ok {
 				s.asService(m, w, r, tok)
 				return
 			}
 			a, err := s.Auth(r)
 			if err != nil {
+				askSecret(w, r)
 				writeErr(w, err)
+				return
+			}
+			if err := outsideGate(m, r, a); err != nil {
+				writeErr(w, err)
+				return
+			}
+			if a.Outside { // no role, no preview, no app to enter: see outside.go
+				r = r.WithContext(app.WithLang(app.WithOrigin(context.WithValue(r.Context(), ctxKey{}, a), s.clientIP(r)), langCookie(r)))
+				if ok, wait := s.lim.allow(clientKey(r, a.ID), time.Now()); !ok {
+					w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+					writeErr(w, errSlow)
+					return
+				}
+				httpRequests.Add(1)
+				m.ServeHTTP(w, r)
 				return
 			}
 			if app.Reserved(a.ID) { // the server's own names are nobody's
 				writeErr(w, fmt.Errorf("%w: this name is reserved", app.ErrForbidden))
+				return
+			}
+			if !s.Local && !s.S.MayEnter(r.Context(), a.ID) { // a session is checked where it is read
+				writeErr(w, fmt.Errorf("%w: this account is not active", app.ErrForbidden))
 				return
 			}
 			signIn := a.Roles
@@ -1517,6 +1637,10 @@ func decode(r *http.Request, v any) error {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	// a list with nothing in it is [], so that a page can tell "none" from "not loaded yet"
+	if x := reflect.ValueOf(v); x.Kind() == reflect.Slice && x.IsNil() && x.Type() != reflect.TypeOf(json.RawMessage(nil)) {
+		v = []any{}
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
@@ -1533,9 +1657,11 @@ func writeErr(w http.ResponseWriter, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, errSlow):
 		code = http.StatusTooManyRequests
-	case errors.Is(err, errUnauthorized):
+	case errors.Is(err, errUnauthorized), errors.Is(err, app.ErrNeedAccount):
 		code = http.StatusUnauthorized
-		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		if w.Header().Get("WWW-Authenticate") == "" {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		}
 	case errors.Is(err, app.ErrForbidden):
 		code = http.StatusForbidden
 	case errors.Is(err, app.ErrInvalid):
@@ -1552,6 +1678,9 @@ func writeErr(w http.ResponseWriter, err error) {
 	}
 	// what the person did wrong is said without the name of the kind of error
 	out := map[string]any{"error": strings.TrimPrefix(err.Error(), app.ErrInvalid.Error()+": ")}
+	if once := (*app.LetterAgain)(nil); errors.As(err, &once) {
+		out["again"], out["no"] = true, once.No
+	}
 	var ps *app.ProblemsError
 	if errors.As(err, &ps) {
 		out["problems"] = ps.List

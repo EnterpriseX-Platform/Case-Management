@@ -3,10 +3,11 @@
 import { t } from "@/lib/i18n";
 import { useState } from "react";
 import { api, UserProfile } from "@/lib/api";
-import { dt } from "@/lib/format";
-import { useLoad } from "@/lib/useLoad";
-import { useDialog } from "@/components/useDialog";
-import Dropdown from "@/components/Dropdown";
+import { dt } from "@lowcode/core/format";
+import { useLoad } from "@lowcode/core/useLoad";
+import { useDialog } from "@lowcode/ui/useDialog";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
 
 export default function OrgUsers() {
@@ -22,6 +23,7 @@ export default function OrgUsers() {
     <Page title={t("Organisation users")}>
       {dlg.node}
       <Err e={e ?? error} />{msg && <div className="ok">{msg}</div>}
+      {data?.length === 0 && <Nothing title={t("No people in the organisations you look after yet")}>{t("When somebody of these organisations gets an account, they stand here.")}</Nothing>}
       {Array.from(byOrg.entries()).map(([org, us]) => (
         <section key={org} className="card">
           <h3 className="mono">{org}</h3>

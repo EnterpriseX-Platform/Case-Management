@@ -2,15 +2,16 @@
 // The look of the organisation or of one app: colours, logo, font, size,
 // corners, density and light/dark, beside a live preview. An app only sets
 // what differs from the organisation (base).
+import { BASE, over } from "@lowcode/look/design";
 import { t } from "@/lib/i18n";
 import { useEffect, useState } from "react";
-import Dropdown from "@/components/Dropdown";
-import DropZone from "@/components/DropZone";
-import { contrast, FONTS, isHex, onColor, PRESETS, Theme, themeVars } from "@/lib/theme";
+import Dropdown from "@lowcode/ui/Dropdown";
+import DropZone from "@lowcode/ui/DropZone";
+import { contrast, FONTS, isHex, onColor, PRESETS, Theme, themeVars } from "@lowcode/look/theme";
 
 export function ThemeForm({ d, base, name, onChange, onError, children }: { d: Theme; base?: Theme; name?: string; onChange: (d: Theme) => void; onError: (e?: string) => void; children?: React.ReactNode }) {
   const set = (p: Partial<Theme>) => onChange(Object.fromEntries(Object.entries({ ...d, ...p }).filter(([, v]) => v !== undefined)) as Theme);
-  const all: Theme = { ...base, ...d };
+  const usual = over(BASE, base), all = over(usual, d);
   const accent = isHex(all.accent) ? all.accent! : "#0f62fe", header = isHex(all.header) ? all.header! : "#161616";
   const pvDark = all.mode === "dark";
   const logo = (fs: File[]) => {
@@ -50,13 +51,13 @@ export function ThemeForm({ d, base, name, onChange, onError, children }: { d: T
           <Reads on={header} />
 
           <h3>{t("Type")}</h3>
-          <label className="fb-prop"><span>{t("Font")}</span><Dropdown options={FONTS.map((f) => ({ value: f, label: f }))} value={d.font ?? base?.font ?? "IBM Plex Sans Thai"} onChange={(v) => set({ font: v === (base?.font ?? "IBM Plex Sans Thai") ? undefined : v })} /></label>
+          <label className="fb-prop"><span>{t("Font")}</span><Dropdown options={FONTS.map((f) => ({ value: f, label: f }))} value={d.font ?? usual.font} onChange={(v) => set({ font: v === (usual.font) ? undefined : v })} /></label>
           <div className="fb-prop"><span>{t("Base text size")}</span>
             <div className="fb-seg th-seg">{[13, 14, 15, 16].map((n) => <button key={n} className={(d.baseSize ?? base?.baseSize ?? 14) === n ? "on" : ""} onClick={() => set({ baseSize: n === (base?.baseSize ?? 14) ? undefined : n })}>{n}</button>)}</div></div>
 
           <h3>{t("Shape and density")}</h3>
           <div className="fb-prop"><span>{t("Corners")}</span>
-            <div className="fb-seg th-seg">{[{ v: 0, l: t("Square") }, { v: 2, l: "2" }, { v: 4, l: "4" }, { v: 8, l: "8" }].map((o) => <button key={o.v} className={(d.radius ?? base?.radius ?? 0) === o.v ? "on" : ""} onClick={() => set({ radius: o.v === (base?.radius ?? 0) ? undefined : o.v })}>{o.l}</button>)}</div></div>
+            <div className="fb-seg th-seg">{[{ v: 0, l: t("Square") }, { v: 2, l: "2" }, { v: 4, l: "4" }, { v: 8, l: "8" }].map((o) => <button key={o.v} className={(d.radius ?? usual.radius) === o.v ? "on" : ""} onClick={() => set({ radius: o.v === (usual.radius) ? undefined : o.v })}>{o.l}</button>)}</div></div>
           <div className="fb-prop"><span>{t("Density")}</span>
             <div className="fb-seg th-seg">{[{ v: "compact", l: t("Compact") }, { v: "normal", l: t("Normal") }, { v: "comfortable", l: t("Comfortable") }].map((o) => <button key={o.v} className={(d.density ?? base?.density ?? "normal") === o.v ? "on" : ""} onClick={() => set({ density: o.v === (base?.density ?? "normal") ? undefined : o.v })}>{o.l}</button>)}</div></div>
           <div className="fb-prop"><span>{t("Appearance")}</span>
@@ -94,7 +95,7 @@ export function ThemeForm({ d, base, name, onChange, onError, children }: { d: T
 /** Which text goes on a colour; there is always one that can be read. */
 function Reads({ on }: { on: string }) {
   const fg = onColor(on);
-  return <div className="th-check ok">{t(fg === "#ffffff" ? "White text" : "Black text")} {contrast(on, fg).toFixed(1)} : 1 · {t("meets WCAG AA")}</div>;
+  return <div className="th-check ok">{t(fg === "#ffffff" ? "White text" : "Black text")} {contrast(on, fg).toFixed(1)} : 1, {t("meets WCAG AA")}</div>;
 }
 
 export function ColorField({ label, value, fallback, onChange }: { label: string; value?: string; fallback: string; onChange: (v?: string) => void }) {

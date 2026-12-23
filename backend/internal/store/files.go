@@ -43,6 +43,8 @@ type FileStore interface {
 	PutFile(ctx context.Context, f *FileMeta) error
 	GetFile(ctx context.Context, id string) (*FileMeta, error)
 	ListFiles(ctx context.Context, caseID string) ([]*FileMeta, error)
+	// FilesOfCases lists the files of many cases at once, without their text.
+	FilesOfCases(ctx context.Context, caseIDs []string) ([]*FileMeta, error)
 	// UnscannedFiles lists files waiting for the virus check, oldest first.
 	UnscannedFiles(ctx context.Context, limit int) ([]*FileMeta, error)
 	DeleteBlob(ctx context.Context, id string) error
@@ -119,6 +121,23 @@ func (m *Memory) ListFiles(ctx context.Context, caseID string) ([]*FileMeta, err
 	var out []*FileMeta
 	for _, f := range m.fl().files {
 		if f.CaseID == caseID {
+			out = append(out, cp(f))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UploadedAt.Before(out[j].UploadedAt) })
+	return out, nil
+}
+func (m *Memory) FilesOfCases(ctx context.Context, caseIDs []string) ([]*FileMeta, error) {
+	of := map[string]bool{}
+	for _, c := range caseIDs {
+		of[c] = c != ""
+	}
+	m = m.at(ctx)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*FileMeta
+	for _, f := range m.fl().files {
+		if of[f.CaseID] {
 			out = append(out, cp(f))
 		}
 	}

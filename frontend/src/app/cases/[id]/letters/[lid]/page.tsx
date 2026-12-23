@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { Issued } from "@/lib/letters";
 import { useParams } from "@/lib/nav";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 
 export default function LetterPage() {
   const { id, lid } = useParams<{ id: string; lid: string }>();

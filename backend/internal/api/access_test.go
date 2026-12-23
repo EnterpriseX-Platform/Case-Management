@@ -79,6 +79,10 @@ func TestUserListAccess(t *testing.T) {
 	if c != 200 || !strings.Contains(b, `"name":"Ann"`) || strings.Contains(b, "clerk") || strings.Contains(b, "lastSeen") || strings.Contains(b, "dept") {
 		t.Fatalf("manager users %d %s", c, b)
 	}
+	_ = svc.S.PutUser(t.Context(), &store.UserProfile{ID: "ann@b.test", Name: "Ann", Active: true})
+	if _, b := do("GET", "/api/users", "mgr", "manager", nil); !strings.Contains(b, `"same":"ann@b.test"`) {
+		t.Fatalf("two of one name look the same: %s", b)
+	}
 	for _, r := range []string{app.RoleAdmin, app.RoleSupervisor} {
 		if c, b := do("GET", "/api/users", "boss", r, nil); c != 200 || !strings.Contains(b, "clerk") || !strings.Contains(b, "lastSeen") {
 			t.Fatalf("%s users %d %s", r, c, b)

@@ -84,11 +84,12 @@ Queries use a LogQL-compatible language:
 Viewers only see lines from case types their access policy allows.
 
 External Loki-compatible sources are added under Data sources (URL,
-tenant, and a secret **name** whose value is `CM_SECRET_<NAME>`; hosts are
+tenant, and a secret **name** whose value is `CM_SECRET_<NAME>`, or
+`CM_SECRET_<ORGANISATION>__<NAME>` outside the home organisation; hosts are
 limited by `CM_CONNECTOR_ALLOW`). Queries are passed to the source as-is.
 
 PostgreSQL sources take a secret **name** whose value is the connection
-string. Queries are SQL, run read-only with a 30 s statement timeout and
+string; every host in it must be allowed by `CM_CONNECTOR_ALLOW` too. Queries are SQL, run read-only with a 30 s statement timeout and
 at most 10,000 rows. Macros: `$__timeFilter(col)`, `$__timeGroup(col)`,
 `$__timeFrom`, `$__timeTo`, `$__interval`. A `time` column gives time
 series (text columns become labels, number columns values); a `line` column
@@ -193,8 +194,8 @@ viewing is logged is not shown.
 Conditions are worked out by the page and again by the server. The page reads the
 expression itself (`frontend/src/lib/expr.ts`) and never runs it as a script. Both
 sides are held to the same examples,
-`backend/internal/engine/testdata/expressions.json`:
-`go test ./internal/engine` and `npm test` in `frontend`.
+`backend/pkg/engine/testdata/expressions.json`:
+`go test ./pkg/engine` and `npm test` in `frontend`.
 
 ## Attachments
 
@@ -308,7 +309,12 @@ of purposes, the notice, the record of processing and the destruction of old
 cases. A field says that it is personal and for which purpose (Studio > Case
 data); a form asks with a "Question for consent". A consent belongs to the case
 it was asked in. Taking it back puts the values away, erases them, or leaves it
-to an officer, as the purpose says. Destroying needs a second person, skips
+to an officer, as the purpose says. This reaches the letters issued in the
+case too; of a table with the rounds of a step only the column concerned goes
+blank, and its heading says why. The letter's entry in the audit trail stays;
+new entries name the letters that changed or got it back. Saying yes again, in "my
+data" or in a form of the case, brings back what was put away, but not what
+another consent still forbids. Destroying needs a second person, skips
 cases on legal hold and leaves the number, the dates and the register entry.
 The sign-in log is kept 365 days (Admin > Sign-in security, at least 90).
 
@@ -420,7 +426,7 @@ administrators get a notification and decide under Admin → Registrations;
 the registrant is e-mailed the result. Accounts stay inactive until then.
 
 API (public): `GET /api/auth/signup-options`, `GET /api/auth/organizations?q=`,
-`POST /api/auth/signup`, `POST /api/auth/verify` (`{token}`).
+`POST /api/auth/signup`, `POST /api/auth/verify` (`{token}`) (on a site `{token, password}`, which signs in).
 API: `GET /api/registrations?status=`, `POST /api/registrations/{email}/approve|reject`.
 
 ### Second factor (built-in sign-in)

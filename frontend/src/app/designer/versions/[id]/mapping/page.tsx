@@ -3,22 +3,27 @@ import { useStudioRedirect } from "@/components/StudioRedirect";
 // Screen mapping: choose, per flow step, a low-code form + screen, an
 // external screen, or no screen (API only); plus role, SLA and step toggle.
 import { locale, t } from "@/lib/i18n";
-import { panelWords } from "@/lib/panel";
+import { timed } from "@/lib/notices";
+import { panelWords } from "@lowcode/flow/panel";
 import Link from "@/components/TLink";
 import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, Binding, CaseModel, Escalation, Queue, Form, Panel, Screen, Step, UserProfile, Version } from "@/lib/api";
-import { dur, nodeType } from "@/lib/format";
-import { whyText } from "@/lib/problems";
+import { dur, nodeType } from "@lowcode/core/format";
+import { nodeId, whyText } from "@lowcode/core/problems";
 import { useAskedStep } from "@/lib/useAskedStep";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
-import DurPicker from "@/components/DurPicker";
-import NotSame from "@/components/NotSame";
-import { MonitorViewer } from "@/components/Bpmn";
-import { Toggle } from "@/components/FieldParts";
-import { CondPicker, pickFields } from "@/components/Pickers";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
+import DurPicker from "@lowcode/ui/DurPicker";
+import NotSame from "@lowcode/flow/NotSame";
+import Reminders from "@/components/Reminders";
+import { MonitorViewer } from "@lowcode/flow/Bpmn";
+import { Toggle } from "@lowcode/ui/Toggle";
+import { CondPicker, pickFields } from "@lowcode/ui/Pickers";
 import { Err, Page } from "@/components/ui";
+import { roleText } from "@/lib/app";
+import { roleOptions } from "@/lib/rolenames";
+import { personLabel } from "@lowcode/core/people";
 
 const UI = [
   { value: "form", label: "Built-in screen (low-code form)" },
@@ -30,12 +35,13 @@ const ROUTES = [
   { value: "workload", label: "Least busy member" }, { value: "roundrobin", label: "Round robin" },
   { value: "skill", label: "Member with skill" }, { value: "user", label: "Specific user" }, { value: "expression", label: "Expression" },
 ];
+const NOTIFY = "notify"; // what happens anyway: chosen, not empty
 const overdueChoice = (b: Binding) => {
-  const e = (b.escalate ?? []).find((x) => x.at === "deadline" && (x.do === "queue" || x.do === "reassign"));
-  return e ? `${e.do}:${e.target}` : "";
+  const e = (b.escalate ?? []).find((x) => x.at === "deadline" && !timed(x) && (x.do === "queue" || x.do === "reassign"));
+  return e ? `${e.do}:${e.target}` : NOTIFY;
 };
 const overdueRules = (v: string): Escalation[] | undefined => {
-  if (!v) return undefined;
+  if (!v || v === NOTIFY) return undefined;
   const [d, target] = v.split(":");
   return [{ at: "deadline", do: d as Escalation["do"], target }, { at: "deadline", do: "notify", target: "supervisors" }];
 };
@@ -63,10 +69,10 @@ export default function Mapping() {
       .then((s) => { setRows(s); setMsg(`${t("Saved")} ${new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}`); setE(undefined); })
       .catch((x) => { setE(whyText(x.message)); setMsg(undefined); });
   // roles people already have, roles queues serve, and roles used on other steps; a new one can still be typed
-  const roleOpts = Array.from(new Set([
+  const roleOpts = roleOptions([
     ...(users ?? []).flatMap((u) => u.roles ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? []),
     ...rows.flatMap((r) => [r.binding.role ?? "", r.lane ?? ""]),
-  ].filter((x) => x && !x.startsWith("queue:")))).sort().map((x) => ({ value: x, label: x }));
+  ].filter((x) => x && !x.startsWith("queue:")));
   const fo = (forms ?? []).map((f) => ({ value: f.key, label: f.name, hint: f.key }));
   const so = (screens ?? []).filter((s) => s.kind === "task").map((s) => ({ value: s.key, label: s.name, hint: s.key }));
 
@@ -82,13 +88,17 @@ export default function Mapping() {
   const r = rows[at], b = r?.binding;
   const put = (p: Partial<Binding>) => set(at, p);
   const nameOf = (u?: string) => (users ?? []).find((x) => x.id === u)?.name ?? u;
+  // said in the stages, as long as nobody is named here
+  const forOpener = new Set((v?.model?.lifecycle?.detached ? [] : v?.model?.lifecycle?.stages ?? []).flatMap((x) => (x.steps ?? []).filter((y) => y.doer && !y.group).map((y) => nodeId(y.key))));
+  const byRequester = (x: Step) => forOpener.has(x.nodeId) && !x.binding.role && [undefined, "", "role"].includes(x.binding.route?.mode);
   /** Who does a step, in words; undefined when nobody is named. */
   const who = (x: Step) => {
-    if (x.group) return panelWords(x.group);
+    if (x.group) return panelWords(x.group, roleText);
+    if (byRequester(x)) return t("Who opened the case");
     const m = x.binding.route?.mode ?? "role", q = queues?.find((y) => y.key === x.binding.route?.queue)?.name;
     if (m === "user") return nameOf(x.binding.route?.user);
     if (m === "expression") return x.binding.route?.expr && t("By expression");
-    return [x.binding.role || x.role || x.lane, q].filter(Boolean).join(" · ") || undefined;
+    return [roleText(x.binding.role || x.role || x.lane), q].filter(Boolean).join(", ") || undefined;
   };
   const what = (x: Step) => (x.binding.ui === "none" ? t("No screen") : x.binding.ui === "external" ? x.binding.url : fo.find((y) => y.value === x.binding.formKey)?.label ?? x.binding.formKey);
   const open = !v || v.status === "draft";
@@ -124,18 +134,20 @@ export default function Mapping() {
         <aside className="md-side fb-props">
           {!r ? <p className="muted">{t("Choose a step.")}</p> : <>
             <h3>{r.name || r.nodeId}</h3>
-            <p className="muted small">{nodeType(r.type)}<span className="dev-only mono"> · {r.nodeId}</span></p>
+            <p className="muted small">{nodeType(r.type)}<span className="dev-only mono">, {r.nodeId}</span></p>
             {!r.human ? <p className="small">{t("The system does this step. Set it up in the flow, the rules or the integrations.")}</p> : <>
-              {r.group ? <P l="Who does it"><div className="small">{panelWords(r.group)}</div><div className="small muted">{t("Several people answer this step. Who they are is set on the step itself, in the stages or the flow.")}</div></P> : <>
+              {r.group ? <P l="Who does it"><div className="small">{panelWords(r.group, roleText)}</div><div className="small muted">{t("Several people answer this step. Who they are is set on the step itself, in the stages or the flow.")}</div></P> : byRequester(r) ? <P l="Who does it"><div className="small">{t("Who opened the case")}</div><div className="small muted">{t("This is set on the step itself, in the stages.")}</div></P> : <>
               <P l="Who does it"><Dropdown options={ROUTES.map((x) => ({ ...x, label: t(x.label) }))} value={b.route?.mode ?? "role"} onChange={(x) => put({ route: { ...(b.route ?? {}), mode: x || "role" } })} /></P>
-              {!["user", "expression"].includes(b.route?.mode ?? "") && <P l="Role"><Dropdown options={roleOpts} value={b.role} allowCustom placeholder={r.role || r.lane || "—"} onChange={(x) => put({ role: x })} /></P>}
+              {!["user", "expression"].includes(b.route?.mode ?? "") && <P l="Role"><Dropdown options={roleOpts} value={b.role} allowCustom placeholder={roleText(r.role || r.lane) || "—"} onChange={(x) => put({ role: x })} /></P>}
               {["queue", "workload", "roundrobin", "skill"].includes(b.route?.mode ?? "") && <P l="Queue"><Dropdown options={(queues ?? []).map((q) => ({ value: q.key, label: q.name }))} value={b.route?.queue} onChange={(x) => put({ route: { ...b.route, queue: x } })} placeholder={t("Role members")} /></P>}
               {b.route?.mode === "skill" && <P l="Skill"><input value={b.route?.skill ?? ""} onChange={(x) => put({ route: { ...b.route, skill: x.target.value } })} /></P>}
-              {b.route?.mode === "user" && <P l="User"><Dropdown options={(users ?? []).map((u) => ({ value: u.id, label: u.name || u.id }))} value={b.route?.user} allowCustom onChange={(x) => put({ route: { ...b.route, user: x } })} /></P>}
+              {b.route?.mode === "user" && <P l="User"><Dropdown options={(users ?? []).map((u) => ({ value: u.id, label: personLabel(u) }))} value={b.route?.user} allowCustom onChange={(x) => put({ route: { ...b.route, user: x } })} /></P>}
               {b.route?.mode === "expression" && <P l="Expression"><input className="mono" value={b.route?.expr ?? ""} onChange={(x) => put({ route: { ...b.route, expr: x.target.value } })} /></P>}
               <P l="Not given to"><NotSame value={b.route?.notSame} onChange={(notSame) => put({ route: { ...b.route, notSame } })} /></P>
               </>}
               {b.ui !== "external" && <label className="chk"><input type="checkbox" checked={!!b.confirm} disabled={!open && !!b.confirm} onChange={(x) => put({ confirm: x.target.checked || undefined })} /><span>{t("Ask who sends it to confirm again that it is them")}</span></label>}
+              <label className="chk"><input type="checkbox" checked={!!b.keepCopy} disabled={!open} onChange={(x) => put({ keepCopy: x.target.checked || undefined })} /><span>{t("Keep a numbered copy when this is sent")}</span></label>
+              {r.decides && r.group?.kind !== "score" && <label className="chk"><input type="checkbox" checked={!!b.bulk} disabled={!open} onChange={(x) => put({ bulk: x.target.checked || undefined })} /><span>{t("May be decided for several cases at once from the work list")}</span></label>}
 
               <P l="What the person sees"><Dropdown disabled={!open} options={UI.map((x) => ({ ...x, label: t(x.label) }))} value={b.ui} onChange={(x) => x && put({ ui: x })} /></P>
               {b.ui === "form" && <P l="Form"><Dropdown disabled={!open} options={fo} value={b.formKey} onChange={(x) => put({ formKey: x })} placeholder={t("Select form")} />
@@ -145,8 +157,9 @@ export default function Mapping() {
               {b.ui !== "none" && <P l="Screen around the form"><Dropdown disabled={!open} options={so} value={b.screenKey} onChange={(x) => put({ screenKey: x })} placeholder={t("Default")} /></P>}
 
               <P l="To be done within"><DurPicker key={r.nodeId} list={SLA} value={b.sla} onChange={(x) => put({ sla: x })} placeholder={dur(r.sla) || "—"} /></P>
-              <P l="When overdue"><Dropdown options={[{ value: "", label: t("Notify assignee and supervisors") }, ...(queues ?? []).map((q) => ({ value: "queue:" + q.key, label: `${t("Move to queue")} ${q.name}` })), { value: "reassign:supervisors", label: t("Reassign to a supervisor") }]}
-                value={overdueChoice(b)} onChange={(x) => put({ escalate: overdueRules(x) })} /></P>
+              <P l="When overdue"><Dropdown options={[{ value: NOTIFY, label: t("Notify assignee and supervisors") }, ...(queues ?? []).map((q) => ({ value: "queue:" + q.key, label: `${t("Move to queue")} ${q.name}` })), { value: "reassign:supervisors", label: t("Reassign to a supervisor") }]}
+                value={overdueChoice(b)} onChange={(x) => put({ escalate: [...(overdueRules(x) ?? []), ...(b.escalate ?? []).filter(timed)] })} /></P>
+              <Reminders key={"r" + r.nodeId} rules={b.escalate ?? []} hasGoal={!!b.goal} hasDeadline={!!(b.sla || r.sla)} users={users ?? []} roles={roleOpts} queues={queues ?? []} onChange={(escalate) => put({ escalate })} />
               <details>
                 <summary>{t("More")}</summary>
                 <Toggle label={t("This step is used")} on={b.enabled !== false} set={(x) => put({ enabled: x })} />

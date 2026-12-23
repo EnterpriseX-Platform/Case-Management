@@ -5,11 +5,12 @@ import (
 	"encoding/base64"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // Low-code form schema (stored in Form.Schema):
@@ -22,10 +23,16 @@ import (
 // Field types: text, textarea, number, money, date, select, multiselect,
 // checkbox, radio, file, table (rows of sub-fields), user, org, consent (yes or
 // no to a purpose of the register), case (one of another case type, whose
-// values "copy" brings along), display.
+// values "copy" brings along), display, note (a text between the questions),
+// score (questions whose answers give points).
 var fieldTypes = map[string]bool{"text": true, "textarea": true, "number": true, "money": true, "date": true,
 	"select": true, "multiselect": true, "checkbox": true, "radio": true, "file": true, "table": true,
-	"user": true, "org": true, "display": true, "section": true, "consent": true, "case": true}
+	"user": true, "org": true, "display": true, "section": true, "consent": true, "case": true,
+	"note": true, "score": true}
+
+// shownOnly are the parts of a form that ask nothing: a heading, and a text with
+// a picture or files between the questions.
+func shownOnly(fd map[string]any) bool { return fd["type"] == "section" || fd["type"] == "note" }
 
 var keyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -40,7 +47,17 @@ func fields(f *store.Form) []map[string]any {
 	return out
 }
 
-func CheckFormSchema(f *store.Form) error { return checkFields(fields(f), 0) }
+func CheckFormSchema(f *store.Form) error {
+	switch l := f.Schema["layout"]; l {
+	case nil, "", "sections", "steps", "aside":
+	default:
+		return invalid("a form cannot be laid out as %v", l)
+	}
+	if err := checkFields(fields(f), 0); err != nil {
+		return err
+	}
+	return checkSigns(f)
+}
 
 func checkFields(fs []map[string]any, depth int) error {
 	seen := map[string]bool{}
@@ -54,13 +71,46 @@ func checkFields(fs []map[string]any, depth int) error {
 			return invalid("field key %q is duplicated", k)
 		}
 		seen[k] = true
+		if t == "score" {
+			if err := checkScore(fd, depth); err != nil {
+				return err
+			}
+			for _, x := range []string{k + scoreSum, k + scorePassed} {
+				if seen[x] || slices.ContainsFunc(fs, func(o map[string]any) bool { return o["key"] == x }) {
+					return invalid("field key %q is the result of %q: choose another", x, fmt.Sprint(fd["label"]))
+				}
+				seen[x] = true
+			}
+		}
 		if !fieldTypes[t] {
 			return invalid("field %s: unknown type %q", k, t)
+		}
+		if err := checkDecimals(fd); err != nil {
+			return invalid("field %s: %v", k, err)
+		}
+		if t == "note" {
+			if err := checkNote(fd, depth); err != nil {
+				return err
+			}
+		}
+		if t == "file" {
+			if err := checkFileField(fd); err != nil {
+				return err
+			}
+		}
+		if err := checkDateLimits(fd); err != nil {
+			return err
+		}
+		if err := checkFirst(fd, depth); err != nil {
+			return err
 		}
 		if t == "consent" {
 			if p, _ := fd["purpose"].(string); p == "" || depth > 0 {
 				return invalid("field %s: a question for consent needs a purpose of the register, and stands outside tables", k)
 			}
+		}
+		if err := checkSimilar(fd, depth); err != nil {
+			return err
 		}
 		if t == "case" {
 			if p, _ := fd["process"].(string); p == "" || depth > 0 {
@@ -74,16 +124,20 @@ func checkFields(fs []map[string]any, depth int) error {
 			if err := checkFields(subFields(fd, "columns"), depth+1); err != nil {
 				return fmt.Errorf("%v: %w", fd["label"], err)
 			}
+			if err := checkRows(fd, depth); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
 // ValidateForm checks submitted data against required / type rules.
-func ValidateForm(f *store.Form, data map[string]any) error { return validateForm(f, data, nil) }
+func ValidateForm(f *store.Form, data map[string]any) error { return validateForm(f, data, nil, nil) }
 
 // validateForm checks the answers; conditions may also ask for what the case holds.
-func validateForm(f *store.Form, data, held map[string]any) error {
+// The fields in shown came from the case, not from the person who answers.
+func validateForm(f *store.Form, data, held map[string]any, shown []string) error {
 	all := layer(held, data)
 	var errs []string
 	// pages skipped by their condition are not filled in, so not checked
@@ -96,7 +150,7 @@ func validateForm(f *store.Form, data, held map[string]any) error {
 		if pg, _ := fd["page"].(string); pg != "" && skipped[pg] {
 			continue
 		}
-		if !visibleNow(fd, all) {
+		if shownOnly(fd) || !visibleNow(fd, all) || slices.Contains(shown, k) {
 			continue
 		}
 		if req, _ := fd["required"].(bool); req && t != "display" {
@@ -142,12 +196,14 @@ func validateForm(f *store.Form, data, held map[string]any) error {
 			if e := outsideLimits(fd, n); e != "" {
 				errs = append(errs, label+": "+e)
 			}
-		case "select", "radio":
+		case "select", "radio", "multiselect":
 			if !allowedOption(fd, v) {
 				errs = append(errs, label+": not an allowed option")
 			}
+		case "score":
+			errs = append(errs, scoreErrors(fd, label, v)...)
 		case "table":
-			errs = append(errs, checkTable(fd, label, v, 0)...)
+			errs = append(errs, checkTable(fd, label, v, 0, shown != nil)...)
 		}
 	}
 	if len(errs) > 0 {
@@ -172,6 +228,11 @@ func evalVisible(cond string, data map[string]any) (bool, error) {
 }
 
 func (s *Service) PutForm(ctx context.Context, by Actor, f store.Form) (*store.Form, error) {
+	return s.putForm(ctx, by, f, "")
+}
+
+// putForm saves a form and keeps it among its versions (worded.go).
+func (s *Service) putForm(ctx context.Context, by Actor, f store.Form, note string) (*store.Form, error) {
 	if !by.Has(RoleDesigner) {
 		return nil, ErrForbidden
 	}
@@ -187,14 +248,37 @@ func (s *Service) PutForm(ctx context.Context, by Actor, f store.Form) (*store.F
 	if err := CheckFormSchema(&f); err != nil {
 		return nil, err
 	}
+	if err := s.checkSources(ctx, formFieldDefs(&f)); err != nil {
+		return nil, err
+	}
+	files, err := s.formFiles(ctx, by, "form:"+f.Key, f.Schema)
+	if err != nil {
+		return nil, err
+	}
 	old, err := s.S.GetForm(ctx, f.Key)
 	if err == nil {
 		f.ID, f.Version = old.ID, old.Version+1
 	} else {
 		f.ID, f.Version = id.New(), 1
+		old = nil
+	}
+	if err := checkWords(&f, old); err != nil {
+		return nil, err
 	}
 	f.UpdatedAt = s.Now()
-	return &f, s.record(ctx, by, "form.save", "form", f.Key, map[string]any{"version": f.Version}, func(ctx context.Context) error { return s.S.PutForm(ctx, &f) })
+	return &f, s.record(ctx, by, "form.save", "form", f.Key, map[string]any{"version": f.Version}, func(ctx context.Context) error {
+		var was *store.Kept
+		if err == nil {
+			was = keptForm(old, "", "")
+		}
+		if err := s.keep(ctx, was, keptForm(&f, by.ID, note)); err != nil {
+			return err
+		}
+		if err := s.ownFiles(ctx, by, "form:"+f.Key, files); err != nil {
+			return err
+		}
+		return s.S.PutForm(ctx, &f)
+	})
 }
 
 // Screen layout (stored in Screen.Layout):
@@ -204,14 +288,21 @@ func (s *Service) PutForm(ctx context.Context, by Actor, f store.Form) (*store.F
 //	            { "cols": [ { "width":12, "widget":"history" } ] } ] }
 //
 // Widgets of a work page: form, caseInfo, history, attachments, relatedCases,
-// subCases, flow; of other pages: worklist, myCases, newCase, kpi, news,
-// dashboard(ref), image(image, text), links(items), faq(items),
-// contact(items), heading(text); of both: markdown(text), iframe(url).
+// subCases, flow, talk (the discussion); of other pages: worklist, myCases, newCase, kpi, news,
+// dashboard(ref), documents(docs), activities(ref, count), image(image, text), links(items), faq(items),
+// contact(items), heading(text), list(ref), tile(source, ref), banner(tone),
+// button(url), steps(items), greeting(text), hero(buttons, search), services(items: which, with
+// which icon), figures(items: which figure of which service), beside(image, text), logos(items),
+// files(items with a file), codebox(text); of both: markdown(text), iframe(url).
+// A row of a page may say how it is drawn: ground, width, space, motif, image (checkSections).
 // comments and chart are of old layouts and show nothing useful any more.
 var widgets = map[string]bool{"form": true, "caseInfo": true, "history": true, "attachments": true,
-	"relatedCases": true, "subCases": true, "comments": true, "iframe": true, "markdown": true,
+	"relatedCases": true, "subCases": true, "comments": true, "talk": true, "iframe": true, "markdown": true,
 	"kpi": true, "worklist": true, "chart": true, "flow": true, "myCases": true, "newCase": true,
-	"news": true, "dashboard": true, "image": true, "links": true, "faq": true, "contact": true, "heading": true}
+	"news": true, "dashboard": true, "image": true, "links": true, "faq": true, "contact": true, "heading": true,
+	"similar": true, "chain": true, "list": true, "tile": true, "banner": true, "button": true, "steps": true, "greeting": true,
+	"documents": true, "activities": true,
+	"hero": true, "services": true, "figures": true, "beside": true, "logos": true, "files": true, "codebox": true}
 
 func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*store.Screen, error) {
 	if !by.Has(RoleDesigner) {
@@ -223,48 +314,31 @@ func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*st
 	if sc.Kind == "" {
 		sc.Kind = "task"
 	}
+	if err := checkLayout(sc.Layout); err != nil {
+		return nil, err
+	}
 	var pictures []store.FileRef
-	rows, _ := sc.Layout["rows"].([]any)
-	for _, r := range rows {
-		rm, _ := r.(map[string]any)
-		cols, _ := rm["cols"].([]any)
-		for _, c := range cols {
-			cm, _ := c.(map[string]any)
-			if w, _ := cm["widget"].(string); !widgets[w] {
-				return nil, invalid("unknown widget %q", w)
+	if err := eachPicture(sc.Layout, func(cm, m map[string]any, at string) error {
+		r := store.FileRef{}
+		if b64, ok := m["data"].(string); ok { // from a pack: the picture itself
+			name, _ := m["name"].(string)
+			data, err := base64.StdEncoding.DecodeString(b64)
+			if err != nil {
+				return invalid("the picture %q cannot be read", name)
 			}
-			links := []any{cm["url"]}
-			items, _ := cm["items"].([]any)
-			for _, it := range items {
-				if m, ok := it.(map[string]any); ok {
-					links = append(links, m["url"])
-				}
+			f, err := s.UploadFile(ctx, by, "", name, data)
+			if err != nil {
+				return err
 			}
-			for _, l := range links {
-				if l, _ := l.(string); !safeLink(l) {
-					return nil, invalid("the address %q must start with https:// or /", l)
-				}
-			}
-			if m, ok := cm["image"].(map[string]any); ok {
-				r := store.FileRef{}
-				if b64, ok := m["data"].(string); ok { // from a pack: the picture itself
-					name, _ := m["name"].(string)
-					data, err := base64.StdEncoding.DecodeString(b64)
-					if err != nil {
-						return nil, invalid("the picture %q cannot be read", name)
-					}
-					f, err := s.UploadFile(ctx, by, "", name, data)
-					if err != nil {
-						return nil, err
-					}
-					m = map[string]any{"id": f.ID, "name": f.Name, "size": f.Size}
-					cm["image"] = m
-				}
-				r.ID, _ = m["id"].(string)
-				r.Name, _ = m["name"].(string)
-				pictures = append(pictures, r)
-			}
+			m = map[string]any{"id": f.ID, "name": f.Name, "size": f.Size}
+			cm[at] = m
 		}
+		r.ID, _ = m["id"].(string)
+		r.Name, _ = m["name"].(string)
+		pictures = append(pictures, r)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	old, err := s.S.GetScreen(ctx, sc.Key)
 	if err == nil {

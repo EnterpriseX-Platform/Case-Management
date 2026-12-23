@@ -3,7 +3,7 @@
 // were set on Stages or on Screens & routing.
 import type { Lifecycle, LCStep, Panel, Step } from "./api";
 import { t } from "./i18n.ts";
-import { nodeId } from "./problems.ts";
+import { nodeId } from "@lowcode/core/problems";
 
 /** code: what the server calls the same thing; steps: those to put right, by their id in the flow; fix: what to do there. */
 export type Check = { ok: boolean; text: string; code?: string; fix?: string; steps?: { node: string; name: string }[] };
@@ -21,6 +21,7 @@ export function readiness(l: Lifecycle | undefined, routed: Step[] | undefined):
   const bind = (x: LCStep) => (routed ?? []).find((r) => r.nodeId === nodeId(x.key))?.binding;
   const hasRole = (x: LCStep) => {
     if (x.group) return groupKnown(x.group);
+    if (x.doer) return true; // who opened the case
     const b = bind(x), r = b?.route;
     return !!(x.role || b?.role || r?.queue || r?.user || r?.expr || r?.related);
   };
@@ -33,4 +34,10 @@ export function readiness(l: Lifecycle | undefined, routed: Step[] | undefined):
     check(allSteps.filter((x) => x.kind === "automation" && !x.connector), "Automations without an integration", "choose the integration", "Every automation calls an integration", "connector-none"),
     check(allSteps.filter((x) => x.kind === "decision" && !x.decision), "Decisions without a rule table", "choose the rule table", "Every decision uses a rule table", "decision-none"),
   ];
+}
+
+/** Where a problem that is not at a step is put right: at a rule of the data, or on a form. */
+export function problemPage(p: { code?: string; args?: Record<string, string> }, studio: string): string | undefined {
+  const a = p.args ?? {}, form = a.formKey || (a.formName ? a.form : "");
+  return form ? `/designer/forms/${encodeURIComponent(form)}` : a.place === "rule" || a.rule || p.code?.startsWith("rule-") ? `${studio}/data` : undefined;
 }

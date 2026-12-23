@@ -4,10 +4,11 @@
 import { t } from "@/lib/i18n";
 import { useState } from "react";
 import { api, ProcessDef } from "@/lib/api";
-import { dt } from "@/lib/format";
-import { useLoad } from "@/lib/useLoad";
-import { useDialog } from "@/components/useDialog";
-import Dropdown from "@/components/Dropdown";
+import { dt } from "@lowcode/core/format";
+import { useLoad } from "@lowcode/core/useLoad";
+import { useDialog } from "@lowcode/ui/useDialog";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
 
 type Hook = { id?: string; name: string; url: string; events: string[]; processKeys?: string[]; secret?: string; includeData?: boolean; active: boolean; lastAt?: string; lastStatus?: string; lastError?: string };
@@ -37,7 +38,7 @@ export default function Integrations() {
   return (
     <Page title={t("Integrations")} actions={<>
       {msg && <span className="small th-ok">{msg}</span>}
-      <button className="btn" onClick={() => setEdit({ name: "", url: "https://", events: ["case.completed"], active: true })}>+ {t("Webhook")}</button>
+      <button className="btn" onClick={() => setEdit({ name: "", url: "https://", events: ["case.completed"], active: true })}>{t("New webhook")}</button>
     </>}>
       {dlg.node}
       <Err e={error ?? e} />
@@ -73,29 +74,29 @@ export default function Integrations() {
             <thead><tr><th>{t("Name")}</th><th>{t("Events")}</th><th>{t("Last delivery")}</th><th /></tr></thead>
             <tbody>{hooks.map((h) => (
               <tr key={h.id} className={h.lastError ? "late" : ""}>
-                <td>{h.name}{!h.active && <span className="small muted"> · {t("paused")}</span>}<div className="small muted mono">{h.url}</div></td>
+                <td>{h.name}{!h.active && <span className="small muted"> ({t("paused")})</span>}<div className="small muted mono">{h.url}</div></td>
                 <td className="small">{h.events.map((ev) => t(EVENT_LABEL[ev] ?? ev)).join(", ")}</td>
-                <td className="small nw">{h.lastAt ? <>{dt(h.lastAt)} · {h.lastStatus}{h.lastError && <div className="late-t">{h.lastError}</div>}</> : "—"}</td>
+                <td className="small nw">{h.lastAt ? <>{dt(h.lastAt)} {h.lastError ? "" : t("Delivered")}<span className="dev-only"> {h.lastStatus}</span>{h.lastError && <div className="late-t">{h.lastError}</div>}</> : "—"}</td>
                 <td className="nw"><button className="btn-s" onClick={() => test(h)}>{t("Send test")}</button><button className="btn-s" onClick={() => setEdit(h)}>{t("Edit")}</button><button className="btn-s danger" onClick={() => remove(h)}>{t("Delete")}</button></td>
               </tr>
             ))}</tbody>
           </table>
-        ) : hooks && <div className="muted">{t("No webhooks yet.")}</div>}
+        ) : hooks && <Nothing small level={3} title={t("No other system is told yet")} actions={<button type="button" className="btn-o" onClick={() => setEdit({ name: "", url: "https://", events: ["case.completed"], active: true })}>{t("New webhook")}</button>}>{t("Another system can be told at once when a case starts, moves on or is finished.")}</Nothing>}
       </section>
 
       <section className="card mt">
-        <h3>{t("Deliveries that gave up")}{failed?.length ? ` · ${failed.length}` : ""}</h3>
+        <h3>{t("Deliveries that gave up")}{failed?.length ? ` (${failed.length})` : ""}</h3>
         {failed?.length ? (
           <table className="tbl">
             <thead><tr><th>{t("Type")}</th><th>{t("To")}</th><th>{t("Event / subject")}</th><th className="r">{t("Attempts")}</th><th>{t("Error")}</th></tr></thead>
             <tbody>{failed.map((m) => <tr key={m.id}><td>{m.kind}</td><td className="small mono">{m.to}</td><td className="small">{m.subject}</td><td className="r">{m.attempts}</td><td className="small late-t">{m.lastError}</td></tr>)}</tbody>
           </table>
-        ) : <div className="muted small">{t("None")}</div>}
+        ) : <div className="muted">{t("Everything was delivered.")}</div>}
         <div className="small muted mt">{t("Waiting to be sent")}: {waiting?.length ?? 0} <button className="link small" onClick={reloadFailed}>{t("Refresh")}</button></div>
       </section>
 
       {ext?.actions?.length ? (
-        <section className="card mt">
+        <section className="card mt dev-only">
           <h3>{t("Extension steps")}</h3>
           <div className="small">{ext.actions.join(", ")}</div>
         </section>

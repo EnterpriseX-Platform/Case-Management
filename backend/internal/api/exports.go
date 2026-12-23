@@ -43,6 +43,17 @@ func (s *Server) exportRoutes(h route) {
 				in.Vars[strings.TrimPrefix(k, "var-")] = strings.Join(v, "|")
 			}
 		}
+		in.Reader, in.As = q.Get("reader") == "1", map[string]string{}
+		for _, x := range q["w"] { // field~op~value, as in the address of the page
+			if p := strings.SplitN(x, "~", 3); len(p) == 3 {
+				in.Where = append(in.Where, store.ViewRule{Field: p[0], Op: p[1], Value: p[2]})
+			}
+		}
+		for _, x := range q["as"] {
+			if i := strings.LastIndex(x, "."); i > 0 {
+				in.As[x[:i]] = x[i+1:]
+			}
+		}
 		f, err := s.S.ExportDashboard(r.Context(), actor(r), r.PathValue("id"), q.Get("format"), in)
 		if err != nil {
 			return nil, err
@@ -92,11 +103,15 @@ func (s *Server) exportRoutes(h route) {
 			}
 		}
 		q := r.URL.Query()
-		run, err := s.S.RunReportTemplate(r.Context(), actor(r), t, q.Get("from"), q.Get("to"))
+		format := q.Get("format")
+		var formats []string
+		if format != "" {
+			formats = []string{format}
+		}
+		run, err := s.S.ReportForFiles(r.Context(), actor(r), t, q.Get("from"), q.Get("to"), formats...)
 		if err != nil {
 			return nil, err
 		}
-		format := q.Get("format")
 		if format == "" {
 			return run, nil
 		}

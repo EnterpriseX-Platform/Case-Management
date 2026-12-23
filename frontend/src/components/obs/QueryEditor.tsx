@@ -2,9 +2,12 @@
 // Query editor with two modes that stay in sync: a builder made of
 // dropdowns (labels, values and fields come from the data) and code.
 import { useEffect, useMemo, useRef, useState } from "react";
-import Dropdown from "@/components/Dropdown";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { t } from "@/lib/i18n";
+import { PAIR_LIST } from "@/lib/many";
+import ManyInput from "./ManyInput";
 import {
-  AGG_OPS, Expr, exprToString, FIELD_OPS, LabelInfo, LINE_OPS, LogQuery, logToString, MATCH_OPS, PARSERS, parseQuery, Query, RANGE_FNS, Stage,
+  AGG_OPS, durWords, Expr, exprToString, FIELD_OPS, LabelInfo, LINE_OPS, LogQuery, logToString, MATCH_OPS, PARSERS, parseQuery, put, Query, RANGE_FNS, Stage,
 } from "@/lib/logql";
 
 type Metric = { fn: string; range: string; param?: number; unwrap?: string; agg?: string; by: string[]; aggParam?: number };
@@ -38,20 +41,25 @@ function fromModel(m: Model): string {
   return exprToString(e);
 }
 
+const MATCH: Record<string, string> = { "=": "is", "!=": "is not", "=~": "matches the pattern", "!~": "does not match the pattern" };
+
 export function explain(m: Model): string[] {
   const out: string[] = [];
-  out.push("Select lines whose labels match: " + m.log.matchers.map((x) => `${x.name} ${({ "=": "is", "!=": "is not", "=~": "matches", "!~": "does not match" } as Record<string, string>)[x.op]} "${x.value}"`).join(" and ") + ".");
+  out.push(put(t("Take lines whose labels fit: {list}."), { list: m.log.matchers.map((x) => `${x.name} ${t(MATCH[x.op] ?? x.op)} "${x.value}"`).join(` ${t("and")} `) }));
   for (const s of canonical(m.log.stages ?? [])) {
-    if (s.kind === "line") out.push(`Keep lines that ${LINE_OPS.find((o) => o.value === s.op)?.label} "${[s.value, ...(s.names ?? [])].join('" or "')}".`);
-    if (s.kind === "parser") out.push(`Extract fields with the ${s.name} parser${s.value ? ` (${s.value})` : ""}.`);
-    if (s.kind === "label") out.push(`Keep lines where field ${s.name} ${s.op} ${s.value}.`);
-    if (s.kind === "line_format") out.push(`Rewrite each line as: ${s.value}`);
-    if (s.kind === "label_format") out.push(`Rename or set fields: ${(s.names ?? []).join(", ")}.`);
-    if (s.kind === "drop" || s.kind === "keep") out.push(`${s.kind === "drop" ? "Remove" : "Keep only"} fields ${(s.names ?? []).join(", ")}.`);
+    const names = (s.names ?? []).join(", ");
+    if (s.kind === "line") out.push(put(t("Keep lines whose text {op} {value}."), { op: t(LINE_OPS.find((o) => o.value === s.op)?.label ?? s.op ?? ""), value: [s.value, ...(s.names ?? [])].map((x) => `"${x}"`).join(` ${t("or")} `) }));
+    if (s.kind === "parser") out.push(put(t("Read the fields of each line as {name}."), { name: `${s.name}${s.value ? ` (${s.value})` : ""}` }));
+    if (s.kind === "label") out.push(put(t("Keep lines where the field {condition}."), { condition: `${s.name} ${s.op} ${s.value}` }));
+    if (s.kind === "line_format") out.push(put(t("Write each line as: {text}"), { text: s.value ?? "" }));
+    if (s.kind === "label_format") out.push(put(t("Rename or set fields: {names}."), { names }));
+    if (s.kind === "drop") out.push(put(t("Leave out the fields {names}."), { names }));
+    if (s.kind === "keep") out.push(put(t("Keep only the fields {names}."), { names }));
   }
   if (m.metric) {
-    out.push(`For each time step, ${RANGE_FNS.find((f) => f.value === m.metric!.fn)?.label.toLowerCase()}${m.metric.unwrap ? ` "${m.metric.unwrap}"` : ""} over the last ${m.metric.range === "$__auto" ? "step" : m.metric.range}.`);
-    if (m.metric.agg) out.push(`Combine series with ${m.metric.agg}${m.metric.by.length ? ` by ${m.metric.by.join(", ")}` : ""}.`);
+    const what = t(RANGE_FNS.find((f) => f.value === m.metric!.fn)?.label ?? m.metric.fn) + (m.metric.unwrap ? ` "${m.metric.unwrap}"` : "");
+    out.push(m.metric.range === "$__auto" ? put(t("For each point in time: {what}, since the point before."), { what }) : put(t("For each point in time: {what}, over the last {time}."), { what, time: durWords(m.metric.range) }));
+    if (m.metric.agg) out.push(m.metric.by.length ? put(t("Join the series with {name}, one for each {labels}."), { name: m.metric.agg, labels: m.metric.by.join(", ") }) : put(t("Join all series with {name}."), { name: m.metric.agg }));
   }
   return out;
 }
@@ -94,18 +102,18 @@ export default function QueryEditor({ value, onChange, onRun, labels, fields = [
     <div className={"qe" + (hidden ? " qe-hidden" : "")}>
       <div className="qe-h">
         {refId && <b className="qe-id">{refId}</b>}
-        {sql ? <span className="small muted">SQL</span> : <div className="fb-seg"><button className={mode === "builder" ? "on" : ""} disabled={!model} onClick={() => setMode("builder")}>Builder</button><button className={mode === "code" ? "on" : ""} onClick={() => setMode("code")}>Code</button></div>}
-        {mode === "builder" && model && !metricOnly && logsAllowed && <div className="fb-seg"><button className={!isMetric ? "on" : ""} onClick={() => toggleMetric(false)}>Logs</button><button className={isMetric ? "on" : ""} onClick={() => toggleMetric(true)}>Metric</button></div>}
-        {mode === "builder" && model && <button className={"ob-ck" + (why ? " on" : "")} onClick={() => setWhy(!why)}>Explain</button>}
-        {onLegend && (isMetric || sql) && <input className="qe-legend" placeholder="Legend, e.g. {{level}}" value={legend ?? ""} onChange={(e) => onLegend(e.target.value)} />}
+        {sql ? <span className="small muted">SQL</span> : <div className="fb-seg"><button className={mode === "builder" ? "on" : ""} disabled={!model} onClick={() => setMode("builder")}>{t("Choose from lists")}</button><button className={mode === "code" ? "on" : ""} onClick={() => setMode("code")}>{t("Write it")}</button></div>}
+        {mode === "builder" && model && !metricOnly && logsAllowed && <div className="fb-seg"><button className={!isMetric ? "on" : ""} onClick={() => toggleMetric(false)}>{t("Logs")}</button><button className={isMetric ? "on" : ""} onClick={() => toggleMetric(true)}>{t("Figures over time")}</button></div>}
+        {mode === "builder" && model && <button className={"ob-ck" + (why ? " on" : "")} onClick={() => setWhy(!why)}>{t("Explain")}</button>}
+        {onLegend && (isMetric || sql) && <input className="qe-legend" placeholder={t("Legend, for example {{level}}")} aria-label={t("Legend")} value={legend ?? ""} onChange={(e) => onLegend(e.target.value)} />}
         <span className="fb-sp" />
-        {onDuplicate && <button className="btn-s" onClick={onDuplicate}>Duplicate</button>}
-        {onHide && <button className="btn-s" onClick={onHide}>{hidden ? "Show" : "Hide"}</button>}
-        {onRemove && <button className="btn-s danger" onClick={onRemove}>Remove</button>}
+        {onDuplicate && <button className="btn-s" onClick={onDuplicate}>{t("Duplicate")}</button>}
+        {onHide && <button className="btn-s" onClick={onHide}>{hidden ? t("Show") : t("Hide")}</button>}
+        {onRemove && <button className="btn-s danger" onClick={onRemove}>{t("Remove")}</button>}
       </div>
       {mode === "code" || !model || sql ? (
         <>
-          <textarea className="qe-code" rows={Math.min(8, Math.max(2, value.split("\n").length))} value={value} spellCheck={false}
+          <textarea className="qe-code" rows={Math.min(8, Math.max(2, value.split("\n").length))} value={value} spellCheck={false} aria-label={t("Query")}
             placeholder={sql ? "SELECT $__timeGroup(created_at) AS time, status, count(*) FROM orders WHERE $__timeFilter(created_at) GROUP BY 1, 2" : '{level="error"} |= "text" | json'} onChange={(e) => { last.current = ""; onChange(e.target.value); }}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); onRun?.(); } }} />
           {sql ? <div className="qe-sugg mono small">{["$__timeFilter(col)", "$__timeGroup(col)", "$__timeFrom", "$__timeTo", "$__interval"].map((m) => <button key={m} className="wq-chip" onClick={() => onChange(value + (value.endsWith(" ") || !value ? "" : " ") + m)}>{m}</button>)}</div> :
@@ -113,77 +121,77 @@ export default function QueryEditor({ value, onChange, onRun, labels, fields = [
         </>
       ) : (
         <div className="qe-b">
-          <Row k="Label filters">
+          <Row k={t("Labels")}>
             {model.log.matchers.map((m, i) => (
               <span key={i} className="qe-op">
-                <Dropdown options={labelOpts} value={m.name} onChange={(v) => set({ ...model, log: { ...model.log, matchers: model.log.matchers.map((x, j) => (j === i ? { ...x, name: v, value: "" } : x)) } })} allowCustom placeholder="label" />
+                <Dropdown options={labelOpts} value={m.name} onChange={(v) => set({ ...model, log: { ...model.log, matchers: model.log.matchers.map((x, j) => (j === i ? { ...x, name: v, value: "" } : x)) } })} allowCustom placeholder={t("Label name")} />
                 <Dropdown options={MATCH_OPS.map((o) => ({ value: o, label: o }))} value={m.op} onChange={(v) => set({ ...model, log: { ...model.log, matchers: model.log.matchers.map((x, j) => (j === i ? { ...x, op: v } : x)) } })} />
-                <Dropdown options={valuesOf(m.name)} value={m.op.includes("~") ? m.value.split("|").filter(Boolean) : m.value} multiple={m.op.includes("~")} allowCustom placeholder="value"
+                <Dropdown options={valuesOf(m.name)} value={m.op.includes("~") ? m.value.split("|").filter(Boolean) : m.value} multiple={m.op.includes("~")} allowCustom placeholder={t("Label value")}
                   onChange={(v: string | string[]) => set({ ...model, log: { ...model.log, matchers: model.log.matchers.map((x, j) => (j === i ? { ...x, value: Array.isArray(v) ? v.join("|") : v } : x)) } })} />
-                <button className="fb-x" aria-label="Remove" onClick={() => set({ ...model, log: { ...model.log, matchers: model.log.matchers.filter((_, j) => j !== i) } })}>×</button>
+                <button className="fb-x" aria-label={t("Remove")} onClick={() => set({ ...model, log: { ...model.log, matchers: model.log.matchers.filter((_, j) => j !== i) } })}>×</button>
               </span>
             ))}
-            <AddPick label="+ Label filter" options={labelOpts} onPick={(n) => set({ ...model, log: { ...model.log, matchers: [...model.log.matchers, { name: n, op: "=", value: valuesOf(n)[0]?.value ?? "" }] } })} />
+            <AddPick label={"+ " + t("Filter by label")} options={labelOpts} onPick={(n) => set({ ...model, log: { ...model.log, matchers: [...model.log.matchers, { name: n, op: "=", value: valuesOf(n)[0]?.value ?? "" }] } })} />
           </Row>
-          <Row k="Line filters">
+          <Row k={t("Text of the line")}>
             {group(["line"]).map((s, i) => (
               <span key={i} className="qe-op">
-                <Dropdown options={LINE_OPS} value={s.op} onChange={(v) => updStage(s, { op: v })} />
-                <input value={s.value ?? ""} onChange={(e) => updStage(s, { value: e.target.value })} placeholder="text" />
-                <button className="fb-x" aria-label="Remove" onClick={() => rmStage(s)}>×</button>
+                <Dropdown options={LINE_OPS.map((o) => ({ value: o.value, label: t(o.label) }))} value={s.op} onChange={(v) => updStage(s, { op: v })} />
+                <input value={s.value ?? ""} onChange={(e) => updStage(s, { value: e.target.value })} placeholder={t("Text to look for")} aria-label={t("Text to look for")} />
+                <button className="fb-x" aria-label={t("Remove")} onClick={() => rmStage(s)}>×</button>
               </span>
             ))}
-            <button className="link small" onClick={() => setStages((ss) => [...ss, { kind: "line", op: "|=", value: "" }])}>+ Line filter</button>
+            <button className="link small" onClick={() => setStages((ss) => [...ss, { kind: "line", op: "|=", value: "" }])}>+ {t("Filter by text")}</button>
           </Row>
-          <Row k="Parse">
+          <Row k={t("Read fields")}>
             {group(["parser"]).map((s, i) => (
               <span key={i} className="qe-op">
                 <Dropdown options={PARSERS.map((p) => ({ value: p, label: p }))} value={s.name} onChange={(v) => updStage(s, { name: v, value: v === "regexp" ? "(?P<name>\\w+)" : v === "pattern" ? "<_> <field> <_>" : undefined })} />
-                {(s.name === "regexp" || s.name === "pattern") && <input className="mono" value={s.value ?? ""} onChange={(e) => updStage(s, { value: e.target.value })} />}
-                <button className="fb-x" aria-label="Remove" onClick={() => rmStage(s)}>×</button>
+                {(s.name === "regexp" || s.name === "pattern") && <input className="mono" aria-label={t("Pattern")} value={s.value ?? ""} onChange={(e) => updStage(s, { value: e.target.value })} />}
+                <button className="fb-x" aria-label={t("Remove")} onClick={() => rmStage(s)}>×</button>
               </span>
             ))}
-            {!group(["parser"]).length && <AddPick label="+ Parser" options={PARSERS.map((p) => ({ value: p, label: p }))} onPick={(p) => setStages((ss) => [...ss, { kind: "parser", name: p, value: p === "regexp" ? "(?P<name>\\w+)" : p === "pattern" ? "<_> <field> <_>" : undefined }])} />}
+            {!group(["parser"]).length && <AddPick label={"+ " + t("Read fields")} options={PARSERS.map((p) => ({ value: p, label: p }))} onPick={(p) => setStages((ss) => [...ss, { kind: "parser", name: p, value: p === "regexp" ? "(?P<name>\\w+)" : p === "pattern" ? "<_> <field> <_>" : undefined }])} />}
           </Row>
-          <Row k="Field filters">
+          <Row k={t("Fields")}>
             {group(["label"]).map((s, i) => (
               <span key={i} className="qe-op">
-                <Dropdown options={fieldOpts} value={s.name} onChange={(v) => updStage(s, { name: v })} allowCustom placeholder="field" />
+                <Dropdown options={fieldOpts} value={s.name} onChange={(v) => updStage(s, { name: v })} allowCustom placeholder={t("Field")} />
                 <Dropdown options={FIELD_OPS.map((o) => ({ value: o, label: o }))} value={s.op} onChange={(v) => updStage(s, { op: v })} />
-                <input value={s.value ?? ""} onChange={(e) => updStage(s, { value: e.target.value })} placeholder="value" />
-                <button className="fb-x" aria-label="Remove" onClick={() => rmStage(s)}>×</button>
+                <input value={s.value ?? ""} onChange={(e) => updStage(s, { value: e.target.value })} placeholder={t("Value")} aria-label={t("Value")} />
+                <button className="fb-x" aria-label={t("Remove")} onClick={() => rmStage(s)}>×</button>
               </span>
             ))}
-            <AddPick label="+ Field filter" options={fieldOpts} onPick={(f) => setStages((ss) => [...ss, ...(ss.some((x) => x.kind === "parser") ? [] : [{ kind: "parser", name: "json" }]), { kind: "label", name: f, op: "=", value: "" }])} />
+            <AddPick label={"+ " + t("Filter by field")} options={fieldOpts} onPick={(f) => setStages((ss) => [...ss, ...(ss.some((x) => x.kind === "parser") ? [] : [{ kind: "parser", name: "json" }]), { kind: "label", name: f, op: "=", value: "" }])} />
           </Row>
-          <Row k="Format">
+          <Row k={t("Format")}>
             {group(FORMAT).map((s, i) => (
               <span key={i} className="qe-op">
                 <span className="small">{s.kind}</span>
-                {s.kind === "line_format" && <input className="mono wide" value={s.value ?? ""} onChange={(e) => updStage(s, { value: e.target.value })} />}
+                {s.kind === "line_format" && <input className="mono wide" aria-label={t("Text of the line")} value={s.value ?? ""} onChange={(e) => updStage(s, { value: e.target.value })} />}
                 {(s.kind === "drop" || s.kind === "keep") && <Dropdown multiple allowCustom options={fieldOpts} value={s.names ?? []} onChange={(v: string[]) => updStage(s, { names: v })} />}
-                {s.kind === "label_format" && <input className="mono" value={(s.names ?? []).join(", ")} placeholder="new=old" onChange={(e) => updStage(s, { names: e.target.value.split(",").map((x) => x.trim()).filter((x) => x.includes("=")) })} />}
-                <button className="fb-x" aria-label="Remove" onClick={() => rmStage(s)}>×</button>
+                {s.kind === "label_format" && <ManyInput kind={PAIR_LIST} className="mono" label={t("New and old names")} placeholder={t("new=old")} value={s.names ?? []} onChange={(names) => updStage(s, { names })} />}
+                <button className="fb-x" aria-label={t("Remove")} onClick={() => rmStage(s)}>×</button>
               </span>
             ))}
-            <AddPick label="+ Format" options={FORMAT.map((f) => ({ value: f, label: f }))} onPick={(f) => setStages((ss) => [...ss, { kind: f, value: f === "line_format" ? "{{.msg}}" : undefined, names: f === "label_format" ? [] : f === "drop" || f === "keep" ? [] : undefined }])} />
+            <AddPick label={"+ " + t("Change the lines")} options={FORMAT.map((f) => ({ value: f, label: f }))} onPick={(f) => setStages((ss) => [...ss, { kind: f, value: f === "line_format" ? "{{.msg}}" : undefined, names: f === "label_format" ? [] : f === "drop" || f === "keep" ? [] : undefined }])} />
           </Row>
           {model.metric && (
             <>
-              <Row k="Range function">
+              <Row k={t("Count or calculate")}>
                 <span className="qe-op">
-                  <Dropdown options={RANGE_FNS.map((f) => ({ value: f.value, label: f.label, hint: f.value }))} value={model.metric.fn} onChange={(v) => set({ ...model, metric: { ...model.metric!, fn: v, unwrap: RANGE_FNS.find((f) => f.value === v)?.unwrap ? model.metric!.unwrap ?? fields[0] : undefined } })} />
-                  {model.metric.fn === "quantile_over_time" && <input className="narrowin" value={model.metric.param ?? 0.95} onChange={(e) => set({ ...model, metric: { ...model.metric!, param: Number(e.target.value) } })} />}
-                  {RANGE_FNS.find((f) => f.value === model.metric!.fn)?.unwrap && <Dropdown options={fieldOpts} allowCustom placeholder="field" value={model.metric.unwrap} onChange={(v) => set({ ...model, metric: { ...model.metric!, unwrap: v }, log: { ...model.log, stages: stages.some((x) => x.kind === "parser") ? stages : [{ kind: "parser", name: "json" }, ...stages] } })} />}
-                  <span className="small muted">over</span>
-                  <Dropdown allowCustom options={["$__auto", "1m", "5m", "15m", "1h", "1d"].map((r) => ({ value: r, label: r === "$__auto" ? "auto (step)" : r }))} value={model.metric.range} onChange={(v) => set({ ...model, metric: { ...model.metric!, range: v } })} />
+                  <Dropdown options={RANGE_FNS.map((f) => ({ value: f.value, label: t(f.label), hint: f.value }))} value={model.metric.fn} onChange={(v) => set({ ...model, metric: { ...model.metric!, fn: v, unwrap: RANGE_FNS.find((f) => f.value === v)?.unwrap ? model.metric!.unwrap ?? fields[0] : undefined } })} />
+                  {model.metric.fn === "quantile_over_time" && <input className="narrowin" aria-label={t("Percentile, from 0 to 1")} value={model.metric.param ?? 0.95} onChange={(e) => set({ ...model, metric: { ...model.metric!, param: Number(e.target.value) } })} />}
+                  {RANGE_FNS.find((f) => f.value === model.metric!.fn)?.unwrap && <Dropdown options={fieldOpts} allowCustom placeholder={t("Field")} value={model.metric.unwrap} onChange={(v) => set({ ...model, metric: { ...model.metric!, unwrap: v }, log: { ...model.log, stages: stages.some((x) => x.kind === "parser") ? stages : [{ kind: "parser", name: "json" }, ...stages] } })} />}
+                  <span className="small muted">{t("over the last")}</span>
+                  <Dropdown allowCustom fmt={durWords} options={["$__auto", "1m", "5m", "15m", "1h", "1d"].map((r) => ({ value: r, label: r === "$__auto" ? t("one point of the graph (automatic)") : durWords(r) }))} value={model.metric.range} onChange={(v) => set({ ...model, metric: { ...model.metric!, range: v } })} />
                 </span>
               </Row>
-              <Row k="Aggregation">
+              <Row k={t("Join series")}>
                 <span className="qe-op">
-                  <Dropdown options={[{ value: "", label: "none" }, ...AGG_OPS.map((o) => ({ value: o, label: o }))]} value={model.metric.agg ?? ""} onChange={(v) => set({ ...model, metric: { ...model.metric!, agg: v || undefined } })} />
-                  {(model.metric.agg === "topk" || model.metric.agg === "bottomk") && <input className="narrowin" value={model.metric.aggParam ?? 5} onChange={(e) => set({ ...model, metric: { ...model.metric!, aggParam: Number(e.target.value) } })} />}
-                  {model.metric.agg && <><span className="small muted">by</span><Dropdown multiple allowCustom options={fieldOpts} value={model.metric.by} onChange={(v: string[]) => set({ ...model, metric: { ...model.metric!, by: v } })} placeholder="all" /></>}
+                  <Dropdown options={[{ value: "", label: t("none") }, ...AGG_OPS.map((o) => ({ value: o, label: o }))]} value={model.metric.agg ?? ""} onChange={(v) => set({ ...model, metric: { ...model.metric!, agg: v || undefined } })} />
+                  {(model.metric.agg === "topk" || model.metric.agg === "bottomk") && <input className="narrowin" aria-label={t("How many series")} value={model.metric.aggParam ?? 5} onChange={(e) => set({ ...model, metric: { ...model.metric!, aggParam: Number(e.target.value) } })} />}
+                  {model.metric.agg && <><span className="small muted">{t("one for each")}</span><Dropdown multiple allowCustom options={fieldOpts} value={model.metric.by} onChange={(v: string[]) => set({ ...model, metric: { ...model.metric!, by: v } })} placeholder={t("One for all")} /></>}
                 </span>
               </Row>
             </>
@@ -204,5 +212,5 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
 function AddPick({ label, options, onPick }: { label: string; options: { value: string; label: string }[]; onPick: (v: string) => void }) {
   const [open, setOpen] = useState(false);
   if (!open) return <button className="link small" onClick={() => setOpen(true)}>{label}</button>;
-  return <span className="qe-op"><Dropdown options={options} value="" allowCustom onChange={(v) => { onPick(v); setOpen(false); }} placeholder="Choose" /><button className="fb-x" onClick={() => setOpen(false)}>×</button></span>;
+  return <span className="qe-op"><Dropdown options={options} value="" allowCustom onChange={(v) => { onPick(v); setOpen(false); }} placeholder={t("Choose")} /><button className="fb-x" aria-label={t("Cancel")} onClick={() => setOpen(false)}>×</button></span>;
 }

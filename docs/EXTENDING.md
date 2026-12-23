@@ -16,7 +16,23 @@ change to the core.
 Set them up in **Admin → Integrations**: URL, events, case types, and the
 name of the signing secret. The secret's value is never stored; set it on the
 server as `CM_SECRET_<NAME>`. For example, the name `erp_hook` is read from
-`CM_SECRET_ERP_HOOK`.
+`CM_SECRET_ERP_HOOK`. A delivery whose secret is not set fails and is tried
+again; it is never sent unsigned.
+
+### Whose secret it is
+
+`CM_SECRET_<NAME>` belongs to the home organisation (`TENANT`). Every other
+organisation reads only `CM_SECRET_<ORGANISATION>__<NAME>`, with two
+underscores between its key and the name: `erp_hook` of the organisation
+`health-dept` is `CM_SECRET_HEALTH_DEPT__ERP_HOOK`. A name with two
+underscores beside each other is refused, so nobody can type their way to the
+secret of somebody else. `-` and `.` count as `_`; letters are capitals. The
+same holds for connectors (`${secret:NAME}`), data sources and inbound calls.
+
+When the server starts it writes a warning for every organisation that names
+a secret nobody has set, with the variable it looks for. **After an upgrade**
+from a version where every organisation read `CM_SECRET_<NAME>`, set the
+variables it lists.
 
 Events: `case.started`, `case.stage_changed`, `case.completed`,
 `case.cancelled`, `work.created`, `work.completed`, `incident.raised`.
@@ -66,7 +82,9 @@ subscriber can replay what it missed.
 ## Inbound calls
 
 Another system can send a message to waiting cases without a user account.
-It signs the call with the secret `CM_SECRET_INBOUND_<NAME>`:
+It signs the call with the secret `CM_SECRET_INBOUND_<NAME>` (outside the home
+organisation `CM_SECRET_<ORGANISATION>__INBOUND_<NAME>`, and the address begins
+with the organisation: `/health-dept/api/v1/inbound/…`):
 
 ```
 POST /api/v1/inbound/payment-received

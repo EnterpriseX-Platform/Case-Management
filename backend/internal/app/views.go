@@ -5,11 +5,13 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // Views returns the caller's own views and the views shared with them.
@@ -20,7 +22,7 @@ func (s *Service) Views(ctx context.Context, by Actor) ([]*store.WorkView, error
 	}
 	out := []*store.WorkView{}
 	for _, v := range vs {
-		if v.Owner == by.ID || (v.Shared && (len(v.Roles) == 0 || anyRole(by, v.Roles))) {
+		if v.Kind == "" && (v.Owner == by.ID || (v.Shared && (len(v.Roles) == 0 || anyRole(by, v.Roles)))) {
 			out = append(out, v)
 		}
 	}
@@ -42,7 +44,13 @@ func (s *Service) SaveView(ctx context.Context, by Actor, v *store.WorkView) (*s
 	if len(v.Columns) == 0 {
 		return nil, invalid("a view needs at least one column")
 	}
-	if v.Shared && !by.Has(RoleSupervisor) {
+	if v.Kind == KindCases {
+		if err := checkList(v); err != nil {
+			return nil, err
+		}
+		v.App = engine.AppOf(ctx)
+	}
+	if v.Shared && !s.mayShare(ctx, by, v) {
 		return nil, ErrForbidden
 	}
 	if v.ID == "" {
@@ -61,10 +69,15 @@ func (s *Service) SaveView(ctx context.Context, by Actor, v *store.WorkView) (*s
 		if old == nil {
 			v.Owner = by.ID
 		} else {
-			if old.Owner != by.ID && !(old.Shared && by.Has(RoleSupervisor)) {
+			if old.Owner != by.ID && !(old.Shared && s.mayShare(ctx, by, old)) {
 				return nil, ErrForbidden
 			}
-			v.Owner = old.Owner
+			v.Owner, v.Kind, v.App = old.Owner, old.Kind, old.App
+			if old.Shared && !v.Shared {
+				if err := s.listFree(ctx, old); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	if !v.Shared {
@@ -84,8 +97,11 @@ func (s *Service) DeleteView(ctx context.Context, by Actor, viewID string) error
 	}
 	for _, v := range vs {
 		if v.ID == viewID {
-			if v.Owner != by.ID && !(v.Shared && by.Has(RoleSupervisor)) {
+			if v.Owner != by.ID && !(v.Shared && s.mayShare(ctx, by, v)) {
 				return ErrForbidden
+			}
+			if err := s.listFree(ctx, v); err != nil {
+				return err
 			}
 			return s.record(ctx, by, "view.delete", "view", viewID, map[string]any{"name": v.Name}, func(ctx context.Context) error { return s.S.DeleteView(ctx, viewID) })
 		}
@@ -108,12 +124,15 @@ func (s *Service) WorkFields(ctx context.Context) ([]store.DataField, error) {
 			continue
 		}
 		for _, v := range vs {
-			if v.Status != store.Published || v.Model == nil {
+			if v.Status != store.Published {
 				continue
 			}
-			for _, f := range v.Model.Data {
-				if !seen[f.Key] && f.Type != "list" {
+			for _, f := range s.CaseFields(ctx, v) { // also the questions nobody defined in the case data
+				if !seen[f.Key] && len(f.Columns) == 0 && !slices.Contains([]string{"list", "table", "multiselect", "file"}, f.Type) {
 					seen[f.Key] = true
+					if f.From != nil {
+						f.Options = s.listOptions(ctx, f.From.List, 2000)
+					}
 					out = append(out, f)
 				}
 			}
@@ -134,6 +153,7 @@ func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, 
 		}
 	}
 	names := s.People(ctx, holders...)
+	versions := map[string]string{}
 	for _, w := range ws {
 		vars, ok := cases[w.CaseID]
 		if !ok {
@@ -146,11 +166,18 @@ func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, 
 					}
 				}
 				vars["_processKey"], vars["_stage"] = c.ProcessKey, c.Stage
+				versions[w.CaseID] = c.VersionID
+				if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil {
+					if st := theStage(v, c.Stage); st != nil {
+						vars["_stageName"], vars["_stageColor"] = st.Name, st.Color
+					}
+				}
 			}
 			cases[w.CaseID] = vars
 		}
 		out = append(out, map[string]any{"work": w, "data": vars, "who": firstNonEmpty(names[w.Assignee], w.Assignee)})
 	}
+	s.markMany(ctx, by, ws, versions, out)
 	return out
 }
 

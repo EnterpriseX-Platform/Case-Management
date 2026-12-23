@@ -2,13 +2,16 @@
 // Log lines: time, level colour, line; expand a line for its labels and
 // fields with filter-for / filter-out / show-as-column actions, derived
 // links and surrounding lines.
-import { locale } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { Fragment, useMemo, useState } from "react";
 import { tp } from "@/lib/tenant";
 import { api } from "@/lib/api";
 import { jsonLine, LEVEL_COLORS, Row } from "@/lib/logql";
 
 export type LogOpts = { time?: boolean; uniqueLabels?: boolean; wrap?: boolean; prettify?: boolean; dedup?: "none" | "exact" | "numbers" | "signature"; order?: "desc" | "asc"; columns?: string[]; highlight?: string };
+/** What can be switched on and off about the lines, in words. */
+export const LINE_OPTS = { time: "Time", uniqueLabels: "Only labels that differ", wrap: "Wrap long lines", prettify: "Lay out JSON", controls: "Let readers change this" };
+const DEDUP = [["none", "Off"], ["exact", "Same text"], ["numbers", "Same but for numbers"], ["signature", "Same shape"]] as const;
 export type Derived = { name: string; regex: string; url: string };
 
 const levelOf = (r: Row) => r.labels.level ?? r.fields?.level ?? (jsonLine(r.line)?.level as string | undefined) ?? "";
@@ -66,17 +69,17 @@ export default function LogsView({ rows, opts, setOpts, derived = [], onFilter, 
           {(["time", "uniqueLabels", "wrap", "prettify"] as const).map((k) => (
             <button key={k} className={"ob-ck" + ((k === "time" || k === "wrap" ? opts[k] !== false : opts[k]) ? " on" : "")}
               onClick={() => setOpts({ ...opts, [k]: !(k === "time" || k === "wrap" ? opts[k] !== false : opts[k]) })}>
-              {{ time: "Time", uniqueLabels: "Unique labels", wrap: "Wrap lines", prettify: "Prettify JSON" }[k]}
+              {t(LINE_OPTS[k])}
             </button>
           ))}
-          <span className="ob-seg">Dedup {(["none", "exact", "numbers", "signature"] as const).map((d) => <button key={d} className={(opts.dedup ?? "none") === d ? "on" : ""} onClick={() => setOpts({ ...opts, dedup: d })}>{d}</button>)}</span>
-          <span className="ob-seg">{(["desc", "asc"] as const).map((d) => <button key={d} className={(opts.order ?? "desc") === d ? "on" : ""} onClick={() => setOpts({ ...opts, order: d })}>{d === "desc" ? "Newest first" : "Oldest first"}</button>)}</span>
-          <input className="ob-hl" placeholder="Highlight text" value={opts.highlight ?? ""} onChange={(e) => setOpts({ ...opts, highlight: e.target.value || undefined })} />
-          {(opts.columns ?? []).map((c) => <span key={c} className="wq-chip">{c}<button onClick={() => setOpts({ ...opts, columns: (opts.columns ?? []).filter((x) => x !== c) })}>×</button></span>)}
+          <span className="ob-seg">{t("Join repeated lines")} {DEDUP.map(([d, l]) => <button key={d} className={(opts.dedup ?? "none") === d ? "on" : ""} onClick={() => setOpts({ ...opts, dedup: d })}>{t(l)}</button>)}</span>
+          <span className="ob-seg">{(["desc", "asc"] as const).map((d) => <button key={d} className={(opts.order ?? "desc") === d ? "on" : ""} onClick={() => setOpts({ ...opts, order: d })}>{d === "desc" ? t("Newest first") : t("Oldest first")}</button>)}</span>
+          <input className="ob-hl" placeholder={t("Highlight text")} aria-label={t("Highlight text")} value={opts.highlight ?? ""} onChange={(e) => setOpts({ ...opts, highlight: e.target.value || undefined })} />
+          {(opts.columns ?? []).map((c) => <span key={c} className="wq-chip">{c}<button aria-label={`${t("Hide column")} ${c}`} onClick={() => setOpts({ ...opts, columns: (opts.columns ?? []).filter((x) => x !== c) })}>×</button></span>)}
         </div>
       )}
       <div className="ob-lines">
-        {!list.length && <div className="small muted ob-pad">No lines match in this time range.</div>}
+        {!list.length && <div className="small muted ob-pad">{t("No lines match in this time range.")}</div>}
         {list.map(({ r, n }, i) => {
           const lv = levelOf(r);
           const all = { ...r.labels, ...(r.fields ?? {}) };
@@ -93,22 +96,22 @@ export default function LogsView({ rows, opts, setOpts, derived = [], onFilter, 
               {open === i && (
                 <div className="ob-det">
                   <table><tbody>
-                    <tr><td colSpan={3} className="ob-grp">Labels</td></tr>
+                    <tr><td colSpan={3} className="ob-grp">{t("Labels")}</td></tr>
                     {Object.entries(r.labels).map(([k, v]) => <FieldRow key={k} k={k} v={v} label onFilter={onFilter} opts={opts} setOpts={setOpts} />)}
-                    {(r.fields || j) && <tr><td colSpan={3} className="ob-grp">Fields</td></tr>}
+                    {(r.fields || j) && <tr><td colSpan={3} className="ob-grp">{t("Fields")}</td></tr>}
                     {Object.entries(r.fields ?? Object.fromEntries(Object.entries(j ?? {}).filter(([k]) => !(k in r.labels)).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : String(v)]))).map(([k, v]) => <FieldRow key={k} k={k} v={v} onFilter={onFilter} opts={opts} setOpts={setOpts} />)}
                     {derived.map((d) => { let m: RegExpMatchArray | null = null; try { m = r.line.match(new RegExp(d.regex)); } catch { /* bad pattern */ }
                       if (!m) return null; const v = m[1] ?? m[0];
                       return <tr key={d.name}><td className="ob-acts" /><td className="ob-k">{d.name}</td><td><a href={d.url.replace(/\$\{__value\.raw\}/g, encodeURIComponent(v))} target={/^https?:/.test(d.url) ? "_blank" : undefined} rel="noreferrer">{v} ↗</a></td></tr>; })}
                   </tbody></table>
                   <div className="ob-dact">
-                    <button className="link" onClick={() => loadCtx(i, r)}>Show context</button>
-                    <button className="link" onClick={() => navigator.clipboard?.writeText(r.line)}>Copy line</button>
-                    {j?.case_id ? <a className="link" href={tp(`/cases/${j.case_id}`)}>Open case</a> : null}
+                    <button className="link" onClick={() => loadCtx(i, r)}>{t("Lines before and after")}</button>
+                    <button className="link" onClick={() => navigator.clipboard?.writeText(r.line)}>{t("Copy line")}</button>
+                    {j?.case_id ? <a className="link" href={tp(`/cases/${j.case_id}`)}>{t("Open case")}</a> : null}
                   </div>
                   {ctx?.i === i && (
                     <div className="ob-ctx">
-                      {!ctx.rows.length && <span className="small muted">No other lines for this item.</span>}
+                      {!ctx.rows.length && <span className="small muted">{t("No other lines for this item.")}</span>}
                       {ctx.rows.map((c, k) => <div key={k} className={c.at === r.at && c.line === r.line ? "cur" : ""}><span className="ob-t">{new Date(c.at).toLocaleTimeString(locale())}</span> {show(c)}</div>)}
                     </div>
                   )}
@@ -127,8 +130,8 @@ function FieldRow({ k, v, label, onFilter, opts, setOpts }: { k: string; v: stri
   return (
     <tr>
       <td className="ob-acts">
-        {onFilter && <><button title="Filter for value" onClick={() => onFilter(k, v, "=", !!label)}>⊕</button><button title="Filter out value" onClick={() => onFilter(k, v, "!=", !!label)}>⊖</button></>}
-        {setOpts && <button title={col ? "Hide column" : "Show as column"} className={col ? "on" : ""} onClick={() => setOpts({ ...opts, columns: col ? (opts.columns ?? []).filter((x) => x !== k) : [...(opts.columns ?? []), k] })}>▤</button>}
+        {onFilter && <><button title={t("Only this value")} aria-label={t("Only this value")} onClick={() => onFilter(k, v, "=", !!label)}>⊕</button><button title={t("Without this value")} aria-label={t("Without this value")} onClick={() => onFilter(k, v, "!=", !!label)}>⊖</button></>}
+        {setOpts && <button title={col ? t("Hide column") : t("Show as column")} aria-label={col ? t("Hide column") : t("Show as column")} className={col ? "on" : ""} onClick={() => setOpts({ ...opts, columns: col ? (opts.columns ?? []).filter((x) => x !== k) : [...(opts.columns ?? []), k] })}>▤</button>}
       </td>
       <td className="ob-k">{k}</td><td className="ob-v">{v}</td>
     </tr>

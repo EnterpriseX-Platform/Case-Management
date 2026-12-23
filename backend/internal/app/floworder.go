@@ -3,7 +3,7 @@ package app
 import (
 	"sort"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 )
 
 // flowOrder numbers the elements of a flow in the order work passes them:

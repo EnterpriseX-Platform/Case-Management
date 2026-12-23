@@ -306,7 +306,7 @@ func (s *Service) eraseCase(ctx context.Context, by Actor, caseID string, seen t
 			return err
 		}
 		e.At, e.Files = s.Now(), files
-		c.Title, c.Erased = "", &e
+		c.Title, c.Erased, c.Labels = "", &e, nil
 		if c.Instance != nil {
 			c.Instance.Vars, c.Instance.Error = map[string]any{}, ""
 			for _, t := range c.Instance.Tokens {
@@ -320,6 +320,9 @@ func (s *Service) eraseCase(ctx context.Context, by Actor, caseID string, seen t
 			return err
 		}
 		if err := s.eraseLetters(ctx, c.ID); err != nil {
+			return err
+		}
+		if err := s.forgetKept(ctx, c.ID); err != nil {
 			return err
 		}
 		put, err := docs[withheld](ctx, s, "withheld", c.ID+"|")

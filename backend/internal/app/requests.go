@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // The register of what people ask about their data (30 days to answer) and
@@ -56,7 +56,7 @@ func (s *Service) AskPrivacy(ctx context.Context, by Actor, kind, text string, c
 	m := &PrivacyMatter{ID: id.New(), Kind: kind, App: engine.AppOf(ctx), User: by.ID, Text: text, At: s.Now(), State: "open", Steps: []MatterStep{}}
 	for _, x := range cases {
 		c, err := s.S.GetCase(ctx, x)
-		if err != nil || c.CreatedBy != by.ID {
+		if err != nil || c.CreatedBy != by.ID && !(by.Outside && s.S.GetDoc(ctx, "sitecase", siteCaseKey(by.ID, x), &siteCase{}) == nil) {
 			return nil, invalid("one of the cases is not yours")
 		}
 		m.Cases = append(m.Cases, c.ID)
@@ -270,6 +270,12 @@ func (s *Service) RunPrivacy(ctx context.Context) (int, error) {
 			}
 		}
 	}
+	if err := s.pruneImports(ctx); err != nil {
+		return 0, err
+	}
+	if err := s.prunePageUse(ctx); err != nil {
+		return 0, err
+	}
 	_, err = s.S.PurgeSignIns(ctx, s.Now().AddDate(0, 0, -s.signInDays(ctx)))
 	return 0, err
 }
@@ -285,8 +291,17 @@ func (s *Service) signInDays(ctx context.Context) int {
 }
 
 // checkForm is everything a sent form has to pass.
-func (s *Service) checkForm(ctx context.Context, versionID string, f *store.Form, data, held map[string]any) error {
-	if err := validateForm(f, data, held); err != nil {
+func (s *Service) checkForm(ctx context.Context, versionID string, f *store.Form, data, held map[string]any, shown []string) error {
+	if err := validateForm(f, data, held, shown); err != nil {
+		return err
+	}
+	if err := s.checkDates(ctx, f, data, held, shown); err != nil {
+		return err
+	}
+	if err := s.checkFiles(ctx, f, data, held); err != nil {
+		return err
+	}
+	if err := s.checkFormLists(ctx, f, data, held); err != nil {
 		return err
 	}
 	return s.checkConsents(ctx, versionID, f, data)

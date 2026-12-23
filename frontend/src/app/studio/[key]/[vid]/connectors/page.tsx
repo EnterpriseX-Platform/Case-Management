@@ -5,8 +5,8 @@ import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, CaseModel, Connector, Version } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
 import { Err, Field } from "@/components/ui";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "api";
@@ -93,7 +93,7 @@ export default function Connectors() {
             <Field label={t("Sample case data")}><textarea className="mono" rows={6} value={vars} onChange={(x) => setVars(x.target.value)} /></Field>
             <button className="btn-o" onClick={test}>{t("Send")}</button>
             {res && <>
-              <div className={res.error ? "err mt" : "ok mt"}>HTTP {res.status || "—"} · {res.millis} ms{res.error ? ` · ${res.error}` : ""}</div>
+              <div className={res.error ? "err mt" : "ok mt"}>HTTP {res.status || "—"}, {res.millis} ms{res.error ? `, ${res.error}` : ""}</div>
               <div className="fld-l">{t("Mapped to case")}</div><pre className="code">{JSON.stringify(res.output, null, 2)}</pre>
               <div className="fld-l mt">{t("Response")}</div><pre className="code">{JSON.stringify(res.response, null, 2)}</pre>
               <div className="fld-l mt">{t("Request")}</div><pre className="code">{JSON.stringify(res.request, null, 2)}</pre>

@@ -2,14 +2,15 @@
 // Incident queue: steps parked by a technical failure (connector down,
 // script error, ...). Operators retry, fix data, move the case or cancel it.
 import { t } from "@/lib/i18n";
-import { useDialog } from "@/components/useDialog";
+import { useDialog } from "@lowcode/ui/useDialog";
 import Link from "@/components/TLink";
 import { Fragment, useState } from "react";
 import { api } from "@/lib/api";
-import { dt } from "@/lib/format";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
-import { Empty, Err, Page, Status } from "@/components/ui";
+import { dt } from "@lowcode/core/format";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Nothing from "@/components/Nothing";
+import { Err, Page, Status } from "@/components/ui";
 
 type Incident = {
   id: string; caseId: string; caseNumber: string; processKey: string; tokenId: string; node: string; nodeName: string;
@@ -30,21 +31,21 @@ export default function Incidents() {
       let v: Record<string, unknown> | undefined;
       if (vars.trim()) v = JSON.parse(vars);
       await api.post(`/api/incidents/${i.id}/${action}`, { vars: v });
-      setMsg(`${i.caseNumber}: ${action === "retry" ? "retried" : "cancelled"}`);
+      setMsg(`${i.caseNumber}: ${t(action === "retry" ? "tried again" : "Cancelled")}`);
       setOpen(undefined); setVars("");
       reload();
     } catch (x: any) { setE(x.message); }
   };
   return (
     <Page title={t("Incidents")} actions={st === "open" && (data?.length ?? 0) > 0 &&
-      <button className="btn-o" onClick={() => api.post<{ retried: number }>("/api/incidents-retry-all").then((r) => { setMsg(`Retried ${r.retried}`); reload(); }).catch((x) => setE(x.message))}>{t("Retry all")}</button>}>
+      <button className="btn-o" onClick={() => api.post<{ retried: number }>("/api/incidents-retry-all").then((r) => { setMsg(`${t("Tried again")}: ${r.retried}`); reload(); }).catch((x) => setE(x.message))}>{t("Retry all")}</button>}>
       {dlg.node}
       <div className="filters">
         <Dropdown value={st} onChange={setSt} options={[{ value: "open", label: t("Open") }, { value: "resolved", label: t("Resolved") }, { value: "", label: t("All") }]} />
       </div>
       <Err e={error ?? e} />{msg && <div className="ok">{msg}</div>}
       {data?.length ? (
-        <table className="tbl">
+        <div className="tbl-fit"><table className="tbl st">
           <thead><tr><th>{t("Raised")}</th><th>{t("Case")}</th><th>{t("Step")}</th><th>{t("Error")}</th><th>{t("Status")}</th><th /></tr></thead>
           <tbody>
             {data.map((i) => (
@@ -53,12 +54,13 @@ export default function Incidents() {
                   <td className="nw">{dt(i.createdAt)}</td>
                   <td className="nw"><Link href={`/cases/${i.caseId}`}>{i.caseNumber}</Link></td>
                   <td>{i.nodeName}</td>
-                  <td className="mono small">{i.message}</td>
-                  <td>{i.status === "open" ? <Status s="failed" /> : <span className="small">{i.resolution} · {i.resolvedBy ?? "system"}</span>}</td>
+                  <td className="in-m">{i.message}</td>
+                  <td>{i.status === "open" ? <Status s="failed" /> : <span className="small">{t(i.resolution === "retry" ? "tried again" : i.resolution === "cancel" ? "Cancelled" : i.resolution ?? "Resolved")}{i.resolvedBy ? "" : ` (${t("The system")})`}</span>}</td>
                   <td className="nw">
                     {i.status === "open" && <>
                       <button className="btn-s" onClick={() => act(i, "retry")}>{t("Retry")}</button>
-                      <button className="link" onClick={() => setOpen(open === i.id ? undefined : i.id)}>{t("Fix data")}</button>
+                      <Link className="link" href={`/ops/cases/${i.caseId}`}>{t("Look at the case and its data")}</Link>
+                      <button className="link dev-only" onClick={() => setOpen(open === i.id ? undefined : i.id)}>{t("Fix data")}</button>
                       <button className="link danger" onClick={async () => (await dlg.confirm(t("Cancel the whole case?"), { ok: t("Cancel case"), danger: true })) && act(i, "cancel")}>{t("Cancel case")}</button>
                     </>}
                   </td>
@@ -74,8 +76,9 @@ export default function Incidents() {
               </Fragment>
             ))}
           </tbody>
-        </table>
-      ) : data && <Empty>{t("No incidents")}</Empty>}
+        </table></div>
+      ) : data && (st === "open" ? <Nothing title={t("The system goes on with every case")}>{t("When an automatic step fails, the case stops and stands here with the reason. One can try again or put its data right.")}</Nothing>
+        : <Nothing title={t("Nothing here")}>{t("No case has stopped with this status.")}</Nothing>)}
     </Page>
   );
 }

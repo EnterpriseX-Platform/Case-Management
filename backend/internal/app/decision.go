@@ -3,8 +3,8 @@ package app
 import (
 	"regexp"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 var decisionCond = regexp.MustCompile(`^(?:\$\{)?\s*([A-Za-z_][A-Za-z0-9_.]*)\s*==\s*true\s*\}?$`)

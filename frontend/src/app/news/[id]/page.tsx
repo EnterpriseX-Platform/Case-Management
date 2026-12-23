@@ -4,7 +4,7 @@ import { NewsText } from "@/components/News";
 import { Err, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { tx } from "@/lib/app";
-import { dt } from "@/lib/format";
+import { dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { useParams } from "@/lib/nav";
 import { NewsItem, newsChanged } from "@/lib/news";

@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -19,9 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/logql"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
 )
 
 var reRel = regexp.MustCompile(`^now(?:([+-])(\d+)([smhdwMy]))?(?:/([smhdwMyf]))?$`)
@@ -127,8 +129,8 @@ func validReport(r *store.Report) error {
 		return invalid("report: add at least one e-mail address")
 	}
 	for _, f := range r.Formats {
-		if f != "pdf" && f != "xlsx" {
-			return invalid("report: attachments are pdf or xlsx")
+		if f != "pdf" && f != "xlsx" && f != "docx" {
+			return invalid("report: attachments are pdf, docx or xlsx")
 		}
 	}
 	for _, e := range r.Emails {
@@ -246,7 +248,19 @@ func (s *Service) reportApp(ctx context.Context, r *store.Report, dashID string)
 
 func (s *Service) sendReport(ctx context.Context, d *store.Dashboard) error {
 	ctx = engine.WithApp(ctx, s.reportApp(ctx, d.Report, d.ID))
-	body, err := s.ReportText(ctx, d)
+	if langOf(ctx) == "" { // sent by the clock: in the language of the office
+		ctx = WithLang(ctx, "th")
+	}
+	// the figures in the mail leave the system like a table; without that right
+	// only the link goes out, with the files the owner may make
+	var body string
+	err := s.needForFigures(ctx, s.ownerActor(ctx, d.Owner), d, DashExportInput{}, RightExport)
+	switch {
+	case err == nil:
+		body, err = s.ReportText(ctx, d)
+	case errors.Is(err, ErrForbidden) && len(d.Report.Formats) > 0:
+		body, err = d.Name+"\n"+s.dashboardLink(ctx, d), nil
+	}
 	if err != nil {
 		return err
 	}
@@ -265,12 +279,21 @@ func (s *Service) sendReport(ctx context.Context, d *store.Dashboard) error {
 	return nil
 }
 
+// dashboardLink is the line with the address of a dashboard, when there is one.
+func (s *Service) dashboardLink(ctx context.Context, d *store.Dashboard) string {
+	if base := webBase(); base != "" {
+		return base + s.TenantPath(ctx) + appLink(engine.AppOf(ctx), "/dashboards/"+d.ID) + "\n"
+	}
+	return ""
+}
+
 // ReportText renders the dashboard as text, as its owner sees it.
 func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, error) {
 	by := s.ownerActor(ctx, d.Owner)
 	now := s.Now()
 	from, to, f := dashWindow(d.From, d.To, d.Days, now)
-	f.Process, f.Where = d.Process, d.Where
+	f.Process, f.Where = d.Process, slices.Concat(d.Where, FirstChoices(d))
+	lang, names := langOf(ctx), s.processNames(ctx)
 	vars := map[string]string{}
 	for _, v := range d.Variables {
 		switch {
@@ -292,10 +315,8 @@ func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, e
 		return q
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n%s to %s\n", d.Name, from.Format("2 Jan 2006 15:04"), to.Format("2 Jan 2006 15:04"))
-	if base := webBase(); base != "" {
-		fmt.Fprintf(&b, "%s%s%s\n", base, s.TenantPath(ctx), appLink(engine.AppOf(ctx), "/dashboards/"+d.ID))
-	}
+	period := printPeriod(from, to, lang)
+	fmt.Fprintf(&b, "%s\n%s\n%s", d.Name, period, s.dashboardLink(ctx, d))
 	ws := append([]store.Widget(nil), d.Widgets...)
 	sort.SliceStable(ws, func(i, j int) bool {
 		pi, pj := ws[i].Pos, ws[j].Pos
@@ -313,7 +334,7 @@ func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, e
 		fmt.Fprintf(&b, "\n%s\n%s\n", title, strings.Repeat("-", len([]rune(title))))
 		switch w.Type {
 		case "text":
-			b.WriteString(w.Text + "\n")
+			b.WriteString(report.RichPlain(s.fillText(ctx, by, d, w.Text, f, period, lang, names)) + "\n")
 		case "query":
 			reduce := "last"
 			if r, ok := w.Options["reduce"].(string); ok && r != "" {
@@ -344,23 +365,28 @@ func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, e
 				}
 			}
 		default:
-			res, err := s.Query(ctx, by, w, f)
+			p, err := s.Panel(ctx, by, w, f)
 			if err != nil {
-				fmt.Fprintf(&b, "  (could not run: %v)\n", err)
+				fmt.Fprintf(&b, "  (%s: %v)\n", say(lang, "Could not run"), err)
 				continue
 			}
-			res = res.Plain().forPrint(w)
-			b.WriteString("  " + strings.Join(res.Columns, " | ") + "\n")
-			for i, row := range res.Rows {
-				if i >= 10 {
-					fmt.Fprintf(&b, "  … %d more rows\n", len(res.Rows)-10)
-					break
-				}
+			rows := p.Table.Rows
+			line := func(row []any) {
 				cells := make([]string, len(row))
 				for j, c := range row {
-					cells[j] = fmt.Sprint(c)
+					cells[j] = report.Cell(c)
 				}
 				b.WriteString("  " + strings.Join(cells, " | ") + "\n")
+			}
+			b.WriteString("  " + strings.Join(p.Table.Columns, " | ") + "\n")
+			for _, row := range rows[:min(10, len(rows))] {
+				line(row)
+			}
+			if n := len(rows) - 10; n > 0 {
+				fmt.Fprintf(&b, "  … %s: %d\n", say(lang, "more rows"), n)
+			}
+			if p.Table.Totals != nil {
+				line(p.Table.Totals)
 			}
 		}
 	}

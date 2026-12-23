@@ -32,6 +32,65 @@ type ReportTemplate struct {
 	Totals      []string   `json:"totals,omitempty"`  // numeric columns summed per group and overall
 	Schedule    *Report    `json:"schedule,omitempty"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
+	UpdatedBy   string     `json:"updatedBy,omitempty"`
+	Rev         int        `json:"rev,omitempty"` // grows with every save, so nobody overwrites a newer one
+
+	// A report written as a document (Kind "document") consists of blocks
+	// instead of columns. People see what was published; the draft beside it is
+	// for whoever builds it.
+	Kind   string          `json:"kind,omitempty"` // "" a table of cases | document
+	Blocks []ReportBlock   `json:"blocks,omitempty"`
+	Values []ReportValue   `json:"values,omitempty"` // figures its texts can hold
+	Ask    []ReportAsk     `json:"ask,omitempty"`    // asked when it is run
+	Head   *ReportHead     `json:"head,omitempty"`   // nil: no letterhead
+	Lang   string          `json:"lang,omitempty"`   // "" Thai | en: its dates and fixed words
+	Wide   bool            `json:"wide,omitempty"`   // paper on its side
+	Live   int             `json:"live,omitempty"`   // how often it was published; 0 = nobody sees it yet
+	Draft  *ReportTemplate `json:"draft,omitempty"`
+}
+
+// ReportBlock is one part of a report, from top to bottom.
+type ReportBlock struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`           // heading | text | data | break | sign
+	Text string `json:"text,omitempty"` // heading; formatted text with {{places}}
+	// Data is a panel as dashboards have them: figures | chart | pivot | cases,
+	// with its own case type, conditions and groups.
+	Data *Widget        `json:"data,omitempty"`
+	Free bool           `json:"free,omitempty"` // data: the answers to the questions do not change it
+	Sign []ReportSigner `json:"sign,omitempty"`
+}
+
+// ReportSigner is a place to sign.
+type ReportSigner struct {
+	Role string `json:"role,omitempty"` // "Prepared by"
+	Name string `json:"name,omitempty"`
+	Post string `json:"post,omitempty"`
+}
+
+// ReportValue is a figure that stands in a text as {{id}}.
+type ReportValue struct {
+	ID      string  `json:"id"`
+	Measure Measure `json:"measure"`
+}
+
+// ReportAsk is a question asked when the report is run.
+type ReportAsk struct {
+	Kind    string `json:"kind"`              // year | org | status
+	Default string `json:"default,omitempty"` // year: "" this one, -1 the last; org: "" all, mine, a code; status: "" all
+	// OfCase: the year is the budget year a case is about, not the time from
+	// 1 October to 30 September.
+	OfCase bool `json:"ofCase,omitempty"`
+	// Fields says which field of a case type holds the organisation asked for.
+	Fields map[string]string `json:"fields,omitempty"`
+}
+
+// ReportHead is the top of the first page.
+type ReportHead struct {
+	Picture string `json:"picture,omitempty"` // data URL (png or jpeg); "" = the logo of the organisation
+	Bare    bool   `json:"bare,omitempty"`    // no picture at all
+	Org     string `json:"org,omitempty"`     // "" = the name of the organisation
+	Unit    string `json:"unit,omitempty"`    // a line under it: the unit, address
 }
 
 func (p *Postgres) PutReportTemplate(ctx context.Context, t *ReportTemplate) error {

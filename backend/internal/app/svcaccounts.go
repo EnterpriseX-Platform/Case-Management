@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 const (
@@ -39,13 +39,20 @@ type ServiceAccount struct {
 	LastUsed  *time.Time `json:"lastUsed,omitempty"`
 	Revoked   *time.Time `json:"revoked,omitempty"`
 	Secret    string     `json:"secret,omitempty"` // only in the answer that makes it
+
+	Paused      *time.Time `json:"paused,omitempty"`
+	OldHash     string     `json:"oldHash,omitempty"` // of the secret before, which works until OldUntil
+	OldUntil    *time.Time `json:"oldUntil,omitempty"`
+	Addresses   []string   `json:"addresses,omitempty"`   // it may call from these only; empty = from anywhere
+	LastFrom    string     `json:"lastFrom,omitempty"`    // the address of the last use
+	RefusedFrom string     `json:"refusedFrom,omitempty"` // the last address that was not on the list
 }
 
 func (a *ServiceAccount) key() string { return a.App + "/" + a.ID }
 
 func (a *ServiceAccount) shown() *ServiceAccount {
 	x := *a
-	x.Hash, x.Secret = "", ""
+	x.Hash, x.OldHash, x.Secret = "", "", ""
 	return &x
 }
 
@@ -72,6 +79,16 @@ func (s *Service) ServiceAccounts(ctx context.Context, by Actor, app string) ([]
 	}
 	return out, err
 }
+
+func newServiceSecret(app, sid string) (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return svcSecret + app + "." + sid + "." + base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func sameHash(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 // AddServiceAccount makes one; the answer holds the secret, once.
 func (s *Service) AddServiceAccount(ctx context.Context, by Actor, app string, in ServiceAccount, days int) (*ServiceAccount, error) {
@@ -103,13 +120,12 @@ func (s *Service) AddServiceAccount(ctx context.Context, by Actor, app string, i
 			return nil, invalid("the app has no role %q", r)
 		}
 	}
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return nil, err
-	}
 	now := s.Now()
 	n := &ServiceAccount{ID: id.New(), App: app, Name: in.Name, Roles: in.Roles, CreatedBy: by.ID, CreatedAt: now, Expires: now.AddDate(0, 0, days)}
-	secret := svcSecret + app + "." + n.ID + "." + base64.RawURLEncoding.EncodeToString(raw)
+	secret, err := newServiceSecret(app, n.ID)
+	if err != nil {
+		return nil, err
+	}
 	n.Hash = hashCode(secret)
 	err = s.record(engine.WithApp(ctx, app), by, "service.add", "service", n.ID, map[string]any{"name": n.Name, "roles": n.Roles, "expires": n.Expires}, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "svcacct:"+app); err != nil {
@@ -169,12 +185,18 @@ func (s *Service) VerifyService(ctx context.Context, tok string) (Actor, string,
 	if err := s.S.GetDoc(ctx, "svcacct", parts[0]+"/"+parts[1], &a); err != nil {
 		return Actor{}, "", ErrForbidden
 	}
-	now := s.Now()
-	if subtle.ConstantTimeCompare([]byte(a.Hash), []byte(hashCode(tok))) != 1 || a.Revoked != nil || !now.Before(a.Expires) {
+	now, ip := s.Now(), originOf(ctx)
+	ok, wrongPlace := a.mayCall(now, hashCode(tok), ip)
+	if wrongPlace && a.RefusedFrom != ip {
+		if err := s.svcUsed(ctx, a.key(), func(a *ServiceAccount) { a.RefusedFrom = ip }); err != nil {
+			slog.Error("the refused address of a system cannot be written", "error", err)
+		}
+	}
+	if !ok {
 		return Actor{}, "", ErrForbidden
 	}
-	if a.LastUsed == nil || now.Sub(*a.LastUsed) > time.Hour {
-		if err := s.svcUsed(ctx, a.key(), now); err != nil {
+	if a.LastUsed == nil || now.Sub(*a.LastUsed) > time.Hour || a.LastFrom != ip && now.Sub(*a.LastUsed) > time.Minute {
+		if err := s.svcUsed(ctx, a.key(), func(a *ServiceAccount) { a.LastUsed, a.LastFrom = &now, ip }); err != nil {
 			slog.Error("the last use of a system cannot be written", "error", err)
 		}
 	}
@@ -186,7 +208,7 @@ func (s *Service) VerifyService(ctx context.Context, tok string) (Actor, string,
 }
 
 // svcUsed notes the use without bringing back one that was just ended.
-func (s *Service) svcUsed(ctx context.Context, key string, now time.Time) error {
+func (s *Service) svcUsed(ctx context.Context, key string, note func(*ServiceAccount)) error {
 	return s.S.Tx(ctx, func(ctx context.Context) error {
 		app, _, _ := strings.Cut(key, "/")
 		if err := s.S.Lock(ctx, "svcacct:"+app); err != nil {
@@ -196,7 +218,7 @@ func (s *Service) svcUsed(ctx context.Context, key string, now time.Time) error 
 		if err := s.S.GetDoc(ctx, "svcacct", key, &a); err != nil {
 			return err
 		}
-		a.LastUsed = &now
+		note(&a)
 		return s.S.PutDoc(ctx, "svcacct", key, &a)
 	})
 }
@@ -215,7 +237,7 @@ func (s *Service) svcName(ctx context.Context, user string) string {
 }
 
 // ServicePath reports whether a system may call an address at all: cases,
-// their work and their files.
+// their work, their files and data sets.
 func ServicePath(p string) bool {
 	if p == "/api/work/fields" || p == "/api/work/steps" { // how every case type of the organisation is made
 		return false
@@ -225,5 +247,11 @@ func ServicePath(p string) bool {
 			return true
 		}
 	}
-	return false
+	return DataPath(p)
+}
+
+// DataPath: the addresses of data sets. Programs such as Excel send the secret
+// there as a password.
+func DataPath(p string) bool {
+	return p == "/api/odata" || strings.HasPrefix(p, "/api/odata/") || strings.HasPrefix(p, "/api/data/")
 }

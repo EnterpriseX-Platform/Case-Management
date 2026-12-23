@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/migrations"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // newStore returns a Postgres store (isolated tenant) when

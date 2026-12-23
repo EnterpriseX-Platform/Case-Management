@@ -3,15 +3,15 @@
 // says, and the list of the standard it is assessed against.
 import { useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { date } from "@/lib/format";
+import { date } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import Link from "@/components/TLink";
-import DateInput from "@/components/DateInput";
-import Dropdown from "@/components/Dropdown";
-import Modal from "@/components/Modal";
+import DateInput from "@lowcode/ui/DateInput";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Modal from "@lowcode/ui/Modal";
 import { Err, Field, Page } from "@/components/ui";
-import { Text, tx } from "@/lib/text";
+import { Text, tx } from "@lowcode/core/text";
 
 type Answer = { key: string; state: string; note?: string; where?: string; check?: string; again?: string; by?: string; at?: string };
 type Line = { key: string; topic?: Text; name: Text; found?: "ok" | "look" | "off"; facts?: Text; link?: string; standard?: string; no?: string; answer?: Answer };
@@ -39,9 +39,9 @@ export default function EvidencePage() {
     const r = await api.upload<{ rows: number }>(`/api/evidence/list?name=${encodeURIComponent(f.name)}`, f);
     setMsg(`${t("Lines read")}: ${r.rows}`); await reload();
   });
-  const said = (a?: Answer) => a?.state ? <><b>{t(STATE[a.state])}</b>{a.again && <span className={"small " + (a.again <= today ? "late-t" : "muted")}> · {t("look again")} {date(a.again)}</span>}
+  const said = (a?: Answer) => a?.state ? <><b>{t(STATE[a.state])}</b>{a.again && <span className={"small " + (a.again <= today ? "late-t" : "muted")}>, {t("look again")} {date(a.again)}</span>}
     {a.note && <div className="small">{a.note}</div>}{a.where && <div className="small muted">{t("Kept at")} {a.where}</div>}
-    <div className="small muted">{d.people[a.by!] ?? a.by} · {date(a.at)}</div></> : <span className="muted">{t("Not answered")}</span>;
+    <div className="small muted">{d.people[a.by!] ?? a.by}, {date(a.at)}</div></> : <span className="muted">{t("Not answered")}</span>;
   const seen = (l: Line) => l.found && <><span className={"ev-s s-" + l.found}>{t(FOUND[l.found])}</span> <span className="small">{tx(l.facts)}</span>{l.link && <> <Link className="small" href={l.link}>{t("Open")}</Link></>}</>;
   const edit = (line: Line) => setEd({ line, a: { ...line.answer, key: line.key, state: line.answer?.state ?? "" } });
   const groups = [...new Set(lines.map((l) => (tab === "own" ? l.standard! : tx(l.topic))))];
@@ -64,7 +64,7 @@ export default function EvidencePage() {
           </div>))}
       </section>)}
       {!lines.length && (open || tab !== "own") && <p className="muted">{t("Nothing left to do.")}</p>}
-      {ed && <Modal title={tx(ed.line.name)} onClose={() => setEd(undefined)} footer={<>
+      {ed && <Modal sheet title={tx(ed.line.name)} onClose={() => setEd(undefined)} footer={<>
         <button className="btn-o" onClick={() => setEd(undefined)}>{t("Cancel")}</button>
         <button className="btn" disabled={busy} onClick={() => run(async () => { await api.put("/api/evidence", ed.a); setEd(undefined); await reload(); })}>{t("Save")}</button></>}>
         <Err e={e} />

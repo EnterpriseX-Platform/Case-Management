@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 var (
@@ -39,10 +39,28 @@ type ProcessDef struct {
 	// NumberPrefix starts every case number of this type (LEAVE-2026-00001);
 	// empty means the upper-cased key.
 	NumberPrefix string `json:"numberPrefix,omitempty"`
+	// Number is the form of the case numbers; nil means PREFIX-year-00001.
+	Number *CaseNumberFormat `json:"number,omitempty"`
 	// FlowType is how the flow is designed: stages (lifecycle columns),
 	// diagram (BPMN editor) or simple (a list of steps). Empty: stages.
 	FlowType  string    `json:"flowType,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// CaseNumberFormat is a case number built from parts, in their order.
+type CaseNumberFormat struct {
+	Parts []NumberPart `json:"parts"`
+}
+
+type NumberPart struct {
+	Kind   string            `json:"kind"` // prefix | text | year | month | org | field | run
+	Text   string            `json:"text,omitempty"`
+	BE     bool              `json:"be,omitempty"`     // year of the Buddhist era
+	Digits int               `json:"digits,omitempty"` // of the year (2 or 4) and of the running number
+	Field  string            `json:"field,omitempty"`  // answer of the start form
+	Codes  map[string]string `json:"codes,omitempty"`  // what stands for each choice
+	// Restart: the running number starts again whenever this part changes.
+	Restart bool `json:"restart,omitempty"`
 }
 
 type Version struct {
@@ -83,7 +101,9 @@ type Binding struct {
 	Goal      string        `json:"goal,omitempty"`    // goal duration (warning before the SLA deadline)
 	Urgency   int           `json:"urgency,omitempty"` // base urgency 0-100
 	Escalate  []Escalation  `json:"escalate,omitempty"`
-	Confirm   bool          `json:"confirm,omitempty"` // whoever sends it proves again who they are
+	Confirm   bool          `json:"confirm,omitempty"`  // whoever sends it proves again who they are
+	KeepCopy  bool          `json:"keepCopy,omitempty"` // the data is kept, numbered, when this is sent
+	Bulk      bool          `json:"bulk,omitempty"`     // several of these may be decided at once
 }
 
 // Form is a low-code form definition (JSON schema + layout).
@@ -114,6 +134,7 @@ type Screen struct {
 type Case struct {
 	ID           string           `json:"id"`
 	Number       string           `json:"number"`
+	Unnumbered   bool             `json:"unnumbered,omitempty"` // its number comes when the start form is sent in
 	ProcessKey   string           `json:"processKey"`
 	VersionID    string           `json:"versionId"`
 	Title        string           `json:"title"`
@@ -122,9 +143,12 @@ type Case struct {
 	RelatedIDs   []string         `json:"relatedIds,omitempty"`
 	Status       string           `json:"status"`
 	Instance     *engine.Instance `json:"instance"`
-	Revision     int              `json:"revision"`       // optimistic lock, bumped by every PutCase
-	App          string           `json:"app,omitempty"`  // the app it was opened in
-	Test         bool             `json:"test,omitempty"` // studio test run, hidden from work lists and reports
+	Revision     int              `json:"revision"`            // optimistic lock, bumped by every PutCase
+	App          string           `json:"app,omitempty"`       // the app it was opened in
+	Round        string           `json:"round,omitempty"`     // the round it was opened in
+	Continues    string           `json:"continues,omitempty"` // the earlier case it was begun from
+	Chain        string           `json:"chain,omitempty"`     // the first case of that chain
+	Test         bool             `json:"test,omitempty"`      // studio test run, hidden from work lists and reports
 	Stage        string           `json:"stage,omitempty"`
 	StageHistory []StageEntry     `json:"stageHistory,omitempty"`
 	Incidents    int              `json:"incidents,omitempty"`  // open incidents (cached count)
@@ -136,6 +160,10 @@ type Case struct {
 	UpdatedAt    time.Time        `json:"updatedAt"`
 	Hold         *Hold            `json:"hold,omitempty"`   // must not be destroyed
 	Erased       *Erasure         `json:"erased,omitempty"` // its data is gone, this record stays
+
+	// Labels are the names of what the case holds from lists, as they were when
+	// chosen: list -> code -> name. They never go out as they are (NamedFields).
+	Labels map[string]map[string]string `json:"labels,omitempty"`
 }
 
 type WorkStatus string
@@ -149,18 +177,20 @@ const (
 
 type Work struct {
 	engine.WorkItem
-	Queue         string     `json:"queue,omitempty"`
-	Urgency       int        `json:"urgency"`
-	GoalAt        *time.Time `json:"goalAt,omitempty"`
-	GoalDone      bool       `json:"goalDone,omitempty"`     // goal escalations ran
-	DeadlineDone  bool       `json:"deadlineDone,omitempty"` // deadline escalations ran
-	DelegatedFrom string     `json:"delegatedFrom,omitempty"`
-	AssignedBy    string     `json:"assignedBy,omitempty"` // distribution rule that routed this item
-	CaseID        string     `json:"caseId"`
-	CaseNumber    string     `json:"caseNumber"`
-	CaseTitle     string     `json:"caseTitle"`
-	ScreenKey     string     `json:"screenKey,omitempty"`
-	Decision      string     `json:"decision,omitempty"` // yes/no field this approval step sets (Approve = true)
+	Queue         string         `json:"queue,omitempty"`
+	Urgency       int            `json:"urgency"`
+	GoalAt        *time.Time     `json:"goalAt,omitempty"`
+	GoalDone      bool           `json:"goalDone,omitempty"`     // goal escalations ran
+	DeadlineDone  bool           `json:"deadlineDone,omitempty"` // deadline escalations ran
+	RemindAt      *time.Time     `json:"remindAt,omitempty"`     // when the next reminder is due
+	Reminded      map[string]int `json:"reminded,omitempty"`     // how often each reminder ran
+	DelegatedFrom string         `json:"delegatedFrom,omitempty"`
+	AssignedBy    string         `json:"assignedBy,omitempty"` // distribution rule that routed this item
+	CaseID        string         `json:"caseId"`
+	CaseNumber    string         `json:"caseNumber"`
+	CaseTitle     string         `json:"caseTitle"`
+	ScreenKey     string         `json:"screenKey,omitempty"`
+	Decision      string         `json:"decision,omitempty"` // yes/no field this approval step sets (Approve = true)
 	// Draft is form input saved before the step is completed ("Save draft").
 	App         string         `json:"app,omitempty"` // the app of its case
 	Draft       map[string]any `json:"draft,omitempty"`
@@ -273,6 +303,8 @@ type Store interface {
 	TrafficLog
 	DocStore
 	PrivacyStore
+	CaseLists
+	SiteStore
 
 	// Tx runs fn atomically (Memory: global lock; Postgres: transaction).
 	Tx(ctx context.Context, fn func(ctx context.Context) error) error

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // NewsItem is an announcement as a reader sees it.
@@ -441,7 +441,7 @@ func (s *Service) newsApprovers(ctx context.Context, a *store.App, but string) [
 	}
 	us, _ := s.S.ListUsers(ctx)
 	for _, u := range us {
-		if u.Active && u.ID != but && s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}).Has(RoleApprover) {
+		if u.Works(s.Now()) && u.ID != but && s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}).Has(RoleApprover) {
 			out = append(out, u.ID)
 		}
 	}
@@ -486,7 +486,7 @@ func (s *Service) NewsReport(ctx context.Context, by Actor, newsID string) (*New
 	}
 	la := s.liveApps(ctx)[n.App]
 	for _, u := range us {
-		if !u.Active {
+		if !u.Works(s.Now()) {
 			continue
 		}
 		if n.App != "" && (la == nil || !invited(la.app, u.ID, u.Roles, s.Now())) {

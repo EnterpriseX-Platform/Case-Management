@@ -4,18 +4,19 @@
 import { useEffect, useState } from "react";
 import { api, ProcessDef, UserProfile } from "@/lib/api";
 import { AppNotice, tx } from "@/lib/app";
-import { date, dt } from "@/lib/format";
+import { date, dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { BASES, Destruction, kindText, Matter, Purpose, purposesChanged } from "@/lib/privacy";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { has, useSession } from "@/lib/useSession";
-import Dropdown from "@/components/Dropdown";
-import { Toggle } from "@/components/FieldParts";
-import Modal from "@/components/Modal";
-import { RichEdit } from "@/components/RichText";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { Toggle } from "@lowcode/ui/Toggle";
+import Modal from "@lowcode/ui/Modal";
+import { RichEdit } from "@lowcode/ui/RichText";
 import { part, withPart } from "@/lib/app";
-import { useDialog } from "@/components/useDialog";
-import { Empty, Err, Field, Page } from "@/components/ui";
+import { useDialog } from "@lowcode/ui/useDialog";
+import Nothing from "@/components/Nothing";
+import { Err, Field, Page } from "@/components/ui";
 
 const TABS = [["requests", "Requests and breaches"], ["purposes", "Purposes"], ["notice", "Privacy notice"], ["register", "Record of processing"], ["keep", "Keeping and destroying"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -56,7 +57,7 @@ function Requests() {
       <div className="row2"><Field label={t("Risk for the people concerned")}><Risk v={breach.risk} set={(risk) => setBreach({ ...breach, risk })} /></Field>
         <Field label={t("About how many people")}><input inputMode="numeric" value={breach.people} onChange={(x) => setBreach({ ...breach, people: x.target.value.replace(/\D/g, "") })} /></Field></div>
     </Modal>}
-    {data && !data.length ? <Empty>{t("Nobody asked anything yet, and there is no breach.")}</Empty> : m && <div className="md2">
+    {data && !data.length ? <Nothing title={t("No request and no breach")}>{t("When somebody asks to see, correct or delete their data, or a breach is told, it stands here with the days left to answer.")}</Nothing> : m && <div className="md2">
       <div className="md-list"><ul>{data!.map((x) => <li key={x.id} className={x.id === m.id ? "on" : ""}><button type="button" aria-current={x.id === m.id || undefined} onClick={() => setSel(x.id)}>
         <span className="md-n"><b>{t(kindText(x.kind))}</b><br /><span className="small">{x.text.slice(0, 80)}</span></span>
         <span className={"md-t" + (x.state === "open" && Date.parse(x.dueAt) - Date.now() < 864e5 * (x.kind === "breach" ? 1 : 5) ? " late-t" : "")}>{x.state === "open" ? left(x) : t(x.state === "done" ? "Done" : "Refused")}</span></button></li>)}</ul></div>
@@ -78,10 +79,10 @@ function MatterView({ m, name, onDone }: { m: Matter; name: (u?: string) => stri
   const send = (state = "") => api.post(`/api/privacy/requests/${m.id}`, { text, open: tell, state, risk, ...did }).then(() => { setText(""); setE(undefined); onDone(); }).catch((x) => setE(x.message));
   return <aside className="md-side pv-m">
     <h3>{t(kindText(m.kind))}</h3>
-    <p className="small muted">{name(m.user)} · {dt(m.at)} · {t("due")} {dt(m.dueAt)}{m.app && <> · {m.app}</>}</p>
+    <p className="small muted">{name(m.user)}, {dt(m.at)}, {t("due")} {dt(m.dueAt)}{m.app && <>, {m.app}</>}</p>
     <p>{m.text}</p>
-    {breach && <p className="small">{[m.risk && t(RISKS.find(([k]) => k === m.risk)?.[1] ?? ""), m.people ? `${m.people} ${t("people")}` : "", m.reported ? `${t("Reported to the PDPC")} ${dt(m.reported)}` : "", m.told ? `${t("People told")} ${dt(m.told)}` : ""].filter(Boolean).join(" · ")}</p>}
-    {(m.steps ?? []).map((x, i) => <div key={i} className="pv-a"><span>{x.text}</span><span className="small muted"> {name(x.by)} · {dt(x.at)}{!breach && !x.open && <> · {t("inner note")}</>}</span></div>)}
+    {breach && <p className="small">{[m.risk && t(RISKS.find(([k]) => k === m.risk)?.[1] ?? ""), m.people ? `${m.people} ${t("people")}` : "", m.reported ? `${t("Reported to the PDPC")} ${dt(m.reported)}` : "", m.told ? `${t("People told")} ${dt(m.told)}` : ""].filter(Boolean).join(", ")}</p>}
+    {(m.steps ?? []).map((x, i) => <div key={i} className="pv-a"><span>{x.text}</span><span className="small muted"> {name(x.by)}, {dt(x.at)}{!breach && !x.open && <>, {t("inner note")}</>}</span></div>)}
     {m.state === "open" && <>
       <Err e={e} />
       <Field label={t(breach ? "What was done" : "Answer or note")}><textarea rows={3} value={text} onChange={(x) => setText(x.target.value)} /></Field>
@@ -157,7 +158,7 @@ function Register() {
   const word = (c: number, v: unknown) => (c === 3 ? t(BASES.find(([k]) => k === v)?.[1] ?? String(v ?? "")) : c === 10 ? String(v ?? "").replace(/^(\d+) years after closing$/, (_, n) => `${n} ${t("years after closing")}`) : String(v ?? ""));
   return <><Err e={error ?? e} />
     <div className="bar pv-bar"><span className="small muted">{t("Made from the fields marked as personal in the apps that run now.")}</span><button className="btn-o" onClick={() => api.download("/api/privacy/register?format=xlsx").catch((x) => setE(x.message))}>{t("Export Excel")}</button></div>
-    {data && !data.rows.length ? <Empty>{t("No field is marked as personal yet: mark them under Case data in the Studio.")}</Empty> : data && <div className="tbl-fit"><table className="tbl st"><thead><tr>{show.map((i) => <th key={i}>{t(data.columns[i])}</th>)}</tr></thead>
+    {data && !data.rows.length ? <Nothing title={t("No field is marked as personal yet")}>{t("Mark them under Case data in the Studio.")}</Nothing> : data && <div className="tbl-fit"><table className="tbl st"><thead><tr>{show.map((i) => <th key={i}>{t(data.columns[i])}</th>)}</tr></thead>
       <tbody>{data.rows.map((r, i) => <tr key={i}>{show.map((c) => <td key={c}>{word(c, r[c]) || "-"}</td>)}</tr>)}</tbody></table></div>}</>;
 }
 
@@ -185,15 +186,15 @@ function Keep() {
     if (why) run(api.post(`/api/privacy/destructions/${d.id}`, { approve, answer: why }));
   };
   const STATE: Record<string, string> = { done: "destroyed", held: "kept: legal hold", changed: "kept: worked on again", failed: "failed" };
-  const states = (d: Destruction) => { const n: Record<string, number> = {}; for (const c of d.cases ?? []) n[c.state || "waiting"] = (n[c.state || "waiting"] ?? 0) + 1; return Object.entries(n).map(([k, v]) => `${v} ${t(STATE[k] ?? k)}`).join(" · "); };
+  const states = (d: Destruction) => { const n: Record<string, number> = {}; for (const c of d.cases ?? []) n[c.state || "waiting"] = (n[c.state || "waiting"] ?? 0) + 1; return Object.entries(n).map(([k, v]) => `${v} ${t(STATE[k] ?? k)}`).join(", "); };
   return <>{dlg.node}<Err e={error ?? e} />
-    {wait.map((d) => <section key={d.id} className="card pv-w"><div><b>{(d.cases ?? []).length} {t("cases")} · {ps?.find((p) => p.key === d.process)?.name ?? t("Single cases")}</b><p>{d.reason}</p><span className="small muted">{t("Asked by")} {name(d.askedBy)} · {dt(d.askedAt)}</span></div>
+    {wait.map((d) => <section key={d.id} className="card pv-w"><div><b>{(d.cases ?? []).length} {t("cases")}, {ps?.find((p) => p.key === d.process)?.name ?? t("Single cases")}</b><p>{d.reason}</p><span className="small muted">{t("Asked by")} {name(d.askedBy)}, {dt(d.askedAt)}</span></div>
       <div className="bar">{d.askedBy === s?.id ? <span className="small muted">{t("Somebody else has to approve")}</span> : <button className="btn danger-fill" onClick={() => decide(d, true)}>{t("Approve and destroy")}</button>}<button className="btn-o" onClick={() => decide(d, false)}>{t(d.askedBy === s?.id ? "Take back" : "Refuse")}</button></div></section>)}
     <h3>{t("How long closed cases are kept")}</h3>
     <div className="tbl-fit"><table className="tbl st"><thead><tr><th>{t("Micro app")}</th><th>{t("Kept for")}</th><th>{t("Law or rule")}</th><th /></tr></thead>
       <tbody>{(ps ?? []).map((p) => { const k = kept?.[p.key]; return <tr key={p.key}><td>{p.name}</td><td>{k ? `${k.years} ${t("years")}` : <span className="muted">{t("No limit set")}</span>}</td><td>{k?.law}</td>
         <td className="r nw">{k && <button className="link" onClick={() => look(p)}>{t("What is due")}</button>}{admin && <button className="link" onClick={() => setEdit({ key: p.key, name: p.name, years: String(k?.years ?? ""), law: k?.law ?? "" })}>{t("Edit")}</button>}</td></tr>; })}</tbody></table></div>
-    {edit && <Modal title={edit.name} onClose={() => setEdit(undefined)} footer={<button className="btn" onClick={() => run(api.put(`/api/privacy/retention/${edit.key}`, { years: Number(edit.years) || 0, law: edit.law })).then(() => setEdit(undefined))}>{t("Save")}</button>}>
+    {edit && <Modal sheet title={edit.name} onClose={() => setEdit(undefined)} footer={<button className="btn" onClick={() => run(api.put(`/api/privacy/retention/${edit.key}`, { years: Number(edit.years) || 0, law: edit.law })).then(() => setEdit(undefined))}>{t("Save")}</button>}>
       <Field label={t("Years after the case was closed")} hint={t("Empty: kept until somebody decides otherwise")}><input inputMode="numeric" autoFocus value={edit.years} onChange={(x) => setEdit({ ...edit, years: x.target.value.replace(/\D/g, "") })} /></Field>
       <Field label={t("Law or rule")}><input value={edit.law} onChange={(x) => setEdit({ ...edit, law: x.target.value })} /></Field></Modal>}
     {due && <Modal title={due.name} onClose={() => setDue(undefined)} footer={due.n > 0 ? <button className="btn" onClick={async () => { const d = due; setDue(undefined); const why = await dlg.prompt(t("Ask to destroy"), t("Reason"), t("The time they have to be kept is over")); if (why) run(api.post("/api/privacy/destructions", { process: d.key, reason: why })); }}>{t("Ask to destroy")}</button> : undefined}>

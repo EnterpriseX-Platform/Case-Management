@@ -1002,7 +1002,6 @@ app = {"key": "dbis", "content": {
         entry("all", "คำขอและรายงานทั้งหมด", "All requests and reports", "cases", roles=DGA),
         entry("agency-figures", "สรุปของหน่วยงาน", "Our figures", "dashboard", "dbis-agency", AGENCY, FIGURES),
         entry("figures", "ภาพรวมแผนงาน", "Programme overview", "dashboard", "dbis-executive", DGA, FIGURES)],
-    "homes": [{"kind": "work"}],
     "notice": {"title": {"th": "ประกาศความเป็นส่วนตัว D-BIS", "en": "D-BIS privacy notice"}, "body": (
         "ร่างจากข้อความ PDPA ในแบบคำขอของ TOR: สพร. ต้องตรวจและเติมส่วนใน [ ] ก่อนใช้งานจริง\n\n"
         "ผู้ควบคุมข้อมูลส่วนบุคคล: สำนักงานพัฒนารัฐบาลดิจิทัล (องค์การมหาชน)\n"

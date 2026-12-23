@@ -7,21 +7,24 @@ import Link from "@/components/TLink";
 import { usePathname, useSearchParams, useParams } from "@/lib/nav";
 import { useEffect, useMemo, useState } from "react";
 import { api, ActionDef, CaseModel, Form, ProcessDef, StageDef, Step, Version } from "@/lib/api";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { t } from "@/lib/i18n";
-import { nodeType } from "@/lib/format";
-import Dropdown from "@/components/Dropdown";
-import DurPicker from "@/components/DurPicker";
+import { nodeType } from "@lowcode/core/format";
+import Dropdown from "@lowcode/ui/Dropdown";
+import DurPicker from "@lowcode/ui/DurPicker";
 import LetterEditor from "@/components/LetterEditor";
-import { Viewer } from "@/components/Bpmn";
+import { Viewer } from "@lowcode/flow/Bpmn";
+import { PublicStage } from "@/components/PublicStage";
+import { TonePick } from "@lowcode/ui/Tone";
 import DataFields, { DataRules } from "@/components/DataFields";
-import { pickFields } from "@/components/Pickers";
+import { pickFields } from "@lowcode/ui/Pickers";
 import { Err, Page, Status } from "@/components/ui";
 
 const KINDS = [{ value: "primary", label: "Primary" }, { value: "alternate", label: "Alternate" }, { value: "resolution", label: "Resolution" }];
 const ACTION_KINDS = [{ value: "update", label: "Update case data" }, { value: "stage", label: "Go to stage" }, { value: "child", label: "Open child case" }];
 const SLA = ["PT8H", "P1D", "P3D", "P5D", "P7D", "P14D", "P30D", "P60D"];
-import { slugKey } from "@/lib/keys";
+import { slugKey } from "@lowcode/core/keys";
+import { roleOptions } from "@/lib/rolenames";
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "item";
 
 type Tab = "stages" | "data" | "actions" | "letters";
@@ -90,7 +93,7 @@ export default function ModelDesigner() {
   const unassigned = steps.filter((s) => !ownerOf(s.id) && !/Event$/.test(s.type) && !/Gateway$/.test(s.type));
 
   return (
-    <Page title={inStudio ? t(tab === "data" ? "Data model" : tab === "actions" ? "Actions" : tab === "letters" ? "Letters" : "Stages") : `${t("Case model")} · ${v?.processKey ?? ""} v${v?.no ?? ""}`} actions={inStudio ? (draft ? <button className="btn" onClick={save}>{t("Save")}</button> : null) : <>
+    <Page title={inStudio ? t(tab === "data" ? "Data model" : tab === "actions" ? "Actions" : tab === "letters" ? "Letters" : "Stages") : `${t("Case model")}, ${v?.processKey ?? ""} v${v?.no ?? ""}`} actions={inStudio ? (draft ? <button className="btn" onClick={save}>{t("Save")}</button> : null) : <>
       {v && <Status s={v.status} />}
       <Link className="btn-o" href={`/designer/versions/${id}`}>{t("Edit flow")}</Link>
       <Link className="btn-o" href={`/designer/versions/${id}/mapping`}>{t("Step screens")}</Link>
@@ -112,11 +115,13 @@ export default function ModelDesigner() {
           <section className="card mt">
             <h3>{t("Stages")}</h3>
             <table className="tbl map">
-              <thead><tr><th>{t("Name")}</th><th className="dev-only">{t("Key")}</th><th>{t("Type")}</th><th>{t("Steps")}</th><th>{t("Entry step")}</th><th>SLA</th><th /></tr></thead>
+              <thead><tr><th>{t("Name")}</th><th>{t("Colour")}</th><th>{t("Name shown to the applicant")}</th><th className="dev-only">{t("Key")}</th><th>{t("Type")}</th><th>{t("Steps")}</th><th>{t("Entry step")}</th><th>SLA</th><th /></tr></thead>
               <tbody>
                 {m.stages.map((s, i) => (
                   <tr key={i} onMouseEnter={() => setFocus(s.key)}>
                     <td><input value={s.name} disabled={!draft} onChange={(x) => setStage(i, { name: x.target.value, ...(s.key && !/^stage(-\d+)?$/.test(s.key) ? {} : { key: slugKey(x.target.value, "stage", m.stages.filter((_, j) => j !== i).map((y) => y.key)) }) })} /></td>
+                    <td><TonePick value={s.color} label={s.name} disabled={!draft} onChange={(color) => setStage(i, { color })} /></td>
+                    <td><PublicStage value={s.publicName} name={s.name} disabled={!draft} onChange={(publicName) => setStage(i, { publicName })} /></td>
                     <td className="dev-only"><input value={s.key} disabled={!draft} onChange={(x) => setStage(i, { key: slug(x.target.value) })} /></td>
                     <td><Dropdown options={KINDS} value={s.kind} disabled={!draft} onChange={(k) => setStage(i, { kind: k })} /></td>
                     <td className="small">{s.steps.map((n) => <span key={n} className="chip">{steps.find((x) => x.id === n)?.name ?? n}</span>)}</td>
@@ -152,7 +157,7 @@ export default function ModelDesigner() {
       )}
 
       {tab === "data" && <>
-        <DataFields process={v?.processKey} data={m.data} stages={stageOpts} picks={picks} disabled={!draft} onChange={(data) => setM({ ...m, data })} />
+        <DataFields process={v?.processKey} forms={forms ?? []} data={m.data} stages={stageOpts} picks={picks} disabled={!draft} onChange={(data) => setM({ ...m, data })} />
         <DataRules rules={m.rules ?? []} picks={picks} disabled={!draft} onChange={(rules) => setM({ ...m, rules })} />
       </>}
 
@@ -175,7 +180,7 @@ export default function ModelDesigner() {
                   </td>
                   <td><Dropdown options={(forms ?? []).map((f) => ({ value: f.key, label: f.name }))} value={a.formKey} disabled={!draft} onChange={(x) => setAction(i, { formKey: x })} placeholder="—" /></td>
                   <td><Dropdown multiple options={stageOpts} value={a.stages ?? []} disabled={!draft} onChange={(x) => setAction(i, { stages: x })} placeholder={t("Any stage")} /></td>
-                  <td><Dropdown multiple allowCustom options={(a.roles ?? []).map((r) => ({ value: r, label: r }))} value={a.roles ?? []} disabled={!draft} onChange={(x) => setAction(i, { roles: x })} placeholder={t("All roles")} /></td>
+                  <td><Dropdown multiple allowCustom options={roleOptions(a.roles ?? [])} value={a.roles ?? []} disabled={!draft} onChange={(x) => setAction(i, { roles: x })} placeholder={t("All roles")} /></td>
                   <td>{a.kind === "child" && <Dropdown multiple options={fieldOpts} value={a.pass ?? []} disabled={!draft} onChange={(x) => setAction(i, { pass: x })} placeholder="—" />}</td>
                   <td>{draft && <button className="link danger" onClick={() => setM({ ...m, actions: m.actions.filter((_, j) => j !== i) })}>{t("Remove")}</button>}</td>
                 </tr>

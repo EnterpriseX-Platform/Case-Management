@@ -2,12 +2,13 @@
 // Computer traffic data: who used the service, from which address, when.
 import { useEffect, useState } from "react";
 import { api, UserProfile } from "@/lib/api";
-import { dt } from "@/lib/format";
+import { dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
-import DateInput from "./DateInput";
-import Dropdown from "./Dropdown";
+import { useLoad } from "@lowcode/core/useLoad";
+import DateInput from "@lowcode/ui/DateInput";
+import Dropdown from "@lowcode/ui/Dropdown";
 import { Empty, Err } from "./ui";
+import { personLabel } from "@lowcode/core/people";
 
 type Use = { at: string; last: string; n: number; user?: string; ip: string; m: string; p: string; s: number; app?: string; ua?: string };
 type Found = { items: Use[]; people: Record<string, string> | null; more: boolean; days: number; since?: string };
@@ -37,15 +38,15 @@ export default function TrafficLog({ problems }: { problems: Record<string, stri
     <Err e={e} />
     <div className={"au-check" + (!check ? " idle" : bad.length ? " bad" : "")}>
       <b>{!check ? t("Who used the service, from which address and when") : bad.length ? `${t("The log does not fit in places")}: ${bad.length}` : t("Complete and unchanged")}</b>
-      <span className="small muted">{check ? `${t("Checked")} ${dt(check.at)}` : data ? `${t("Kept for")} ${data.days} ${t("days")}${data.since ? ` · ${t("since")} ${dt(data.since)}` : ""}` : ""}</span>
+      <span className="small muted">{check ? `${t("Checked")} ${dt(check.at)}` : data ? `${t("Kept for")} ${data.days} ${t("days")}${data.since ? `, ${t("since")} ${dt(data.since)}` : ""}` : ""}</span>
       <button className="link" disabled={busy} onClick={run}>{busy ? t("Checking") : t("Check now")}</button>
       <button className="link" disabled={!qs} onClick={() => api.download(`/api/traffic/export?${qs}`).catch((x) => setE(x.message))}>{t("Export Excel")}</button>
-      {bad.length > 0 && <ul>{bad.slice(0, 10).map((p, i) => <li key={i}>{t(problems[p.kind] ?? p.kind)} · {p.no}{p.at ? ` · ${dt(p.at)}` : ""}</li>)}</ul>}
+      {bad.length > 0 && <ul>{bad.slice(0, 10).map((p, i) => <li key={i}>{t(problems[p.kind] ?? p.kind)}, {p.no}{p.at ? `, ${dt(p.at)}` : ""}</li>)}</ul>}
     </div>
     <div className="filters au-f">
       <DateInput label={t("From")} value={f.from} onChange={(v) => setF({ ...f, from: v })} />
       <DateInput label={t("To")} value={f.to} onChange={(v) => setF({ ...f, to: v })} />
-      <Dropdown options={[{ value: "", label: t("Everybody") }, ...(users ?? []).map((u) => ({ value: u.id, label: u.name || u.id, hint: u.email }))]} value={f.actor} placeholder={t("Everybody")} allowCustom onChange={(v) => setF({ ...f, actor: v ?? "" })} />
+      <Dropdown options={[{ value: "", label: t("Everybody") }, ...(users ?? []).map((u) => ({ value: u.id, label: personLabel(u), hint: u.email }))]} value={f.actor} placeholder={t("Everybody")} allowCustom onChange={(v) => setF({ ...f, actor: v ?? "" })} />
       <input type="search" placeholder={t("IP address")} aria-label={t("IP address")} value={f.ip} onChange={(x) => setF({ ...f, ip: x.target.value })} />
     </div>
     {data && !data.items.length ? <Empty>{t("Nothing found")}</Empty> : data && <div className="tbl-fit"><table className="tbl st tr-log">

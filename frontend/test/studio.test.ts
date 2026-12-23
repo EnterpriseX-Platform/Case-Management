@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 // @ts-ignore: comes with bpmn-js, without types
 import { BpmnModdle } from "bpmn-moddle";
-import { nextWhen, whenFilled } from "../src/lib/cond.ts";
-import { amountFields, fieldFromData, peopleFields, pickFields, rowFields } from "../src/lib/datafields.ts";
-import { durParts, makeDur } from "../src/lib/duration.ts";
-import { evaluate } from "../src/lib/expr.ts";
-import { approvedKey, decides, DIAGRAM, tidyFlow } from "../src/lib/flowxml.ts";
-import { movePage } from "../src/lib/formpages.ts";
-import { computeForm } from "../src/lib/formcalc.ts";
-import { problemsOf, problemText, stepOf, whyText } from "../src/lib/problems.ts";
+import { nextWhen, whenFilled } from "../packages/core/src/cond.ts";
+import { amountFields, fieldFromData, peopleFields, pickFields, rowFields } from "../packages/core/src/datafields.ts";
+import { durParts, makeDur } from "../packages/core/src/duration.ts";
+import { evaluate } from "../packages/core/src/expr.ts";
+import { approvedKey, decides, DIAGRAM, tidyFlow } from "../packages/flow/src/flowxml.ts";
+import { movePage } from "../packages/forms/src/formpages.ts";
+import { computeForm } from "../packages/forms/src/formcalc.ts";
+import { problemsOf, problemText, stepOf, whyText } from "../packages/core/src/problems.ts";
 import { readiness } from "../src/lib/readiness.ts";
-import { begin, change, LIMIT, redo, undo } from "../src/lib/useHistory.ts";
+import { begin, change, LIMIT, redo, undo } from "../packages/core/src/useHistory.ts";
 import type { DataFieldDef, Lifecycle, LCStep, Schema, Step } from "../src/lib/api.ts";
 
 const costs: DataFieldDef = { key: "costs", label: "Costs", type: "list", columns: [{ key: "name", label: "Name", type: "longtext" }, { key: "sum", label: "Sum", type: "money", total: true, min: 0 }, { key: "who", label: "Who", type: "user" }] };

@@ -6,15 +6,15 @@ import Link from "@/components/TLink";
 import { useParams, usePathname, useRouter } from "@/lib/nav";
 import { useEffect, useRef, useState } from "react";
 import { api, fetchBlob, Lifecycle, ProcessDef, Step, Version } from "@/lib/api";
-import { Problem, problemsOf, problemText, whyText } from "@/lib/problems";
-import { readiness } from "@/lib/readiness";
+import { Problem, problemsOf, problemText, whyText } from "@lowcode/core/problems";
+import { problemPage, readiness } from "@/lib/readiness";
 import { t } from "@/lib/i18n";
 import { has, useSession } from "@/lib/useSession";
 import { Err, Status } from "@/components/ui";
 
 const SECTIONS: { k: string; label: string; dev?: boolean }[] = [
   { k: "lifecycle", label: "Stages" }, { k: "data", label: "Data" }, { k: "screens", label: "Screens & routing" },
-  { k: "decisions", label: "Rules" }, { k: "connectors", label: "Integrations" }, { k: "actions", label: "Actions" }, { k: "letters", label: "Letters" },
+  { k: "decisions", label: "Rules" }, { k: "connectors", label: "Integrations" }, { k: "actions", label: "Actions" }, { k: "letters", label: "Letters" }, { k: "messages", label: "Messages" }, { k: "opening", label: "Opening cases" },
   { k: "test", label: "Test run" }, { k: "flow", label: "BPMN flow", dev: true },
 ];
 /** What stands in the way of a change of status; each leads to where it is put right. */
@@ -51,6 +51,8 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
     api.get<Version>(`/api/versions/${vid}`).then(setV).catch((x) => setE(x.message));
   };
   useEffect(load, [key, vid, path]);
+  // the list of versions under this frame changes the status too
+  useEffect(() => { const f = () => { api.get<Version>(`/api/versions/${vid}`).then(setV).catch(() => {}); }; window.addEventListener("cm-version", f); return () => window.removeEventListener("cm-version", f); }, [vid]);
   const toggle = () => { const d = !dev; setDev(d); try { localStorage.setItem("cm.studio.dev", d ? "1" : "0"); } catch {} };
   const section = path.split("/")[4];
   // stages that were taken over by a drawing are put right in the drawing
@@ -62,7 +64,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
   useEffect(() => setAsked(undefined), [vid]);
   const onStages = p?.flowType !== "diagram" && !drawn;
   const at = (node?: string) => (node ? `/studio/${key}/${vid}/${onStages ? "lifecycle" : "flow"}?step=${encodeURIComponent(node)}` : undefined);
-  const todoOf = (x: Problem): Todo => ({ text: problemText(x), href: at(x.node), bad: x.level === "error" });
+  const todoOf = (x: Problem): Todo => ({ text: problemText(x), href: problemPage(x, `/studio/${key}/${vid}`) ?? at(x.node), bad: x.level === "error" });
   const transition = async (a: string, label: string) => {
     if (a !== "reject") {
       const [l, steps, found] = await Promise.all([
@@ -81,7 +83,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
     }
     return doTransition(a, label);
   };
-  const doTransition = (a: string, label: string) => api.post<Version>(`/api/versions/${vid}/${a}`).then((x) => { setV(x); setE(undefined); setAsked(undefined); }).catch((x) => {
+  const doTransition = (a: string, label: string) => api.post<Version>(`/api/versions/${vid}/${a}`).then((x) => { setV(x); setE(undefined); setAsked(undefined); window.dispatchEvent(new Event("cm-version")); }).catch((x) => {
     const todo = problemsOf(x).map(todoOf);
     if (todo.length) { setE(undefined); setAsked({ a, label, todo, refused: true }); } else setE(whyText(x.message));
   });

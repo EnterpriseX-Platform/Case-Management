@@ -1,5 +1,7 @@
 // Built-in e-mail and password sign-in (when the server runs with AUTH=local).
 import { Session, setSession } from "./api";
+import { explain } from "./say";
+import { inside } from "./siteaddr";
 import { tkey } from "./tenant";
 
 // when the session of this organisation ends; the session itself is in a cookie
@@ -26,7 +28,7 @@ function keep(res: Result) {
 async function post(path: string, body: unknown): Promise<Result> {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CM": "1" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error ?? r.statusText);
+  if (!r.ok) throw new Error(explain(j.error || "error", r.status));
   return j as Result;
 }
 
@@ -66,8 +68,15 @@ export async function localSignUp(reg: Registration) {
 export async function verifyEmail(token: string): Promise<string> {
   const r = await fetch("/api/auth/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error ?? r.statusText);
+  if (!r.ok) throw new Error(explain(j.error || "error", r.status));
   return j.status;
+}
+
+/** Opens the account of a visitor: the link of the letter and the password it was asked for with; signs in at once. */
+export async function openAccount(token: string, password: string) {
+  const res = await post("/api/auth/verify", { token, password });
+  if (res.user?.id) keep(res);
+  return res;
 }
 
 /** Asks for a link to choose a new password; the answer never says whether the address has an account. */
@@ -100,8 +109,8 @@ export const lastEmail = () => { try { return localStorage.getItem("cm.lastEmail
 const NEXT = () => tkey("cm.next");
 /** The page asked for before the sign-in (?next=…): only an address inside this application. */
 export function nextPage(): string {
-  const n = new URLSearchParams(location.search).get("next") ?? "";
-  return /^\/(?![\/\\])/.test(n) && (n === "/auth/again" || !/^\/(login|auth|signup)(\/|\?|$)/.test(n)) ? n : "/";
+  const n = inside(new URLSearchParams(location.search).get("next") ?? "");
+  return n && (n === "/auth/again" || !/^\/(login|auth|signup)(\/|\?|$)/.test(n)) ? n : "/";
 }
 /** Kept in this tab while the person is at the outside sign-in. */
 export function keepNext(path: string) { try { sessionStorage.setItem(NEXT(), path); } catch { /* storage blocked */ } }

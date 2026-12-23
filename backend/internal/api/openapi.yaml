@@ -36,6 +36,7 @@ tags:
   - name: Audit
   - name: Personal data
   - name: Public
+  - name: Public accounts
 paths:
   /api/me:
     get: { tags: [Cases], summary: Current user, responses: { "200": { description: Actor, content: { application/json: { schema: { $ref: "#/components/schemas/Actor" } } } } } }
@@ -104,6 +105,15 @@ paths:
     parameters: [{ $ref: "#/components/parameters/key" }]
     get: { tags: [Design], summary: Get a form, responses: { "200": { description: Form } } }
     put: { tags: [Design], summary: Save a form (new revision), responses: { "200": { description: Form } } }
+  /api/forms/{key}/copy:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    post: { tags: [Design], summary: "Copy a form", requestBody: { content: { application/json: { schema: { type: object, properties: { key: { type: string }, name: { type: string } } } } } }, responses: { "200": { description: "The new form" } } }
+  /api/form-parts:
+    get: { tags: [Design], summary: "Reusable sections of forms", responses: { "200": { description: Sections } } }
+  /api/form-parts/{key}:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    put: { tags: [Design], summary: "Save a reusable section", responses: { "200": { description: Section } } }
+    delete: { tags: [Design], summary: "Delete a reusable section; forms that have it keep their copy", responses: { "200": { description: Done } } }
   /api/screens:
     get: { tags: [Design], summary: List screens (task, case, portal), responses: { "200": { description: Screens } } }
   /api/screens/{key}:
@@ -158,6 +168,9 @@ paths:
   /api/work/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Work], summary: "Work item with its form, screen, case data and (external screens) callback URL", responses: { "200": { description: Work view } } }
+  /api/work/{id}/handed-in:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Work], summary: "The forms sent in before this step, for who decides on them", responses: { "200": { description: "{forms, vars}" } } }
   /api/work/{id}/claim:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post: { tags: [Work], summary: Claim a work item, responses: { "200": { description: Work } } }
@@ -401,6 +414,17 @@ paths:
   /api/apps/{key}/systems/{id}:
     parameters: [{ $ref: "#/components/parameters/key" }, { $ref: "#/components/parameters/id" }]
     delete: { tags: [Apps], summary: "End the access of a system at once", responses: { "200": { description: "Done" } } }
+  /api/versions/{id}/doers:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Design], summary: "The roles a step of this version can go to, by name, with how many people have each", responses: { "200": { description: "{roles: [{key, name, kind, people, apps}]}" } } }
+  /api/versions/{id}/title:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put: { tags: [Design], summary: "Choose the answer that names a case; empty: whoever opens it writes the name. Drafts only", requestBody: { content: { application/json: { schema: { type: object, properties: { field: { type: string } } } } } }, responses: { "200": { description: Version } } }
+  /api/role-titles:
+    get: { tags: [Operations], summary: "The names the organisation gave its roles, by key", responses: { "200": { description: "{key: {th, en}}" } } }
+    put: { tags: [Operations], summary: "Set these names (administrators); a role that is left out is read by its key again", requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: "The names as they are kept" } } }
+  /api/role-list:
+    get: { tags: [Operations], summary: "Roles of the organisation and of its apps with their names", responses: { "200": { description: "{roles: [...]}" } } }
   /api/versions/{id}/problems:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Design], summary: "What keeps a version from running, each with the place to put it right. Submitting, approving or publishing with problems is refused with {error, problems}", responses: { "200": { description: "List of problems" } } }
@@ -457,6 +481,9 @@ paths:
     post: { tags: [Public], summary: "Give a consent or take it back", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string }, purpose: { type: string }, given: { type: boolean } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
   /api/public/track/ask:
     post: { tags: [Public], summary: "Ask about the personal data in the case", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string }, kind: { type: string }, text: { type: string } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/cases/{id}/print:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Cases], summary: "The forms of a case with what the person may see, to print; recorded in the audit trail", responses: { "200": { description: "{number, title, forms, vars}" } } }
   /api/cases/{id}/letters:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Cases], summary: "Letters issued in a case, and the templates that can be issued now with what is still missing", responses: { "200": { description: "{issued, offer}" } } }
@@ -469,6 +496,77 @@ paths:
     post: { tags: [Cases], summary: "Withdraw a letter; the check of its code says so from then on", requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "200": { description: Done } } }
   /api/public/letter:
     post: { tags: [Public], summary: "Is a letter real? Asked with the code on it", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string } } } } } }, responses: { "200": { description: "{no, name, office, at, ended, shows}" }, "404": { description: "No letter has the code" } } }
+  /api/public/site:
+    parameters: [{ name: X-App, in: header, required: true, schema: { type: string } }]
+    get: { tags: [Public], summary: "The site of an app: title, menu, first page, look. 404 while it is off", security: [], responses: { "200": { description: "{app, title, tagline, menu, home, services, news, contact, accounts, theme, address, …}" } } }
+  /api/public/site/pages/{key}:
+    parameters: [{ name: X-App, in: header, required: true, schema: { type: string } }, { $ref: "#/components/parameters/key" }]
+    get: { tags: [Public], summary: "One page of the site, its figures filled in", security: [], responses: { "200": { description: "{title, screen}" } } }
+  /api/public/site/news:
+    parameters: [{ name: X-App, in: header, required: true, schema: { type: string } }]
+    get: { tags: [Public], summary: "All public news of the site", security: [], responses: { "200": { description: "List" } } }
+  /api/public/host:
+    parameters: [{ name: host, in: query, required: true, schema: { type: string } }]
+    get: { tags: [Public], summary: "Which site a proven domain leads to; 404 for every other name", security: [], responses: { "200": { description: "{tenant, app, main}" } } }
+  /api/public/site/signup:
+    parameters: [{ name: X-App, in: header, required: true, schema: { type: string } }]
+    get: { tags: [Public], summary: "What is shown before signing up: the privacy notice in force and the length a password needs", security: [], responses: { "200": { description: "{notice, minLength}" } } }
+    post: { tags: [Public], summary: "Ask for an account of the public. The answer is the same whether the address has one; a letter goes out. Limited per address", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: string }, email: { type: string }, password: { type: string }, notice: { type: string } } } } } }, responses: { "200": { description: "Done" } } }
+  /api/me/site:
+    get: { tags: [Public accounts], summary: "The requests and begun forms of the account that is signed in on the site", responses: { "200": { description: "{name, email, requests, drafts}" } } }
+    put: { tags: [Public accounts], summary: "Change the name", requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: string } } } } } }, responses: { "200": { description: "Account" } } }
+  /api/me/site/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Public accounts], summary: "One request of the account; 404 for that of anybody else", responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/me/site/{id}/send:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Public accounts], summary: "Answer what was asked for", requestBody: { content: { application/json: { schema: { type: object, properties: { work: { type: string }, data: { type: object } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/me/site/{id}/point:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Public accounts], summary: "Mark a point that was asked for as dealt with", requestBody: { content: { application/json: { schema: { type: object, properties: { work: { type: string }, point: { type: string }, done: { type: boolean } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/me/site/{id}/talk:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Public accounts], summary: "Write to the office", requestBody: { content: { application/json: { schema: { type: object, properties: { text: { type: string }, files: { type: array, items: { type: object } } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/me/site/{id}/consent:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Public accounts], summary: "Give a consent or take it back", requestBody: { content: { application/json: { schema: { type: object, properties: { purpose: { type: string }, given: { type: boolean } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/me/site/{id}/ask:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Public accounts], summary: "Ask about the personal data in the request", requestBody: { content: { application/json: { schema: { type: object, properties: { kind: { type: string }, text: { type: string } } } } } }, responses: { "200": { description: "Case as its sender may see it" } } }
+  /api/me/site/{id}/files:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: name, in: query, schema: { type: string } }]
+    post: { tags: [Public accounts], summary: "A file for an answer. The body is the file", responses: { "200": { description: "File" } } }
+  /api/me/site/{id}/file:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Public accounts], summary: "A file that was sent in, or a result", requestBody: { content: { application/json: { schema: { type: object, properties: { file: { type: string } } } } } }, responses: { "200": { description: "The file" } } }
+  /api/me/site/claim:
+    post: { tags: [Public accounts], summary: "Take a request that was sent without an account into this one, by its code", requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string } } } } } }, responses: { "200": { description: "{id}" } } }
+  /api/me/site/drafts/{process}:
+    parameters: [{ name: process, in: path, required: true, schema: { type: string } }]
+    get: { tags: [Public accounts], summary: "A form begun and not sent", responses: { "200": { description: "{data, ticket, at}" } } }
+    put: { tags: [Public accounts], summary: "Keep a form to go on with later", requestBody: { content: { application/json: { schema: { type: object, properties: { data: { type: object }, ticket: { type: string } } } } } }, responses: { "200": { description: "{data, ticket, at}" } } }
+    delete: { tags: [Public accounts], summary: "Throw it away", responses: { "200": { description: "Done" } } }
+  /api/apps/{key}/site:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    get: { tags: [Apps], summary: "The site as the draft has it, for whoever builds the app", responses: { "200": { description: "As /api/public/site" } } }
+  /api/apps/{key}/site/pages/{page}:
+    parameters: [{ $ref: "#/components/parameters/key" }, { name: page, in: path, required: true, schema: { type: string } }]
+    get: { tags: [Apps], summary: "One page of the draft", responses: { "200": { description: "{title, screen}" } } }
+  /api/apps/{key}/domains:
+    parameters: [{ $ref: "#/components/parameters/key" }]
+    get: { tags: [Apps], summary: "Domains of the site of an app, each with the TXT record that proves it", responses: { "200": { description: "[{host, state: waiting | proven | lost, name, value, …}]" } } }
+    post: { tags: [Apps], summary: "Write a domain down (administrators)", requestBody: { content: { application/json: { schema: { type: object, properties: { host: { type: string } } } } } }, responses: { "200": { description: "Domain" } } }
+  /api/apps/{key}/domains/{host}:
+    parameters: [{ $ref: "#/components/parameters/key" }, { name: host, in: path, required: true, schema: { type: string } }]
+    delete: { tags: [Apps], summary: "Take a domain off", responses: { "200": { description: "Done" } } }
+  /api/apps/{key}/domains/{host}/check:
+    parameters: [{ $ref: "#/components/parameters/key" }, { name: host, in: path, required: true, schema: { type: string } }]
+    post: { tags: [Apps], summary: "Look at DNS now", responses: { "200": { description: "Domain" } } }
+  /api/site-accounts:
+    get: { tags: [Admin], summary: "Accounts of the public (administrators)", responses: { "200": { description: "List" } } }
+  /api/site-accounts/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put: { tags: [Admin], summary: "Close an account, or open it again", requestBody: { content: { application/json: { schema: { type: object, properties: { active: { type: boolean } } } } } }, responses: { "200": { description: "Account" } } }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }

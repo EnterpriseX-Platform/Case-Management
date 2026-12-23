@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 )
 
 // An approval step built in Studio must expose the field its Approve/Reject

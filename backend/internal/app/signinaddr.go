@@ -85,7 +85,7 @@ func (s *Service) RequestEmailChange(ctx context.Context, by Actor, email, base 
 		if err := s.S.PutUser(ctx, u); err != nil {
 			return err
 		}
-		return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: email, Subject: "Confirm your e-mail address",
+		return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", Personal: true, To: email, Subject: "Confirm your e-mail address",
 			Body: "Open this link, signed in as " + u.Name + ", to receive notifications at this address:\n\n" + link +
 				"\n\nThe link works for 24 hours. If you did not ask for this, ignore this message.\n",
 			Status: "pending", NextRunAt: now, CreatedAt: now})
@@ -118,7 +118,7 @@ func (s *Service) ConfirmEmailChange(ctx context.Context, by Actor, token string
 	}
 	if old != "" && !strings.EqualFold(old, u.Email) {
 		now := s.Now()
-		_ = s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: old, Subject: "Your notification address was changed",
+		_ = s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", Personal: true, To: old, Subject: "Your notification address was changed",
 			Body: "Notifications now go to another address. If you did not do this, tell your administrator.\n", Status: "pending", NextRunAt: now, CreatedAt: now})
 	}
 	return u, nil

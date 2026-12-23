@@ -50,13 +50,22 @@ func sqlMacros(q string, from, to time.Time, step time.Duration) string {
 }
 
 func (s *Service) sqlConn(ctx context.Context, src *store.LogSource) (*pgx.Conn, error) {
-	dsn := SecretValue(src.Secret)
+	dsn := s.SecretValue(ctx, src.Secret)
 	if dsn == "" {
-		return nil, fmt.Errorf("data source %s: secret %s is not set (CM_SECRET_%s)", src.Name, src.Secret, strings.ToUpper(src.Secret))
+		return nil, fmt.Errorf("data source %s: secret %s is not set (%s)", src.Name, src.Secret, s.secretEnv(ctx, src.Secret))
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("data source %s: bad connection string", src.Name)
+	}
+	hosts := []string{cfg.Host} // a connection string may name several
+	for _, f := range cfg.Fallbacks {
+		hosts = append(hosts, f.Host)
+	}
+	for _, h := range hosts {
+		if err := allowedHost(h); err != nil {
+			return nil, fmt.Errorf("data source %s: %v", src.Name, err)
+		}
 	}
 	cfg.RuntimeParams["statement_timeout"] = "30000"
 	cfg.RuntimeParams["default_transaction_read_only"] = "on"

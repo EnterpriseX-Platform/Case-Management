@@ -82,7 +82,7 @@ func privacyCase(t *testing.T, s *app.Service, ctx context.Context) *store.Case 
 		{Key: "agree", Label: "Agree", Type: "boolean"}}, Letters: []store.Letter{{Key: "note", Name: "Note", Body: "{{name}} {{phone}}", Shows: []string{"phone"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutBindings(ctx, designer, v.ID, []store.Binding{{NodeID: "t", Role: "clerk", FormKey: "ask"}}); err != nil {
+	if err := s.PutBindings(ctx, designer, v.ID, []store.Binding{{NodeID: "t", Role: "clerk", FormKey: "ask", KeepCopy: true}}); err != nil {
 		t.Fatal(err)
 	}
 	publish(t, s, ctx, v.ID)
@@ -204,6 +204,9 @@ func TestDestroyingReachesEveryCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.Complete(ctx, clerk, w.ID, map[string]any{"name": aName, "phone": aPhone, "agree": true, "letter": []any{map[string]any{"id": f.ID, "name": f.Name, "size": f.Size}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Say(ctx, sysAdmin, c.ID, app.TalkIn{Text: "call " + aName + " " + aPhone}); err != nil {
 		t.Fatal(err)
 	}
 	lt, err := s.IssueLetter(ctx, sysAdmin, c.ID, "note")

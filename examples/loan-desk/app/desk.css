@@ -1,0 +1,60 @@
+/* This system's own frame. The parts take its colours from applyTheme() in page.tsx. */
+:root { --hdr: 56px; }
+* { box-sizing: border-box; }
+.desk-head { position: sticky; top: 0; z-index: 30; min-height: var(--hdr); display: flex; align-items: stretch; gap: 40px; padding: 0 32px; background: #022b30; color: #fff; }
+.desk-head strong { align-self: center; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.desk-head nav { display: flex; overflow-x: auto; }
+.desk-head button { padding: 0 16px; min-height: var(--hdr); border: 0; border-bottom: 3px solid transparent; background: none; color: #c6d5d6; font: inherit; white-space: nowrap; cursor: pointer; }
+.desk-head button:hover { color: #fff; background: #0b3d43; }
+.desk-head button[aria-current] { border-color: #3ddbd9; color: #fff; font-weight: 600; }
+.desk-head button:focus-visible { outline-color: #fff; }
+
+.main.desk-main { max-width: 1240px; margin: 0 auto; padding: 24px 32px 48px; }
+.main.desk-tool { margin: 0; padding: 0; }
+.desk-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.desk-title h1, .desk-sent h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
+.desk-title p { margin: 4px 0 0; color: var(--cds-text-secondary); }
+.desk-card { background: #fff; border: 1px solid var(--cds-border-subtle); border-radius: 8px; padding: 20px 24px; }
+
+.desk-bar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.desk-bar input { flex: 0 1 300px; border: 1px solid var(--cds-border-strong); }
+.desk-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.desk-pick button { height: 36px; padding: 0 14px; border: 1px solid var(--cds-border-subtle); border-radius: 18px; background: #fff; color: var(--cds-text-primary); font: inherit; cursor: pointer; }
+.desk-pick button:hover { background: var(--cds-layer-hover); }
+.desk-pick b { font-weight: 600; margin-left: 4px; }
+.desk-pick .late { color: #a2191f; }
+.desk-pick button[aria-pressed="true"] { background: var(--cds-interactive); border-color: var(--cds-interactive); color: #fff; }
+.desk-list { padding: 0; overflow: hidden; }
+.desk-list .desk-bar { margin: 0; padding: 16px 20px; }
+.desk-list .cx-wrap { border: 0; border-radius: 0; margin: 0; }
+.desk-list :is(th, td):first-child { padding-left: 20px; } .desk-list :is(th, td):last-child { padding-right: 20px; }
+.desk-none { padding: 48px 0; text-align: center; color: var(--cds-text-secondary); }
+
+.desk-two { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 16px; align-items: start; }
+.desk-sum { position: sticky; top: calc(var(--hdr) + 16px); }
+.desk-sum h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.desk-sum dl { margin: 0 0 20px; }
+.desk-sum dl div { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--cds-border-subtle); }
+.desk-sum dt { color: var(--cds-text-secondary); }
+.desk-sum dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.desk-sum .big dd { font-size: 20px; }
+.desk-sum ol { margin: 0 0 20px; padding-left: 20px; line-height: 28px; }
+.desk-sum .btn { width: 100%; }
+.desk-bad { margin: 0 0 12px; color: #a2191f; }
+.desk-sent { max-width: 560px; margin: 48px auto 0; padding: 32px; }
+.desk-sent div { display: flex; gap: 8px; margin-top: 24px; }
+
+@media (max-width: 900px) {
+  .desk-two { grid-template-columns: minmax(0, 1fr); }
+  .desk-sum { position: static; }
+}
+@media (max-width: 600px) {
+  .desk-head { flex-direction: column; gap: 0; padding: 12px 0 0; }
+  .desk-head strong { align-self: flex-start; padding: 0 16px; }
+  .desk-head button { min-height: 44px; }
+  .main.desk-main { padding: 16px 12px 32px; }
+  .desk-card { padding: 16px; } .desk-list { padding: 0; }
+  .desk-list .desk-bar { padding: 12px; }
+  .desk-pick { flex-wrap: nowrap; overflow-x: auto; margin: 0 -12px; padding: 0 12px; } .desk-pick button { flex: none; }
+  .desk-bar input { flex: 1 1 100%; }
+}

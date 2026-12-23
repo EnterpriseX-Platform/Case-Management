@@ -68,7 +68,11 @@ func (s *Server) identityRoutes(m *http.ServeMux, h func(string, func(http.Respo
 		if d != "approve" && d != "reject" {
 			return nil, store.ErrNotFound
 		}
-		return s.S.DecideRegistration(r.Context(), actor(r), r.PathValue("email"), d == "approve")
+		var in app.SignUpDecision
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.DecideSignUp(r.Context(), actor(r), r.PathValue("email"), d == "approve", in)
 	})
 	h("GET /api/security-settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.AdminSecuritySettings(r.Context(), actor(r))

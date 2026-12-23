@@ -16,6 +16,7 @@ type IdPDocs interface {
 	PutIdP(ctx context.Context, kind, key string, v any) error
 	GetIdP(ctx context.Context, kind, key string, out any) error // ErrNotFound when absent
 	DeleteIdP(ctx context.Context, kind, key string) error
+	PruneSignIns(ctx context.Context, before time.Time) (int, error)
 }
 
 func idpKind(k string) string { return "idp." + k }
@@ -61,6 +62,69 @@ func (p *Postgres) GetIdP(ctx context.Context, kind, key string, out any) error 
 
 func (p *Postgres) DeleteIdP(ctx context.Context, kind, key string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind=$2 AND key=$3`, p.tenant(ctx), idpKind(kind), key)
+}
+
+// PruneSignIns removes sign-in records that ended before a time: requests
+// never finished, codes never exchanged, and sessions of both the identity
+// service and the application. Nothing else would ever remove them, since a
+// record is only looked up by the browser that holds its key.
+func (m *Memory) PruneSignIns(ctx context.Context, before time.Time) (int, error) {
+	m = m.at(ctx)
+	x := m.id()
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	n := 0
+	for _, k := range []string{"idp.req", "idp.code", "idp.session"} {
+		for key, b := range x.docs[k] {
+			var d struct {
+				Exp int64 `json:"exp"`
+			}
+			if json.Unmarshal(b, &d) == nil && d.Exp > 0 && d.Exp < before.Unix() {
+				delete(x.docs[k], key)
+				n++
+			}
+		}
+	}
+	for key, b := range x.docs["idp.sid"] {
+		var d struct {
+			Cookie string `json:"cookie"`
+		}
+		if json.Unmarshal(b, &d) == nil && x.docs["idp.session"][d.Cookie] == nil {
+			delete(x.docs["idp.sid"], key)
+			n++
+		}
+	}
+	for key, b := range x.docs["session"] {
+		var d Session
+		if json.Unmarshal(b, &d) == nil && !d.Expires.IsZero() && d.Expires.Before(before) {
+			delete(x.docs["session"], key)
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (p *Postgres) PruneSignIns(ctx context.Context, before time.Time) (int, error) {
+	n := 0
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM cm_doc WHERE tenant_id=$1 AND kind IN ('idp.req','idp.code','idp.session')
+			AND CASE WHEN jsonb_typeof(data->'exp')='number' THEN (data->>'exp')::numeric > 0 AND (data->>'exp')::numeric < $2 ELSE false END`,
+			[]any{p.tenant(ctx), before.Unix()}},
+		{`DELETE FROM cm_doc d WHERE d.tenant_id=$1 AND d.kind='idp.sid' AND NOT EXISTS (
+			SELECT 1 FROM cm_doc s WHERE s.tenant_id=$1 AND s.kind='idp.session' AND s.key=d.data->>'cookie')`, []any{p.tenant(ctx)}},
+		{`DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='session'
+			AND (data->>'expires')::timestamptz > '0001-01-02' AND (data->>'expires')::timestamptz < $2`, []any{p.tenant(ctx), before}},
+	} {
+		t, err := p.q(ctx).Exec(ctx, q.sql, q.args...)
+		if err != nil {
+			return n, err
+		}
+		n += int(t.RowsAffected())
+	}
+	return n, nil
 }
 
 // ---- tenants (the platform's own records, outside every tenant)

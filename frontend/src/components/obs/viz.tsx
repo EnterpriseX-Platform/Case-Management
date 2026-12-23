@@ -2,7 +2,7 @@
 // Visualisations for event-log queries: time series (lines, bars, area,
 // stacked), stat, gauge, bar gauge, pie, heat map, histogram and table.
 // Every chart has a hover read-out; time charts zoom by dragging.
-import { locale } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { Fragment, useMemo, useRef, useState } from "react";
 import { fmtTime, fmtValue, SERIES_COLORS, Series } from "@/lib/logql";
 
@@ -14,6 +14,8 @@ export type VizOptions = {
   colors?: Record<string, string>; graph?: boolean; orientation?: "horizontal" | "vertical"; donut?: boolean; buckets?: number;
   showThresholds?: boolean; fill?: number; lineWidth?: number; text?: string; columns?: string[];
 };
+/** How a series becomes one value; the words are translated where they are shown. */
+export const REDUCE = [{ value: "last", label: "Latest value" }, { value: "max", label: "Maximum" }, { value: "min", label: "Minimum" }, { value: "avg", label: "Average" }, { value: "sum", label: "Sum" }];
 export type Named = Series & { name: string; color: string };
 export type Mark = { t: number; text: string; color?: string };
 
@@ -59,7 +61,7 @@ function Legend({ series, hidden, toggle, opts, values }: { series: Named[]; hid
   return (
     <div className={"ob-legend" + (opts.legend === "right" ? " right" : "")}>
       {series.map((s) => (
-        <button key={s.name} className={hidden.has(s.name) ? "off" : ""} onClick={(e) => toggle(s.name, !(e.metaKey || e.ctrlKey))} title="Click to show only this series, Ctrl+click to toggle">
+        <button key={s.name} className={hidden.has(s.name) ? "off" : ""} onClick={(e) => toggle(s.name, !(e.metaKey || e.ctrlKey))} title={t("Click to show only this series, Ctrl+click to switch it on or off")}>
           <i style={{ background: s.color }} />{s.name}{values && <span className="muted"> {fmtValue(reduceSeries(s, opts.reduce), opts.unit, opts.decimals)}</span>}
         </button>
       ))}
@@ -171,7 +173,7 @@ function niceTimeTicks(from: number, to: number) {
 
 /** One big value per series, optionally with a sparkline. */
 export function Stat({ series, opts = {} }: { series: Named[]; opts?: VizOptions }) {
-  if (!series.length) return <div className="small muted">No data</div>;
+  if (!series.length) return <div className="small muted">{t("No data")}</div>;
   return (
     <div className={"ob-stats" + (opts.orientation === "vertical" ? " v" : "")}>
       {series.map((s) => {
@@ -256,7 +258,7 @@ export function Pie({ series, opts = {}, onPick }: { series: Named[]; opts?: Viz
           })}
           {ri > 0 && <text x={70} y={74} textAnchor="middle" className="ob-gv">{fmtValue(hv ? vals[shown.findIndex((s) => s.name === hv)] : total, opts.unit)}</text>}
         </svg>
-        {hv && <div className="tip ob-tip" style={{ left: "50%" }}><b>{hv}</b><div>{fmtValue(vals[shown.findIndex((s) => s.name === hv)], opts.unit)} · {Math.round((vals[shown.findIndex((s) => s.name === hv)] / total) * 100)}%</div></div>}
+        {hv && <div className="tip ob-tip" style={{ left: "50%" }}><b>{hv}</b><div>{fmtValue(vals[shown.findIndex((s) => s.name === hv)], opts.unit)}, {Math.round((vals[shown.findIndex((s) => s.name === hv)] / total) * 100)}%</div></div>}
       </div>
       <Legend series={series} hidden={hidden} toggle={toggle(series.map((s) => s.name))} opts={{ ...opts, legend: opts.legend ?? "right" }} values />
     </div>
@@ -282,7 +284,7 @@ export function Heatmap({ series, from, to, step, opts = {} }: { series: Named[]
         ])}
       </div>
       <div className="ob-hx small muted"><span>{fmtTime(from, to - from)}</span><span>{fmtTime(to, to - from)}</span></div>
-      {hv && <div className="small ob-hv"><b>{hv.s}</b> · {new Date(hv.t).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}: {fmtValue(hv.v, opts.unit)}</div>}
+      {hv && <div className="small ob-hv"><b>{hv.s}</b>, {new Date(hv.t).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}: {fmtValue(hv.v, opts.unit)}</div>}
     </div>
   );
 }
@@ -290,7 +292,7 @@ export function Heatmap({ series, from, to, step, opts = {} }: { series: Named[]
 /** Distribution of all values across series. */
 export function Histogram({ series, opts = {} }: { series: Named[]; opts?: VizOptions }) {
   const vals = series.flatMap((s) => s.points.map((p) => p.v)).filter((v) => !isNaN(v));
-  if (!vals.length) return <div className="small muted">No data</div>;
+  if (!vals.length) return <div className="small muted">{t("No data")}</div>;
   const n = opts.buckets ?? 20, lo = Math.min(...vals), hi = Math.max(...vals), w = (hi - lo) / n || 1;
   const counts = Array(n).fill(0);
   for (const v of vals) counts[Math.min(n - 1, Math.floor((v - lo) / w))]++;
@@ -311,14 +313,14 @@ export function SeriesTable({ series, opts = {}, mode = "series", onPick }: { se
   const [sort, setSort] = useState<{ k: string; d: number }>({ k: "value", d: -1 });
   if (mode === "time") {
     const ts = Array.from(new Set(series.flatMap((s) => s.points.map((p) => p.t)))).sort((a, b) => b - a);
-    return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr><th>Time</th>{series.map((s) => <th key={s.name} className="r">{s.name}</th>)}</tr></thead>
+    return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr><th>{t("Time")}</th>{series.map((s) => <th key={s.name} className="r">{s.name}</th>)}</tr></thead>
       <tbody>{ts.map((t) => <tr key={t}><td>{new Date(t).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" })}</td>{series.map((s) => { const v = s.points.find((p) => p.t === t)?.v; return <td key={s.name} className="r" style={cellStyle(v, opts)}>{v == null ? "" : mapped(v, opts).text}</td>; })}</tr>)}</tbody></table></div>;
   }
   const keys = Array.from(new Set(series.flatMap((s) => Object.keys(s.labels)))).sort();
   const rows = series.map((s) => ({ s, value: reduceSeries(s, opts.reduce) }));
   rows.sort((a, b) => sort.k === "value" ? (a.value - b.value) * sort.d : String(a.s.labels[sort.k] ?? "").localeCompare(String(b.s.labels[sort.k] ?? "")) * sort.d);
   const head = (k: string, l: string, r?: boolean) => <th className={r ? "r" : ""} style={{ cursor: "pointer" }} onClick={() => setSort({ k, d: sort.k === k ? -sort.d : -1 })}>{l}{sort.k === k ? (sort.d > 0 ? " ↑" : " ↓") : ""}</th>;
-  return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr>{keys.length ? keys.map((k) => <Fragment key={k}>{head(k, k)}</Fragment>) : head("name", "Series")}{head("value", "Value", true)}</tr></thead>
+  return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr>{keys.length ? keys.map((k) => <Fragment key={k}>{head(k, k)}</Fragment>) : head("name", t("Series"))}{head("value", t("Value"), true)}</tr></thead>
     <tbody>{rows.map(({ s, value }, ri) => <tr key={ri} onClick={() => onPick?.(s)} style={{ cursor: onPick ? "pointer" : undefined }}>{keys.length ? keys.map((k) => <td key={k}>{s.labels[k]}</td>) : <td>{s.name}</td>}<td className="r" style={cellStyle(value, opts)}>{mapped(value, opts).text}</td></tr>)}</tbody></table></div>;
 }
 

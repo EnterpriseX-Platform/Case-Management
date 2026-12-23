@@ -4,11 +4,12 @@ import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, ProcessDef, Version } from "@/lib/api";
-import { BLANK, DIAGRAM } from "@/lib/flowxml";
-import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
+import { BLANK, DIAGRAM } from "@lowcode/flow/flowxml";
+import { fiscal, t } from "@/lib/i18n";
+import Nothing from "@/components/Nothing";
+import { useLoad } from "@lowcode/core/useLoad";
 import { Err, Field, Page, Status } from "@/components/ui";
-import DropZone from "@/components/DropZone";
+import DropZone from "@lowcode/ui/DropZone";
 
 const SIMPLE = {
   stages: [
@@ -18,7 +19,7 @@ const SIMPLE = {
 };
 type FlowType = "stages" | "diagram" | "simple";
 const TYPES: { k: FlowType; name: string; text: string; best: string[] }[] = [
-  { k: "stages", name: "Stages", text: "A case moves through stages; each stage holds the steps people and systems do.", best: ["Requests, claims, applications", "No diagram skills needed", "Approvals, SLAs and sub-cases built in"] },
+  { k: "stages", name: "Stages", text: "A case moves through stages; each stage holds the steps people and systems do.", best: ["Requests, claims, applications", "No diagram skills needed", "Approvals, deadlines and sub-cases built in"] },
   { k: "diagram", name: "Diagram", text: "Draw the process with BPMN 2.0: gateways, events, timers, lanes. Exports and imports BPMN files.", best: ["Detailed, multi-team processes", "Gateways, events, timers, sub-processes", "Import / export BPMN 2.0"] },
   { k: "simple", name: "Simple steps", text: "A straight list of steps: fill in, approve, done. Can be turned into stages later.", best: ["Small internal requests", "Ready in a few minutes"] },
 ];
@@ -63,6 +64,7 @@ export default function Studio() {
       r.push(`/studio/${n.key}/${res.version.id}/${type === "diagram" ? "flow" : "lifecycle"}`);
     } catch (x: any) { setE(x.message); }
   };
+  const years = !!data?.some((x) => x.v?.fiscalYear);
   return (
     <Page title={t("Micro apps")} actions={<button className="btn" onClick={() => setN({ key: "", name: "", prefix: "", type: "stages" })}>{t("New micro app")}</button>}>
       <Err e={error ?? e} />
@@ -71,7 +73,7 @@ export default function Studio() {
           <div className="new-app">
             <Field label={t("Name")}><input autoFocus value={n.name} onChange={(x) => setN({ ...n, name: x.target.value,
               key: n.keySet ? n.key : slug(x.target.value), prefix: n.prefixSet ? n.prefix : prefixOf(x.target.value) })} /></Field>
-            <Field label={t("Key (lowercase)")}><input className="mono" value={n.key} onChange={(x) => setN({ ...n, key: x.target.value.toLowerCase(), keySet: true })} /></Field>
+            <Field label={t("Short name in the address")} hint={t("Small letters and numbers, kept for good")}><input className="mono" value={n.key} onChange={(x) => setN({ ...n, key: x.target.value.toLowerCase(), keySet: true })} /></Field>
             <Field label={t("Case number prefix")}><input className="mono" maxLength={12} value={n.prefix}
               onChange={(x) => setN({ ...n, prefix: x.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""), prefixSet: true })} /></Field>
           </div>
@@ -91,15 +93,18 @@ export default function Studio() {
           <div className="bar"><button className="btn" disabled={!n.key || !n.name} onClick={create}>{t("Create")}</button><button className="link" onClick={() => setN(null)}>{t("Cancel")}</button></div>
         </div>
       )}
-      <div className="tbl-wrap"><table className="tbl tbl-apps">
-        <thead><tr><th>{t("Micro app")}</th><th>{t("Key")}</th><th>{t("Case number prefix")}</th><th>{t("Latest version")}</th><th>{t("Status")}</th><th>{t("Fiscal year")}</th></tr></thead>
-        <tbody>{(data ?? []).map(({ p, v }) => (
+      {!data && !error && <p className="muted" role="status">{t("Loading…")}</p>}
+      {data?.length === 0 && !n && <Nothing title={t("No micro app yet")} actions={<button type="button" className="btn" onClick={() => setN({ key: "", name: "", prefix: "", type: "stages" })}>{t("New micro app")}</button>}>
+        {t("A micro app is one kind of work: its steps, its forms and who does what. Several of them make an app.")}</Nothing>}
+      {!!data?.length && <div className="tbl-wrap"><table className="tbl tbl-apps">
+        <thead><tr><th>{t("Micro app")}</th><th>{t("Case numbers start with")}</th><th>{t("Latest version")}</th><th>{t("Status")}</th>{years && <th>{t("Fiscal year")}</th>}</tr></thead>
+        <tbody>{data.map(({ p, v }) => (
           <tr key={p.key}>
-            <td>{v ? <Link href={`/studio/${p.key}/${v.id}/lifecycle`}>{p.name}</Link> : p.name}</td>
-            <td className="mono small">{p.key}</td><td className="mono small">{p.numberPrefix || p.key.toUpperCase()}</td><td>{v ? `v${v.no}` : "-"}</td><td>{v && <Status s={v.status} />}</td><td>{v?.fiscalYear ?? "-"}</td>
+            <td>{v ? <Link href={`/studio/${p.key}/${v.id}/lifecycle`}>{p.name}</Link> : p.name}<div className="small muted mono dev-only">{p.key}</div></td>
+            <td>{p.numberPrefix || p.key.toUpperCase()}</td><td>{v ? `${t("Version")} ${v.no}` : "-"}</td><td>{v && <Status s={v.status} />}</td>{years && <td>{v?.fiscalYear ? fiscal(v.fiscalYear) : "-"}</td>}
           </tr>
         ))}</tbody>
-      </table></div>
+      </table></div>}
     </Page>
   );
 }

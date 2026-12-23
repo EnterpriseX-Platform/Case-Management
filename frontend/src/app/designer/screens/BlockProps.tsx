@@ -1,22 +1,28 @@
 "use client";
 // What can be set on a block of a page, in Thai and English.
 import { useState } from "react";
-import Dropdown from "@/components/Dropdown";
-import { FileField } from "@/components/Files";
-import { RichEdit } from "@/components/RichText";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { FileField } from "@lowcode/forms/Files";
+import IconPick from "@lowcode/ui/IconPick";
+import { RichEdit } from "@lowcode/ui/RichText";
 import { api, Widget } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
-import { Toggle } from "@/components/FieldParts";
-import { dashFields, Subject } from "@/app/dashboards/fields";
+import { useLoad } from "@lowcode/core/useLoad";
+import { Toggle } from "@lowcode/ui/Toggle";
+import MoreProps, { ShowTo } from "./MoreProps";
+import { dashFields, Subject } from "@lowcode/ui/RuleList";
+import { FolderChoice } from "@/components/Documents";
+import { type DocType } from "@/lib/documents";
+import { type Plans } from "@/lib/activities";
 
 type Item = NonNullable<Widget["items"]>[number];
 const ITEMS: Record<string, { title: string; text: string; url?: string; add: string }> = {
   links: { title: "Name", text: "In short", url: "https:// or /work", add: "Add a link" },
   faq: { title: "Question", text: "Answer", add: "Add a question" },
+  steps: { title: "Step", text: "In short", url: "https:// or /work", add: "Add a step" },
   contact: { title: "What", text: "Shown as", url: "tel:, mailto: or https://", add: "Add a line" },
 };
-const TITLE = new Set(["heading", "links", "faq", "contact", "news", "iframe"]), TEXT = new Set(["heading", "markdown", "image"]);
+const TITLE = new Set(["heading", "links", "faq", "contact", "news", "documents", "activities", "iframe", "list", "tile", "banner", "button", "steps", "greeting"]), TEXT = new Set(["heading", "markdown", "image", "tile", "banner", "button", "greeting"]);
 
 /** ofCase: the page stands beside a case; process: of this type. */
 export default function BlockProps({ w, set, ofCase, process }: { w: Widget; set: (p: Partial<Widget>) => void; ofCase?: boolean; process?: string }) {
@@ -37,15 +43,34 @@ export default function BlockProps({ w, set, ofCase, process }: { w: Widget; set
     {w.widget === "iframe" && <label className="fb-prop"><span>{t("Address")}</span><input placeholder="https://" value={w.url ?? ""} onChange={(x) => set({ url: x.target.value })} /></label>}
     {w.widget === "dashboard" && <div className="fb-prop"><span>{t("Dashboard")}</span><Dropdown options={(dashboards ?? []).map((d) => ({ value: d.id, label: d.name }))} value={w.ref ?? ""} onChange={(v) => set({ ref: v })} /></div>}
     {w.widget === "dashboard" && w.ref && ofCase && <OnlyCase w={w} set={set} process={process} />}
-    {w.widget === "news" && <div className="fb-prop"><span>{t("How many")}</span><div className="fb-seg">{[3, 6, 9].map((n) => <button key={n} type="button" className={(w.count ?? 3) === n ? "on" : ""} onClick={() => set({ count: n })}>{n}</button>)}</div></div>}
+    {w.widget === "documents" && <DocFolders w={w} set={set} />}
+    {w.widget === "activities" && <WhichCalendar w={w} set={set} />}
+    {(w.widget === "news" || w.widget === "activities") && <div className="fb-prop"><span>{t("How many")}</span><div className="fb-seg">{[3, 6, 9].map((n) => <button key={n} type="button" className={(w.count ?? 3) === n ? "on" : ""} onClick={() => set({ count: n })}>{n}</button>)}</div></div>}
     {list && <div className="bp-items">{items.map((x, i) => <div key={i} className="bp-item">
       <input aria-label={t(list.title)} placeholder={t(list.title)} value={(en ? x.titleEn : x.title) ?? ""} onChange={(v) => put(i, en ? { titleEn: v.target.value || undefined } : { title: v.target.value })} />
       <textarea rows={2} aria-label={t(list.text)} placeholder={t(list.text)} value={(en ? x.textEn : x.text) ?? ""} onChange={(v) => put(i, en ? { textEn: v.target.value || undefined } : { text: v.target.value })} />
       {list.url && <input aria-label={t("Address")} placeholder={list.url} value={x.url ?? ""} onChange={(v) => put(i, { url: v.target.value || undefined })} />}
+      {(w.widget === "links" || w.widget === "steps") && <div className="bp-ic"><IconPick value={x.icon} usual="" onChange={(icon) => put(i, { icon })} />
+        {x.icon && <button type="button" className="link small" onClick={() => put(i, { icon: undefined })}>{t("No icon")}</button>}{w.widget === "links" && <FileField multiple={false} value={x.image ? [x.image] : []} onChange={(v) => put(i, { image: v[0] })} />}</div>}
       <div className="pk-add"><button type="button" className="link" disabled={!i} onClick={() => swap(i, -1)}>{t("Up")}</button><button type="button" className="link" disabled={i >= items.length - 1} onClick={() => swap(i, 1)}>{t("Down")}</button>
         <button type="button" className="link danger" onClick={() => set({ items: items.filter((_, n) => n !== i) })}>{t("Remove")}</button></div></div>)}
       <button type="button" className="btn-s" onClick={() => set({ items: [...items, {}] })}>{t(list.add)}</button></div>}
+    <MoreProps w={w} set={set} />
+    <ShowTo w={w} set={set} />
   </>;
+}
+
+/** Which calendar the next activities come from. */
+function WhichCalendar({ w, set }: { w: Widget; set: (p: Partial<Widget>) => void }) {
+  const { data } = useLoad(() => api.get<Plans>("/api/calendars").then((x) => x.calendars).catch(() => []));
+  return <div className="fb-prop"><span>{t("Calendar")}</span><Dropdown options={[{ value: "all", label: t("Every calendar the person sees") }, ...(data ?? []).map((p) => ({ value: p.id, label: p.name }))]} value={w.ref || "all"} onChange={(v) => set({ ref: !v || v === "all" ? undefined : v })} /></div>;
+}
+
+/** Which documents, in which folders. */
+function DocFolders({ w, set }: { w: Widget; set: (p: Partial<Widget>) => void }) {
+  const { data } = useLoad(() => api.get<DocType[]>("/api/documents/types").catch(() => [] as DocType[]));
+  return data ? <><FolderChoice types={data} view={w.docs ?? {}} set={(docs) => set({ docs })} />
+    <p className="small muted">{t("Each person finds only the files of cases they may see.")}</p></> : null;
 }
 
 type Pair = NonNullable<Widget["match"]>[number];

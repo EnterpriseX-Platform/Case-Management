@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/report"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
 )
 
 // Computer traffic data: who used the service, from where and when. It stands
@@ -132,7 +132,7 @@ func (s *Service) FlushAllTraffic(ctx context.Context) error {
 	s.traffic.mu.Lock()
 	ts := slices.Collect(maps.Keys(s.traffic.by))
 	s.traffic.mu.Unlock()
-	var errs []error
+	errs := []error{s.FlushPages(ctx)}
 	for _, t := range ts {
 		_, err := s.FlushTraffic(store.WithTenant(ctx, firstNonEmpty(t, s.HomeTenant())))
 		errs = append(errs, err)

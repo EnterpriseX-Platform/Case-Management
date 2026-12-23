@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/logql"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // DefaultLogLabels are used until an administrator picks labels.
@@ -591,6 +591,26 @@ func (s *Service) updateObservability(ctx context.Context, by Actor, action, ref
 			return nil
 		})
 	})
+}
+
+// signInKeep is how long an ended sign-in stays, so that a late answer still
+// says "expired" and support can see it.
+const signInKeep = 24 * time.Hour
+
+// RunSignInRetention removes sign-ins that ended: of one organisation, and
+// with the home organisation also those of a provider that serves them all.
+func (s *Service) RunSignInRetention(ctx context.Context) (int, error) {
+	ps, ok := s.S.(store.IdPDocs)
+	if !ok {
+		return 0, nil
+	}
+	before := s.Now().Add(-signInKeep)
+	n, err := ps.PruneSignIns(ctx, before)
+	if err != nil || s.tenantOf(ctx) != "" {
+		return n, err
+	}
+	k, err := ps.PruneSignIns(store.WithTenant(ctx, store.PlatformTenant), before)
+	return n + k, err
 }
 
 // RunLogRetention drops lines older than the retention period.

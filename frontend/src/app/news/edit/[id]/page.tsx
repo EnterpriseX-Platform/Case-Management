@@ -2,22 +2,23 @@
 // Writing one announcement: text on the left, who and when on the right.
 // What people see changes only when somebody approves it.
 import { useEffect, useMemo, useState } from "react";
-import DateTime from "@/components/DateTime";
-import Dropdown from "@/components/Dropdown";
-import { FileField } from "@/components/Files";
+import DateTime from "@lowcode/ui/DateTime";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { FileField } from "@lowcode/forms/Files";
 import { NewsText, newsState } from "@/components/News";
-import { RichEdit } from "@/components/RichText";
-import { useDialog } from "@/components/useDialog";
+import { RichEdit } from "@lowcode/ui/RichText";
+import { useDialog } from "@lowcode/ui/useDialog";
+import { useUnsaved } from "@lowcode/ui/useUnsaved";
 import { Err, Field, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { part, tx, useApp, withPart } from "@/lib/app";
-import { dt } from "@/lib/format";
+import { dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { useParams, useRouter } from "@/lib/nav";
 import { NewsContent, NewsRow, newsChanged, useNews } from "@/lib/news";
-import { orgOptions } from "@/lib/orgs";
+import { orgOptions } from "@lowcode/core/orgs";
 import { appKey } from "@/lib/tenant";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { useSession } from "@/lib/useSession";
 
 type Report = { people: { user: string; name: string; org?: string; at?: string; ackAt?: string }[]; read: number; acked: number };
@@ -39,7 +40,7 @@ export default function EditNews() {
   const { data: rep } = useLoad(() => (row?.live ? api.get<Report>(`/api/news-drafts/${row.id}/report`) : Promise.resolve(null)), [row?.id, row?.rev]);
   const show = (x: NewsRow) => { setRow(x); setC(x.draft); setDirty(false); setE(undefined); };
   useEffect(() => { if (id === "new") setC({ title: "" }); else api.get<NewsRow>(`/api/news-drafts/${id}`).then((x) => { show(x); if (x.state === "review") setLook(true); }).catch((x) => setE(x.message)); }, [id]);
-  useEffect(() => { const h = (ev: BeforeUnloadEvent) => { if (dirty) ev.preventDefault(); }; window.addEventListener("beforeunload", h); return () => window.removeEventListener("beforeunload", h); }, [dirty]);
+  const guard = useUnsaved(dirty);
   const roles = useMemo(() => (appKey() ? (app?.allRoles ?? app?.roles ?? []).map((x) => ({ value: x.key, label: tx(x.name) || x.key })) : (orgRoles ?? []).map((x) => ({ value: x, label: x }))), [app, orgRoles]);
   if (!c || !place) return <Err e={e} />;
   const set = (p: Partial<NewsContent>) => { setC({ ...c, ...p }); setDirty(true); };
@@ -65,7 +66,7 @@ export default function EditNews() {
         : write && <><button className="btn-o" disabled={busy || !dirty} onClick={() => run(save)}>{t("Save")}</button>
           <button className="btn" disabled={busy || (review && !dirty) || (row?.state === "done" && !dirty)} onClick={() => step("submit")}>{t("Send for approval")}</button></>}
     </>}>
-      {dlg.node}<Err e={e} />
+      {dlg.node}{guard}<Err e={e} />
       {row?.reason && row.state === "draft" && <div className="warn">{t("Returned for changes")}: {row.reason}</div>}
       {review && row?.mine && <div className="small muted mb">{t("Somebody else approves what you wrote.")}</div>}
       {look ? <NewsText n={{ ...c, at: c.from ?? new Date().toISOString() }} /> : (
@@ -95,8 +96,8 @@ export default function EditNews() {
           </section>
         </fieldset>)}
       {row?.live && rep && <section className="card mt"><h3>{t("Who has read it")}</h3>
-        <p>{t("Opened")} {rep.read} / {rep.people.length}{row.live.mustRead && <> · {t("Confirmed")} {rep.acked} / {rep.people.length}</>}</p>
-        {row.live.mustRead && rep.acked < rep.people.length && <details><summary>{t("Not confirmed yet")} ({rep.people.length - rep.acked})</summary><ul className="nw-old">{rep.people.filter((p) => !p.ackAt).map((p) => <li key={p.user}>{p.name}{p.org && <span className="small muted"> {p.org}</span>}{p.at && <span className="small muted"> · {t("Opened")} {dt(p.at)}</span>}</li>)}</ul></details>}</section>}
+        <p>{t("Opened")} {rep.read} / {rep.people.length}{row.live.mustRead && <>, {t("Confirmed")} {rep.acked} / {rep.people.length}</>}</p>
+        {row.live.mustRead && rep.acked < rep.people.length && <details><summary>{t("Not confirmed yet")} ({rep.people.length - rep.acked})</summary><ul className="nw-old">{rep.people.filter((p) => !p.ackAt).map((p) => <li key={p.user}>{p.name}{p.org && <span className="small muted"> {p.org}</span>}{p.at && <span className="small muted">, {t("Opened")} {dt(p.at)}</span>}</li>)}</ul></details>}</section>}
       {row && write && <div className="bar">{row.live && <button className="btn-s danger" disabled={busy} onClick={async () => { if (await dlg.confirm(t("Take this news down?"), { body: t("Nobody sees it any more. The draft stays."), danger: true })) step("withdraw"); }}>{t("Take down")}</button>}
         {!row.liveAt && <button className="btn-s danger" disabled={busy} onClick={async () => { if (await dlg.confirm(t("Delete this draft?"), { danger: true })) step("delete"); }}>{t("Delete")}</button>}</div>}
     </Page>

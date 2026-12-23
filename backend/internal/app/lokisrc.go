@@ -88,12 +88,12 @@ func (s *Service) lokiGet(ctx context.Context, src *store.LogSource, path string
 		req.Header.Set("X-Scope-OrgID", src.Tenant)
 	}
 	if src.Secret != "" {
-		if v := SecretValue(src.Secret); v != "" {
-			if src.User != "" {
-				req.SetBasicAuth(src.User, v)
-			} else {
-				req.Header.Set("Authorization", "Bearer "+v)
-			}
+		if v := s.SecretValue(ctx, src.Secret); v == "" {
+			return fmt.Errorf("data source %s: secret %s is not set (%s)", src.Name, src.Secret, s.secretEnv(ctx, src.Secret))
+		} else if src.User != "" {
+			req.SetBasicAuth(src.User, v)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+v)
 		}
 	}
 	res, err := LokiClient.Do(req)

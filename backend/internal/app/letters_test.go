@@ -60,22 +60,28 @@ func TestLetters(t *testing.T) {
 		t.Fatalf("an issued letter gives a hidden field away: %v", err)
 	}
 	k.ok(k.do(cl, c.ID, "a", nil))
-	if _, err := k.s.IssueLetter(k.ctx, cl, c.ID, "approve"); !errors.Is(err, app.ErrInvalid) || !strings.Contains(err.Error(), "Items") {
+	if _, err := k.s.IssueLetter(k.ctx, cl, c.ID, "approve"); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("who asked wrote their own letter: %v", err)
+	}
+	if ls, err := k.s.Letters(k.ctx, cl, c.ID); err != nil || len(ls.Offer) != 0 {
+		t.Fatalf("who asked is offered their own letter: %+v %v", ls, err)
+	}
+	if _, err := k.s.IssueLetter(k.ctx, other, c.ID, "approve"); !errors.Is(err, app.ErrInvalid) || !strings.Contains(err.Error(), "Items") {
 		t.Fatalf("issued with a gap: %v", err)
 	}
-	ls, err := k.s.Letters(k.ctx, cl, c.ID)
+	ls, err := k.s.Letters(k.ctx, other, c.ID)
 	k.ok(err)
 	if len(ls.Issued) != 1 || ls.Issued[0].Values != nil || ls.Issued[0].Body != "" || len(ls.Offer) != 2 || !slices.Equal(ls.Offer[0].Missing, []string{"Items"}) {
 		t.Fatalf("%+v", ls)
 	}
-	k.ok(k.do(cl, c.ID, "b", map[string]any{"items": []any{map[string]any{"n": "Pens", "m": 100.0}, map[string]any{"n": "Ink", "m": 50.0}}}))
-	x, err := k.s.IssueLetter(k.ctx, cl, c.ID, "approve")
+	k.ok(k.do(other, c.ID, "b", map[string]any{"items": []any{map[string]any{"n": "Pens", "m": 100.0}, map[string]any{"n": "Ink", "m": 50.0}}}))
+	x, err := k.s.IssueLetter(k.ctx, other, c.ID, "approve")
 	if err != nil {
 		t.Fatal(err)
 	}
 	tb := x.Tables["items"]
 	if x.Values["sum"] != "1,234,567.50" || x.Values["on"] != "4 พฤษภาคม 2569" || x.Values["kind"] != "Type A" || x.Values["letter.no"] != c.Number+"/2" ||
-		len(tb.Rows) != 3 || tb.Rows[2][0] != "รวม" || tb.Rows[2][1] != "150.00" {
+		len(tb.Rows) != 3 || tb.Rows[2][0] != "รวม" || tb.Rows[2][1] != "150" {
 		t.Fatalf("%+v %+v", x.Values, tb)
 	}
 	// the text stays as written: what somebody typed never becomes a link or a heading
@@ -94,13 +100,24 @@ func TestLetters(t *testing.T) {
 	if _, err := k.s.CheckLetter(k.ctx, "AAAA"); !errors.Is(err, app.ErrCode) {
 		t.Fatalf("a made-up code: %v", err)
 	}
-	if err := k.s.EndLetter(k.ctx, other, c.ID, x.ID, "wrong"); !errors.Is(err, app.ErrForbidden) {
+	if err := k.s.EndLetter(k.ctx, cl, c.ID, x.ID, "wrong"); !errors.Is(err, app.ErrForbidden) {
 		t.Fatalf("a colleague withdraws it: %v", err)
 	}
-	if err := k.s.EndLetter(k.ctx, cl, c.ID, x.ID, " "); !errors.Is(err, app.ErrInvalid) {
+	if err := k.s.EndLetter(k.ctx, other, c.ID, x.ID, " "); !errors.Is(err, app.ErrInvalid) {
 		t.Fatalf("withdrawn without a reason: %v", err)
 	}
-	k.ok(k.s.EndLetter(k.ctx, cl, c.ID, x.ID, "wrong amount"))
+	// a second one that counts: only on purpose, and with a reason that is kept
+	var again *app.LetterAgain
+	if _, err := k.s.IssueLetter(k.ctx, other, c.ID, "approve"); !errors.As(err, &again) || again.No != x.No || !errors.Is(err, app.ErrConflict) {
+		t.Fatalf("issued twice: %v", err)
+	}
+	if _, err := k.s.IssueLetter(k.ctx, other, c.ID, "approve", app.Reissue{Again: true}); !errors.Is(err, app.ErrInvalid) {
+		t.Fatalf("once more without a reason: %v", err)
+	}
+	if y, err := k.s.IssueLetter(k.ctx, other, c.ID, "approve", app.Reissue{Again: true, Reason: "the first was lost"}); err != nil || y.Reason != "the first was lost" || y.No == x.No {
+		t.Fatalf("once more: %+v %v", y, err)
+	}
+	k.ok(k.s.EndLetter(k.ctx, other, c.ID, x.ID, "wrong amount"))
 	if ch, err = k.s.CheckLetter(k.ctx, x.Code); err != nil || ch.Ended == nil {
 		t.Fatalf("the check does not tell that it was withdrawn: %+v %v", ch, err)
 	}

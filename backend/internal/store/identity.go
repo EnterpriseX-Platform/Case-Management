@@ -24,7 +24,11 @@ type Organization struct {
 	Active        bool       `json:"active"`
 	EffectiveFrom *time.Time `json:"effectiveFrom,omitempty"`
 	EffectiveTo   *time.Time `json:"effectiveTo,omitempty"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	// Parent is the code of the organisation this one belongs to (its ministry);
+	// Attrs are the facts the administrator keeps about it (region, province).
+	Parent    string            `json:"parent,omitempty"`
+	Attrs     map[string]string `json:"attrs,omitempty"`
+	UpdatedAt time.Time         `json:"updatedAt"`
 }
 
 // InEffect reports whether the organisation is active on a date.
@@ -44,6 +48,8 @@ func (o *Organization) InEffect(now time.Time) bool {
 // OrgSettings configures organisations.
 type OrgSettings struct {
 	Types []string `json:"types,omitempty"` // organisation categories offered in the admin screen
+	// Attributes are the facts kept about each organisation (region, province).
+	Attributes []UserAttribute `json:"attributes,omitempty"`
 }
 
 // Security holds sign-in protection settings (built-in sign-in).
@@ -55,6 +61,8 @@ type Security struct {
 	// having used a second factor even when the provider does not say so.
 	TrustProviderMFA bool           `json:"trustProviderMfa,omitempty"`
 	IdleMinutes      int            `json:"idleMinutes,omitempty"`    // 0 = 30
+	LockAfter        int            `json:"lockAfter,omitempty"`      // wrong passwords or codes in a row, 0 = 5
+	LockMinutes      int            `json:"lockMinutes,omitempty"`    // how long nobody gets in then, 0 = 15
 	SessionHours     int            `json:"sessionHours,omitempty"`   // absolute lifetime, 0 = 12
 	TrustedProxies   []string       `json:"trustedProxies,omitempty"` // CIDRs whose X-Forwarded-For is believed
 	Password         PasswordPolicy `json:"password"`
@@ -113,6 +121,7 @@ type Registration struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 	DecidedBy    string     `json:"decidedBy,omitempty"`
 	DecidedAt    *time.Time `json:"decidedAt,omitempty"`
+	Reason       string     `json:"reason,omitempty"` // why it was refused, told to the person
 }
 
 // SignInEvent is one sign-in attempt.

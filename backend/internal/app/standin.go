@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 var errBarred = fmt.Errorf("%w: this step is kept from who asked for it or worked on it before", ErrForbidden)
@@ -98,7 +98,7 @@ func (s *Service) deputy(ctx context.Context, u *store.UserProfile, w *store.Wor
 		return ""
 	}
 	d, err := s.S.GetUser(ctx, u.OOO.Delegate)
-	if err != nil || d == nil || !d.Active || !s.mayGet(ctx, d.ID, w, c) || s.barred(ctx, d.ID, w, c) || w.Fixed && s.votes(ctx, d.ID, w) {
+	if err != nil || d == nil || !d.Works(s.Now()) || !s.mayGet(ctx, d.ID, w, c) || s.barred(ctx, d.ID, w, c) || w.Fixed && s.votes(ctx, d.ID, w) {
 		return ""
 	}
 	return d.ID
@@ -122,7 +122,7 @@ func (s *Service) standIn(ctx context.Context, w *store.Work, c *store.Case) {
 	}
 	var away []*store.UserProfile
 	for _, u := range users {
-		if !u.Active || q != nil && !s.inQueue(q, u.ID, u.Roles) || q == nil && !s.holds(ctx, u, w.Role) || !s.mayGetAs(ctx, u, w, c) || s.barred(ctx, u.ID, w, c) {
+		if !u.Works(s.Now()) || q != nil && !s.inQueue(q, u.ID, u.Roles) || q == nil && !s.holds(ctx, u, w.Role) || !s.mayGetAs(ctx, u, w, c) || s.barred(ctx, u.ID, w, c) {
 			continue
 		}
 		if !u.Away(s.Now()) {

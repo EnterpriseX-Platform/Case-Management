@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 type DayCount struct {
@@ -346,8 +346,9 @@ type ExplorerFilter struct {
 type ExplorerRow struct {
 	*store.Case
 	StageName string     `json:"stageName,omitempty"`
-	Steps     []string   `json:"steps"`    // where the case waits now (step names)
-	Assignee  string     `json:"assignee"` // current assignee(s)
+	Steps     []string   `json:"steps"`         // where the case waits now (step names)
+	Assignee  string     `json:"assignee"`      // current assignee(s)
+	Who       string     `json:"who,omitempty"` // their names
 	DueAt     *time.Time `json:"dueAt,omitempty"`
 	Overdue   bool       `json:"overdue"`
 	Incident  bool       `json:"incident"`
@@ -369,6 +370,13 @@ func (s *Service) Explore(ctx context.Context, by Actor, f ExplorerFilter) ([]Ex
 	now := s.Now()
 	q := strings.ToLower(f.Q)
 	names := s.stageNames(ctx, f.Process)
+	people := map[string]string{}
+	nameOf := func(id string) string {
+		if _, ok := people[id]; !ok {
+			people[id] = firstNonEmpty(s.People(ctx, id)[id], id)
+		}
+		return people[id]
+	}
 	var out []ExplorerRow
 	for _, c := range cs {
 		if f.Status != "" && c.Status != f.Status || f.Stage != "" && c.Stage != f.Stage {
@@ -409,6 +417,11 @@ func (s *Service) Explore(ctx context.Context, by Actor, f ExplorerFilter) ([]Ex
 		if f.SLA == "overdue" && !row.Overdue || f.SLA == "incident" && !row.Incident {
 			continue
 		}
+		shown := make([]string, len(who))
+		for i, id := range who {
+			shown[i] = nameOf(id)
+		}
+		row.Who = strings.Join(shown, ", ")
 		out = append(out, row)
 		if f.Limit > 0 && len(out) >= f.Limit {
 			break
@@ -466,6 +479,9 @@ func (s *Service) SetVars(ctx context.Context, by Actor, caseID string, vars map
 		return nil, invalid("a reason is required to change case data")
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+		if err := s.keepPlaces(ctx, c, vars); err != nil {
+			return nil, err
+		}
 		before := map[string]any{}
 		for k, v := range vars {
 			before[k] = c.Instance.Vars[k]

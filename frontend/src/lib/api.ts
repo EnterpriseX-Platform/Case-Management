@@ -1,4 +1,10 @@
-import { stripTenant, tenant, tkey } from "./tenant";
+import type { FileMeta, FileRef, FileLimits, CondRule, Cond, ChoiceFrom, Field, StartRow, SimilarRule, FormPage, Form, Schema, SignLine, Choice, DataFieldDef, DataRuleDef, BackStep } from "@lowcode/core/types";
+import type { Panel, Escalation, Routing } from "@lowcode/flow/types";
+import type { NumberFormat } from "./casenumber";
+import { explain } from "./say";
+import { siteNow, stripTenant, tenant, tkey, tp } from "./tenant";
+import type { ScoreRules, ScoreSheet } from "@lowcode/flow/scores";
+import type { Text } from "@lowcode/core/text";
 // API client. In development the caller identity is sent as X-User / X-Roles
 // (chosen on the sign-in page). In production an identity gateway (OIDC /
 // IAM proxy) sets these headers and the stored dev session is ignored.
@@ -36,6 +42,7 @@ export function cookieSession(): boolean {
 
 // Access token of the OIDC sign-in in the browser (sessionStorage), if any.
 function bearer(): string | null {
+  if (siteNow()) return null; // a visitor of a site is not the person who works here
   try {
     const raw = sessionStorage.getItem("cm.token");
     if (!raw) return null;
@@ -46,11 +53,15 @@ function bearer(): string | null {
   }
 }
 
+/** What the server refused, in the language of the page (say.ts): message can be shown as it is. An empty message means that somebody else says it. */
 export class ApiError extends Error {
+  /** as the server wrote it, for decisions and for developers */
+  raw: string;
   /** What the server answered besides the message, for example the list of problems. */
   body?: any;
   constructor(public status: number, message: string, body?: unknown) {
-    super(message);
+    super(message && explain(message, status));
+    this.raw = message;
     this.body = body;
   }
 }
@@ -68,12 +79,20 @@ function authHeaders(): Record<string, string> {
   return headers;
 }
 
+/** fetch, when the system cannot be reached at all too. */
+async function ask(path: string, init: RequestInit): Promise<Response> {
+  try { return await fetch(path, init); } catch (x) { if ((x as Error).name === "AbortError") throw x; throw new ApiError(0, "Failed to fetch"); }
+}
+/** Without words of its own (an answer of a gateway) the kind of answer says enough. */
+const NO_WORDS = "error";
+const parsed = (text: string, ok: boolean) => { try { return text ? JSON.parse(text) : null; } catch { if (ok) throw new ApiError(502, NO_WORDS); return null; } };
+
 /** Fetches a file with the caller's identity (links cannot carry it). */
 export async function fetchBlob(path: string): Promise<Blob> {
-  const r = await fetch(path, { headers: authHeaders() });
+  const r = await ask(path, { headers: authHeaders() });
   if (!r.ok) {
     const d = await r.json().catch(() => null);
-    throw new ApiError(r.status, d?.error ?? r.statusText);
+    throw new ApiError(r.status, d?.error || NO_WORDS);
   }
   return r.blob();
 }
@@ -93,7 +112,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
   const token = bearer();
   const headers = { ...authHeaders(), ...more };
   // an admin previewing a role (read-only on the server)
-  try { const va = sessionStorage.getItem("cm.viewAs"); if (va && method === "GET") headers["X-View-As"] = va; } catch { /* storage blocked */ }
+  try { const va = sessionStorage.getItem("cm.viewAs"); if (va && method === "GET" && !siteNow()) headers["X-View-As"] = va; } catch { /* storage blocked */ }
   let init: RequestInit = { method, headers };
   if (raw) init.body = raw;
   else if (body !== undefined) {
@@ -105,19 +124,19 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
     headers["X-HTTP-Method-Override"] = method;
     init.method = "POST";
   }
-  const r = await fetch(path, init);
+  const r = await ask(path, init);
   seen?.(r);
   const text = await r.text();
-  const data = text ? JSON.parse(text) : null;
-  if ((r.status === 401 || (r.status === 403 && token === null && sessionStorage.getItem("cm.token"))) && s && !signedOutPage()) {
+  const data = parsed(text, r.ok);
+  if ((r.status === 401 || (r.status === 403 && token === null && !siteNow() && sessionStorage.getItem("cm.token"))) && s && !signedOutPage()) {
     // the session ended: the page stays as it is and asks for the sign-in on top (SignInAgain)
     ended = true;
     window.dispatchEvent(new Event(SESSION_ENDED));
     throw new ApiError(401, ""); // no message: the layer says it
   }
-  if (r.status === 403 && String(data?.error ?? "").includes("change your password") && !location.pathname.startsWith("/login")) location.assign("/login?change=1");
-  if (r.status === 403 && String(data?.error ?? "").includes("set up a second factor") && !location.pathname.startsWith("/login")) location.assign("/login?mfa=1");
-  if (!r.ok) throw new ApiError(r.status, data?.error ?? r.statusText, data);
+  if (r.status === 403 && String(data?.error ?? "").includes("change your password") && !location.pathname.startsWith("/login") && !signedOutPage()) location.assign(siteNow() ? tp("/login?change=1") : "/login?change=1");
+  if (r.status === 403 && String(data?.error ?? "").includes("set up a second factor") && !location.pathname.startsWith("/login") && !signedOutPage()) location.assign(siteNow() ? tp("/login?mfa=1") : "/login?mfa=1");
+  if (!r.ok) throw new ApiError(r.status, data?.error || NO_WORDS, data);
   return data as T;
 }
 
@@ -132,14 +151,15 @@ async function page<T>(path: string): Promise<{ items: T[]; more: boolean }> {
 async function download(path: string, body?: unknown): Promise<void> {
   const headers = authHeaders();
   const init: RequestInit = { method: body === undefined ? "GET" : "POST", headers };
-  if (body !== undefined) {
+  if (body instanceof Blob) init.body = body;
+  else if (body !== undefined) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
-  const r = await fetch(path, init);
+  const r = await ask(path, init);
   if (!r.ok) {
     const text = await r.text();
-    let msg = r.statusText;
+    let msg = NO_WORDS;
     try { msg = JSON.parse(text)?.error ?? msg; } catch { /* not JSON */ }
     throw new ApiError(r.status, msg);
   }
@@ -167,78 +187,47 @@ export const api = {
 };
 
 // ---- types mirrored from the Go API ----
-export type FileMeta = {
-  id: string; caseId?: string; name: string; contentType: string; size: number; sha256: string; storage: string;
-  doc?: string; no?: number; class?: "" | "public" | "confidential"; scan?: "" | "pending" | "clean" | "infected";
-  uploadedBy: string; uploadedAt: string; deleted?: boolean; deletedBy?: string; deletedAt?: string; deleteReason?: string;
-};
-/** Value of a form "file" field: one entry per uploaded file. */
-export type FileRef = { id: string; name: string; size: number };
-export type FileLimits = { maxBytes: number; types: string[]; storage: string; encrypted?: boolean; scanned?: boolean };
+export type { FileMeta, FileRef, FileLimits, CondRule, Cond, ChoiceFrom, Field, StartRow, SimilarRule, FormPage, Form, Schema, SignLine, Choice, DataFieldDef, DataRuleDef, BackStep } from "@lowcode/core/types";
+export type { Binding, Step, Panel, Routing, Escalation } from "@lowcode/flow/types";
 export type SearchHit = {
   id: string; number: string; title: string; processKey: string; caseTypeName: string; status: string; stage?: string;
   createdAt: string; updatedAt: string; snippet: { text: string; hit?: boolean }[];
 };
-export type ProcessDef = { id: string; key: string; name: string; description?: string; category?: string; parentKey?: string; numberPrefix?: string; flowType?: "stages" | "diagram" | "simple" };
+export type ProcessDef = { id: string; key: string; name: string; description?: string; category?: string; parentKey?: string; numberPrefix?: string; number?: NumberFormat; flowType?: "stages" | "diagram" | "simple" };
 export type Version = {
   id: string; processKey: string; no: number; status: string; fiscalYear?: number; bpmn: string; note?: string;
   createdBy: string; approvedBy?: string; publishedAt?: string; createdAt: string; clonedFrom?: string;
   model?: CaseModel | null;
 };
-export type Binding = {
-  versionId?: string; nodeId: string; ui: "form" | "external" | "none"; decision?: string; formKey?: string; screenKey?: string;
-  url?: string; embed?: boolean; role?: string; sla?: string; enabled?: boolean; condition?: string;
-  route?: Routing; goal?: string; urgency?: number; escalate?: Escalation[]; confirm?: boolean;
-};
-export type Step = { nodeId: string; name: string; type: string; lane?: string; human: boolean; role?: string; sla?: string; group?: Panel; binding: Binding };
-/** A step answered by several people (cm:panel in the flow). */
-export type Panel = {
-  kind: "vote" | "levels"; rule?: string; role?: string; field?: string; /** the column of field that names the person, when it is a table */ column?: string; amount?: string;
-  levels?: { name?: string; role: string; upTo?: number }[]; decision?: string; result?: string; waitAll?: boolean; notRequester?: boolean;
-};
-export type CondRule = {
-  field: string; op: "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "empty" | "filled" | "has"; value?: string;
-  other?: string;            // compared with another field instead of a value
-  kind?: "date" | "text";    // how two fields are compared (numbers when not set)
-};
-/** A condition built without code: rules joined by AND (or OR when any). */
-export type Cond = { any?: boolean; rules: CondRule[] };
-export type Field = {
-  key: string; label: string; type: string; required?: boolean; min?: number; max?: number;
-  options?: { value: string; label: string }[]; visibleIf?: string; readOnly?: boolean; width?: number;
-  columns?: Field[]; source?: string; help?: string;
-  calc?: string;               // worked out from other fields, never typed
-  process?: string;            // type "case": the app whose cases can be chosen
-  purpose?: string;            // type "consent": what is agreed to (register of purposes)
-  copy?: Record<string, string>; // type "case": field of the chosen case -> field of this form
-  total?: boolean;             // table column: its sum is shown under the table
-  fixedRows?: boolean;         // table: rows come from the case, none added or removed
-  widthSm?: number;            // width on phones (default full)
-  show?: Cond;                 // shown only when (compiled into visibleIf for the server)
-  lock?: Cond;                 // read-only when
-  lockIf?: string;             // the same for the server
-  minLen?: number; maxLen?: number; pattern?: string; message?: string;
-  default?: string;            // "today" for dates, or a literal
-  page?: string;               // page key (forms with pages)
-};
-export type FormPage = { key: string; title: string; skip?: Cond; skipIf?: string };
-export type Form = { id?: string; key: string; name: string; version?: number; schema: Schema };
-export type Schema = { fields: Field[]; pages?: FormPage[] };
+/** What a version keeps or asks for; start: on the form a new case begins with. */
+export type AskedField = DataFieldDef & { start?: boolean; /** nobody types it there */ fixed?: boolean; mask?: boolean; hiddenFor?: string[] };
 export type Widget = {
   width: number; widget: string; url?: string; text?: string; textEn?: string;
-  title?: string; titleEn?: string; ref?: string; /** dashboard: only where its field is that of the case */ match?: { field: string; from: string }[]; image?: FileRef; alt?: string; count?: number;
-  items?: { title?: string; titleEn?: string; text?: string; textEn?: string; url?: string }[];
+  title?: string; titleEn?: string; ref?: string; /** dashboard: only where its field is that of the case */ match?: { field: string; from: string }[]; image?: FileRef; alt?: string; count?: number; /** documents: of which case types, in which folders */ docs?: { types?: string[]; by?: string[] };
+  items?: { title?: string; titleEn?: string; text?: string; textEn?: string; url?: string; icon?: string; image?: FileRef; /** services, figures: which service */ ref?: string; /** services: this one is left out */ hide?: boolean; /** which figure of it */ count?: "received" | "finished" | "days"; /** files */ file?: FileRef; /** contact */ phone?: string; email?: string }[];
+  /** blocks of sections (components/blocks): the composition, the drawing, a search over the services, the buttons */ look?: string; motif?: string; search?: boolean; buttons?: PageButton[];
+  /** figures, filled in by the server: one for each item */ values?: (number | null)[];
+  /** who sees the block, and from which day until which */ roles?: string[]; from?: string; until?: string;
+  tone?: string; icon?: string; /** banner: the day it is about */ due?: string;
+  /** tile: a list or a dashboard, which figure of it */ source?: "list" | "dashboard"; panel?: string; figure?: string;
 };
-export type Screen = { id?: string; key: string; name: string; kind: string; roles?: string[]; rev?: number; /** kind case: whose cases show it */ process?: string; layout: { rows: { cols: Widget[] }[] } };
+/** A button of a page: to a place of the site or the app, or to an address. */
+export type PageButton = { title?: string; titleEn?: string; to?: "services" | "service" | "track" | "news" | "work" | "cases" | "page" | "link"; ref?: string; url?: string };
+/** How a row of a page is drawn. Without any of it: as pages were before there were sections. */
+export type Section = { ground?: "plain" | "tint" | "deep" | "picture"; width?: "text" | "page" | "full"; space?: "small" | "normal" | "large"; motif?: string; image?: FileRef };
+export type PageRow = { cols: Widget[] } & Section;
+export type Screen = { id?: string; key: string; name: string; kind: string; roles?: string[]; /** in the list: an app shows it */ inApp?: boolean; rev?: number; /** kind case: whose cases show it */ process?: string; layout: { rows: PageRow[] } };
 export type Token = { id: string; node: string; wait?: string; scope?: string; message?: string };
 export type History = { at: string; node: string; event: string; token: string; by?: string };
 export type Instance = { id: string; status: string; vars: Record<string, unknown>; tokens: Token[] | null; history: History[]; error?: string };
 export type Case = {
+  /** the round it was opened in */ round?: string;
+  /** the earlier case it was begun from */ continues?: string;
   id: string; number: string; processKey: string; versionId: string; title: string; fiscalYear?: number;
   parentId?: string; status: string; instance: Instance; stage?: string; relatedIds?: string[]; createdBy: string; createdAt: string; updatedAt: string;
   organization?: string; hold?: { by: string; at: string; reason: string }; erased?: { at: string; by: string; reason: string };
   // in lists: the stage and the open steps, in words
-  stageName?: string; now?: { name: string; who?: string; role?: string; dueAt?: string }[];
+  stageName?: string; stageColor?: string; now?: { name: string; who?: string; role?: string; dueAt?: string }[];
 };
 export type Work = {
   id: string; instanceId: string; tokenId: string; node: string; name: string; role?: string; assignee?: string;
@@ -249,11 +238,9 @@ export type Work = {
   draft?: Record<string, unknown>; draftAt?: string;
   note?: string; noteBy?: string; fixed?: boolean; // sent back: what must be changed, and who asked
 };
-/** An earlier step the work can be sent back to, and who did it. */
-export type BackStep = { node: string; name: string; person?: string; who?: string };
 /** How far a step answered by several people is. */
 export type GroupState = {
-  kind: "vote" | "levels"; rule?: string; answered: number; total: number; levels?: string[];
+  kind: "vote" | "levels" | "score"; score?: ScoreSheet; rule?: string; answered: number; total: number; levels?: string[];
   before?: { level?: string; who: string; at?: string; approved?: boolean; text?: string }[];
   /** The group of the earlier step named step has decided. */
   done?: boolean; step?: string;
@@ -261,20 +248,24 @@ export type GroupState = {
 export type Audit = { seq?: number; app?: string; ip?: string; denied?: boolean; at: string; actor: string; action: string; entity: string; ref: string; data?: Record<string, unknown> };
 
 // ---- case model ----
-export type StageDef = { key: string; name: string; kind: "primary" | "alternate" | "resolution"; steps: string[]; entry?: string; sla?: string };
-export type DataFieldDef = {
-  key: string; label: string; type: string; required?: boolean; requiredIn?: string[];
-  options?: { value: string; label: string }[]; columns?: DataFieldDef[]; calc?: string; min?: number; max?: number; total?: boolean; readOnly?: boolean; searchable?: boolean; personal?: "personal" | "sensitive"; purpose?: string; summary?: boolean; help?: string; caseOrganization?: boolean;
-};
-export type DataRuleDef = { when?: string; check: string; message: string };
+export type StageDef = { key: string; name: string; kind: "primary" | "alternate" | "resolution"; steps: string[]; entry?: string; sla?: string } & StageLook;
+/** One of the colours "1".."8" (lib/tones.ts), and the name for who applied. */
+export type StageLook = { color?: string; publicName?: Text };
 export type ActionDef = {
   key: string; label: string; kind: "update" | "stage" | "child"; target?: string; formKey?: string;
   stages?: string[]; roles?: string[]; pass?: string[]; confirm?: boolean;
 };
-export type CaseModel = { stages: StageDef[]; data: DataFieldDef[]; rules?: DataRuleDef[]; actions: ActionDef[]; lifecycle?: Lifecycle; decisions?: DecisionTable[]; connectors?: Connector[]; letters?: LetterDef[] };
+export type CaseModel = { stages: StageDef[]; data: DataFieldDef[]; rules?: DataRuleDef[]; actions: ActionDef[]; lifecycle?: Lifecycle; decisions?: DecisionTable[]; connectors?: Connector[]; letters?: LetterDef[]; continue?: Continue; /** the answer that names a case */ titleFrom?: string; /** to choose from when work is sent back */ reasons?: string[]; notices?: Notice[]; /** the requester is not told by themselves how it ended */ quietResult?: boolean; /** who sent a case in from the web takes part in its discussion */ publicTalk?: boolean };
+/** A new case may begin from an earlier one: of these types too, without these answers. */
+export type Continue = { from?: string[]; skip?: string[]; columns?: string[] };
+export type NoticeTo = { kind: "requester" | "role" | "field" | "org" | "step"; value?: string; role?: string };
+/** A message sent by itself when something happens to a case. */
+export type Notice = { key: string; when: "done" | "yes" | "no" | "back" | "stage" | "closed"; step?: string; stage?: string; to: NoticeTo[]; mail?: boolean; subject: Text; body?: Text };
 /** A template of a letter: text with {{field}} where data goes. */
-export type LetterDef = { key: string; name: string; body: string; stages?: string[]; roles?: string[]; shows?: string[]; public?: boolean };
-export type StageView = { key: string; name: string; kind: string; state: "done" | "current" | "upcoming" | "skipped"; entered?: string; left?: string; dueAt?: string };
+export type LetterDef = { key: string; name: string; body: string; stages?: string[]; roles?: string[]; shows?: string[]; public?: boolean; /** it issues itself when a step ends */ auto?: AutoLetter[] };
+/** step: its id in the flow; yes and no only of a step that decides. */
+export type AutoLetter = { step: string; when: "done" | "yes" | "no"; signer: { kind: "doer" | "role" | "person"; value?: string } };
+export type StageView = { key: string; name: string; kind: string; state: "done" | "current" | "upcoming" | "skipped"; entered?: string; left?: string; dueAt?: string; color?: string; /** only of a name made for who applied */ nameEn?: string };
 export type ActionView = ActionDef & { allowed: boolean };
 export type EventRec = { seq: number; at: string; type: string; node?: string; token?: string; by?: string; data?: Record<string, unknown> };
 
@@ -284,8 +275,21 @@ export type LCStep = {
   role?: string; form?: string; screen?: string; url?: string; sla?: string; when?: string; multi?: string;
   onReject?: string; decisionField?: string; connector?: string; decision?: string; message?: string; caseType?: string;
   group?: Panel; sendBack?: string; notSame?: string[]; confirm?: boolean; with?: boolean; // with: at the same time as the step before it
+  /** who opened the case does it; role is not asked then */ doer?: "requester";
+  repeat?: Repeat;
 };
-export type LCStage = { key: string; name: string; kind: "primary" | "alternate" | "resolution"; sla?: string; steps: LCStep[] };
+/** A step done again and again: each round with its own answers and due day. */
+export type Repeat = { every: number; unit: "day" | "week" | "month"; times: number; first?: "now" | "later"; from?: string; /** days to hand it in; else until the next round */ within?: number };
+export type RoundView = { no: number; opens: string; due: string; state: "done" | "open" | "late" | "waiting"; by?: string; at?: string; late?: boolean; work?: string };
+/** How far a repeated step is; field is the table with its answers. */
+export type Repeated = { node: string; name: string; field: string; every: number; unit: Repeat["unit"]; times: number; over: boolean; rounds: RoundView[] };
+/** Something a case waits for that is not a person's step. */
+export type CaseWait = { node: string; name: string; kind: "time" | "message" | "cases" | "system" | "stopped"; until?: string };
+/** What the reader may do with a case; the server checks the same. */
+export type Can = { work: boolean; manage: boolean; print: boolean; export: boolean; delete: boolean };
+/** A role a step can be given to. */
+export type DoerRole = { key: string; name: string; kind: "org" | "app"; people: number; apps?: { key: string; name: string; part: boolean }[] };
+export type LCStage = { key: string; name: string; kind: "primary" | "alternate" | "resolution"; sla?: string; steps: LCStep[] } & StageLook;
 export type Lifecycle = { stages: LCStage[]; detached?: boolean };
 export type DTColumn = { key: string; label: string };
 export type DecisionTable = { key: string; name: string; inputs: DTColumn[]; outputs: DTColumn[]; rows: { when: string[]; then: string[]; note?: string }[]; hit?: string };
@@ -296,24 +300,25 @@ export type Connector = {
 
 // ---- work management ----
 export type OutOfOffice = { from?: string; to?: string; delegate?: string };
-export type UserProfile = { id: string; name: string; email?: string; pendingEmail?: string; login?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string; organization?: string; phone?: string; position?: string; userType?: string };
-export type Organization = { code: string; name: string; type?: string; active: boolean; effectiveFrom?: string; effectiveTo?: string; updatedAt?: string };
+export type UserProfile = { id: string; name: string; same?: string; email?: string; pendingEmail?: string; login?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string; organization?: string; phone?: string; position?: string; userType?: string };
+export type Organization = { code: string; name: string; type?: string; active: boolean; effectiveFrom?: string; effectiveTo?: string; /** the organisation this one belongs to */ parent?: string; attrs?: Record<string, string>; updatedAt?: string };
 export type PasswordPolicy = { minLength?: number; classes?: number; history?: number; expiryDays?: number };
-export type Security = { mfa?: "off" | "optional" | "required"; mfaRoles?: string[]; emailCode?: boolean; trustProviderMfa?: boolean; idleMinutes?: number; sessionHours?: number; trustedProxies?: string[]; signInDays?: number; trafficDays?: number; password: PasswordPolicy };
+export type Security = { mfa?: "off" | "optional" | "required"; mfaRoles?: string[]; emailCode?: boolean; trustProviderMfa?: boolean; idleMinutes?: number; lockAfter?: number; lockMinutes?: number; sessionHours?: number; trustedProxies?: string[]; signInDays?: number; trafficDays?: number; password: PasswordPolicy };
 export type UserType = { key: string; label: string; roles?: string[] };
 export type SignUpSettings = { open: boolean; roles?: string[]; userTypes?: UserType[]; approval?: "" | "auto" | "approval"; requireOrganization?: boolean };
-export type RegistrationRec = { email: string; name: string; phone?: string; position?: string; userType?: string; organization?: string; status: string; createdAt: string; decidedBy?: string; decidedAt?: string };
+export type RegistrationRec = { email: string; name: string; phone?: string; position?: string; userType?: string; organization?: string; status: string; createdAt: string; decidedBy?: string; decidedAt?: string; reason?: string };
 export type SignInEvent = { id: number; at: string; email: string; user?: string; result: string; ip?: string; agent?: string };
 export type MFAStatus = { policy: string; required: boolean; totp: boolean; email: boolean; emailOffered: boolean; recoveryLeft: number };
 export type Queue = { key: string; name: string; roles?: string[]; members?: string[]; supervisors?: string[] };
-export type Calendar = { enabled: boolean; days: number[]; start: string; end: string; holidays?: string[]; tz?: string; yearOffset?: number };
-export type Notification = { id: string; at: string; kind: string; title: string; link?: string; read: boolean };
-export type Routing = { mode?: string; queue?: string; user?: string; skill?: string; expr?: string; related?: string; fallbackQueue?: string; fallbackRole?: string; notSame?: string[] };
-export type Escalation = { at: "goal" | "deadline"; do: "notify" | "urgency" | "reassign" | "queue"; target?: string; amount?: number };
+export type Calendar = { enabled: boolean; days: number[]; start: string; end: string; holidays?: string[]; holidayNames?: Record<string, string>; tz?: string; yearOffset?: number };
+export type Notification = { id: string; at: string; kind: string; title: string; body?: string; titleEn?: string; bodyEn?: string; link?: string; read: boolean };
 export type Incident = { id: string; caseId: string; caseNumber: string; processKey: string; tokenId: string; node: string; nodeName: string; message: string; status: string; createdAt: string; resolvedAt?: string; resolvedBy?: string; resolution?: string };
 
-export type CaseAccess = { level: "none" | "view" | "work" | "manage"; actions?: Record<string, boolean> | null; apps?: string[] };
+export type CaseAccess = { level: "none" | "view" | "work" | "manage"; actions?: Record<string, boolean> | null; apps?: string[]; without?: string[] };
+/** Rights of their own to take cases out of the system. */
+export type Right = "export" | "print" | "delete";
 export type MyAccess = { caseTypes: Record<string, CaseAccess>; areas: Record<string, string>; explore?: boolean };
+export type OrgSettings = { types?: string[]; attributes?: UserAttribute[] };
 export type UserAttribute = { key: string; label: string; options?: string[] };
 
 // Fired after work is claimed or completed, so counts elsewhere on the page refresh.

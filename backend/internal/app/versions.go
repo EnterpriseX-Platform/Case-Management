@@ -9,10 +9,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 func (s *Service) CreateProcess(ctx context.Context, by Actor, p store.ProcessDef) (*store.ProcessDef, error) {
@@ -34,6 +34,11 @@ func (s *Service) CreateProcess(ctx context.Context, by Actor, p store.ProcessDe
 		return nil, err
 	}
 	p.NumberPrefix = pre
+	if p.Number != nil {
+		if err := cleanNumberFormat(p.Number); err != nil {
+			return nil, err
+		}
+	}
 	if !flowTypes[p.FlowType] {
 		return nil, invalid("flow type must be stages, diagram or simple")
 	}
@@ -98,35 +103,6 @@ func DefaultNumberPrefix(name, key string) string {
 		}
 	}
 	return "CASE"
-}
-
-// caseNumber allocates the next number of a case type. Test runs count on
-// their own sequence so they never use up real case numbers.
-func (s *Service) caseNumber(ctx context.Context, processKey string, year int, test bool) (string, int, error) {
-	prefix := strings.ToUpper(processKey)
-	if p, err := s.S.GetProcess(ctx, processKey); err == nil && p.NumberPrefix != "" {
-		prefix = p.NumberPrefix
-	}
-	if part := s.pinned(ctx, engine.AppOf(ctx), processKey); part != nil && part.Prefix != "" {
-		prefix = part.Prefix
-	}
-	seq := fmt.Sprintf("%s-%d", processKey, year)
-	if test {
-		seq, prefix = "test:"+seq, "TEST-"+prefix
-	}
-	// two case types can end up with the same prefix; a number is given once
-	for {
-		n, err := s.S.NextCaseNumber(ctx, seq)
-		if err != nil {
-			return "", 0, err
-		}
-		no := fmt.Sprintf("%s-%d-%05d", prefix, year, n)
-		if cs, err := s.S.FindCases(ctx, store.CaseFilter{Number: no, Limit: 1}); err != nil {
-			return "", 0, err
-		} else if len(cs) == 0 {
-			return no, n, nil
-		}
-	}
 }
 
 // ValidateBPMN parses xml and returns the process plus non-blocking warnings.
@@ -270,6 +246,9 @@ func (s *Service) Transition(ctx context.Context, by Actor, vid, action string) 
 			if err := s.checkRunnable(ctx, v); err != nil {
 				return err
 			}
+			if v.Model != nil {
+				v = s.asked2data(ctx, v)
+			}
 			v.Status = store.InReview
 		case "reject":
 			if err := need(store.InReview, RoleApprover); err != nil {
@@ -280,8 +259,8 @@ func (s *Service) Transition(ctx context.Context, by Actor, vid, action string) 
 			if err := need(store.InReview, RoleApprover); err != nil {
 				return err
 			}
-			if v.CreatedBy == by.ID && !by.Has(RoleAdmin) && !s.soloPublish(ctx) {
-				return fmt.Errorf("%w: maker-checker: author cannot approve own version", ErrForbidden)
+			if v.CreatedBy == by.ID && !s.soloPublish(ctx) { // an administrator as well, as with the releases of an app
+				return fmt.Errorf("%w: somebody else has to approve the version you made", ErrForbidden)
 			}
 			v.Status, v.ApprovedBy = store.Approved, by.ID
 		case "publish":
@@ -307,6 +286,9 @@ func (s *Service) Transition(ctx context.Context, by Actor, vid, action string) 
 			p, _, err := ValidateBPMN(v.BPMN)
 			if err != nil {
 				return err
+			}
+			if v.Model != nil {
+				v = s.asked2data(ctx, v)
 			}
 			if err := s.keepForms(ctx, v, p); err != nil {
 				return err
@@ -360,7 +342,8 @@ type StepInfo struct {
 	Human   bool          `json:"human"`
 	Role    string        `json:"role,omitempty"` // written in the flow; used when nothing is set here
 	SLA     string        `json:"sla,omitempty"`
-	Group   *engine.Panel `json:"group,omitempty"` // answered by several people: they are named in the flow
+	Group   *engine.Panel `json:"group,omitempty"`   // answered by several people: they are named in the flow
+	Decides bool          `json:"decides,omitempty"` // it ends with yes or no
 	Binding store.Binding `json:"binding"`
 }
 
@@ -383,7 +366,7 @@ func (s *Service) Steps(ctx context.Context, vid string) ([]StepInfo, error) {
 			continue
 		}
 		human := n.Type == bpmn.UserTask || n.Type == bpmn.ManualTask || n.Type == bpmn.Task
-		si := StepInfo{NodeID: n.ID, Name: n.Name, Type: string(n.Type), Human: human, Role: n.Ext["role"], SLA: n.Ext["sla"], Binding: bm[n.ID]}
+		si := StepInfo{NodeID: n.ID, Name: n.Name, Type: string(n.Type), Human: human, Role: n.Ext["role"], SLA: n.Ext["sla"], Decides: human && decisionField(p, n.ID) != "", Binding: bm[n.ID]}
 		si.Group, _ = engine.PanelOf(n)
 		if l := p.LaneOf(n.ID); l != nil {
 			si.Lane = l.Name
@@ -435,6 +418,9 @@ func (s *Service) PutBindings(ctx context.Context, by Actor, vid string, in []st
 			if o.NodeID != "" && (o.UI != b.UI || o.FormKey != b.FormKey || o.ScreenKey != b.ScreenKey || o.URL != b.URL) {
 				return conflict("version %d is %s: only role, SLA and step toggle can change; clone to remap screens", v.No, v.Status)
 			}
+			if o.KeepCopy != b.KeepCopy || o.Bulk != b.Bulk {
+				return conflict("version %d is %s: keeping copies and deciding several at once can only change in a new version", v.No, v.Status)
+			}
 			if o.Confirm && !b.Confirm {
 				return conflict("version %d is %s: that people confirm who they are cannot be taken away", v.No, v.Status)
 			}
@@ -458,6 +444,9 @@ func (s *Service) PutBindings(ctx context.Context, by Actor, vid string, in []st
 		}
 		if in[i].Confirm && in[i].UI == engine.UIExternal {
 			return externalConfirm(in[i].NodeID)
+		}
+		if err := checkReminders(in[i]); err != nil {
+			return err
 		}
 		if in[i].SLA != "" {
 			if _, err := engine.ParseDuration(in[i].SLA); err != nil {
@@ -494,7 +483,7 @@ func (s *Service) pinnedSteps(ctx context.Context, v *store.Version, in []store.
 	}
 	app := ""
 	for key, la := range s.liveApps(ctx) {
-		if p := la.parts[v.ProcessKey]; p != nil && p.VersionID == v.ID {
+		if p := la.parts[v.ProcessKey]; p != nil && p.Uses(v.ID) {
 			app = key
 		}
 	}
@@ -526,6 +515,7 @@ type Diff struct {
 	Added   []NodeChange `json:"added"`
 	Removed []NodeChange `json:"removed"`
 	Changed []NodeChange `json:"changed"`
+	Said    []Said       `json:"said"` // the same and more, in words (worded.go)
 }
 
 func (s *Service) Diff(ctx context.Context, fromID, toID string) (*Diff, error) {
@@ -537,7 +527,17 @@ func (s *Service) Diff(ctx context.Context, fromID, toID string) (*Diff, error) 
 	if err != nil {
 		return nil, err
 	}
-	return DiffProcesses(fromID, toID, a, b), nil
+	d := DiffProcesses(fromID, toID, a, b)
+	from, err := s.S.GetVersion(ctx, fromID)
+	if err != nil {
+		return nil, err
+	}
+	to, err := s.S.GetVersion(ctx, toID)
+	if err != nil {
+		return nil, err
+	}
+	d.Said, err = s.sayVersions(ctx, from, to, a, b)
+	return d, err
 }
 
 func DiffProcesses(fromID, toID string, a, b *bpmn.Process) *Diff {

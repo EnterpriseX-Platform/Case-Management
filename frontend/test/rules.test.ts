@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brokenRules, namesIn } from "../src/lib/rules.ts";
+import { brokenRules, namesIn } from "../packages/forms/src/rules.ts";
 import type { Field } from "../src/lib/api";
 
 const f = (key: string, more: Partial<Field> = {}) => ({ key, label: key, type: "text", ...more }) as Field;

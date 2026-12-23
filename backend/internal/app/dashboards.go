@@ -20,9 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 const MaxDashboardCases = 50000
@@ -133,6 +133,9 @@ func checkMeasures(w *store.Widget) error {
 			return invalid("%s: two measures are named %q", title, m.ID)
 		}
 		seen[m.ID] = true
+		if err := checkFormat(title, m.Format); err != nil {
+			return err
+		}
 		if m.Agg == Calc && !calcOps[m.Op] {
 			return invalid("%s: choose how %q is calculated", title, m.Label)
 		}
@@ -182,9 +185,21 @@ func checkDashboard(d *store.Dashboard) error {
 		if err := checkMeasures(w); err != nil {
 			return err
 		}
+		if err := checkRowPanel(w); err != nil {
+			return err
+		}
+		if err := checkKind(w); err != nil {
+			return err
+		}
+	}
+	if err := checkFilters(d); err != nil {
+		return err
 	}
 	return validReport(d.Report)
 }
+
+// aboutWork reports whether a widget counts pieces of work, not cases.
+func aboutWork(w store.Widget) bool { return w.Source == "work" || w.Type == "work" || w.Type == "sla" }
 
 func (s *Service) DeleteDashboard(ctx context.Context, by Actor, dashID string) error {
 	ds, _ := s.S.ListDashboards(ctx)
@@ -235,6 +250,12 @@ type DashFilter struct {
 	// case"): unlike those of Where they also leave out the case types that do
 	// not have the field.
 	Match []store.ViewRule `json:"match,omitempty"`
+	// What only the server sets, for reports (reportdoc.go): a condition that
+	// depends on the case type, the most rows a table of cases may have, and
+	// that the report was given to the person, who needs no right to dashboards.
+	Only   func(process string, get func(string) any) bool `json:"-"`
+	Rows   int                                             `json:"-"`
+	Shared bool                                            `json:"-"`
 }
 
 // period is the time a dashboard looks at.
@@ -272,8 +293,12 @@ type Result struct {
 	Columns []string `json:"columns"`
 	Rows    [][]any  `json:"rows"`
 	Note    string   `json:"note,omitempty"`
-	Total   int      `json:"total,omitempty"` // of a table: how many there are, also when fewer are listed
-	Cols    []Column `json:"cols,omitempty"`  // what each column after the first holds; of key figures each row
+	Total   int      `json:"total,omitempty"`  // of a table: how many there are, also when fewer are listed
+	Foot    []any    `json:"foot,omitempty"`   // the total row of a table of groups
+	More    int      `json:"more,omitempty"`   // groups over the limit that are not listed
+	Fields  []string `json:"fields,omitempty"` // of a list: the field of each column
+	Money   []string `json:"money,omitempty"`  // of a list: the fields that hold amounts
+	Cols    []Column `json:"cols,omitempty"`   // what each column after the first holds; of key figures each row
 	// Skipped are filters of the page that some case types have no field for.
 	Skipped []SkippedFilter `json:"skipped,omitempty"`
 }
@@ -303,7 +328,7 @@ func (r *Result) Plain() *Result {
 	if n < 0 || r.Columns[n] != "_id" {
 		return r
 	}
-	out := &Result{Columns: r.Columns[:n], Note: r.Note, Total: r.Total, Skipped: r.Skipped}
+	out := &Result{Columns: r.Columns[:n], Note: r.Note, Total: r.Total, More: r.More, Skipped: r.Skipped}
 	for _, row := range r.Rows {
 		out.Rows = append(out.Rows, row[:n])
 	}
@@ -328,9 +353,9 @@ func (s *Service) loadCases(ctx context.Context, by Actor, w store.Widget, page 
 		}
 	}
 	for _, d := range dates {
-		if k := dataField(d); k != "" {
+		if k := dataField(d); k != "" && (w.Rows == "" || !strings.HasPrefix(d, w.Rows+".")) {
 			dataDates = append(dataDates, k)
-		} else if d == "any" {
+		} else if d == "any" || strings.HasPrefix(d, w.Rows+".") {
 			since = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 		}
 	}
@@ -352,8 +377,10 @@ func (s *Service) loadCases(ctx context.Context, by Actor, w store.Widget, page 
 			continue
 		}
 		row := caseRow{c: c, get: func(field string) any { return view.caseField(ctx, c, field, now) }}
-		if page.ok(c.ProcessKey, row.get) && matchAll(w.Where, row.get) {
-			out = append(out, row)
+		for _, x := range recordsOf([]caseRow{row}, w.Rows) {
+			if page.ok(c.ProcessKey, x.get) && matchAll(w.Where, x.get) {
+				out = append(out, x)
+			}
 		}
 	}
 	return out, note, nil
@@ -386,12 +413,17 @@ func (s *Service) scopeAllows(ctx context.Context, by Actor, user *store.UserPro
 	if !mentioned {
 		return true
 	}
-	return merge(es, func(e store.AccessEntry) bool { return !scoped(e) || scopeMatches(e, c, by, user) }).Can("view") || c.CreatedBy == by.ID
+	return merge(es, func(e store.AccessEntry) bool {
+		return !scoped(e) || s.ownCases(ctx, e, c, user) && scopeMatches(e, c, by, user)
+	}).Can("view") || c.CreatedBy == by.ID
 }
 
 // caseField is a column or filter value as the person may see it: grouping
 // or filtering by a hidden field shows nothing about it.
 func (v *Viewer) caseField(ctx context.Context, c *store.Case, field string, now time.Time) any {
+	if fact, ok := strings.CutPrefix(field, "org."); ok {
+		return v.orgFact(ctx, c, fact)
+	}
 	if k, ok := strings.CutPrefix(field, "data."); ok {
 		if d, unit := timeField(field); unit != "" {
 			if t, ok := dateOf(v.caseField(ctx, c, d, now)); ok {
@@ -550,7 +582,7 @@ func aggregate(m store.Measure, rows []getter) any {
 		for _, v := range vals {
 			t += v
 		}
-		return round(t)
+		return t
 	}
 	if len(vals) == 0 {
 		return nil
@@ -562,15 +594,15 @@ func aggregate(m store.Measure, rows []getter) any {
 		for _, v := range vals {
 			t += v
 		}
-		return round(t / float64(len(vals)))
+		return t / float64(len(vals))
 	case "median":
-		return round(vals[len(vals)/2])
+		return vals[len(vals)/2]
 	case "p90":
-		return round(vals[int(math.Ceil(float64(len(vals))*0.9))-1])
+		return vals[int(math.Ceil(float64(len(vals))*0.9))-1]
 	case "min":
-		return round(vals[0])
+		return vals[0]
 	case "max":
-		return round(vals[len(vals)-1])
+		return vals[len(vals)-1]
 	}
 	return nil
 }
@@ -603,7 +635,7 @@ func (s *Service) DrillDown(ctx context.Context, by Actor, w store.Widget, f Das
 
 // behind keeps the rows one place of a widget counted; what stands behind a
 // calculated figure are the rows of the figures it is made of.
-func behind(gets []getter, w store.Widget, d Drill, move func(string) string, names dashNames) []int {
+func behind(gets []getter, w store.Widget, d Drill, hit func(group string) bool, names dashNames) []int {
 	var out []int
 	ms := w.Measures
 	if len(ms) == 0 {
@@ -628,12 +660,28 @@ func behind(gets []getter, w store.Widget, d Drill, move func(string) string, na
 				return true
 			}
 			k, ok := place(w, ms[n], g, names)
-			return ok && move(k) == d.Row
+			return ok && hit(k)
 		}) {
 			out = append(out, i)
 		}
 	}
 	return out
+}
+
+// hits tells which groups one row of a widget stands for: its own, all of them
+// (the total), or those over the limit. table works the widget out.
+func hits(d Drill, move func(string) string, table func() *Result) func(string) bool {
+	switch d.Row {
+	case TotalKey:
+		return func(string) bool { return true }
+	case OthersKey:
+		listed := map[string]bool{}
+		for _, row := range table().Rows {
+			listed[fmt.Sprint(row[0])] = true
+		}
+		return func(k string) bool { return !listed[move(k)] }
+	}
+	return func(k string) bool { return move(k) == d.Row }
 }
 
 // Query runs one widget for the person.
@@ -643,7 +691,7 @@ func (s *Service) Query(ctx context.Context, by Actor, w store.Widget, f DashFil
 
 func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFilter, d *Drill) (*Result, error) {
 	// in an app the menu says who gets figures, and they count only its cases
-	if engine.AppOf(ctx) == "" && !s.AreaAllowed(ctx, by, "dashboards", "view") {
+	if engine.AppOf(ctx) == "" && !f.Shared && !s.AreaAllowed(ctx, by, "dashboards", "view") {
 		return nil, ErrForbidden
 	}
 	if w.Process != "" {
@@ -652,13 +700,26 @@ func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFil
 	if w.Type == "text" {
 		return &Result{}, nil
 	}
-	names := s.processNames(ctx)
-	page := s.pageFilter(ctx, f, names)
+	names := s.listNames(ctx, s.processNames(ctx))
+	page := s.pageFilter(ctx, w, f, names)
+	if usesOrgs(w, f) {
+		s.addOrgNames(ctx, names)
+	}
+	if err := checkRowPanel(&w); err != nil {
+		return nil, err
+	}
+	caseCols := []string{"stage", "status"}
+	if w.Rows != "" {
+		if caseCols = s.rowColumns(ctx, w); len(w.Columns) == 0 {
+			w.Columns = caseCols
+		}
+	}
 	w.Measures = slices.Clone(w.Measures) // the dates are filled in below
-	if w.Source == "work" || w.Type == "work" || w.Type == "sla" {
+	if aboutWork(w) {
 		r, err := s.queryWork(ctx, by, w, f, d, page, names)
 		if err == nil {
 			r.Skipped = page.left()
+			names.markMoney(r, w, f.Process)
 		}
 		return r, err
 	}
@@ -723,12 +784,19 @@ func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFil
 	var r *Result
 	switch {
 	case d != nil:
+		mv := move
 		if d.Earlier {
 			gets = within(rows, dates, pf, pt)
 		} else {
-			move = func(k string) string { return k }
+			mv = func(k string) string { return k }
 		}
-		idx := behind(gets, w, *d, move, names)
+		idx := behind(gets, w, *d, hits(*d, mv, func() *Result {
+			var before []getter
+			if was != "" {
+				before = within(rows, dates, pf, pt)
+			}
+			return groupTable(within(rows, dates, from, to), before, was, move, w, "", names)
+		}), names)
 		kept := make([]getter, len(idx))
 		for i, x := range idx {
 			kept[i] = gets[x]
@@ -737,15 +805,15 @@ func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFil
 		for _, n := range plainOf(w.Measures, d.Measure) {
 			if m := w.Measures[n]; m.Field != "" && !contains(w.Columns, m.Field) {
 				if len(w.Columns) == 0 {
-					w.Columns = []string{"stage", "status"}
+					w.Columns = caseCols
 				}
 				w.Columns = append(slices.Clone(w.Columns), m.Field)
 			}
 		}
 		w.Limit = drillLimit
-		r = casesTable(kept, w, note, names)
+		r = casesTable(kept, w, drillLimit, note, names)
 	case w.Type == "cases":
-		r = casesTable(gets, w, note, names)
+		r = casesTable(gets, w, max(f.Rows, drillLimit), note, names)
 	case w.Type == "figures":
 		var before []getter
 		if was != "" {
@@ -760,6 +828,7 @@ func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFil
 		r = groupTable(gets, before, was, move, w, note, names)
 	}
 	r.Skipped = page.left()
+	names.markMoney(r, w, f.Process)
 	return r, nil
 }
 
@@ -807,7 +876,10 @@ func (names dashNames) label(process, field string, v any) string {
 	if n := names[process+"|"+field+":"+k]; n != "" {
 		return n
 	}
-	if names["orgfield:"+process+"|"+field] != "" && names["org:"+k] != "" {
+	if l := names["listfield:"+process+"|"+field]; l != "" && names["list:"+l+":"+k] != "" {
+		return names["list:"+l+":"+k]
+	}
+	if (names["orgfield:"+process+"|"+field] != "" || field == "org.parent" || field == "org.code") && names["org:"+k] != "" {
 		return names["org:"+k]
 	}
 	return k
@@ -826,15 +898,33 @@ func (s *Service) processNames(ctx context.Context) dashNames {
 			out[p.Key] = p.Name
 			vs, _ := s.S.ListVersions(ctx, p.Key)
 			for _, v := range vs {
-				if v.Model == nil {
-					continue
+				fs, stages := []store.DataField(nil), []store.Stage(nil)
+				if v.Model != nil {
+					fs, stages = v.Model.Data, v.Model.Stages
 				}
-				for _, st := range v.Model.Stages {
+				if v.Status == store.Published || v.Status == store.Deprecated || v.Status == store.Archived { // cases run on it
+					fs = s.CaseFields(ctx, v)
+				}
+				for _, st := range stages {
 					put(p.Key+"|stage:"+st.Key, st.Name)
+					put(p.Key+"|move.from:"+st.Key, st.Name)
+					put(p.Key+"|move.to:"+st.Key, st.Name)
 				}
-				for _, f := range v.Model.Data {
+				for _, f := range fs {
+					if v.Status != store.Draft { // no case holds anything of it yet
+						out.keepKinds(p.Key, f)
+					}
 					put("field:data."+f.Key, f.Label)
 					eachColumn(f, func(path, label, _ string) { put("field:data."+path, label) })
+					for _, c := range f.Columns { // the words of the columns of its rows
+						for _, o := range c.Options {
+							put(p.Key+"|data."+f.Key+"."+c.Key+":"+o.Value, o.Label)
+						}
+						if c.Type == "org" {
+							out["orgfield:"+p.Key+"|data."+f.Key+"."+c.Key] = "1"
+							orgFields = true
+						}
+					}
 					for _, o := range f.Options { // option labels for data.<field> groups
 						put(p.Key+"|data."+f.Key+":"+o.Value, o.Label)
 					}
@@ -856,21 +946,56 @@ func (s *Service) processNames(ctx context.Context) dashNames {
 	return out
 }
 
-var caseColumns = map[string]string{"stage": "Stage", "status": "Status", "processKey": "Case type", "createdBy": "Opened by",
-	"cycleDays": "Days to close", "ageDays": "Age of open cases (days)", "created.day": "Opened", "closed.day": "Closed", "fiscalYear": "Budget year"}
+// listNames adds the names of the choices that come from lists.
+func (s *Service) listNames(ctx context.Context, names dashNames) dashNames {
+	done := map[string]bool{}
+	ps, _ := s.S.ListProcesses(ctx)
+	for _, p := range ps {
+		vs, _ := s.S.ListVersions(ctx, p.Key)
+		for _, v := range vs {
+			if v.Status != store.Published && v.Status != store.Deprecated {
+				continue
+			}
+			for path, list := range s.fedBy(ctx, v.ID) {
+				if k := "listfield:" + p.Key + "|data." + path; names[k] == "" {
+					names[k] = list
+				}
+				if done[list] {
+					continue
+				}
+				done[list] = true
+				if _, d, err := s.list(ctx, list); err == nil {
+					for _, e := range d.rows {
+						names["list:"+list+":"+e.Code] = e.Label
+					}
+				}
+			}
+		}
+	}
+	return names
+}
 
-func casesTable(gets []getter, w store.Widget, note string, names dashNames) *Result {
+// columnWord is the heading of a column of cases.
+func columnWord(names dashNames, field string) string {
+	d, unit := timeField(field)
+	if w := firstNonEmpty(fieldWords[field], names["field:"+field]); w != "" || unit == "" {
+		return firstNonEmpty(w, strings.TrimPrefix(field, "org.attr."))
+	}
+	return firstNonEmpty(fieldWords[d], names["field:"+d], d) + " (" + unitWords[unit] + ")"
+}
+
+func casesTable(gets []getter, w store.Widget, most int, note string, names dashNames) *Result {
 	limit := w.Limit
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 || limit > most {
 		limit = 20
 	}
 	cols := w.Columns
 	if len(cols) == 0 {
 		cols = []string{"stage", "status"}
 	}
-	r := &Result{Columns: []string{"Case", "Title"}, Note: note, Total: len(gets)}
+	r := &Result{Columns: []string{"Case", "Title"}, Fields: append([]string{"number", "title"}, cols...), Note: note, Total: len(gets)}
 	for _, c := range cols {
-		r.Columns = append(r.Columns, firstNonEmpty(caseColumns[c], names["field:"+c], c))
+		r.Columns = append(r.Columns, columnWord(names, c))
 	}
 	r.Columns = append(r.Columns, "_id")
 	for i, g := range gets {
@@ -959,7 +1084,7 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 		}
 	}
 	if d != nil {
-		idx := behind(gets, w, *d, func(k string) string { return k }, names)
+		idx := behind(gets, w, *d, hits(*d, func(k string) string { return k }, func() *Result { return groupTable(gets, nil, "", nil, w, "", names) }), names)
 		kg, ki := make([]getter, len(idx)), make([]*store.Work, len(idx))
 		for i, x := range idx {
 			kg[i], ki[i] = gets[x], items[x]

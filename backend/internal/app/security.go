@@ -39,6 +39,12 @@ func (s *Service) SecuritySettings(ctx context.Context) store.Security {
 	if x.IdleMinutes <= 0 {
 		x.IdleMinutes = 30
 	}
+	if x.LockAfter <= 0 {
+		x.LockAfter = maxFailures
+	}
+	if x.LockMinutes <= 0 {
+		x.LockMinutes = int(lockFor / time.Minute)
+	}
 	if x.SessionHours <= 0 {
 		x.SessionHours = int(SessionTTL / time.Hour)
 	}
@@ -67,6 +73,12 @@ func (s *Service) SaveSecuritySettings(ctx context.Context, by Actor, in store.S
 	if in.IdleMinutes < 0 || in.IdleMinutes > 24*60 {
 		return in, invalid("idle timeout must be between 1 and 1440 minutes")
 	}
+	if in.LockAfter != 0 && (in.LockAfter < 3 || in.LockAfter > 10) {
+		return in, invalid("lock an account after 3 to 10 wrong tries")
+	}
+	if in.LockMinutes != 0 && (in.LockMinutes < 5 || in.LockMinutes > 24*60) {
+		return in, invalid("an account stays locked for 5 to 1440 minutes")
+	}
 	if in.SignInDays != 0 && (in.SignInDays < 90 || in.SignInDays > 3650) {
 		return in, invalid("keep the sign-in log for 90 days to 10 years")
 	}
@@ -89,7 +101,7 @@ func (s *Service) SaveSecuritySettings(ctx context.Context, by Actor, in store.S
 		}
 	}
 	if err := s.record(ctx, by, "security.settings", "settings", "security", map[string]any{"mfa": in.MFA, "mfaRoles": in.MFARoles,
-		"emailCode": in.EmailCode, "idleMinutes": in.IdleMinutes, "sessionHours": in.SessionHours, "trafficDays": in.TrafficDays, "password": in.Password}, func(ctx context.Context) error {
+		"emailCode": in.EmailCode, "idleMinutes": in.IdleMinutes, "sessionHours": in.SessionHours, "lockAfter": in.LockAfter, "lockMinutes": in.LockMinutes, "trafficDays": in.TrafficDays, "password": in.Password}, func(ctx context.Context) error {
 		return s.S.UpdateSettings(ctx, func(st *store.Settings) error {
 			st.Security = &in
 			return nil
@@ -213,7 +225,7 @@ func (s *Service) touchSession(ctx context.Context, sid, user string, changed ti
 		_ = s.S.DeleteSession(ctx, sid)
 		return ErrForbidden
 	}
-	if now.Sub(ss.LastActive) > time.Minute {
+	if !idleCall(ctx) && now.Sub(ss.LastActive) > min(time.Minute, idle/4) {
 		ss.LastActive = now
 		_ = s.S.PutSession(ctx, ss)
 	}

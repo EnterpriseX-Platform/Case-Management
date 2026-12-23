@@ -1,21 +1,23 @@
 "use client";
 // Widgets for persona home pages (portal screens).
+import RoundLine, { useRounds } from "@/components/RoundLine";
 import Link from "@/components/TLink";
 import { useEffect } from "react";
 import { api, Case, ProcessDef, Work, WORK_CHANGED } from "@/lib/api";
 import { canCreate, useMyAccess } from "@/lib/access";
 import { useSession } from "@/lib/useSession";
-import { dt, loopLabel, overdue } from "@/lib/format";
+import { dt, loopLabel, overdue } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { Status } from "./ui";
 import { currentLang } from "@/lib/i18n";
-import { linkable } from "@/lib/richtext";
+import { linkable } from "@lowcode/ui/markup";
 import { useNews } from "@/lib/news";
 import type { Widget } from "@/lib/api";
 import { NewsCards } from "./News";
-import Picture from "./Picture";
-import RichText from "./RichText";
+import Icon from "@lowcode/ui/Icon";
+import Picture from "@lowcode/ui/Picture";
+import RichText from "@lowcode/ui/RichText";
 import { DashboardView } from "./DashboardView";
 
 type Item = NonNullable<Widget["items"]>[number];
@@ -30,7 +32,7 @@ export const Heading = ({ w }: { w: Widget }) => <div className="pg-h"><h2>{pick
 export const PictureBlock = ({ w }: { w: Widget }) => (w.image ? <figure className="pg-pic"><Picture file={w.image} alt={w.alt} />{pick(w, "text") && <figcaption className="small muted">{pick(w, "text")}</figcaption>}</figure> : null);
 
 export function Links({ w }: { w: Widget }) {
-  const inner = (x: Item) => <><b>{pick(x, "title")}</b>{pick(x, "text") && <span className="small muted">{pick(x, "text")}</span>}</>;
+  const inner = (x: Item) => <>{x.image ? <Picture file={x.image} className="tl-pic" /> : x.icon && <span className="tl-i"><Icon name={x.icon} size={24} /></span>}<b>{pick(x, "title")}</b>{pick(x, "text") && <span className="small muted">{pick(x, "text")}</span>}</>;
   return <div><Title w={w} /><div className="tiles">{(w.items ?? []).filter((x) => x.url && linkable(x.url)).map((x, i) => (x.url!.startsWith("/") ? <Link key={i} className="tile" href={x.url!}>{inner(x)}</Link>
     : <a key={i} className="tile" href={x.url} target="_blank" rel="noopener noreferrer">{inner(x)}</a>))}</div></div>;
 }
@@ -102,13 +104,14 @@ export function MyCases() {
 export function NewCase() {
   const { data } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
   const acc = useMyAccess();
+  const rounds = useRounds();
   const types = (data ?? []).filter((p) => canCreate(acc, p.key));
   if (!types.length) return null;
   return (
     <div>
       <h3>{t("New case")}</h3>
       <div className="tiles">{types.map((p) => (
-        <Link key={p.key} className="tile" href={`/cases/new?type=${encodeURIComponent(p.key)}`}>{p.name}</Link>
+        <Link key={p.key} className={"tile" + (rounds?.[p.key] && !rounds[p.key].open.length ? " rd-off" : "")} href={`/cases/new?type=${encodeURIComponent(p.key)}`}>{p.name}<RoundLine s={rounds?.[p.key]} /></Link>
       ))}</div>
     </div>
   );

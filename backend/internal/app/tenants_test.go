@@ -3,6 +3,8 @@ package app_test
 import (
 	"context"
 	"errors"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -57,5 +59,68 @@ func TestTenants(t *testing.T) {
 		if x["key"] == key {
 			t.Fatal("suspended tenant offered")
 		}
+	}
+}
+
+// An organisation made while the store kept every account in the home tenant
+// has none of its own after the upgrade: the start says so, and creating it
+// again gives it its administrator.
+func TestTenantWithoutAccounts(t *testing.T) {
+	ctx := context.Background()
+	key := "t" + strings.ToLower(strings.ReplaceAll(id.New(), "-", ""))[:20]
+	s := app.New(newStore(t), nil, []byte("x"))
+	s.PlatformAdmins = []string{"root@example.org"}
+	root := app.Actor{ID: "root@example.org", Roles: []string{app.RoleAdmin}}
+	email := key + "@acme.test"
+	for _, d := range []store.TenantDef{{Key: key, Name: "Acme", Active: true, AdminEmail: email}, {Key: "calendar", Name: "C", Active: true}} {
+		if err := s.S.(store.Tenants).PutTenantDef(ctx, &d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer s.SetTenantActive(ctx, root, "calendar", false)
+	if err := s.S.PutUser(ctx, &store.UserProfile{ID: email, Email: email, Roles: []string{app.RoleAdmin}, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	said := strings.Join(s.TenantProblems(ctx), "\n")
+	for _, w := range []string{key + " has no account", email + " was made an administrator", "calendar cannot be opened"} {
+		if !strings.Contains(said, w) {
+			t.Errorf("%q is not told:\n%s", w, said)
+		}
+	}
+	res, err := s.CreateTenant(ctx, root, store.TenantDef{Key: key, Name: "Acme", AdminEmail: email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, err := s.SignIn(store.WithTenant(ctx, key), email, res.AdminPassword); err != nil || in.Token == "" {
+		t.Fatalf("sign-in: %+v %v", in, err)
+	}
+	if said := strings.Join(s.TenantProblems(ctx), "\n"); strings.Contains(said, key) {
+		t.Fatal(said)
+	}
+	if _, err := s.CreateTenant(ctx, root, store.TenantDef{Key: key, Name: "Acme", AdminEmail: email}); err == nil {
+		t.Fatal("made twice")
+	}
+}
+
+// The web sends an address that starts with the name of a page to that page:
+// no organisation may have such a key.
+func TestPageNamesAreReserved(t *testing.T) {
+	src, err := os.ReadFile("../../../frontend/src/middleware.ts")
+	if err != nil {
+		t.Skip("the web is not beside the server")
+	}
+	s := app.New(store.NewMemory(), nil, []byte("x"))
+	s.PlatformAdmins = []string{"root@example.org"}
+	n := 0
+	for _, set := range regexp.MustCompile(`(?s)const (?:APP|ROOT) = new Set\(\[(.*?)\]`).FindAllSubmatch(src, -1) {
+		for _, w := range regexp.MustCompile(`"([^"]*)"`).FindAllSubmatch(set[1], -1) {
+			n++
+			if _, err := s.CreateTenant(context.Background(), app.Actor{ID: "root@example.org", Roles: []string{app.RoleAdmin}}, store.TenantDef{Key: string(w[1]), Name: "N", AdminEmail: "a@acme.test"}); err == nil {
+				t.Errorf("%s is a page and was taken as a key", w[1])
+			}
+		}
+	}
+	if n < 20 {
+		t.Fatalf("only %d page names found", n)
 	}
 }

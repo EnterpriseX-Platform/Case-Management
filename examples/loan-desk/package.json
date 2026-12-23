@@ -1,0 +1,19 @@
+{
+  "name": "loan-desk",
+  "private": true,
+  "description": "A system of its own that uses the low-code parts: equipment on loan",
+  "scripts": { "dev": "next dev -p 3100", "build": "next build", "start": "next start -p 3100" },
+  "dependencies": {
+    "@lowcode/core": "file:../../frontend/packages/dist/core",
+    "@lowcode/dashboards": "file:../../frontend/packages/dist/dashboards",
+    "@lowcode/flow": "file:../../frontend/packages/dist/flow",
+    "@lowcode/forms": "file:../../frontend/packages/dist/forms",
+    "@lowcode/look": "file:../../frontend/packages/dist/look",
+    "@lowcode/tables": "file:../../frontend/packages/dist/tables",
+    "@lowcode/ui": "file:../../frontend/packages/dist/ui",
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": { "@types/node": "^24.0.0", "@types/react": "^19.0.0", "typescript": "^5.9.0" }
+}

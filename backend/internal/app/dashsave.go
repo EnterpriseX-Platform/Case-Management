@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 const maxKept = 50 // earlier versions of one dashboard or page
@@ -295,7 +295,7 @@ func (s *Service) dashboardApprovers(ctx context.Context, d *store.Dashboard, bu
 	var out []string
 	us, _ := s.S.ListUsers(ctx)
 	for _, u := range us {
-		if u.Active && u.ID != but && s.mayApproveDashboard(ctx, s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}), d) {
+		if u.Works(s.Now()) && u.ID != but && s.mayApproveDashboard(ctx, s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}), d) {
 			out = append(out, u.ID)
 		}
 	}
@@ -381,8 +381,16 @@ func (s *Service) KeptVersions(ctx context.Context, by Actor, kind, key string) 
 }
 
 func (s *Service) maySeeKept(ctx context.Context, by Actor, kind, key string) error {
-	if kind == "screen" {
+	if kind == "screen" || kind == "form" {
 		if !by.Has(RoleDesigner) {
+			return ErrForbidden
+		}
+		return nil
+	}
+	if kind == "report" {
+		if x, err := s.findReport(ctx, key); err != nil {
+			return err
+		} else if x.Owner != by.ID && !by.Has(RoleAdmin) {
 			return ErrForbidden
 		}
 		return nil

@@ -47,7 +47,11 @@ func (s *Server) privacyRoutes(h route) {
 		return s.S.SetConsent(r.Context(), actor(r), in.App, r.PathValue("purpose"), in.Given)
 	})
 	h("GET /api/my/requests", func(w W, r R) (any, error) { return s.S.MyMatters(r.Context(), actor(r)) })
+	asks := perHour(20, 10) // each one rings the officers for personal data
 	h("POST /api/my/requests", func(w W, r R) (any, error) {
+		if ok, _ := asks.allow(s.tenantKey(r)+"|"+actor(r).ID, time.Now()); !ok {
+			return nil, errSlow
+		}
 		var in struct {
 			Kind, Text string
 			Cases      []string

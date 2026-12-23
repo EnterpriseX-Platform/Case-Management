@@ -3,13 +3,16 @@
 // sends app addresses without a tenant to the last tenant used, and keeps the
 // root pages (/ = sign-in entry, /admin = platform) outside every tenant.
 // It also passes the client address on to the API behind the /api rewrite.
+// A domain bound to the site of an app shows that site at its root
+// (lib/siteaddr.ts says which address leads where).
 import { NextRequest, NextResponse } from "next/server";
+import { Host, hostMemory, ownRoute, Place, plainHost, platformHosts, SITE_HEADER, siteTell } from "./lib/siteaddr";
 
 // top-level app pages (an address starting with one of these has no tenant)
-const APP = new Set(["home", "work", "cases", "studio", "designer", "dashboards", "explore", "alerts", "incidents",
-  "notifications", "news", "ops", "profile", "my-data", "cookies", "public", "search", "signup", "supervisor", "login", "auth", "a"]);
+const APP = new Set(["home", "work", "cases", "documents", "calendar", "studio", "designer", "dashboards", "explore", "alerts", "incidents",
+  "notifications", "news", "ops", "profile", "my-data", "cookies", "public", "search", "look", "signup", "supervisor", "login", "auth", "a", "site"]);
 // pages that exist inside an app (/{tenant}/a/{app}/{page}); "p" is a content page of the app
-const IN_APP = new Set(["home", "work", "cases", "dashboards", "notifications", "news", "profile", "my-data", "search", "p"]);
+const IN_APP = new Set(["home", "work", "cases", "documents", "calendar", "dashboards", "notifications", "news", "profile", "my-data", "search", "p", "look"]);
 const ROOT = new Set(["", "start", "idp", "admin", "platform", "welcome"]);
 
 // What a page may load. Scripts run only with the nonce of this answer, so
@@ -33,12 +36,27 @@ function csp(nonce: string) {
   ].join("; ");
 }
 
+// The API at its internal address, as the rewrites of next.config reach it.
+const API = process.env.API_URL || "http://localhost:8080";
+const MAIN = (process.env.PUBLIC_WEB_URL ?? "").replace(/\/+$/, "");
+/** The names of the system itself; it is not asked for these. */
+const itself = platformHosts(MAIN, process.env.PLATFORM_HOSTS);
+const siteOf = hostMemory(async (host) => {
+  const r = await fetch(`${API}/api/public/host?host=${encodeURIComponent(host)}`, { cache: "no-store", signal: AbortSignal.timeout(1500) });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(String(r.status));
+  const x = (await r.json()) as Host;
+  return x?.tenant && x.app ? x : null;
+});
+
 /** Shows a page: rewrites when it stands at another address, with its headers. */
-function page(req: NextRequest, to?: URL) {
+function page(req: NextRequest, to?: URL, site?: Place) {
   const nonce = btoa(crypto.randomUUID());
   const policy = csp(nonce);
   const h = new Headers(req.headers);
   h.set("x-nonce", nonce);
+  h.delete(SITE_HEADER); // only this file says which site a page belongs to
+  if (site) h.set(SITE_HEADER, siteTell(site));
   h.set("content-security-policy", policy); // Next puts the nonce on its own scripts
   const res = to ? NextResponse.rewrite(to, { request: { headers: h } }) : NextResponse.next({ request: { headers: h } });
   res.headers.set("Content-Security-Policy", policy);
@@ -49,6 +67,8 @@ function page(req: NextRequest, to?: URL) {
   return res;
 }
 
+const decode = (x: string) => { try { return decodeURIComponent(x); } catch { return x; } };
+
 function withClientIP(req: NextRequest) {
   const h = new Headers(req.headers);
   const ip = h.get("cf-connecting-ip") || h.get("x-real-ip") || (h.get("x-forwarded-for") ?? "").split(",")[0].trim();
@@ -57,8 +77,29 @@ function withClientIP(req: NextRequest) {
   return h;
 }
 
-export function middleware(req: NextRequest) {
+/** An address asked for at the domain of a site. */
+function ownDomain(req: NextRequest, at: Host) {
+  const to = ownRoute(at, req.nextUrl.pathname), u = req.nextUrl.clone();
+  if (to.do === "api") { // this domain is about this app and no other
+    const h = withClientIP(req);
+    h.set("x-tenant", at.tenant); h.set("x-app", at.app);
+    h.set("x-own-domain", "1"); // what the server says about our own names is not for this one
+    return NextResponse.next({ request: { headers: h } });
+  }
+  if (to.do === "show") { u.pathname = to.page; return page(req, u, { ...at, own: true }); }
+  const main = (at.main || MAIN).replace(/\/+$/, "");
+  if (to.do === "main" && main) return NextResponse.redirect(main + to.to + req.nextUrl.search);
+  u.pathname = to.do === "go" ? to.to : "/";
+  return NextResponse.redirect(u);
+}
+
+export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+  const host = plainHost(req.headers.get("x-forwarded-host") || req.headers.get("host"));
+  if (host && !itself(host)) {
+    const at = await siteOf(host);
+    if (at) return ownDomain(req, at);
+  }
   if (pathname.startsWith("/api/")) return NextResponse.next({ request: { headers: withClientIP(req) } });
   const [, first = "", ...rest] = pathname.split("/");
   if (first === "admin" || first === "platform") { // the platform page
@@ -89,9 +130,10 @@ export function middleware(req: NextRequest) {
     }
     rest.splice(0, 2);
   }
+  if (rest[0] === "site" && !rest[1]) { u.pathname = `/${first}/public`; return NextResponse.redirect(u); } // the site of which app?
   u.pathname = "/" + (rest.join("/") || "home");
   u.search = search;
-  const res = page(req, u);
+  const res = page(req, u, rest[0] === "site" ? { tenant: decode(first), app: decode(rest[1]), own: false } : undefined);
   res.cookies.set("cm_tenant", first, { path: "/", sameSite: "lax" });
   return res;
 }

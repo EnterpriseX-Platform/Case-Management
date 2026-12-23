@@ -16,6 +16,9 @@ RUN npm run build
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
+# asked while it runs as well: whose site a domain is (src/middleware.ts)
+ARG API_URL=http://api:8080
+ENV API_URL=$API_URL
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public

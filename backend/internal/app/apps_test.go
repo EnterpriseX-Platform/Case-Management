@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/importer"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 type appRun struct {

@@ -5,20 +5,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@/lib/nav";
 import { api } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import {
-  exprToString, interpolate, jsonLine, LabelInfo, LogQuery, LogResult, logToString, parseQuery, Query, resolved, seriesName, TimeRange, LEVEL_COLORS,
+  exprToString, interpolate, jsonLine, LabelInfo, LogQuery, LogResult, logToString, parseQuery, put, Query, resolved, seriesName, stepWords, TimeRange, LEVEL_COLORS,
 } from "@/lib/logql";
 import QueryEditor from "@/components/obs/QueryEditor";
 import TimePicker from "@/components/obs/TimePicker";
 import LogsView, { Derived, LogOpts } from "@/components/obs/logs";
 import { colorize, SeriesTable, TimeChart } from "@/components/obs/viz";
 import { SourcePick, useSources } from "@/components/obs/Panel";
-import Dropdown from "@/components/Dropdown";
-import Modal from "@/components/Modal";
-import { Err } from "@/components/ui";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Modal from "@lowcode/ui/Modal";
+import Nothing from "@/components/Nothing";
+import { Err, Page } from "@/components/ui";
 
 type Q = { ref: string; expr: string; hide?: boolean; legend?: string; source?: string };
 const REFS = "ABCDEFGHIJ";
+const VIEWS = [["logs", "Logs"], ["table", "Table"], ["raw", "Raw text"]] as const;
 const HKEY = "cm.explore.history";
 
 function history(): string[] { try { return JSON.parse(localStorage.getItem(HKEY) ?? "[]"); } catch { return []; } }
@@ -42,10 +45,12 @@ async function addFilter(query: string, key: string, value: string, op: "=" | "!
 export default function ExplorePage() {
   const [split, setSplit] = useState<{ q: Q[]; r: TimeRange; s?: string } | null>(null);
   return (
-    <div className={"ex" + (split ? " ex-split" : "")}>
-      <Pane split={!!split} onSplit={(q, r, s) => setSplit(split ? null : { q, r, s })} primary />
-      {split && <Pane split onSplit={() => setSplit(null)} init={split} />}
-    </div>
+    <Page title={t("Explore")}>
+      <div className={"ex" + (split ? " ex-split" : "")}>
+        <Pane split={!!split} onSplit={(q, r, s) => setSplit(split ? null : { q, r, s })} primary />
+        {split && <Pane split onSplit={() => setSplit(null)} init={split} />}
+      </div>
+    </Page>
   );
 }
 
@@ -142,39 +147,39 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
   return (
     <div className="ex-pane">
       <div className="ex-bar">
-        {sources.length ? <span className="ex-srcp"><SourcePick sources={sources} value={source} onChange={(v) => { setSource(v); setRes({}); }} /></span> : <b className="ex-src">Case events</b>}
+        {sources.length ? <span className="ex-srcp"><SourcePick sources={sources} value={source} onChange={(v) => { setSource(v); setRes({}); }} /></span> : <b className="ex-src">{t("Case events")}</b>}
         <span className="fb-sp" />
         <TimePicker value={range} onChange={(r) => { setRange(r); run(queries, r); }} />
-        <button className="btn-s" onClick={() => setShowHist(!showHist)}>Query history</button>
-        <button className="btn-s" onClick={() => onSplit(queries, range, source)}>{split ? (primary ? "Close split" : "Close") : "Split"}</button>
-        <button className={"btn-s" + (live ? " ex-live" : "")} onClick={() => setLive(!live)}>{live ? "Stop live" : "Live"}</button>
-        <button className="btn-s" onClick={() => setAddDash(true)} disabled={!queries.some((q) => q.expr)}>Add to dashboard</button>
-        <button className="btn" onClick={() => run()}>Run query</button>
+        <button className="btn-s" onClick={() => setShowHist(!showHist)}>{t("Earlier queries")}</button>
+        <button className="btn-s" onClick={() => onSplit(queries, range, source)}>{split ? (primary ? t("Show one side only") : t("Close")) : t("Two side by side")}</button>
+        <button className={"btn-s" + (live ? " ex-live" : "")} onClick={() => setLive(!live)}>{live ? t("Stop following") : t("Follow live")}</button>
+        <button className="btn-s" onClick={() => setAddDash(true)} disabled={!queries.some((q) => q.expr)}>{t("Add to dashboard")}</button>
+        <button className="btn" onClick={() => run()}>{t("Run query")}</button>
       </div>
       <div className="ex-body">
         {!split && sources.find((x) => x.id === source)?.kind !== "postgres" && (
           <aside className="ex-lb">
-            <h3>Labels</h3>
-            {!labels.length && <div className="small muted">No lines in this time range.</div>}
+            <h3>{t("Labels")}</h3>
+            {!labels.length && <div className="small muted">{t("No lines in this time range.")}</div>}
             {labels.map((l) => (
               <div key={l.name}>
                 <button className={"ex-lname" + (lbOpen === l.name || lbSel[l.name]?.length ? " on" : "")} onClick={() => setLbOpen(lbOpen === l.name ? null : l.name)}>{l.name}<span>{Object.keys(l.values).length}</span></button>
                 {(lbOpen === l.name || lbSel[l.name]?.length) && (
                   <div className="ex-vals">{Object.entries(l.values).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([v, c]) => {
                     const on = lbSel[l.name]?.includes(v);
-                    return <button key={v} className={on ? "on" : ""} title={`${c} lines`} onClick={() => setLbSel({ ...lbSel, [l.name]: on ? lbSel[l.name].filter((x) => x !== v) : [...(lbSel[l.name] ?? []), v] })}>{v}</button>;
+                    return <button key={v} className={on ? "on" : ""} title={put(t("{n} lines"), { n: c.toLocaleString() })} onClick={() => setLbSel({ ...lbSel, [l.name]: on ? lbSel[l.name].filter((x) => x !== v) : [...(lbSel[l.name] ?? []), v] })}>{v}</button>;
                   })}</div>
                 )}
               </div>
             ))}
-            {selector && <div className="ex-selector"><code>{`{${selector}}`}</code><div><button className="btn-s" onClick={() => useSelector(false)}>Show logs</button><button className="btn-s" onClick={() => useSelector(true)}>Show rate</button><button className="btn-s" onClick={() => setLbSel({})}>Clear</button></div></div>}
+            {selector && <div className="ex-selector"><code>{`{${selector}}`}</code><div><button className="btn-s" onClick={() => useSelector(false)}>{t("Show logs")}</button><button className="btn-s" onClick={() => useSelector(true)}>{t("Show counts over time")}</button><button className="btn-s" onClick={() => setLbSel({})}>{t("Clear")}</button></div></div>}
           </aside>
         )}
         <main className="ex-main">
           {showHist && (
             <div className="card ex-hist">
-              <b>Query history</b>
-              
+              <b>{t("Earlier queries")}</b>
+              {!history().length && <span className="small muted">{t("No queries yet. Those you run are kept here, on this device.")}</span>}
               {history().map((h) => <button key={h} className="ex-hrow mono" onClick={() => { const next = [{ ...queries[0], expr: h }, ...queries.slice(1)]; setQueries(next); setShowHist(false); run(next); }}>{h}</button>)}
             </div>
           )}
@@ -187,12 +192,12 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
               <Err e={errs[q.ref]} />
             </div>
           ))}
-          <button className="link" onClick={() => setQueries([...queries, { ref: REFS[queries.length] ?? String(queries.length), expr: "" }])}>+ Add query</button>
+          <button className="link" onClick={() => setQueries([...queries, { ref: REFS[queries.length] ?? String(queries.length), expr: "" }])}>+ {t("Add query")}</button>
 
           {metricQs.length > 0 && (
             <section className="card ex-panel">
-              <div className="ex-ph"><b>Graph</b><span className="small muted">{metricSeries.length} series · step {Math.round(step / 1000)}s · drag to zoom</span><span className="fb-sp" />
-                <div className="fb-seg"><button className={mview === "chart" ? "on" : ""} onClick={() => setMview("chart")}>Chart</button><button className={mview === "table" ? "on" : ""} onClick={() => setMview("table")}>Table</button></div></div>
+              <div className="ex-ph"><b>{t("Graph")}</b><span className="small muted">{put(t("{n} series, one point every {time}, drag over the graph to look closer"), { n: metricSeries.length, time: stepWords(step) })}</span><span className="fb-sp" />
+                <div className="fb-seg"><button className={mview === "chart" ? "on" : ""} onClick={() => setMview("chart")}>{t("Graph")}</button><button className={mview === "table" ? "on" : ""} onClick={() => setMview("table")}>{t("Table")}</button></div></div>
               {mview === "chart"
                 ? <TimeChart series={colorize(metricSeries.map((x) => x.s), metricSeries.map((x) => x.name), {})} from={+from} to={+to} step={step} onZoom={zoom} height={240} />
                 : <SeriesTable series={colorize(metricSeries.map((x) => x.s), metricSeries.map((x) => x.name), {})} />}
@@ -202,13 +207,13 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
           {logRes && (
             <>
               <section className="card ex-panel">
-                <div className="ex-ph"><b>Log volume</b><span className="small muted">{logRes.matched.toLocaleString()} lines · {logRes.scanned.toLocaleString()} read · {logRes.tookMs} ms{logRes.truncated ? " · range has more lines than one query reads; narrow it" : ""}</span></div>
-                <TimeChart series={(logRes.volume ?? []).map((s) => ({ ...s, name: s.labels.level ?? "lines", color: LEVEL_COLORS[s.labels.level ?? ""] ?? "var(--series-2)" }))}
+                <div className="ex-ph"><b>{t("Number of lines over time")}</b><span className="small muted">{put(t("{n} lines found, {all} read, {ms} ms"), { n: logRes.matched.toLocaleString(), all: logRes.scanned.toLocaleString(), ms: logRes.tookMs })}{logRes.truncated ? ", " + t("There are more lines than one query reads: choose a shorter time.") : ""}</span></div>
+                <TimeChart series={(logRes.volume ?? []).map((s) => ({ ...s, name: s.labels.level ?? t("lines"), color: LEVEL_COLORS[s.labels.level ?? ""] ?? "var(--series-2)" }))}
                   from={+from} to={+to} step={logRes.stepMs} opts={{ style: "bars", stack: true }} onZoom={zoom} height={110} />
               </section>
               <section className="card ex-panel">
-                <div className="ex-ph"><b>Logs</b><span className="small muted">{(logRes.rows ?? []).length < logRes.matched ? `showing newest ${(logRes.rows ?? []).length}` : ""}</span><span className="fb-sp" />
-                  <div className="fb-seg">{(["logs", "table", "raw"] as const).map((x) => <button key={x} className={tab === x ? "on" : ""} onClick={() => setTab(x)}>{x[0].toUpperCase() + x.slice(1)}</button>)}</div>
+                <div className="ex-ph"><b>{t("Logs")}</b><span className="small muted">{(logRes.rows ?? []).length < logRes.matched ? put(t("the newest {n}"), { n: (logRes.rows ?? []).length.toLocaleString() }) : ""}</span><span className="fb-sp" />
+                  <div className="fb-seg">{VIEWS.map(([x, l]) => <button key={x} className={tab === x ? "on" : ""} onClick={() => setTab(x)}>{t(l)}</button>)}</div>
                   <button className="btn-s" onClick={() => download(logRes, "csv")}>CSV</button><button className="btn-s" onClick={() => download(logRes, "json")}>JSON</button></div>
                 {tab === "logs" && <LogsView rows={logRes.rows ?? []} opts={opts} setOpts={setOpts} derived={derived} onFilter={filter} />}
                 {tab === "raw" && <pre className="ex-raw">{(logRes.rows ?? []).map((r) => r.line).join("\n")}</pre>}
@@ -216,22 +221,22 @@ function Pane({ split, onSplit, primary, init }: { split: boolean; onSplit: (q: 
               </section>
               <div className="ex-two">
                 <section className="card ex-panel">
-                  <div className="ex-ph"><b>Detected fields</b><span className="small muted">click a value to filter</span></div>
+                  <div className="ex-ph"><b>{t("Fields found")}</b><span className="small muted">{t("open a field to filter by its values")}</span></div>
                   <Fields fields={fields} total={(logRes.rows ?? []).length} onFilter={(k, v, op) => filter(k, v, op, false)}
                     onChart={(k) => { const lq = queries.find((q) => q.ref === logRef)!; const e = `sum by (${k}) (count_over_time(${lq.expr.includes("| json") ? lq.expr : lq.expr + " | json"} [$__auto]))`; const next = [...queries, { ref: REFS[queries.length] ?? "Z", expr: e }]; setQueries(next); run(next); }}
                     onColumn={(k) => setOpts({ ...opts, columns: Array.from(new Set([...(opts.columns ?? []), k])) })} />
                 </section>
                 <section className="card ex-panel">
-                  <div className="ex-ph"><b>Patterns</b><span className="small muted">similar lines grouped</span></div>
-                  <table className="tbl db-tbl"><tbody>{(logRes.patterns ?? []).map((p) => (
+                  <div className="ex-ph"><b>{t("Similar lines")}</b><span className="small muted">{t("lines that differ only in places")}</span></div>
+                  {!logRes.patterns?.length ? <div className="small muted ob-pad">{t("No similar lines found.")}</div> : <div className="tbl-wrap"><table className="tbl db-tbl"><tbody>{(logRes.patterns ?? []).map((p) => (
                     <tr key={p.pattern}><td className="r">{p.count}</td><td className="mono small">{p.pattern}</td>
-                      <td><button className="link small" onClick={() => { const lit = p.pattern.split("<_>").map((x) => x.trim()).filter((x) => x.length > 3).sort((a, b) => b.length - a.length)[0]; if (lit) filterLine(lit); }}>filter</button></td></tr>
-                  ))}</tbody></table>
+                      <td><button className="link small" onClick={() => { const lit = p.pattern.split("<_>").map((x) => x.trim()).filter((x) => x.length > 3).sort((a, b) => b.length - a.length)[0]; if (lit) filterLine(lit); }}>{t("Only lines like this")}</button></td></tr>
+                  ))}</tbody></table></div>}
                 </section>
               </div>
             </>
           )}
-          
+          {!logRes && !metricQs.length && !Object.keys(errs).length && <Nothing title={t("Nothing searched yet")}>{t("Choose a label or write a query above, then press Run query.")}</Nothing>}
         </main>
       </div>
       {addDash && <AddToDashboard queries={queries.filter((q) => q.expr).map((q) => ({ ...q, source: source || undefined }))} logs={!!logRes && !metricQs.length} range={range} onClose={() => setAddDash(false)} onDone={(id) => router.push(`/dashboards/${id}?edit=1`)} />}
@@ -253,7 +258,7 @@ function history_replace(u: string) { try { window.history.replaceState(null, ""
 function Fields({ fields, total, onFilter, onChart, onColumn }: { fields: Record<string, Record<string, number>>; total: number; onFilter: (k: string, v: string, op: "=" | "!=") => void; onChart: (k: string) => void; onColumn: (k: string) => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const keys = Object.keys(fields).sort((a, b) => sum(fields[b]) - sum(fields[a]));
-  if (!keys.length) return <div className="small muted">No fields found in these lines.</div>;
+  if (!keys.length) return <div className="small muted ob-pad">{t("No fields found in these lines.")}</div>;
   return (
     <div className="ex-fields">
       {keys.map((k) => {
@@ -263,11 +268,11 @@ function Fields({ fields, total, onFilter, onChart, onColumn }: { fields: Record
         const cover = Math.round((sum(fields[k]) / Math.max(1, total)) * 100);
         return (
           <div key={k} className={"ex-f" + (open === k ? " open" : "")}>
-            <button className="ex-fh" onClick={() => setOpen(open === k ? null : k)}><b>{k}</b><span className="small muted">{numeric ? `number · ${Math.min(...nums)}–${Math.max(...nums)}` : `${vals.length} values`} · {cover}%</span><span className="ex-cov"><i style={{ width: `${cover}%` }} /></span></button>
+            <button className="ex-fh" onClick={() => setOpen(open === k ? null : k)}><b>{k}</b><span className="small muted">{numeric ? put(t("numbers {from}–{to}"), { from: Math.min(...nums), to: Math.max(...nums) }) : put(t("{n} values"), { n: vals.length })}, {cover}%</span><span className="ex-cov"><i style={{ width: `${cover}%` }} /></span></button>
             {open === k && (
               <div className="ex-fv">
-                {vals.slice(0, 8).map(([v, c]) => <div key={v}><span className="mono small">{v}</span><span className="small muted">{c}</span><button title="Filter for value" onClick={() => onFilter(k, v, "=")}>⊕</button><button title="Filter out value" onClick={() => onFilter(k, v, "!=")}>⊖</button></div>)}
-                <div><button className="link small" onClick={() => onColumn(k)}>Show as column</button><button className="link small" onClick={() => onChart(k)}>Chart by {k}</button></div>
+                {vals.slice(0, 8).map(([v, c]) => <div key={v}><span className="mono small">{v}</span><span className="small muted">{c}</span><button title={t("Only this value")} aria-label={t("Only this value")} onClick={() => onFilter(k, v, "=")}>⊕</button><button title={t("Without this value")} aria-label={t("Without this value")} onClick={() => onFilter(k, v, "!=")}>⊖</button></div>)}
+                <div><button className="link small" onClick={() => onColumn(k)}>{t("Show as column")}</button><button className="link small" onClick={() => onChart(k)}>{put(t("Graph by {name}"), { name: k })}</button></div>
               </div>
             )}
           </div>
@@ -281,7 +286,7 @@ const sum = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a +
 
 function LogTable({ rows }: { rows: LogResult["rows"] & object }) {
   const keys = Array.from(new Set(rows.flatMap((r) => [...Object.keys(r.labels), ...Object.keys(r.fields ?? jsonLine(r.line) ?? {})]))).slice(0, 14);
-  return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr><th>Time</th>{keys.map((k) => <th key={k}>{k}</th>)}</tr></thead>
+  return <div className="db-scroll"><table className="tbl db-tbl"><thead><tr><th>{t("Time")}</th>{keys.map((k) => <th key={k}>{k}</th>)}</tr></thead>
     <tbody>{rows.map((r, i) => { const j = jsonLine(r.line) ?? {}; return <tr key={i}><td className="nw">{new Date(r.at).toLocaleString("sv-SE")}</td>{keys.map((k) => <td key={k}>{r.labels[k] ?? r.fields?.[k] ?? (j[k] == null ? "" : String(j[k]))}</td>)}</tr>; })}</tbody></table></div>;
 }
 
@@ -316,9 +321,9 @@ function AddToDashboard({ queries, logs, range, onClose, onDone }: { queries: Q[
     } catch (x) { setE((x as Error).message); }
   };
   return (
-    <Modal title="Add to dashboard" onClose={onClose} footer={<><button className="btn-s" onClick={onClose}>Cancel</button><button className="btn" onClick={save}>Add panel</button></>}>
-      <label className="fb-prop"><span>Dashboard</span><Dropdown options={[{ value: "new", label: "New dashboard" }, ...dashes.map((d) => ({ value: d.id, label: d.name }))]} value={pick} onChange={setPick} /></label>
-      <label className="fb-prop"><span>Panel title</span><input value={title} onChange={(x) => setTitle(x.target.value)} /></label>
+    <Modal title={t("Add to dashboard")} onClose={onClose} footer={<><button className="btn-s" onClick={onClose}>{t("Cancel")}</button><button className="btn" onClick={save}>{t("Add panel")}</button></>}>
+      <label className="fb-prop"><span>{t("Dashboard")}</span><Dropdown options={[{ value: "new", label: t("New dashboard") }, ...dashes.map((d) => ({ value: d.id, label: d.name }))]} value={pick} onChange={setPick} /></label>
+      <label className="fb-prop"><span>{t("Panel title")}</span><input value={title} onChange={(x) => setTitle(x.target.value)} /></label>
       <Err e={e} />
     </Modal>
   );

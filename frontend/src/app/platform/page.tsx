@@ -36,7 +36,7 @@ export default function Platform() {
   if (!ok) return (
     <div className="login"><div className="login-card"><h2>{t("Platform")}</h2>
       <p className="muted">{t("Sign in to the home organisation as a platform administrator, then open this page again.")}</p>
-      {home && <a className="btn login-go" href={`/${home}/login`}>{t("Sign in")} · /{home}</a>}
+      {home && <a className="btn login-go" href={`/${home}/login`}>{t("Sign in")}, /{home}</a>}
     </div></div>
   );
   return (
@@ -63,7 +63,7 @@ export default function Platform() {
             <Field label={t("First administrator's e-mail")}><input type="email" required value={n.adminEmail} onChange={(x) => setN({ ...n, adminEmail: x.target.value })} /></Field>
             <div className="bar"><button className="btn">{t("Create")}</button></div>
           </form>
-          {made && <div className="ok mt">{t("Created")} /{made.key} · {t("One-time password for the first administrator (must be changed at first sign-in)")}: <span className="mono">{made.pw}</span></div>}
+          {made && <div className="ok mt">{t("Created")} /{made.key}, {t("One-time password for the first administrator (must be changed at first sign-in)")}: <span className="mono">{made.pw}</span></div>}
         </section>
       </main>
     </div>

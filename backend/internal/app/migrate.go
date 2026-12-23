@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // MigrationRequest moves running cases from one version to another.
@@ -133,6 +133,9 @@ func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, dst 
 	in.VersionID, c.VersionID = toVersion, toVersion
 	var all *engine.Effects
 	for _, t := range append([]*engine.Token(nil), in.Tokens...) {
+		if findToken(in, t.ID) == nil {
+			continue // one of several: it went with its step
+		}
 		to := moves[t.Node]
 		if to == t.Node {
 			in.History = append(in.History, engine.HistoryEntry{At: s.Now(), Node: t.Node, Event: "migrate", Token: t.ID, By: by.ID})

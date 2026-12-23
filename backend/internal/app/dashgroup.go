@@ -4,6 +4,7 @@ package app
 // two of them, targets, and groups with the same ones a period earlier.
 
 import (
+	"math"
 	"slices"
 	"sort"
 
@@ -27,7 +28,7 @@ func calculate(op string, a, b any) any {
 		if op == "minus" {
 			y = -y
 		}
-		return round(x + y)
+		return x + y
 	}
 	if !okA || !okB || y == 0 {
 		return nil
@@ -35,7 +36,7 @@ func calculate(op string, a, b any) any {
 	if op == "percent" {
 		x *= 100
 	}
-	return round(x / y)
+	return x / y
 }
 
 func measureNo(ms []store.Measure, id string) int {
@@ -47,6 +48,15 @@ func measureNo(ms []store.Measure, id string) int {
 
 // evaluate works out every measure; rows gives the cases of a plain one.
 func evaluate(ms []store.Measure, rows func(i int) []getter) []any {
+	out := exact(ms, rows)
+	for i, m := range ms {
+		out[i] = roundFigure(out[i], places(m))
+	}
+	return out
+}
+
+// exact is evaluate before rounding: a percentage of rounded figures would be off.
+func exact(ms []store.Measure, rows func(i int) []getter) []any {
 	out := make([]any, len(ms))
 	state := make([]int, len(ms)) // 1 being worked out, 2 done
 	var at func(i int) any
@@ -129,10 +139,14 @@ func formatOf(m store.Measure) string {
 
 // Column says what a column of a table holds; of key figures, what a row holds.
 type Column struct {
-	Measure int    `json:"measure"`
-	Kind    string `json:"kind,omitempty"`   // "" the figure | prev the same one earlier | goal its target
-	Format  string `json:"format,omitempty"` // percent
-	Goal    any    `json:"goal,omitempty"`   // key figures: the target
+	Measure int `json:"measure"`
+	// Kind: "" the figure | prev the same one earlier | diff, change since then
+	// (a number, in %) | goal its target | share of the total, in % | total of
+	// the row of a pivot
+	Kind   string `json:"kind,omitempty"`
+	Format string `json:"format,omitempty"` // percent
+	Goal   any    `json:"goal,omitempty"`   // key figures: the target
+	Money  bool   `json:"money,omitempty"`  // an amount, or worked out from some
 }
 
 // place finds the group of a row for a measure; ok is false for a row that
@@ -183,9 +197,10 @@ func groupRows(gets []getter, w store.Widget, names dashNames) *grouped {
 	return out
 }
 
+// values are the exact figures of a group.
 func (gr *grouped) values(ms []store.Measure, k string) []any {
 	rows := gr.rows[k]
-	return evaluate(ms, func(i int) []getter {
+	return exact(ms, func(i int) []getter {
 		if rows == nil {
 			return nil
 		}
@@ -246,7 +261,10 @@ func groupTable(gets, before []getter, was string, move func(string) string, w s
 			if a != b {
 				return a > b
 			}
-			return cur.size[order[i]] > cur.size[order[j]]
+			if x, y := cur.size[order[i]], cur.size[order[j]]; x != y {
+				return x > y
+			}
+			return order[i] < order[j] // always in the same order
 		})
 	}
 	limit := w.Limit
@@ -254,15 +272,37 @@ func groupTable(gets, before []getter, was string, move func(string) string, w s
 		limit = 50
 	}
 	r := &Result{Columns: []string{w.GroupBy}, Note: note}
+	all := slices.Clone(order)
 	if unit == "" && len(order) > limit {
-		order = order[:limit]
+		rest := order[limit:]
+		order = slices.Clone(order[:limit])
+		if w.Others {
+			cur.join(OthersKey, rest)
+			if prev != nil {
+				prev.join(OthersKey, rest)
+			}
+			order = append(order, OthersKey)
+			vals[OthersKey] = cur.values(ms, OthersKey)
+		} else {
+			r.More = len(rest)
+		}
+	}
+	table := isTable(w)
+	if table && (w.Total || w.TotalCol || w.Share) {
+		cur.join(TotalKey, all)
+		if prev != nil {
+			prev.join(TotalKey, all)
+		}
 	}
 	if w.SplitBy != "" && w.GroupBy != "" {
 		return splitTable(r, cur, order, w, see[0], names)
 	}
 	add := func(i int, kind, label string) {
-		r.Columns = append(r.Columns, label)
-		r.Cols = append(r.Cols, Column{Measure: i, Kind: kind, Format: formatOf(ms[i])})
+		c := Column{Measure: i, Kind: kind, Format: formatOf(ms[i])}
+		if kind == "share" || kind == "change" {
+			c.Format = "percent"
+		}
+		r.Columns, r.Cols = append(r.Columns, label), append(r.Cols, c)
 	}
 	for _, i := range see {
 		add(i, "", ms[i].Label)
@@ -271,15 +311,32 @@ func groupTable(gets, before []getter, was string, move func(string) string, w s
 		for _, i := range see {
 			add(i, "prev", ms[i].Label+" · "+was)
 		}
+		for _, i := range see {
+			if table && w.Change {
+				add(i, "diff", "Difference · "+ms[i].Label)
+				if formatOf(ms[i]) == "" { // of percentages the difference says it
+					add(i, "change", "Change · "+ms[i].Label)
+				}
+			}
+		}
 	}
 	for _, i := range see {
 		if hasGoal(ms[i]) {
 			add(i, "goal", "Target · "+ms[i].Label)
 		}
 	}
-	for _, k := range order {
+	var whole []any
+	if table && w.Share {
+		whole = cur.values(ms, TotalKey)
+		for _, i := range see {
+			if additive(ms, i) {
+				add(i, "share", "Share · "+ms[i].Label)
+			}
+		}
+	}
+	line := func(k string) []any {
 		now := vals[k]
-		if now == nil { // a quiet month
+		if now == nil { // a quiet month, the total
 			now = cur.values(ms, k)
 		}
 		var then []any
@@ -288,25 +345,91 @@ func groupTable(gets, before []getter, was string, move func(string) string, w s
 		}
 		row := []any{k}
 		for _, c := range r.Cols {
+			i := c.Measure
 			switch c.Kind {
 			case "prev":
-				row = append(row, then[c.Measure])
+				row = append(row, roundFigure(then[i], places(ms[i])))
+			case "diff":
+				row = append(row, roundFigure(calculate("minus", now[i], then[i]), places(ms[i])))
+			case "change":
+				row = append(row, changeOf(now[i], then[i]))
 			case "goal":
-				row = append(row, goalOf(ms, now, c.Measure))
+				row = append(row, roundFigure(goalOf(ms, now, i), places(ms[i])))
+			case "share":
+				row = append(row, roundFigure(calculate("percent", now[i], whole[i]), 2))
 			default:
-				row = append(row, now[c.Measure])
+				row = append(row, roundFigure(now[i], places(ms[i])))
 			}
 		}
-		r.Rows = append(r.Rows, row)
+		return row
+	}
+	for _, k := range order {
+		r.Rows = append(r.Rows, line(k))
+	}
+	if table && w.Total && len(r.Rows) > 0 {
+		r.Foot = line(TotalKey)
 	}
 	return r
 }
 
+// Keys of rows that are no group of their own.
+const (
+	OthersKey = "__others" // the groups over the limit, together
+	TotalKey  = "__total"
+)
+
+// isTable reports whether a widget is read as rows and columns, where totals
+// and shares have a place.
+func isTable(w store.Widget) bool {
+	return w.Type == "pivot" || w.Type == "chart" && w.Chart == "table"
+}
+
+// additive reports whether the figures of groups add up to the one of all: a
+// share of an average says nothing.
+func additive(ms []store.Measure, i int) bool {
+	if i < 0 {
+		return false
+	}
+	if m := ms[i]; m.Agg == Calc {
+		return (m.Op == "plus" || m.Op == "minus") && additive(ms, measureNo(ms, m.A)) && additive(ms, measureNo(ms, m.B))
+	}
+	return ms[i].Agg == "count" || ms[i].Agg == "sum"
+}
+
+func changeOf(now, then any) any {
+	a, okA := num(now)
+	b, okB := num(then)
+	if !okA || !okB || b == 0 {
+		return nil
+	}
+	return roundFigure((a-b)/math.Abs(b)*100, 2)
+}
+
+// join puts the rows of several groups together as one more.
+func (gr *grouped) join(as string, keys []string) {
+	var out [][]getter
+	for _, k := range keys {
+		for i, rows := range gr.rows[k] {
+			if out == nil {
+				out = make([][]getter, len(gr.rows[k]))
+			}
+			out[i] = append(out[i], rows...)
+		}
+		gr.size[as] += gr.size[k]
+	}
+	gr.rows[as] = out
+}
+
 // splitTable has one column per value of w.SplitBy, all of one measure.
 func splitTable(r *Result, cur *grouped, order []string, w store.Widget, no int, names dashNames) *Result {
+	m, table := w.Measures[no], isTable(w)
+	keys := order
+	if table && w.Total {
+		keys = append(slices.Clone(order), TotalKey)
+	}
 	of := map[string]map[string][][]getter{}
 	var cols []string
-	for _, k := range order {
+	for _, k := range keys {
 		of[k] = map[string][][]getter{}
 		for i, rows := range cur.rows[k] {
 			for _, g := range rows {
@@ -324,14 +447,33 @@ func splitTable(r *Result, cur *grouped, order []string, w store.Widget, no int,
 	sort.Strings(cols)
 	r.Columns = append(r.Columns, cols...)
 	for range cols {
-		r.Cols = append(r.Cols, Column{Measure: no, Format: formatOf(w.Measures[no])})
+		r.Cols = append(r.Cols, Column{Measure: no, Format: formatOf(m)})
 	}
-	for _, k := range order {
+	share := table && w.Share && additive(w.Measures, no)
+	if table && w.TotalCol {
+		r.Columns, r.Cols = append(r.Columns, "Total"), append(r.Cols, Column{Measure: no, Kind: "total", Format: formatOf(m)})
+	}
+	if share {
+		r.Columns, r.Cols = append(r.Columns, "Share"), append(r.Cols, Column{Measure: no, Kind: "share", Format: "percent"})
+	}
+	line := func(k string) []any {
 		row := []any{k}
 		for _, v := range cols {
-			row = append(row, (&grouped{rows: of[k]}).values(w.Measures, v)[no])
+			row = append(row, roundFigure((&grouped{rows: of[k]}).values(w.Measures, v)[no], places(m)))
 		}
-		r.Rows = append(r.Rows, row)
+		if table && w.TotalCol {
+			row = append(row, roundFigure(cur.values(w.Measures, k)[no], places(m)))
+		}
+		if share {
+			row = append(row, roundFigure(calculate("percent", cur.values(w.Measures, k)[no], cur.values(w.Measures, TotalKey)[no]), 2))
+		}
+		return row
+	}
+	for _, k := range order {
+		r.Rows = append(r.Rows, line(k))
+	}
+	if table && w.Total && len(r.Rows) > 0 {
+		r.Foot = line(TotalKey)
 	}
 	return r
 }

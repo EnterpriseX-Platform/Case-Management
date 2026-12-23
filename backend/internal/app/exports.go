@@ -10,15 +10,16 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/report"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
 )
 
 // MaxExportRows caps one export.
@@ -53,6 +54,8 @@ type ExportColumn struct {
 	Key     string `json:"key"`
 	Label   string `json:"label"`
 	Numeric bool   `json:"numeric,omitempty"`
+	// Decimals the numbers are written with; the unit stands in the label.
+	Decimals *int `json:"decimals,omitempty"`
 }
 
 var builtinColumns = []ExportColumn{
@@ -78,7 +81,7 @@ func (s *Service) ExportColumns(ctx context.Context) ([]ExportColumn, error) {
 		}
 	}
 	for _, f := range fs {
-		out = append(out, ExportColumn{Key: "data." + f.Key, Label: firstNonEmpty(f.Label, f.Key), Numeric: f.Type == "number" || f.Type == "money"})
+		out = append(out, ExportColumn{Key: "data." + f.Key, Label: labelUnit(f), Numeric: f.Type == "number" || f.Type == "money", Decimals: f.Decimals})
 	}
 	return out, nil
 }
@@ -92,6 +95,32 @@ func columnLabels(ctx context.Context, s *Service, keys []string) []string {
 	out := make([]string, len(keys))
 	for i, k := range keys {
 		out[i] = firstNonEmpty(byKey[k], strings.TrimPrefix(k, "data."))
+	}
+	return out
+}
+
+// columnDecimals are the decimals of the columns that have some, by place.
+func columnDecimals(ctx context.Context, s *Service, keys []string) map[int]int {
+	cols, _ := s.ExportColumns(ctx)
+	out := map[int]int{}
+	for _, c := range cols {
+		for i, k := range keys {
+			if k == c.Key && c.Decimals != nil {
+				out[i] = *c.Decimals
+			}
+		}
+	}
+	return out
+}
+
+// columnMoney are the columns of amounts, by place. The case type says what its
+// fields hold: another one may use the same name for something else.
+func columnMoney(ctx context.Context, s *Service, process string, keys []string) map[int]bool {
+	names, out := s.processNames(ctx), map[int]bool{}
+	for i, k := range keys {
+		if dataField(k) != "" && names.boundMoney(process, k) {
+			out[i] = true
+		}
 	}
 	return out
 }
@@ -111,7 +140,7 @@ type caseCtx struct {
 }
 
 func (s *Service) newCaseCtx(ctx context.Context, by Actor, needVars bool) *caseCtx {
-	cc := &caseCtx{s: s, by: by, now: s.Now(), names: s.processNames(ctx),
+	cc := &caseCtx{s: s, by: by, now: s.Now(), names: s.listNames(ctx, s.processNames(ctx)),
 		work: map[string][]*store.Work{}, users: map[string]string{}, needVars: needVars}
 	if ws, err := s.reader().ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}}); err == nil {
 		for _, w := range ws {
@@ -165,6 +194,15 @@ func (cc *caseCtx) rec(ctx context.Context, c *store.Case) *caseRec {
 	return r
 }
 
+// name is what a code of the case stands for; from a list, the name it had
+// when it was chosen.
+func (cc *caseCtx) name(c *store.Case, key, code string) string {
+	if n := c.Labels[cc.names["listfield:"+c.ProcessKey+"|"+key]][code]; n != "" {
+		return n
+	}
+	return cc.names.label(c.ProcessKey, key, code)
+}
+
 // value returns a column's raw value (times stay times, numbers numbers).
 func (cc *caseCtx) value(ctx context.Context, r *caseRec, key string) any {
 	c := r.c
@@ -210,12 +248,12 @@ func (cc *caseCtx) value(ctx context.Context, r *caseRec, key string) any {
 			if x == "" {
 				return x
 			}
-			return cc.names.label(c.ProcessKey, key, x)
+			return cc.name(c, key, x)
 		case []any: // several choices
 			words := make([]string, len(x))
 			for i, o := range x {
 				if s, ok := o.(string); ok {
-					words[i] = cc.names.label(c.ProcessKey, key, s)
+					words[i] = cc.name(c, key, s)
 				} else {
 					return report.Cell(fmt.Sprint(x))
 				}
@@ -303,6 +341,13 @@ var defaultCaseColumns = []string{"number", "title", "caseType", "stage", "statu
 
 // CaseList returns the visible cases matching f as a table.
 func (s *Service) CaseList(ctx context.Context, by Actor, f CaseListFilter) (*report.Table, string, error) {
+	return s.caseList(ctx, by, f, "")
+}
+
+// caseList leaves out the cases on which the person lacks the right, and says
+// how many.
+func (s *Service) caseList(ctx context.Context, by Actor, f CaseListFilter, right string) (*report.Table, string, error) {
+	left := 0
 	cols := f.Columns
 	if len(cols) == 0 {
 		cols = defaultCaseColumns
@@ -313,7 +358,7 @@ func (s *Service) CaseList(ctx context.Context, by Actor, f CaseListFilter) (*re
 	}
 	cc := s.newCaseCtx(ctx, by, needsVars(cols, ruleFields(f.Where)))
 	q := strings.ToLower(f.Q)
-	t := &report.Table{Title: firstNonEmpty(f.Title, "Cases"), Columns: columnLabels(ctx, s, cols)}
+	t := &report.Table{Title: firstNonEmpty(f.Title, "Cases"), Columns: columnLabels(ctx, s, cols), Decimals: columnDecimals(ctx, s, cols), Money: columnMoney(ctx, s, f.Process, cols)}
 	note := ""
 	for _, c := range cs {
 		if in := engine.AppOf(ctx); in != "" && c.App != in {
@@ -327,7 +372,8 @@ func (s *Service) CaseList(ctx context.Context, by Actor, f CaseListFilter) (*re
 		if q != "" && !strings.Contains(strings.ToLower(c.Number+" "+c.Title), q) {
 			continue
 		}
-		if !s.Access(ctx, by, c).Can("view") {
+		acc := s.Access(ctx, by, c)
+		if !acc.Can("view") {
 			continue
 		}
 		r := cc.rec(ctx, c)
@@ -340,17 +386,35 @@ func (s *Service) CaseList(ctx context.Context, by Actor, f CaseListFilter) (*re
 		if !matchAll(f.Where, cc.getter(ctx, r)) {
 			continue
 		}
+		if right != "" && !acc.May(right) {
+			left++
+			continue
+		}
 		if len(t.Rows) >= MaxExportRows {
 			note = fmt.Sprintf("only the first %d cases are included", MaxExportRows)
 			break
 		}
 		row := make([]any, len(cols))
 		for i, k := range cols {
-			row[i] = cc.value(ctx, r, k)
+			if row[i] = cc.value(ctx, r, k); t.Money[i] {
+				row[i] = asAmount(row[i])
+			}
 		}
 		t.Rows = append(t.Rows, row)
 	}
-	return t, note, nil
+	note, err = leftOut(note, left, len(t.Rows), right)
+	return t, note, err
+}
+
+// leftOut says that cases are missing; when none is left it is a refusal.
+func leftOut(note string, left, rows int, rights ...string) (string, error) {
+	if left == 0 {
+		return note, nil
+	}
+	if rows == 0 {
+		return "", needRight(CaseAccess{Without: rights}, rights[0])
+	}
+	return strings.Join(nonEmpty(note, fmt.Sprintf("%d cases are left out, your role may not take them out of the system", left)), " · "), nil
 }
 
 func ruleFields(rs []store.ViewRule) []string {
@@ -363,30 +427,39 @@ func ruleFields(rs []store.ViewRule) []string {
 
 // ExportCases renders the case list as xlsx or pdf.
 func (s *Service) ExportCases(ctx context.Context, by Actor, f CaseListFilter, format string) (*File, error) {
-	t, note, err := s.CaseList(ctx, by, f)
+	if format != "pdf" && format != "xlsx" {
+		return nil, invalid("format must be pdf or xlsx")
+	}
+	t, note, err := s.caseList(ctx, by, f, rightOf(format))
 	if err != nil {
 		return nil, err
 	}
 	if err := s.audit(ctx, by, "export.cases", "export", f.Process, map[string]any{"format": format, "filter": caseFilterText(s, ctx, f), "rows": len(t.Rows)}); err != nil {
 		return nil, err
 	}
-	now := s.Now()
+	return tableFile(t, format, s.Now(), note, caseFilterText(s, ctx, f), fmt.Sprintf("%d cases", len(t.Rows)))
+}
+
+// tableFile writes a table as xlsx or pdf; says stand under its title, and the
+// note, that something is missing, is in both.
+func tableFile(t *report.Table, format string, now time.Time, note string, says ...string) (*File, error) {
 	if format == "xlsx" {
-		b, err := report.XLSX(*t)
+		ts := []report.Table{*t}
+		if note != "" {
+			ts = append(ts, report.Table{Title: "Note", Columns: []string{"Note"}, Rows: [][]any{{note}}})
+		}
+		b, err := report.XLSX(ts...)
 		if err != nil {
 			return nil, err
 		}
 		return &File{Name: fileName(t.Title, "xlsx", now), Type: TypeXLSX, Data: b}, nil
-	}
-	if format != "pdf" {
-		return nil, invalid("format must be pdf or xlsx")
 	}
 	d, err := report.NewDoc(len(t.Columns) > 5, t.Title+" · "+now.Format("2 Jan 2006 15:04"))
 	if err != nil {
 		return nil, err
 	}
 	d.Title(t.Title)
-	d.Subtitle(strings.Join(nonEmpty(caseFilterText(s, ctx, f), fmt.Sprintf("%d cases", len(t.Rows)), note), " · "))
+	d.Subtitle(strings.Join(nonEmpty(append(says, note)...), " · "))
 	tt := *t
 	tt.Title = ""
 	d.Table(tt)
@@ -433,7 +506,10 @@ func caseFilterText(s *Service, ctx context.Context, f CaseListFilter) string {
 // ---------------------------------------------------------------- report templates
 
 func templateVisible(t *store.ReportTemplate, by Actor) bool {
-	return by.Has(RoleAdmin) || t.Owner == by.ID || anyRole(by, t.Roles)
+	if t.Kind == documentKind && t.Live == 0 && !by.Has(RoleAdmin) && t.Owner != by.ID {
+		return false // not published yet
+	}
+	return by.Has(RoleAdmin) || t.Owner == by.ID || anyRole(by, t.Roles) || contains(t.Roles, EveryoneRole)
 }
 
 // ReportTemplates lists the templates the person may run.
@@ -443,9 +519,14 @@ func (s *Service) ReportTemplates(ctx context.Context, by Actor) ([]*store.Repor
 		return nil, err
 	}
 	out := []*store.ReportTemplate{}
+	in, err := s.appReports(ctx, by)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, in...)
 	for _, t := range ts {
-		if templateVisible(t, by) {
-			out = append(out, t)
+		if templateVisible(t, by) && !slices.ContainsFunc(in, func(x *store.ReportTemplate) bool { return x.ID == t.ID }) {
+			out = append(out, readerCopy(t, by))
 		}
 	}
 	return out, nil
@@ -453,6 +534,15 @@ func (s *Service) ReportTemplates(ctx context.Context, by Actor) ([]*store.Repor
 
 // ReportTemplate returns one template.
 func (s *Service) ReportTemplate(ctx context.Context, by Actor, tid string) (*store.ReportTemplate, error) {
+	in, err := s.appReports(ctx, by)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range in {
+		if t.ID == tid {
+			return t, nil
+		}
+	}
 	ts, err := s.S.ListReportTemplates(ctx)
 	if err != nil {
 		return nil, err
@@ -462,7 +552,7 @@ func (s *Service) ReportTemplate(ctx context.Context, by Actor, tid string) (*st
 			if !templateVisible(t, by) {
 				return nil, ErrForbidden
 			}
-			return t, nil
+			return readerCopy(t, by), nil
 		}
 	}
 	return nil, store.ErrNotFound
@@ -514,25 +604,51 @@ func (s *Service) SaveReportTemplate(ctx context.Context, by Actor, t *store.Rep
 	if err := validTemplate(t); err != nil {
 		return nil, err
 	}
+	t.Kind, t.Blocks, t.Draft, t.Live = "", nil, nil, 0 // documents are saved as drafts (reportdraft.go)
+	if err := s.S.Tx(ctx, func(ctx context.Context) error { return s.putTable(ctx, by, t, "") }); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// putTable saves a table of cases over the one that is there.
+func (s *Service) putTable(ctx context.Context, by Actor, t *store.ReportTemplate, note string) error {
 	if t.ID == "" {
 		t.ID = id.New()
-		t.Owner = by.ID
-	} else if old, err := s.ReportTemplate(ctx, by, t.ID); err == nil {
-		t.Owner = firstNonEmpty(old.Owner, by.ID)
+	}
+	if err := s.S.LockDoc(ctx, "report_template", t.ID); err != nil {
+		return err
+	}
+	old, err := s.findReport(ctx, t.ID)
+	if err != nil && !isNotFound(err) {
+		return err
+	}
+	var was *store.Kept
+	if old != nil {
+		if old.Kind == documentKind {
+			return conflict("this report is a document: change its draft")
+		}
+		if t.Rev != 0 && t.Rev != old.Rev {
+			return s.staleErr(ctx, firstNonEmpty(old.UpdatedBy, old.Owner))
+		}
+		t.Owner, t.Rev, was = firstNonEmpty(old.Owner, by.ID), old.Rev, keptReport(old, "")
 		if t.Schedule != nil && old.Schedule != nil {
 			t.Schedule.LastSent, t.Schedule.App = old.Schedule.LastSent, old.Schedule.App
 		}
 	} else {
-		t.Owner = by.ID
+		t.Owner, t.Rev = by.ID, 0
 	}
 	if in := engine.AppOf(ctx); in != "" && t.Schedule != nil {
 		t.Schedule.App = in
 	}
-	t.UpdatedAt = s.Now()
-	if err := s.record(ctx, by, "report.save", "report", t.ID, map[string]any{"name": t.Name, "schedule": t.Schedule}, func(ctx context.Context) error { return s.S.PutReportTemplate(ctx, t) }); err != nil {
-		return nil, err
+	t.Rev, t.UpdatedAt, t.UpdatedBy = t.Rev+1, s.Now(), by.ID
+	if err := s.keep(ctx, was, keptReport(t, note)); err != nil {
+		return err
 	}
-	return t, nil
+	if err := s.S.PutReportTemplate(ctx, t); err != nil {
+		return err
+	}
+	return s.audit(ctx, by, "report.save", "report", t.ID, map[string]any{"name": t.Name, "schedule": t.Schedule})
 }
 
 // DeleteReportTemplate removes a template (its owner, administrators).
@@ -540,7 +656,25 @@ func (s *Service) DeleteReportTemplate(ctx context.Context, by Actor, tid string
 	if err := s.ownReport(ctx, by, tid); err != nil {
 		return err
 	}
-	return s.record(ctx, by, "report.delete", "report", tid, nil, func(ctx context.Context) error { return s.S.DeleteReportTemplate(ctx, tid) })
+	us, err := s.uses(ctx, "report", tid)
+	if err != nil {
+		return err
+	}
+	if len(us) > 0 {
+		return conflict("this report is in the menu of %s: take it out there first", us[0].Name)
+	}
+	return s.record(ctx, by, "report.delete", "report", tid, nil, func(ctx context.Context) error {
+		ks, err := s.S.ListKept(ctx, "report", tid)
+		if err != nil {
+			return err
+		}
+		for _, k := range ks {
+			if err := s.S.DeleteKept(ctx, "report", tid, k.Rev); err != nil {
+				return err
+			}
+		}
+		return s.S.DeleteReportTemplate(ctx, tid)
+	})
 }
 
 // ReportGroup is one group of a report run.
@@ -566,7 +700,10 @@ type ReportRun struct {
 	Count      int           `json:"count"`
 	Sums       []any         `json:"sums"`
 	Note       string        `json:"note,omitempty"`
+	TotalAt    []int         `json:"totalAt,omitempty"` // the column each of them adds up
 	totalKeys  []string
+	Decimals   map[int]int  `json:"decimals,omitempty"` // of the columns that have some, by place
+	Money      map[int]bool `json:"money,omitempty"`    // the columns of amounts, by place
 }
 
 func groupLabel(key string) string {
@@ -609,6 +746,13 @@ func numVal(v any) (float64, bool) {
 // RunReportTemplate works out a template as by may see it. from/to override
 // the template's period when set.
 func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.ReportTemplate, fromS, toS string) (*ReportRun, error) {
+	return s.ReportForFiles(ctx, by, t, fromS, toS)
+}
+
+// ReportForFiles is the same for files in the given formats: without the cases
+// the person may not take out that way.
+func (s *Service) ReportForFiles(ctx context.Context, by Actor, t *store.ReportTemplate, fromS, toS string, formats ...string) (*ReportRun, error) {
+	left := 0
 	if err := validTemplate(&store.ReportTemplate{Name: firstNonEmpty(t.Name, "x"), Columns: t.Columns, DateField: t.DateField}); err != nil {
 		return nil, err
 	}
@@ -624,7 +768,7 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 	if !to.After(from) {
 		return nil, invalid("the period ends before it starts")
 	}
-	run := &ReportRun{Name: t.Name, From: from, To: to, GroupBy: t.GroupBy, Columns: columnLabels(ctx, s, t.Columns), Keys: t.Columns}
+	run := &ReportRun{Name: t.Name, From: from, To: to, GroupBy: t.GroupBy, Columns: columnLabels(ctx, s, t.Columns), Keys: t.Columns, Decimals: columnDecimals(ctx, s, t.Columns), Money: columnMoney(ctx, s, t.Process, t.Columns)}
 	if t.GroupBy != "" {
 		run.GroupLabel = groupLabel(t.GroupBy)
 		if d, unit := timeField(t.GroupBy); unit != "" && dataField(d) != "" {
@@ -672,7 +816,8 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 		if t.DateField == "updated" && (c.UpdatedAt.Before(from) || c.UpdatedAt.After(to)) {
 			continue
 		}
-		if !s.Access(ctx, by, c).Can("view") {
+		acc := s.Access(ctx, by, c)
+		if !acc.Can("view") {
 			continue
 		}
 		r := cc.rec(ctx, c)
@@ -681,6 +826,10 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 			continue
 		}
 		if !matchAll(t.Where, get) {
+			continue
+		}
+		if slices.ContainsFunc(formats, func(f string) bool { return !acc.May(rightOf(f)) }) {
+			left++
 			continue
 		}
 		if run.Count >= MaxExportRows {
@@ -694,11 +843,18 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 		g := group(key)
 		row := make([]any, len(t.Columns))
 		for i, k := range t.Columns {
-			row[i] = cc.value(ctx, r, k)
+			if row[i] = cc.value(ctx, r, k); run.Money[i] {
+				row[i] = asAmount(row[i])
+			}
 		}
 		g.Rows, g.IDs = append(g.Rows, row), append(g.IDs, c.ID)
 		g.Count++
 		run.Count++
+	}
+	if left > 0 {
+		if run.Note, err = leftOut(run.Note, left, run.Count, rightOf(formats[0])); err != nil {
+			return nil, err
+		}
 	}
 	keys := make([]string, 0, len(groups))
 	for k := range groups {
@@ -718,6 +874,7 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 			}
 		}
 	}
+	run.TotalAt = idx
 	grand := make([]float64, len(idx))
 	for _, k := range keys {
 		g := groups[k]
@@ -731,7 +888,7 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 		}
 		g.Sums = make([]any, len(sums))
 		for i, v := range sums {
-			g.Sums[i] = round(v)
+			g.Sums[i] = run.sum(idx[i], v)
 			grand[i] += v
 		}
 		if g.Key == "" && t.GroupBy != "" {
@@ -741,7 +898,7 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 	}
 	run.Sums = make([]any, len(grand))
 	for i, v := range grand {
-		run.Sums[i] = round(v)
+		run.Sums[i] = run.sum(idx[i], v)
 	}
 	if run.Groups == nil {
 		run.Groups = []ReportGroup{}
@@ -749,10 +906,25 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 	return run, nil
 }
 
+// sum rounds the total of a column the way its numbers are.
+func (r *ReportRun) sum(col int, v float64) float64 {
+	if dec, ok := r.Decimals[col]; ok {
+		return roundTo(v, dec)
+	}
+	return round(v)
+}
+
 // SummaryTable is one row per group with the count and sums, and a total row.
 func (r *ReportRun) SummaryTable() report.Table {
 	cols := append([]string{firstNonEmpty(r.GroupLabel, "Group"), "Cases"}, r.Totals...)
-	t := report.Table{Title: "Summary", Columns: cols}
+	t := report.Table{Title: "Summary", Columns: cols, Decimals: map[int]int{}, Money: map[int]bool{}}
+	for i, k := range r.totalKeys {
+		at := slices.Index(r.Keys, k)
+		if dec, ok := r.Decimals[at]; ok {
+			t.Decimals[i+2] = dec
+		}
+		t.Money[i+2] = r.Money[at]
+	}
 	for _, g := range r.Groups {
 		t.Rows = append(t.Rows, append([]any{timeWords(r.GroupBy, g.Key), float64(g.Count)}, g.Sums...))
 	}
@@ -762,8 +934,15 @@ func (r *ReportRun) SummaryTable() report.Table {
 
 // DetailTable lists every case, with the group as the first column when grouped.
 func (r *ReportRun) DetailTable() report.Table {
-	t := report.Table{Title: "Cases", Columns: r.Columns}
+	t := report.Table{Title: "Cases", Columns: r.Columns, Decimals: r.Decimals, Money: r.Money}
 	if r.GroupBy != "" {
+		t.Decimals, t.Money = map[int]int{}, map[int]bool{}
+		for i, dec := range r.Decimals {
+			t.Decimals[i+1] = dec
+		}
+		for i, is := range r.Money {
+			t.Money[i+1] = is
+		}
 		t.Columns = append([]string{r.GroupLabel}, r.Columns...)
 	}
 	for _, g := range r.Groups {
@@ -833,7 +1012,7 @@ func (r *ReportRun) PDF(now time.Time) ([]byte, error) {
 		if len(g.Rows) == 0 {
 			continue
 		}
-		t := report.Table{Title: "Cases", Columns: r.Columns, Rows: g.Rows}
+		t := report.Table{Title: "Cases", Columns: r.Columns, Rows: g.Rows, Decimals: r.Decimals, Money: r.Money}
 		if r.GroupBy != "" {
 			t.Title = fmt.Sprintf("%s: %s (%d)", r.GroupLabel, timeWords(r.GroupBy, g.Key), g.Count)
 		}
@@ -876,13 +1055,16 @@ func (s *Service) SendReportTemplateNow(ctx context.Context, by Actor, tid strin
 func (s *Service) sendTemplate(ctx context.Context, t *store.ReportTemplate) error {
 	ctx = engine.WithApp(ctx, s.reportApp(ctx, t.Schedule, ""))
 	by := s.ownerActor(ctx, t.Owner)
-	run, err := s.RunReportTemplate(ctx, by, t, "", "")
-	if err != nil {
-		return err
+	if t.Kind == documentKind {
+		return s.sendReportDoc(ctx, by, t)
 	}
 	formats := t.Schedule.Formats
 	if len(formats) == 0 {
 		formats = []string{"pdf", "xlsx"}
+	}
+	run, err := s.ReportForFiles(ctx, by, t, "", "", formats...)
+	if err != nil {
+		return err
 	}
 	now := s.Now()
 	files, err := run.Files(formats, now)
@@ -905,6 +1087,12 @@ func (s *Service) sendTemplate(ctx context.Context, t *store.ReportTemplate) err
 	}
 	s.writeLog(ctx, "report.sent", fmt.Sprintf("Report %s sent to %d recipients", t.Name, len(t.Schedule.Emails)), map[string]any{"report": t.Name})
 	return nil
+}
+
+// queuePersonal is for codes and links that prove who somebody is.
+func (s *Service) queuePersonal(ctx context.Context, to, subject, body string) error {
+	now := s.Now()
+	return s.S.PutOutbox(ctx, &store.OutboxMsg{ID: id.New(), Kind: "email", To: to, Subject: subject, Body: body, Personal: true, Status: "pending", NextRunAt: now, CreatedAt: now})
 }
 
 func (s *Service) queueMail(ctx context.Context, to []string, subject, body string, files []File) error {
@@ -939,19 +1127,18 @@ func (s *Service) runTemplateSchedules(ctx context.Context) int {
 		if r.LastSent != nil && !r.LastSent.Before(slot) {
 			continue
 		}
+		if t.Kind == documentKind && t.Live == 0 {
+			continue // nobody published it yet
+		}
 		if r.LastSent == nil && now.Sub(slot) > time.Hour {
-			at := now
-			r.LastSent = &at
-			_ = s.S.PutReportTemplate(ctx, t)
+			s.templateSent(ctx, t.ID, now)
 			continue
 		}
 		if err := s.sendTemplate(ctx, t); err != nil {
 			s.writeLog(ctx, "report.failed", fmt.Sprintf("Report %s failed: %v", t.Name, err), map[string]any{"report": t.Name})
 			continue
 		}
-		at := now
-		r.LastSent = &at
-		_ = s.S.PutReportTemplate(ctx, t)
+		s.templateSent(ctx, t.ID, now)
 		n++
 	}
 	return n

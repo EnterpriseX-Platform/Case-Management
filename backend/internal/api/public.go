@@ -40,17 +40,6 @@ func (s *Server) publicRoutes(m *http.ServeMux, h func(string, func(http.Respons
 	p := func(pattern string, fn func(w http.ResponseWriter, r *http.Request) (any, error)) {
 		h(pattern, func(w http.ResponseWriter, r *http.Request) (any, error) { return fn(w, in(r)) })
 	}
-	send := func(w http.ResponseWriter, f *store.FileMeta, data []byte, inline bool) {
-		disp := "attachment"
-		if inline && app.Inline(f) {
-			disp = "inline"
-		}
-		w.Header().Set("Content-Type", f.ContentType)
-		w.Header().Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": f.Name}))
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox")
-		_, _ = w.Write(data)
-	}
 	body := func(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 		if limited(uploads, w, r) {
 			return nil, errSlow
@@ -73,7 +62,7 @@ func (s *Server) publicRoutes(m *http.ServeMux, h func(string, func(http.Respons
 			return
 		}
 		w.Header().Set("Cache-Control", "public, max-age=300")
-		send(w, f, data, true)
+		sendOutside(w, f, data, true)
 	})
 	p("GET /api/public/manifest", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Manifest(r.Context()), nil })
 	m.HandleFunc("GET /api/public/icon", func(w http.ResponseWriter, r *http.Request) {
@@ -95,12 +84,20 @@ func (s *Server) publicRoutes(m *http.ServeMux, h func(string, func(http.Respons
 	p("GET /api/public/services/{app}/{process}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.PublicForm(r.Context(), r.PathValue("app"), r.PathValue("process"))
 	})
+	p("POST /api/public/lists/{key}/choices", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var q app.ChoiceAsk
+		if err := decode(r, &q); err != nil {
+			return nil, err
+		}
+		return s.S.PublicChoices(r.Context(), r.PathValue("key"), q)
+	})
 	// the ticket stands in a header, never in an address; the body is the file
 	p("POST /api/public/services/{app}/{process}/files", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		b, err := body(w, r)
 		if err != nil {
 			return nil, err
 		}
+		r = s.visitor(r)
 		return s.S.PublicUpload(r.Context(), r.PathValue("app"), r.PathValue("process"), r.Header.Get("X-Ticket"), r.URL.Query().Get("name"), b)
 	})
 	p("POST /api/public/services/{app}/{process}", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -115,19 +112,11 @@ func (s *Server) publicRoutes(m *http.ServeMux, h func(string, func(http.Respons
 		if limited(sends, w, r) {
 			return nil, errSlow
 		}
+		r = s.visitor(r)
 		return s.S.PublicSend(r.Context(), r.PathValue("app"), r.PathValue("process"), x.Ticket, x.Notice, x.Data)
 	})
 	// a code: somebody who guesses is stopped, somebody who has one is not
-	type coded struct {
-		Code    string         `json:"code"`
-		Work    string         `json:"work"`
-		File    string         `json:"file"`
-		Data    map[string]any `json:"data"`
-		Purpose string         `json:"purpose"`
-		Given   bool           `json:"given"`
-		Kind    string         `json:"kind"`
-		Text    string         `json:"text"`
-	}
+	type coded = trackIn
 	guarded := func(w http.ResponseWriter, r *http.Request, do func() error) error {
 		key := s.tenantKey(r) + "|" + s.clientIP(r)
 		if ok, wait := misses.has(key, time.Now()); !ok {
@@ -158,6 +147,18 @@ func (s *Server) publicRoutes(m *http.ServeMux, h func(string, func(http.Respons
 	track("POST /api/public/track/send", func(r *http.Request, x coded) (any, error) {
 		return s.S.TrackSend(r.Context(), x.Code, x.Work, x.Data)
 	})
+	track("POST /api/public/track/point", func(r *http.Request, x coded) (any, error) {
+		return map[string]bool{"done": x.Done}, s.S.TrackPoint(r.Context(), x.Code, x.Work, x.Point, x.Done)
+	})
+	track("POST /api/public/track/talk", func(r *http.Request, x coded) (any, error) {
+		if ok, _ := sends.allow(s.tenantKey(r)+"|"+s.clientIP(r), time.Now()); !ok {
+			return nil, errSlow
+		}
+		if err := s.S.TrackSay(r.Context(), x.Code, x.Text, x.Files); err != nil {
+			return nil, err
+		}
+		return s.S.Track(r.Context(), x.Code)
+	})
 	track("POST /api/public/track/consent", func(r *http.Request, x coded) (any, error) {
 		if err := s.S.TrackConsent(r.Context(), x.Code, x.Purpose, x.Given); err != nil {
 			return nil, err
@@ -165,6 +166,9 @@ func (s *Server) publicRoutes(m *http.ServeMux, h func(string, func(http.Respons
 		return s.S.Track(r.Context(), x.Code)
 	})
 	track("POST /api/public/track/ask", func(r *http.Request, x coded) (any, error) {
+		if ok, _ := sends.allow(s.tenantKey(r)+"|"+s.clientIP(r), time.Now()); !ok {
+			return nil, errSlow
+		}
 		if err := s.S.TrackAsk(r.Context(), x.Code, x.Kind, x.Text); err != nil {
 			return nil, err
 		}
@@ -201,8 +205,22 @@ func (s *Server) publicRoutes(m *http.ServeMux, h func(string, func(http.Respons
 			return
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
-		send(w, f, data, false)
+		sendOutside(w, f, data, false)
 	})
+}
+
+// sendOutside gives a file to somebody who may be anybody: it opens in no
+// page of the system and runs nothing.
+func sendOutside(w http.ResponseWriter, f *store.FileMeta, data []byte, inline bool) {
+	disp := "attachment"
+	if inline && app.Inline(f) {
+		disp = "inline"
+	}
+	w.Header().Set("Content-Type", f.ContentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": f.Name}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox")
+	_, _ = w.Write(data)
 }
 
 // has reports whether key may still try, without using a try up.
@@ -220,13 +238,17 @@ func (l *limiter) has(key string, now time.Time) (bool, time.Duration) {
 }
 
 func (s *Server) rss(w http.ResponseWriter, r *http.Request) {
-	news, err := s.S.PublicNews(r.Context())
+	site := firstNonEmpty(r.URL.Query().Get("app"), r.Header.Get("X-App"))
+	base, err := s.S.SiteAddress(r.Context(), site)
+	if err != nil { // the organisation's own page, with the news of everybody
+		site, base = "", strings.TrimRight(s.webBase(r), "/")+"/"+s.tenantKey(r)+"/public"
+	}
+	news, err := s.S.SiteNews(r.Context(), site)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	lang := r.URL.Query().Get("lang")
-	base := strings.TrimRight(s.webBase(r), "/") + "/" + s.tenantKey(r) + "/public"
 	type item struct {
 		Title string `xml:"title"`
 		Link  string `xml:"link"`

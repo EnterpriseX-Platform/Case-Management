@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // CaseModel is the case-management layer of a version: stages, typed data
@@ -19,18 +19,71 @@ type CaseModel struct {
 	Decisions  []DecisionTable `json:"decisions,omitempty"`
 	Connectors []Connector     `json:"connectors,omitempty"`
 	Letters    []Letter        `json:"letters,omitempty"`
+	Continue   *Continue       `json:"continue,omitempty"`
+	TitleFrom  string          `json:"titleFrom,omitempty"` // the answer that names a case
+
+	// Reasons to choose from when work is sent back.
+	Reasons []string `json:"reasons,omitempty"`
+	// Notices say who is told what, and when.
+	Notices []Notice `json:"notices,omitempty"`
+	// QuietResult: the requester is not told by themselves how it ended.
+	QuietResult bool `json:"quietResult,omitempty"`
+	// PublicTalk: who sent a case in from the web reads the open messages of
+	// its discussion and may answer.
+	PublicTalk bool `json:"publicTalk,omitempty"`
+}
+
+// Continue lets a person begin a new case from an earlier, finished one.
+type Continue struct {
+	From    []string `json:"from,omitempty"`    // other case types than the own one
+	Skip    []string `json:"skip,omitempty"`    // answers that are not copied
+	Columns []string `json:"columns,omitempty"` // told of every case in the chain
+}
+
+// Notice is a message that is sent by itself when something happens to a case.
+type Notice struct {
+	Key     string     `json:"key"`
+	When    string     `json:"when"`            // done | yes | no | back (of Step) | stage | closed
+	Step    string     `json:"step,omitempty"`  // flow node id
+	Stage   string     `json:"stage,omitempty"` // when the case comes to it
+	To      []NoticeTo `json:"to"`
+	Mail    bool       `json:"mail,omitempty"` // by e-mail too
+	Subject Text       `json:"subject"`
+	Body    Text       `json:"body,omitzero"`
+}
+
+// NoticeTo names people: requester, role, field (a person or an organisation
+// in the data), org (everybody of it, or those with Role) or step (who did it).
+type NoticeTo struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value,omitempty"`
+	Role  string `json:"role,omitempty"`
 }
 
 // Letter is a template of a document: text with {{field}} where the data of
 // the case goes.
 type Letter struct {
-	Key    string   `json:"key"`
-	Name   string   `json:"name"`
-	Body   string   `json:"body"`
-	Stages []string `json:"stages,omitempty"` // when it can be issued (empty = always)
-	Roles  []string `json:"roles,omitempty"`  // who issues it (empty = who works on the case)
-	Shows  []string `json:"shows,omitempty"`  // fields that the check of its code tells
-	Public bool     `json:"public,omitempty"` // for who sent the case in from the web
+	Key    string      `json:"key"`
+	Name   string      `json:"name"`
+	Body   string      `json:"body"`
+	Stages []string    `json:"stages,omitempty"` // when it can be issued (empty = always)
+	Roles  []string    `json:"roles,omitempty"`  // who issues it (empty = who works on the case)
+	Shows  []string    `json:"shows,omitempty"`  // fields that the check of its code tells
+	Public bool        `json:"public,omitempty"` // for who sent the case in from the web
+	Auto   []AutoIssue `json:"auto,omitempty"`   // steps after which it is issued by itself
+}
+
+// AutoIssue: when a step ends, a letter goes out without anybody pressing.
+type AutoIssue struct {
+	Step   string `json:"step"` // id in the flow
+	When   string `json:"when"` // done | yes | no, the last two after a step that decides
+	Signer Signer `json:"signer"`
+}
+
+// Signer is in whose name a letter goes out.
+type Signer struct {
+	Kind  string `json:"kind"`            // doer (who finished the step) | role | person
+	Value string `json:"value,omitempty"` // the role or the person
 }
 
 type Stage struct {
@@ -40,11 +93,28 @@ type Stage struct {
 	Steps []string `json:"steps"`           // flow node ids in this stage
 	Entry string   `json:"entry,omitempty"` // node to start at when the stage is entered by an action
 	SLA   string   `json:"sla,omitempty"`   // ISO-8601 duration for the whole stage
+	StageLook
+}
+
+// StageLook is how a stage is shown: one of the eight colours "1".."8", and
+// its name for who applied, when the office calls it something else.
+type StageLook struct {
+	Color      string `json:"color,omitempty"`
+	PublicName Text   `json:"publicName,omitzero"`
 }
 
 type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
+	Color string `json:"color,omitempty"` // "1".."8", like a stage
+}
+
+// ChoiceFrom says which entries of a list a field offers.
+type ChoiceFrom struct {
+	List   string            `json:"list"`
+	Within string            `json:"within,omitempty"` // field (or column) whose value they belong to
+	Only   []string          `json:"only,omitempty"`   // codes
+	Fill   map[string]string `json:"fill,omitempty"`   // column of the entry -> field it is written to
 }
 
 type DataField struct {
@@ -55,13 +125,23 @@ type DataField struct {
 	RequiredIn []string `json:"requiredIn,omitempty"` // stages in which it must be filled
 	Options    []Option `json:"options,omitempty"`
 	Calc       string   `json:"calc,omitempty"` // expression for a calculated field
+	// From takes the choices from a list of the register instead of Options;
+	// Other lets people write something that is not among them.
+	From  *ChoiceFrom `json:"from,omitempty"`
+	Other bool        `json:"other,omitempty"`
 	// Columns of a table: a "list" field whose items are rows.
 	Columns []DataField `json:"columns,omitempty"`
+	RowNo   bool        `json:"rowNo,omitempty"`   // the rows are numbered
+	GroupBy string      `json:"groupBy,omitempty"` // the column whose values put them in groups
 	// Limits of a number, and for columns: the sum under the table and a
 	// value people only read. A form made from the case data takes them over.
 	Min        *float64 `json:"min,omitempty"`
 	Max        *float64 `json:"max,omitempty"`
 	Total      bool     `json:"total,omitempty"`
+	Accept     []string `json:"accept,omitempty"` // of a file column: kinds of files
+	MaxMB      *float64 `json:"maxMB,omitempty"`
+	Decimals   *int     `json:"decimals,omitempty"` // of a number, 0-6; as it is when not set
+	Unit       string   `json:"unit,omitempty"`     // written after a number
 	ReadOnly   bool     `json:"readOnly,omitempty"`
 	Searchable bool     `json:"searchable,omitempty"`
 	Summary    bool     `json:"summary,omitempty"` // show in case header
@@ -82,6 +162,10 @@ type DataField struct {
 	// case's organisation, so "own organisation" access follows it instead
 	// of the requester's organisation.
 	CaseOrganization bool `json:"caseOrganization,omitempty"`
+	// Form is the form whose question this is: its kind and choices follow
+	// the form. Named: its label was given in the case data, not on the form.
+	Form  string `json:"form,omitempty"`
+	Named bool   `json:"named,omitempty"`
 }
 
 // DataRule is a validation across fields, e.g. approved <= requested.
@@ -134,6 +218,7 @@ type LCStage struct {
 	Kind  string   `json:"kind"` // primary | alternate | resolution
 	SLA   string   `json:"sla,omitempty"`
 	Steps []LCStep `json:"steps"`
+	StageLook
 }
 
 type LCStep struct {
@@ -141,6 +226,7 @@ type LCStep struct {
 	Name          string `json:"name"`
 	Kind          string `json:"kind"` // task | approval | automation | decision | wait | child | timer
 	Role          string `json:"role,omitempty"`
+	Doer          string `json:"doer,omitempty"` // "requester": who opened the case, whatever the role says
 	Form          string `json:"form,omitempty"`
 	Screen        string `json:"screen,omitempty"`
 	URL           string `json:"url,omitempty"`           // external screen
@@ -155,10 +241,11 @@ type LCStep struct {
 	Message       string `json:"message,omitempty"`
 	CaseType      string `json:"caseType,omitempty"`
 	// decided by a committee or by levels of approval instead of one person
-	Group    *engine.Panel `json:"group,omitempty"`
-	SendBack string        `json:"sendBack,omitempty"` // "any" or step keys the work may be sent back to
-	NotSame  []string      `json:"notSame,omitempty"`  // who may not do it: see Routing.NotSame
-	Confirm  bool          `json:"confirm,omitempty"`  // whoever sends it proves again who they are
+	Group    *engine.Panel  `json:"group,omitempty"`
+	Repeat   *engine.Repeat `json:"repeat,omitempty"`   // done again every so many months, each time with answers of its own
+	SendBack string         `json:"sendBack,omitempty"` // "any" or step keys the work may be sent back to
+	NotSame  []string       `json:"notSame,omitempty"`  // who may not do it: see Routing.NotSame
+	Confirm  bool           `json:"confirm,omitempty"`  // whoever sends it proves again who they are
 }
 
 // DecisionTable maps input conditions to outputs (hit policy: first match,

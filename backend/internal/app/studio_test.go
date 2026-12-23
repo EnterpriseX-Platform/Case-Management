@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/importer"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 )
 
 const blank = `<?xml version="1.0"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="p"><startEvent id="s"/><endEvent id="e"/><sequenceFlow id="1" sourceRef="s" targetRef="e"/></process></definitions>`

@@ -152,7 +152,7 @@ func (s *Service) SignInExternal(ctx context.Context, x ExternalIdentity, o Exte
 			return nil, err
 		}
 	}
-	if !u.Active {
+	if !u.Works(s.Now()) {
 		s.logSignIn(ctx, email, u.ID, "inactive", info)
 		return nil, fmt.Errorf("%w: this account is not active", ErrForbidden)
 	}

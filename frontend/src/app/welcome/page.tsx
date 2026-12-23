@@ -3,12 +3,12 @@
 // made-up names; nothing comes from a real organisation.
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
-import Mark from "@/components/Mark";
+import Mark from "@lowcode/ui/Mark";
 
 const STAGES = [
   { name: "Request", sla: "1 day", steps: [["Fill in request", "Done"]] },
   { name: "Review", sla: "3 days", steps: [["Check documents", "Done"], ["Ask for more", "Done"]] },
-  { name: "Approval", sla: "2 days", steps: [["Manager approval", "Line manager · today"], ["Director approval", "Only above 500,000"]] },
+  { name: "Approval", sla: "2 days", steps: [["Manager approval", "Line manager, today"], ["Director approval", "Only above 500,000"]] },
   { name: "Done", sla: "", steps: [] },
 ];
 
@@ -36,13 +36,13 @@ function FlowArt() {
     <g key={name}>
       <rect x={x} y={y} width="160" height="52" fill="#262626" stroke={sel ? "#f4f4f4" : "#525252"} strokeWidth={sel ? 2 : 1} />
       <rect x={x + 10} y={y + 14} width="24" height="24" fill={kind === "Task" ? "#0f62fe" : "#393939"} />
-      <text x={x + 44} y={y + 22} fontSize="9" fill="#a8a8a8" letterSpacing=".4">{kind.toUpperCase()}</text>
-      <text x={x + 44} y={y + 38} fontSize="12" fill="#f4f4f4">{name}</text>
+      <text x={x + 44} y={y + 22} fontSize="10" fill="#a8a8a8">{t(kind)}</text>
+      <text x={x + 44} y={y + 38} fontSize="12" fill="#f4f4f4">{t(name)}</text>
     </g>
   );
   return (
     <div className="wl-art" aria-hidden="true">
-      <div className="wl-art-bar"><span className="on">Select</span><span>Connect</span><span>Hand</span><i /><b>Valid BPMN</b></div>
+      <div className="wl-art-bar"><span className="on">{t("Select")}</span><span>{t("Connect")}</span><span>{t("Hand")}</span><i /><b>{t("Ready to use")}</b></div>
       <div className="wl-art-body">
         <svg viewBox="0 0 640 300" className="wl-flow">
           <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#393939" /></pattern>
@@ -56,18 +56,18 @@ function FlowArt() {
           {card(70, 54, "Task", "Fill in request")}
           {card(250, 54, "Task", "Manager approval", true)}
           <path d="M455 57l23 23-23 23-23-23z" fill="#262626" stroke="#8d8d8d" />
-          <text x="430" y="125" fontSize="10" fill="#a8a8a8">Approved?</text>
+          <text x="430" y="125" fontSize="10" fill="#a8a8a8">{t("Approved?")}</text>
           {card(250, 174, "Send", "Tell the requester")}
           <circle cx="536" cy="80" r="14" fill="none" stroke="#f4f4f4" strokeWidth="3" />
-          <text x="490" y="74" fontSize="10" fill="#a8a8a8">Yes</text><text x="462" y="150" fontSize="10" fill="#a8a8a8">No</text>
+          <text x="490" y="74" fontSize="10" fill="#a8a8a8">{t("Yes")}</text><text x="462" y="150" fontSize="10" fill="#a8a8a8">{t("No")}</text>
         </svg>
         <div className="wl-panel">
-          <b>Manager approval</b>
-          <h6>WHO DOES IT</h6>
-          <p className="on">Someone related to the case<small>Line manager of the requester</small></p>
-          <p>A role</p><p>By rules</p>
-          <h6>TIME</h6>
-          <div className="wl-2"><span>Goal<em>1 day</em></span><span>Deadline<em>2 days</em></span></div>
+          <b>{t("Manager approval")}</b>
+          <h6>{t("Who does it")}</h6>
+          <p className="on">{t("Someone related to the case")}<small>{t("Line manager of the requester")}</small></p>
+          <p>{t("A role")}</p><p>{t("By rules")}</p>
+          <h6>{t("Time")}</h6>
+          <div className="wl-2"><span>{t("Goal")}<em>{t("1 day")}</em></span><span>{t("Deadline")}<em>{t("2 days")}</em></span></div>
         </div>
       </div>
     </div>
@@ -85,7 +85,7 @@ export default function Welcome() {
     <div className="wl">
       <header className="wl-top">
         <a className="wl-brand" href="/"><Mark /><b>Case Management</b></a>
-        <nav><a href="#how">How it works</a><a href="#build">Features</a></nav>
+        <nav><a href="#how">{t("How it works")}</a><a href="#build">{t("Features")}</a></nav>
         <span className="sp" />
         {last && <a className="wl-quiet" href={`/${last}/login`}>/{last}</a>}
         <a className="wl-btn" href="/idp">{t("Sign in")}</a>
@@ -93,23 +93,23 @@ export default function Welcome() {
 
       <section className="wl-hero">
         <div className="wl-wrap">
-          <h1>Run every request, approval and inspection as a case</h1>
-          <p>Your team designs the flow, forms and rules on screen. Case Management runs each case the same way, keeps every deadline in view and records who did what.</p>
-          <div className="wl-cta"><a className="wl-btn lg" href="/idp">{t("Sign in")}</a><a className="wl-ghost lg" href="#how">See how a case moves</a></div>
+          <h1>{t("Run every request, approval and inspection as a case")}</h1>
+          <p>{t("Your team designs the flow, forms and rules on screen. Case Management runs each case the same way, keeps every deadline in view and records who did what.")}</p>
+          <div className="wl-cta"><a className="wl-btn lg" href="/idp">{t("Sign in")}</a><a className="wl-ghost lg" href="#how">{t("See how a case moves")}</a></div>
           <FlowArt />
         </div>
       </section>
 
       <section className="wl-how" id="how">
         <div className="wl-wrap">
-          <div className="wl-head"><h2>How a case moves</h2><p>Stages, people and deadlines on one board. The current step, who has it and when it is due are always visible.</p></div>
-          <div className="lp-board" aria-label="Example case">
-            <div className="lp-board-head"><span className="mono">CASE-2026-00042</span><span>Building permit application</span><span className="lp-due">Due 12 Dec 2026</span></div>
+          <div className="wl-head"><h2>{t("How a case moves")}</h2><p>{t("Stages, people and deadlines on one board. The current step, who has it and when it is due are always visible.")}</p></div>
+          <div className="lp-board" aria-label={t("Example case")}>
+            <div className="lp-board-head"><span className="mono">CASE-2026-00042</span><span>{t("Building permit application")}</span><span className="lp-due">{t("Due 12 Dec 2026")}</span></div>
             <div className="lp-lanes">
               {STAGES.map((s, i) => (
                 <div key={s.name} className={"lp-lane" + (i === 2 ? " now" : "") + (i < 2 ? " done" : "")}>
-                  <div className="lp-stage"><b>{s.name}</b>{s.sla && <small>{s.sla}</small>}</div>
-                  {s.steps.map(([x, d], j) => <div key={x} className={"lp-step" + (i === 2 && j === 0 ? " cur" : "")}>{x}<small>{d}</small></div>)}
+                  <div className="lp-stage"><b>{t(s.name)}</b>{s.sla && <small>{t(s.sla)}</small>}</div>
+                  {s.steps.map(([x, d], j) => <div key={x} className={"lp-step" + (i === 2 && j === 0 ? " cur" : "")}>{t(x)}<small>{t(d)}</small></div>)}
                 </div>
               ))}
             </div>
@@ -121,8 +121,8 @@ export default function Welcome() {
         <div className="wl-wrap">
           {GROUPS.map((g) => (
             <div key={g.k} className="wl-group">
-              <div className="wl-gh"><span>{g.k}</span><h2>{g.h}</h2></div>
-              <div className="wl-cols">{g.items.map(([h, p]) => <div key={h}><h3>{h}</h3><p>{p}</p></div>)}</div>
+              <div className="wl-gh"><span>{t(g.k)}</span><h2>{t(g.h)}</h2></div>
+              <div className="wl-cols">{g.items.map(([h, p]) => <div key={h}><h3>{t(h)}</h3><p>{t(p)}</p></div>)}</div>
             </div>
           ))}
         </div>
@@ -130,13 +130,13 @@ export default function Welcome() {
 
       <section className="wl-std">
         <div className="wl-wrap">
-          {["BPMN 2.0", "OpenID Connect", "PostgreSQL", "Kubernetes", "REST API", "PDF and Excel"].map((x) => <span key={x}>{x}</span>)}
+          {["BPMN 2.0", "OpenID Connect", "PostgreSQL", "Kubernetes", "REST API", "PDF and Excel"].map((x) => <span key={x}>{t(x)}</span>)}
         </div>
       </section>
 
       <section className="wl-end">
         <div className="wl-wrap">
-          <h2>Sign in to your organisation</h2>
+          <h2>{t("Sign in to your organisation")}</h2>
           <a className="wl-btn lg" href="/idp">{t("Sign in")}</a>
         </div>
       </section>

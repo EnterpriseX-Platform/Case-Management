@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { evaluate, visible } from "../src/lib/expr.ts";
+import { evaluate, visible } from "../packages/core/src/expr.ts";
 
 type Example = { expr: string; data?: Record<string, unknown>; want: unknown; error?: boolean };
-const examples: Example[] = JSON.parse(readFileSync(new URL("../../backend/internal/engine/testdata/expressions.json", import.meta.url), "utf8"));
+const examples: Example[] = JSON.parse(readFileSync(new URL("../../backend/pkg/engine/testdata/expressions.json", import.meta.url), "utf8"));
 
 for (const x of examples) {
   test(`${x.expr}  ${JSON.stringify(x.data ?? {})}`, () => {

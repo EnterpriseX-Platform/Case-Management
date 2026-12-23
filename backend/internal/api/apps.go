@@ -157,8 +157,9 @@ func (s *Server) appRoutes(m *http.ServeMux, h func(string, func(http.ResponseWr
 // asService answers a call of another system: only cases, work and files, and
 // only in the app its account belongs to.
 func (s *Server) asService(m http.Handler, w http.ResponseWriter, r *http.Request, tok string) {
-	a, key, err := s.S.VerifyService(r.Context(), tok)
+	a, key, err := s.S.VerifyService(app.WithOrigin(r.Context(), s.clientIP(r)), tok)
 	if err != nil {
+		askSecret(w, r)
 		writeErr(w, errUnauthorized)
 		return
 	}

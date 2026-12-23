@@ -52,6 +52,13 @@ func (s *Service) fieldRules(ctx context.Context, versionID, formKey string) map
 				}
 			}
 		}
+		if p, _, err := s.Process(ctx, versionID); err == nil { // a form chosen in the drawing counts as well
+			for _, n := range p.Nodes {
+				if k := n.Ext["form"]; k != "" && !contains(forms, k) {
+					forms = append(forms, k)
+				}
+			}
+		}
 	}
 	for _, key := range forms {
 		if fm, err := s.FormOf(ctx, versionID, key); err == nil {
@@ -73,6 +80,7 @@ func (s *Service) fieldRules(ctx context.Context, versionID, formKey string) map
 			}
 		}
 	}
+	scoreRules(out)
 	return out
 }
 
@@ -102,7 +110,8 @@ type FieldView struct {
 	Hidden   map[string]bool
 	ReadOnly map[string]bool
 	Masked   map[string]bool
-	Voting   map[string]bool // steps where a vote is still open: answers stay secret
+	Voting   map[string]bool   // steps where a vote is still open, or whose points this person may not read: answers stay secret
+	Points   map[string]string // group steps that give points: what this person sees of them, see pointsFor
 }
 
 // RedactVars returns the case data a person may see: hidden fields removed,
@@ -122,6 +131,12 @@ func (s *Service) redactVars(ctx context.Context, by Actor, c *store.Case, vars 
 	if results := s.openVotes(ctx, c, &fv); len(results) > 0 && vars != nil {
 		vars = maps.Clone(vars)
 		for _, k := range results {
+			delete(vars, k)
+		}
+	}
+	if away := s.hidePoints(ctx, by, c, &fv); len(away) > 0 && vars != nil {
+		vars = maps.Clone(vars)
+		for _, k := range away {
 			delete(vars, k)
 		}
 	}
@@ -160,12 +175,29 @@ func (s *Service) redactVars(ctx context.Context, by Actor, c *store.Case, vars 
 			}
 		}
 	}
+	for t, rows := range roundsIn(out) { // the same questions, answered once per round
+		seen := make([]any, len(rows))
+		for i, r := range rows {
+			seen[i] = redactMap(r, fv)
+			for k, rule := range rules {
+				if rule.logView && !fv.Hidden[k] && !fv.Masked[k] && r[k] != nil && !contains(viewed, k) {
+					viewed = append(viewed, k)
+				}
+			}
+		}
+		out[t] = seen
+	}
 	if len(viewed) > 0 && log {
 		if err := s.audit(ctx, who, "field.view", "case", c.ID, map[string]any{"fields": viewed}); err != nil {
 			// a view that cannot be recorded does not take place
 			for _, k := range viewed {
 				fv.Hidden[k] = true
 				delete(out, k)
+			}
+			for t, rows := range roundsIn(out) {
+				for i, r := range rows {
+					out[t].([]any)[i] = redactMap(r, fv)
+				}
 			}
 		}
 	}
@@ -184,6 +216,9 @@ func maskValue(v any) string {
 // checkWritable refuses submitted values for fields the person may not
 // change (hidden, read-only or masked for them).
 func (s *Service) checkWritable(ctx context.Context, by Actor, c *store.Case, formKey string, data map[string]any) error {
+	if err := s.keepPlaces(ctx, c, data); err != nil {
+		return err
+	}
 	if superuser(by) {
 		return nil
 	}
@@ -196,6 +231,9 @@ func (s *Service) checkWritable(ctx context.Context, by Actor, c *store.Case, fo
 			for _, fd := range fields(f) {
 				if x, _ := fd["calc"].(string); strings.TrimSpace(x) != "" {
 					calc[fmt.Sprint(fd["key"])] = true
+				}
+				if fd["type"] == "score" {
+					calc[strOf(fd["key"])+scoreSum], calc[strOf(fd["key"])+scorePassed] = true, true
 				}
 			}
 		}

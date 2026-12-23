@@ -5,23 +5,25 @@
 // Test cases never appear in real work lists or reports.
 import { useParams } from "@/lib/nav";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, BackStep, Case, DataFieldDef, Form, Lifecycle, StageView, Step, Version, Work } from "@/lib/api";
-import { dt, th } from "@/lib/format";
+import { api, BackStep, Case, DataFieldDef, Form, GroupState, Lifecycle, StageView, Step, Version, Work } from "@/lib/api";
+import type { Point } from "@lowcode/forms/differences";
+import { dt, th } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { useSession } from "@/lib/useSession";
 import CaseData from "@/components/CaseData";
-import FormRenderer, { validate } from "@/components/FormRenderer";
+import FormRenderer, { validate } from "@lowcode/forms/FormRenderer";
 import StageBar from "@/components/StageBar";
 import TaskForm from "@/components/TaskForm";
-import { Viewer } from "@/components/Bpmn";
+import { Viewer } from "@lowcode/flow/Bpmn";
 import { Err, Field, Status } from "@/components/ui";
+import { roleText } from "@/lib/app";
 
 type View = {
   case: Case; work: Work[] | null; children?: Case[] | null; fields?: DataFieldDef[] | null; people?: Record<string, string> | null;
   stages?: StageView[] | null; incidents?: { message: string; status: string; nodeName: string }[] | null;
 };
-type Opened = { work: Work; form?: Form; vars?: Record<string, unknown>; sendBack?: BackStep[] | null };
+type Opened = { work: Work; form?: Form; vars?: Record<string, unknown>; sendBack?: BackStep[] | null; group?: GroupState | null; reasons?: string[]; points?: Point[]; corrected?: Point[]; others?: string[] };
 
 const isOpen = (w: Work) => w.status === "open" || w.status === "claimed";
 const LAPS = 3; // sub-cases of sub-cases, but never without end
@@ -102,7 +104,7 @@ export default function TestRun() {
   const waiting = all.flatMap((x) => (x.case.instance.tokens ?? []).filter((k) => k.wait === "message").map((k) => ({ k, x })));
   /** Which case a piece of work belongs to, when it is not the test case itself. */
   const whose = (x: View) => (x === view ? "" : `${t("Sub-case")} ${x.case.number}`);
-  const who = (w: Work, x: View) => (w.assignee ? x.people?.[w.assignee] ?? w.assignee : w.role ?? "");
+  const who = (w: Work, x: View) => (w.assignee ? x.people?.[w.assignee] ?? w.assignee : roleText(w.role));
 
   // the first thing here is to start one; later a button beside the case brings it back
   const begin = <>
@@ -134,7 +136,7 @@ export default function TestRun() {
                   <h3>{t("Open work")}: {open.length}</h3>
                   <ul className="tr-work">
                     {open.map(({ w, x }) => <li key={w.id}><button className={w.id === cur ? "on" : ""} aria-pressed={w.id === cur} onClick={() => setAt(w.id)}>
-                      <span>{w.name}</span><small>{[whose(x), who(w, x)].filter(Boolean).join(" · ")}</small></button></li>)}
+                      <span>{w.name}</span><small>{[whose(x), who(w, x)].filter(Boolean).join(", ")}</small></button></li>)}
                   </ul>
                 </section>
               )}
@@ -143,13 +145,13 @@ export default function TestRun() {
                   <h3>{w.name} <span className="small muted">{[whose(x), who(w, x)].filter(Boolean).map((y) => `· ${y}`).join(" ")}</span></h3>
                   {w.note && <div className="tf-asked"><b>{x.people?.[w.noteBy ?? ""] ?? w.noteBy} {t("sent this back to be changed")}</b><p>{w.note}</p></div>}
                   {/* a tester does the work of anybody, also when it is given to somebody */}
-                  {doing.work.id === w.id && <TaskForm key={w.id} work={doing.work} form={doing.form} vars={doing.vars} me={doing.work.assignee || me?.id || ""} back={doing.sendBack ?? undefined} onDone={after} />}
+                  {doing.work.id === w.id && <TaskForm key={w.id} work={doing.work} form={doing.form} vars={doing.vars} me={doing.work.assignee || me?.id || ""} back={doing.sendBack ?? undefined} reasons={doing.reasons} points={doing.points} corrected={doing.corrected} group={doing.group ?? undefined} others={doing.others} onDone={after} />}
                 </section>
               ))}
               {waiting.length > 0 && (
                 <section className="card mt">
                   <h3>{t("Waiting for a message")}</h3>
-                  {waiting.map(({ k, x }) => <div key={k.id} className="tr-msg"><span>{k.message || k.node}{x !== view && <small className="muted"> · {whose(x)}</small>}</span>
+                  {waiting.map(({ k, x }) => <div key={k.id} className="tr-msg"><span>{k.message || k.node}{x !== view && <small className="muted">, {whose(x)}</small>}</span>
                     <button className="btn-o" onClick={() => send(k.message || k.node, x.case.id)}>{t("Send")}</button></div>)}
                 </section>
               )}
@@ -169,7 +171,7 @@ export default function TestRun() {
           {(runs ?? []).length > 0 && <>
             <div className="fld-l mt">{t("Previous runs")}</div>
             {(runs ?? []).slice(0, 8).map((r) => (
-              <button key={r.id} className={"pal" + (r.id === caseId ? " on" : "")} onClick={() => setCaseId(r.id)}>{r.number} · {th(r.status)} · {dt(r.createdAt)}</button>
+              <button key={r.id} className={"pal" + (r.id === caseId ? " on" : "")} onClick={() => setCaseId(r.id)}>{r.number}, {th(r.status)}, {dt(r.createdAt)}</button>
             ))}
           </>}
         </aside>}

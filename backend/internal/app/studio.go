@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // EvalDecision evaluates a decision table against case data.
@@ -96,12 +96,12 @@ func cellExpr(input, cell string) string {
 
 var tmpl = regexp.MustCompile(`\$\{([^}]+)\}`)
 
-func expand(s string, vars map[string]any) string {
-	return tmpl.ReplaceAllStringFunc(s, func(m string) string {
+func (s *Service) expand(ctx context.Context, x string, vars map[string]any) string {
+	return tmpl.ReplaceAllStringFunc(x, func(m string) string {
 		k := strings.TrimSpace(m[2 : len(m)-1])
 		if strings.HasPrefix(k, "secret:") {
-			// secrets never live in the model: CM_SECRET_<NAME> environment variables
-			return os.Getenv("CM_SECRET_" + strings.ToUpper(strings.TrimPrefix(k, "secret:")))
+			// secrets never live in the model: see secrets.go
+			return s.SecretValue(ctx, strings.TrimPrefix(k, "secret:"))
 		}
 		if v, err := engine.EvalAny(k, vars); err == nil && v != nil {
 			return fmt.Sprint(v)
@@ -121,16 +121,16 @@ type ConnectorResult struct {
 }
 
 // CallConnector executes a studio connector with case data.
-func CallConnector(ctx context.Context, c *store.Connector, vars map[string]any, idemKey string) (*ConnectorResult, error) {
+func (s *Service) CallConnector(ctx context.Context, c *store.Connector, vars map[string]any, idemKey string) (*ConnectorResult, error) {
 	res := &ConnectorResult{Request: map[string]any{}, Output: map[string]any{}}
-	url := expand(c.URL, vars)
+	url := s.expand(ctx, c.URL, vars)
 	method := strings.ToUpper(firstNonEmpty(c.Method, "POST"))
 	var body io.Reader
 	reqBody := map[string]any{}
 	for k, ex := range c.Body {
 		v, err := engine.EvalAny(ex, vars)
 		if err != nil {
-			v = expand(ex, vars)
+			v = s.expand(ctx, ex, vars)
 		}
 		reqBody[k] = v
 	}
@@ -160,7 +160,7 @@ func CallConnector(ctx context.Context, c *store.Connector, vars map[string]any,
 		req.Header.Set("Idempotency-Key", idemKey)
 	}
 	for k, v := range c.Headers {
-		req.Header.Set(k, expand(v, vars))
+		req.Header.Set(k, s.expand(ctx, v, vars))
 	}
 	start := time.Now()
 	resp, err := http.DefaultClient.Do(req)
@@ -243,7 +243,7 @@ func (s *Service) studioJob(ctx context.Context, versionID string, n *bpmn.Node,
 	k := n.Ext["connector"]
 	for i := range v.Model.Connectors {
 		if v.Model.Connectors[i].Key == k {
-			r, err := CallConnector(ctx, &v.Model.Connectors[i], vars, IdempotencyKey(ctx))
+			r, err := s.CallConnector(ctx, &v.Model.Connectors[i], vars, IdempotencyKey(ctx))
 			if err != nil {
 				return nil, true, err
 			}
@@ -282,7 +282,7 @@ func (s *Service) TestConnector(ctx context.Context, by Actor, c *store.Connecto
 	if !by.Has(RoleDesigner) {
 		return nil, ErrForbidden
 	}
-	r, err := CallConnector(ctx, c, vars, "studio-test")
+	r, err := s.CallConnector(ctx, c, vars, "studio-test")
 	if err != nil {
 		r.Error = err.Error()
 	}

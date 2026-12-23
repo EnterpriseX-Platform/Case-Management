@@ -28,6 +28,8 @@ type UserProfile struct {
 	// ("cases of my department"). Set by admins or from sign-in claims.
 	Attributes map[string]string `json:"attributes,omitempty"`
 	Active     bool              `json:"active"`
+	// Until is the last day of the account (2027-09-30); empty = no end.
+	Until string `json:"until,omitempty"`
 	// Organization is the code of the one organisation the person belongs to.
 	Organization string       `json:"organization,omitempty"`
 	Phone        string       `json:"phone,omitempty"`
@@ -42,6 +44,11 @@ type OutOfOffice struct {
 	To       *time.Time `json:"to,omitempty"`
 	Delegate string     `json:"delegate,omitempty"` // receives new work meanwhile
 	Moved    bool       `json:"moved,omitempty"`    // the work that was open went to them already
+}
+
+// Works says that the account can be used: switched on and not past its last day.
+func (u *UserProfile) Works(now time.Time) bool {
+	return u.Active && (u.Until == "" || now.In(time.Local).Format(time.DateOnly) <= u.Until)
 }
 
 // ProofAddress is the last address that the person did not choose alone.
@@ -83,7 +90,9 @@ type Calendar struct {
 	Start    string   `json:"start"`              // "08:30"
 	End      string   `json:"end"`                // "16:30"
 	Holidays []string `json:"holidays,omitempty"` // "2026-12-05"
-	TZ       string   `json:"tz,omitempty"`       // IANA name, default server local
+	// HolidayNames are of days in Holidays: "2026-12-05" -> "Father's Day".
+	HolidayNames map[string]string `json:"holidayNames,omitempty"`
+	TZ           string            `json:"tz,omitempty"` // IANA name, default server local
 	// YearOffset is added to the calendar year in case numbers when no
 	// fiscal year is given (e.g. 543 for the Buddhist era).
 	YearOffset int `json:"yearOffset,omitempty"`
@@ -94,10 +103,15 @@ type Settings struct {
 	Theme    *Theme   `json:"theme,omitempty"`
 	// ThemeTimes are looks for some days (mourning, a celebration) on top of Theme.
 	ThemeTimes []TimedTheme `json:"themeTimes,omitempty"`
+	// Portal is the look of the pages for everyone: differences from Theme.
+	Portal *Theme `json:"portal,omitempty"`
 	// SystemRoles maps each system right (admin, supervisor, designer,
 	// approver) to the sign-in role names that grant it, so organisations
 	// keep their own role names. Unset = the built-in cm:* names.
 	SystemRoles map[string][]string `json:"systemRoles,omitempty"`
+	// RoleNames are the names people read for the roles of the organisation,
+	// by their keys.
+	RoleNames map[string]Text `json:"roleNames,omitempty"`
 	// UserAttributes are the person attributes this organisation keeps
 	// (department, region, ...), used by access rules and routing.
 	UserAttributes []UserAttribute `json:"userAttributes,omitempty"`
@@ -177,7 +191,7 @@ type LogSource struct {
 	Kind   string   `json:"kind"`             // loki
 	URL    string   `json:"url"`              // base URL, e.g. https://loki.example.com
 	Tenant string   `json:"tenant,omitempty"` // X-Scope-OrgID
-	Secret string   `json:"secret,omitempty"` // name of a bearer token secret (CM_SECRET_<NAME>)
+	Secret string   `json:"secret,omitempty"` // name of a bearer token secret (see app/secrets.go)
 	User   string   `json:"user,omitempty"`   // basic auth user (password from Secret)
 	Roles  []string `json:"roles,omitempty"`  // who may query (empty = administrators and supervisors)
 }
@@ -243,6 +257,38 @@ type Theme struct {
 	Density  string `json:"density,omitempty"` // compact | normal | comfortable
 	Mode     string `json:"mode,omitempty"`    // light | dark | system
 	Footer   string `json:"footer,omitempty"`
+	// Design goes further than colours and type. Only apps, their micro apps
+	// and the public pages have one; the system's own pages never do.
+	Design *Design `json:"design,omitempty"`
+}
+
+// Design is how the parts of a page are drawn. An empty value keeps the
+// usual one. The words are those of frontend/src/lib/design.ts.
+type Design struct {
+	Style       string   `json:"style,omitempty"`       // the ready-made look it started from, for the editor only
+	Ground      string   `json:"ground,omitempty"`      // #rrggbb behind everything
+	Surface     string   `json:"surface,omitempty"`     // #rrggbb cards, tables, forms
+	Ink         string   `json:"ink,omitempty"`         // #rrggbb text
+	Title       string   `json:"title,omitempty"`       // #rrggbb headings
+	Link        string   `json:"link,omitempty"`        // #rrggbb links and what is chosen
+	Rail        string   `json:"rail,omitempty"`        // #rrggbb behind the menu
+	Icons       string   `json:"icons,omitempty"`       // in the menu: off | on
+	Heading     string   `json:"heading,omitempty"`     // font of headings
+	HeadingSize int      `json:"headingSize,omitempty"` // px of the title of a page
+	Nav         string   `json:"nav,omitempty"`         // side | rail (from top to bottom, with the name of the app on it) | top
+	Sign        string   `json:"sign,omitempty"`        // a drawing of the system beside the name, where there is no logo
+	Form        string   `json:"form,omitempty"`        // how forms are laid out that do not say it themselves: sections | steps | aside
+	Mark        string   `json:"mark,omitempty"`        // where one is in the menu: bar | tint | fill
+	Head        string   `json:"head,omitempty"`        // title of a page: plain | band
+	Button      string   `json:"button,omitempty"`      // corner | pill
+	Field       string   `json:"field,omitempty"`       // line | box | fill
+	Labels      string   `json:"labels,omitempty"`      // top | side
+	Card        string   `json:"card,omitempty"`        // flat | line | shadow
+	CardRadius  *int     `json:"cardRadius,omitempty"`  // px
+	Table       string   `json:"table,omitempty"`       // head | lines | stripes
+	Gap         string   `json:"gap,omitempty"`         // tight | normal | wide
+	Width       string   `json:"width,omitempty"`       // full | middle
+	Charts      []string `json:"charts,omitempty"`      // #rrggbb of the first, second … row of a chart
 }
 
 // TimedTheme is a look for some days, both included.
@@ -262,8 +308,11 @@ type Notification struct {
 	Title string    `json:"title"`
 	Body  string    `json:"body,omitempty"`
 	Link  string    `json:"link,omitempty"`
-	App   string    `json:"app,omitempty"`
-	Read  bool      `json:"read"`
+	// the same in English, when whoever wrote it did
+	TitleEn string `json:"titleEn,omitempty"`
+	BodyEn  string `json:"bodyEn,omitempty"`
+	App     string `json:"app,omitempty"`
+	Read    bool   `json:"read"`
 }
 
 // OutboxMsg is an outgoing message (e-mail) delivered by the notify service
@@ -283,6 +332,9 @@ type OutboxMsg struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	// Attachments of an e-mail (scheduled report PDF / Excel).
 	Attachments []MailFile `json:"attachments,omitempty"`
+	// Personal: a code or link that proves who somebody is; it goes to nobody
+	// else, not even in the test mode of an organisation.
+	Personal bool `json:"personal,omitempty"`
 }
 
 // WorkView is a saved way of looking at the work list: columns, filters,
@@ -304,6 +356,17 @@ type WorkView struct {
 	Highlight []ViewHighlight `json:"highlight,omitempty"`
 	OpenIn    string          `json:"openIn,omitempty"` // page (default) | panel
 	UpdatedAt time.Time       `json:"updatedAt"`
+
+	// Kind "cases" is a list of cases; empty is the work list.
+	Kind   string `json:"kind,omitempty"`
+	App    string `json:"app,omitempty"`    // the app it was made in
+	NameEn string `json:"nameEn,omitempty"` // of a list of an app
+	Q      string `json:"q,omitempty"`      // words the cases contain
+	// Totals are the columns added up; none named = every amount, "-" = none.
+	Totals []string `json:"totals,omitempty"`
+	// Bars are columns drawn as progress: of "100", or of another column.
+	Bars map[string]string `json:"bars,omitempty"`
+	Size int               `json:"size,omitempty"` // rows on a page
 }
 
 type ViewRule struct {
@@ -315,10 +378,12 @@ type ViewRule struct {
 type ViewHighlight struct {
 	When  []ViewRule `json:"when"`
 	Color string     `json:"color"` // red | amber | blue | green
+	// Column colours one cell; empty = the row.
+	Column string `json:"column,omitempty"`
 }
 
 // Webhook sends case events to another system. The signing secret is never
-// stored: Secret names an environment variable CM_SECRET_<NAME>.
+// stored: Secret names a variable of the server (see app/secrets.go).
 type Webhook struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -346,15 +411,16 @@ type Dashboard struct {
 	Widgets []Widget   `json:"widgets"`
 	Refresh int        `json:"refresh,omitempty"` // seconds
 	// Time range as relative expressions ("now-7d", "now") or RFC 3339.
-	From        string       `json:"from,omitempty"`
-	To          string       `json:"to,omitempty"`
-	Variables   []DashVar    `json:"variables,omitempty"`
-	Annotations []Annotation `json:"annotations,omitempty"`
-	Folder      string       `json:"folder,omitempty"`
-	Report      *Report      `json:"report,omitempty"`
-	UpdatedAt   time.Time    `json:"updatedAt"`
-	UpdatedBy   string       `json:"updatedBy,omitempty"`
-	Rev         int          `json:"rev,omitempty"` // counts the saves: an older copy may not overwrite a newer one
+	From        string         `json:"from,omitempty"`
+	To          string         `json:"to,omitempty"`
+	Variables   []DashVar      `json:"variables,omitempty"`
+	Annotations []Annotation   `json:"annotations,omitempty"`
+	Folder      string         `json:"folder,omitempty"`
+	Filters     []ReaderFilter `json:"filters,omitempty"` // what its reader may filter by
+	Report      *Report        `json:"report,omitempty"`
+	UpdatedAt   time.Time      `json:"updatedAt"`
+	UpdatedBy   string         `json:"updatedBy,omitempty"`
+	Rev         int            `json:"rev,omitempty"` // counts the saves: an older copy may not overwrite a newer one
 	// Official figures change only after somebody else approved the change;
 	// until then it waits in Draft.
 	Official bool       `json:"official,omitempty"`
@@ -426,7 +492,7 @@ type Widget struct {
 	GroupBy   string     `json:"groupBy,omitempty"`
 	SplitBy   string     `json:"splitBy,omitempty"`
 	Where     []ViewRule `json:"where,omitempty"`
-	Chart     string     `json:"chart,omitempty"` // bars | lines | table
+	Chart     string     `json:"chart,omitempty"` // see chartKinds in app/dashkinds.go
 	Limit     int        `json:"limit,omitempty"`
 	Text      string     `json:"text,omitempty"`
 	Compare   bool       `json:"compare,omitempty"`   // figures: against the previous period
@@ -438,6 +504,20 @@ type Widget struct {
 	// period). "" chooses what fits what is counted.
 	DateField string `json:"dateField,omitempty"`
 	Sort      string `json:"sort,omitempty"` // of groups: "" the largest first | name
+	// Rows counts the rows of a table ("data.<table>") instead of cases; their
+	// columns are then the fields "data.<table>.<column>". "#moves": the steps
+	// from one stage to the next (move.from, move.to, move.days).
+	Rows   string `json:"rows,omitempty"`
+	Switch string `json:"switch,omitempty"` // the reader may switch between the number and the sum of this field
+	Help   string `json:"help,omitempty"`   // what the panel shows, for its reader
+	// Tables: a total row, a total column (pivots), the share of the total, the
+	// difference to the time compared with. Others puts the groups over the
+	// limit together, in charts as well.
+	Total    bool `json:"total,omitempty"`
+	TotalCol bool `json:"totalCol,omitempty"`
+	Share    bool `json:"share,omitempty"`
+	Change   bool `json:"change,omitempty"`
+	Others   bool `json:"others,omitempty"`
 	// Event-log panels (type "query"): a query per series, a visualisation
 	// and its options, transformations, links.
 	Pos       *Pos             `json:"pos,omitempty"`
@@ -484,8 +564,9 @@ type Measure struct {
 	Hide     bool   `json:"hide,omitempty"` // only there to calculate with
 	// GroupBy and DateField replace those of the widget for this measure, so
 	// "agency" of one case type can stand beside "owner unit" of another.
-	GroupBy   string `json:"groupBy,omitempty"`
-	DateField string `json:"dateField,omitempty"`
+	GroupBy   string        `json:"groupBy,omitempty"`
+	DateField string        `json:"dateField,omitempty"`
+	Format    *NumberFormat `json:"format,omitempty"`
 }
 
 // AccessPolicy says what one role may do. Entries target a case type
@@ -510,6 +591,10 @@ type AccessEntry struct {
 	// OwnOrganization limits the entry to cases whose requester organisation
 	// is the person's own organisation.
 	OwnOrganization bool `json:"ownOrganization,omitempty"`
+	// AndBelow widens OwnOrganization to the organisations below the person's own.
+	AndBelow bool `json:"andBelow,omitempty"`
+	// Without are the rights taken away: export | print | delete.
+	Without []string `json:"without,omitempty"`
 }
 
 // AssignRule is an organisation-wide work distribution rule. Rules are
@@ -563,6 +648,12 @@ type Escalation struct {
 	Do     string `json:"do"`               // notify | urgency | reassign | queue
 	Target string `json:"target,omitempty"` // user / queue / "supervisors" / "assignee"
 	Amount int    `json:"amount,omitempty"` // urgency points
+	// A reminder: Wait before or after At, then every Every, Times in all.
+	// Target may also be "role:<role>" or "requester".
+	Wait   string `json:"wait,omitempty"`
+	Before bool   `json:"before,omitempty"`
+	Every  string `json:"every,omitempty"`
+	Times  int    `json:"times,omitempty"`
 }
 
 type WorkOps interface {

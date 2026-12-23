@@ -2,7 +2,7 @@
 // The signed-in person's access (case types and areas), loaded once per page.
 import { useEffect, useState } from "react";
 import { appKey, tp } from "./tenant";
-import { api, getSession, MyAccess, SESSION_BACK } from "./api";
+import { api, getSession, MyAccess, Right, SESSION_BACK } from "./api";
 
 let cache: MyAccess | null = null;
 let cacheOf = ""; // the app the rights were read in
@@ -37,4 +37,13 @@ export function setViewAs(roles: string) {
 export function canCreate(acc: MyAccess | null, key: string) {
   const a = acc?.caseTypes[key];
   return !a || (!a.apps?.length && (a.level === "work" || a.level === "manage") && (!a.actions || !!a.actions.create));
+}
+
+/** Whether the person may take cases of a case type out that way; without one, of any case type. The server decides again. */
+export function mayTake(acc: MyAccess | null, right: Right, key?: string) {
+  if (!acc) return true;
+  const one = key ? acc.caseTypes[key] : undefined;
+  if (key) return !one?.without?.includes(right);
+  const seen = Object.values(acc.caseTypes).filter((a) => a.level !== "none");
+  return !seen.length || seen.some((a) => !a.without?.includes(right));
 }

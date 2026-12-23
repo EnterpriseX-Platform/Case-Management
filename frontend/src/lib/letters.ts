@@ -1,15 +1,16 @@
 // Letters written from a template with the data of a case.
 import type { LetterDef } from "./api";
+import { type Fill, type FillTable, slotsOf } from "@lowcode/core/template";
+export { onlySlot, slotsOf } from "@lowcode/core/template";
+export type { Fill };
 
-export type LetterTable = { head: string[]; num: boolean[]; rows: string[][] };
+export type LetterTable = FillTable;
 export type Issued = {
   id: string; case: string; key: string; no: string; name: string; body: string; values: Record<string, string> | null; tables?: Record<string, LetterTable>;
-  public?: boolean; test?: boolean; code?: string; by: string; byName?: string; at: string; ended?: string; why?: string; mayEnd?: boolean;
+  public?: boolean; test?: boolean; /** it issued itself when a step ended */ auto?: boolean; /** why another one was issued */ reason?: string; /** the heading: the organisation, then the app */ office?: string; app?: string; code?: string; by: string; byName?: string; at: string; ended?: string; why?: string; mayEnd?: boolean; /** address of the page that checks the code */ check?: string;
 };
-export type CaseLetters = { issued: Issued[]; offer: { key: string; name: string; missing?: string[] }[] };
+export type CaseLetters = { issued: Issued[]; offer: { key: string; name: string; missing?: string[]; /** one that counts was issued already */ again?: boolean }[]; sealed?: boolean };
 export type LetterCheck = { no: string; name: string; office: string; at: string; ended?: string; shows: { key?: string; label: string; value: string }[] };
-/** What stands where a template has a place for data. */
-export type Fill = { values: Record<string, string>; tables?: Record<string, LetterTable> };
 
 /** Places every template may use besides the data of the case. */
 export const OWN_SLOTS: [string, string][] = [
@@ -17,9 +18,6 @@ export const OWN_SLOTS: [string, string][] = [
   ["letter.date", "Day of the letter"], ["letter.by", "Name of who issues it"], ["org.name", "Name of the organisation"],
 ];
 
-export const slotsOf = (body: string) => [...new Set([...body.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g)].map((m) => m[1]))];
-/** The one place a line consists of, for a table that stands by itself. */
-export const onlySlot = (text: string) => /^\s*\{\{\s*([\w.-]+)\s*\}\}\s*$/.exec(text)?.[1];
 
 /** Shows a template with the names of its places in them. */
 export function sampleFill(l: LetterDef, label: (k: string) => string, table: (k: string) => string[] | undefined): Fill {

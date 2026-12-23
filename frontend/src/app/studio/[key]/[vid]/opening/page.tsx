@@ -1,0 +1,41 @@
+"use client";
+// Everything around opening a case of this type: its numbers, the rounds in
+// which it takes new cases, and starting from an earlier case.
+import ContinueSettings from "@/components/ContinueSettings";
+import NumberFormat from "@/components/NumberFormat";
+import TitleFrom from "@/components/TitleFrom";
+import RoundLine, { useRounds } from "@/components/RoundLine";
+import Link from "@/components/TLink";
+import { api, AskedField, CaseModel, ProcessDef, Version } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { useParams } from "@/lib/nav";
+import { useLoad } from "@lowcode/core/useLoad";
+import { has, useSession } from "@/lib/useSession";
+
+const SHORT = ["text", "enum", "select", "radio", "org", "number"];
+
+export default function Opening() {
+  const { key, vid } = useParams<{ key: string; vid: string }>();
+  const s = useSession();
+  const { data: p, reload } = useLoad(() => api.get<ProcessDef>(`/api/processes/${key}`), [key]);
+  const { data: asked } = useLoad(() => api.get<AskedField[]>(`/api/versions/${vid}/asked`), [vid]);
+  const { data: model, reload: again } = useLoad(() => api.get<CaseModel>(`/api/versions/${vid}/model`), [vid]);
+  const { data: v } = useLoad(() => api.get<Version>(`/api/versions/${vid}`), [vid]);
+  const { data: types } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
+  const round = useRounds()?.[key];
+  // protected answers do not go into something everybody reads
+  const fields = (asked ?? []).filter((d) => d.start && SHORT.includes(d.type) && !d.mask && !d.personal && !d.hiddenFor?.length).map((d) => ({ value: d.key, label: d.label || d.key, options: d.options }));
+  if (!p || !asked || !model || !v) return null;
+  return (
+    <>
+      <NumberFormat key={`${key}.${JSON.stringify(p.number ?? null)}`} p={p} fields={fields} disabled={!has(s, "cm:designer")} onSaved={reload} />
+      <TitleFrom vid={vid} value={model.titleFrom} fields={asked} disabled={v.status !== "draft" || !has(s, "cm:designer")} onSaved={again} />
+      <ContinueSettings key={`${vid}.${JSON.stringify(model.continue ?? null)}`} vid={vid} value={model.continue} own={key} types={types ?? []} fields={asked} disabled={v.status !== "draft" || !has(s, "cm:designer")} onSaved={again} />
+      <section className="card">
+        <div className="st-h"><h2>{t("Rounds")}</h2><Link className="btn-s" href={`/admin/rounds?type=${encodeURIComponent(key)}`}>{t("Open the rounds")}</Link></div>
+        {round ? <RoundLine s={round} /> : <p className="muted">{t("New cases can be opened at any time.")}</p>}
+        <p className="small muted">{t("An administrator sets when new cases are taken, without a new version.")}</p>
+      </section>
+    </>
+  );
+}

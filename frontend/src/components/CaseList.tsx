@@ -1,0 +1,203 @@
+"use client";
+// The one list of cases: the case page, a saved list opened from the menu and
+// the search. The list chosen, the conditions, the words, the order and the
+// page stand in the address, so a link shows the same and "back" goes back.
+import { useEffect, useMemo, useRef, useState } from "react";
+import CaseTable, { heading, Note, Pages, words } from "@lowcode/tables/CaseTable";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Link from "@/components/TLink";
+import CaseListSettings, { useListFields } from "@lowcode/tables/CaseListSettings";
+import Modal from "@lowcode/ui/Modal";
+import { isKey } from "@/lib/story";
+import Nothing from "@/components/Nothing";
+import { Err, Status } from "@/components/ui";
+import { useDialog } from "@lowcode/ui/useDialog";
+import { RuleList, ruleWords, type Subject } from "@lowcode/ui/RuleList";
+import { mayTake, useMyAccess } from "@/lib/access";
+import { api } from "@/lib/api";
+import { tx, useApp } from "@/lib/app";
+import { ALL, asList, COLUMNS, isOwnColumn, MINE, nextSort, quick, readAsk, withQuick, writeAsk, type Answer, type Ask, type CaseView, type SavedList } from "@lowcode/tables/caselist";
+import { money, statusLabel } from "@lowcode/core/format";
+import { currentLang, t } from "@/lib/i18n";
+import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
+import { usePeriod } from "@/lib/period";
+import { useLoad } from "@lowcode/core/useLoad";
+import { useSession } from "@/lib/useSession";
+import { roleOptions } from "@/lib/rolenames";
+
+type Lists = { lists: SavedList[]; default?: string; mayShare?: boolean };
+/** Who has a case: a role that has only an inner key (proc-officer) is said in words. */
+const named = (a: Answer): Answer => {
+  const i = a.columns.findIndex((c) => c.key === "assignee");
+  return i < 0 ? a : { ...a, rows: a.rows.map((r) => (typeof r.cells[i] === "string" && isKey(r.cells[i] as string) ? { ...r, cells: r.cells.map((x, j) => (j === i ? t("Nobody yet") : x)) } : r)) };
+};
+
+/** The name of a list in the language of the reader. */
+export const listName = (v: CaseView) => (v.id === "all" || v.id === "mine" ? t(v.name) : (currentLang() === "en" && v.nameEn) || v.name);
+
+const loadLists = () => api.get<Lists>("/api/case-lists");
+const loadFields = () => api.get<Subject[]>("/api/case-lists/fields").catch(() => [] as Subject[]);
+
+/** What is asked of the server for a list and what the reader wants on top. */
+const body = (v: CaseView, ask: Ask, year: number, changed: boolean, hits = false) => ({
+  ...(v.id && v.id !== "all" && v.id !== "mine" && !changed ? { list: v.id, q: ask.q, sortBy: ask.sort, sortDesc: ask.desc }
+    : { ...v, id: undefined, list: undefined, q: [v.q, ask.q].filter(Boolean).join(" "), ...(ask.sort ? { sortBy: ask.sort, sortDesc: ask.desc } : {}) }),
+  more: ask.rules, page: ask.page, year, hits,
+});
+
+export default function CaseList({ title, search, actions }: { title: (list?: string) => string; /** the search page: words first, hits instead of a table */ search?: boolean; actions?: React.ReactNode }) {
+  const sp = useSearchParams(), path = usePathname(), router = useRouter(), s = useSession();
+  const ask = useMemo(() => readAsk(sp.toString()), [sp]);
+  const { inApp, app } = useApp();
+  const period = usePeriod(), year = period?.year ?? 0;
+  const { data: saved, reload } = useLoad(loadLists, [app?.key]);
+  const { data: subjects } = useLoad(loadFields, [app?.key]);
+  const fields = useListFields(subjects);
+  const dlg = useDialog();
+  const [edit, setEdit] = useState<CaseView>(); // the list as changed here and not saved
+  const [open, setOpen] = useState<"" | "filter" | "look" | "save" | "export">("");
+  const acc = useMyAccess();
+  const [e, setE] = useState<string>();
+  const [q, setQ] = useState(ask.q);
+  useEffect(() => setQ(ask.q), [ask.q]);
+
+  // without a choice in the address: the list of the person's role, else all
+  const listId = search ? undefined : ask.list ?? (ask.q || ask.rules.length ? "all" : saved?.default ?? "all");
+  const hitView = useMemo<CaseView>(() => {
+    const amounts = (subjects ?? []).flatMap((x) => x.fields).filter((f) => f.type === "money" && !f.key.includes(".")).map((f) => "data." + f.key);
+    return { id: "all", name: "Search", columns: ["title", "caseType", "stage", ...Array.from(new Set(amounts)).slice(0, 4)] };
+  }, [subjects]);
+  const known = search ? hitView : listId === "all" ? ALL : listId === "mine" ? MINE : saved?.lists.find((l) => l.id === listId);
+  const base: CaseView = edit?.id === (known?.id ?? listId) ? edit! : known ?? { id: listId, name: "", columns: [] };
+  const changed = base === edit;
+  const ready = search ? !!subjects && !!(ask.q || ask.rules.length) : !!saved;
+  const req = JSON.stringify(body(base, ask, year, changed, search));
+  const { data, error } = useLoad(async () => (ready && (!inApp || app) ? { req, a: await api.post<Answer>("/api/case-lists/cases", JSON.parse(req)) } : undefined), [req, ready, inApp, app?.key]);
+  const a = useMemo(() => (ready && data ? named(data.a) : undefined), [ready, data]);
+  // a list that the menu shows but that is not among one's own says what it is itself
+  const list: CaseView = base.columns.length ? base : a?.view ?? base;
+  const mayEdit = !!known && "mayEdit" in known && !!(known as SavedList).mayEdit;
+
+  const typing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const go = (x: Partial<Ask>, replace = false) => {
+    // words typed a moment ago go along, and do not come after with the old choices
+    const words = typing.current === undefined ? {} : { q };
+    clearTimeout(typing.current); typing.current = undefined;
+    if (x.q !== undefined) setQ(x.q);
+    const next = writeAsk({ ...ask, page: 1, ...words, ...x });
+    (replace ? router.replace : router.push)(path + (next ? "?" + next : ""));
+  };
+  const newest = useRef(go); // the address may have changed since the last key
+  newest.current = go;
+  const type = (v: string) => { setQ(v); if (search) return; clearTimeout(typing.current); typing.current = setTimeout(() => newest.current({ q: v }, true), 400); };
+  useEffect(() => () => clearTimeout(typing.current), []);
+  const look = (x: Partial<CaseView>) => setEdit({ ...list, id: list.id ?? listId, ...x });
+  const sort = (k: string) => go(nextSort(ask.sort ? ask : {}, k), true);
+
+  const proc = quick(ask.rules, "processKey", "eq"), st = quick(ask.rules, "status", "in"), stage = quick(ask.rules, "stage", "eq");
+  const rest = ask.rules.filter((r) => !(r.field === "processKey" && r.op === "eq") && !(r.field === "status" && r.op === "in") && !(r.field === "stage" && r.op === "eq"));
+  const only = proc ? subjects?.find((x) => x.key === proc) : subjects?.length === 1 ? subjects[0] : undefined;
+  const asked = ask.rules.length > 0 || !!ask.q;
+  const name = listId === "all" || !listId ? title() : listName(list) || title(listId);
+  const tabs = saved ? [...saved.lists.filter((l) => l.from !== "own"), ALL, MINE, ...saved.lists.filter((l) => l.from === "own")] : [];
+  const save = (v: CaseView) => api.put<CaseView>(`/api/views/${v.id ?? "new"}`, v).then((n) => { setEdit(undefined); setOpen(""); reload(); router.push(`/cases?list=${encodeURIComponent(n.id!)}`); });
+  const remove = async () => {
+    if (!known?.id || !(await dlg.confirm(`${t("Delete the list")} “${listName(known)}”?`, { danger: true, ok: t("Delete") }))) return;
+    api.del(`/api/views/${known.id}`).then(() => { setEdit(undefined); reload(); go({ list: undefined, q: "", rules: [] }); }).catch((x) => setE(x.message));
+  };
+  const toggle = (x: typeof open) => setOpen(open === x ? "" : x);
+
+  return (
+    <div className="page cxp">
+      {dlg.node}
+      <div className="page-head"><h1>{name}</h1><div className="actions">
+        {!!a?.total && acc && (mayTake(acc, "print") || mayTake(acc, "export")) && <button type="button" className="btn-s" onClick={() => setOpen("export")}>{t("Export")}</button>}
+        {(changed || asked) && <button type="button" className="btn-s" onClick={() => setOpen("save")}>{t(changed || !search ? "Save the list" : "Save as a list")}</button>}
+        {actions}
+      </div></div>
+      <div className={search ? undefined : "cx-top"}>
+      {!search && tabs.length > 0 && <div className="wq-views cx-tabs" role="tablist" aria-label={t("Lists")}>
+        {tabs.map((l) => <button key={l.id} type="button" role="tab" aria-selected={l.id === listId} className={l.id === listId ? "on" : ""}
+          onClick={() => { setEdit(undefined); go({ list: l.id, sort: undefined, desc: false, rules: [], q: "" }); }}>{listName(l)}</button>)}
+      </div>}
+      {search && <form className="search-row" role="search" onSubmit={(x) => { x.preventDefault(); go({ q: q.trim() }); }}>
+        <input type="search" value={q} onChange={(x) => type(x.target.value)} placeholder={t("Search cases")} aria-label={t("Search cases")} /><button className="btn">{t("Search")}</button></form>}
+      <div className="cx-tools">
+        {!search && <input type="search" className="wq-search" value={q} onChange={(x) => type(x.target.value)} placeholder={t("Search in this list")} aria-label={t("Search in this list")} />}
+        {(subjects?.length ?? 0) > 1 && <Dropdown placeholder={t("All case types")} value={proc ?? ""} onChange={(v) => go({ rules: withQuick(withQuick(ask.rules, "processKey", "eq", v), "stage", "eq") })} options={subjects!.map((p) => ({ value: p.key, label: p.name }))} />}
+        <Dropdown multiple placeholder={t("All statuses")} value={st ? st.split(",") : []} onChange={(v: string[]) => go({ rules: withQuick(ask.rules, "status", "in", v.join(",")) })} options={["running", "completed", "cancelled", "failed"].map((x) => ({ value: x, label: t(statusLabel[x]) }))} />
+        {(only?.stages.length ?? 0) > 1 && <Dropdown placeholder={t("All stages")} value={stage ?? ""} onChange={(v) => go({ rules: withQuick(ask.rules, "stage", "eq", v) })} options={only!.stages} />}
+        <button type="button" className={"btn-s" + (open === "filter" ? " on" : "")} aria-expanded={open === "filter"} onClick={() => toggle("filter")}>{t("More conditions")}{rest.length ? ` (${rest.length})` : ""}</button>
+        {!search && <button type="button" className={"btn-s" + (open === "look" ? " on" : "")} aria-expanded={open === "look"} onClick={() => toggle("look")}>{t("Adjust list")}</button>}
+        {asked && <button type="button" className="link" onClick={() => go({ q: "", rules: [] })}>{t("Clear")}</button>}
+      </div>
+      </div>
+      {open === "filter" ? <div className="wq-panel"><RuleList rules={rest} fields={fields.rules} onChange={(r) => go({ rules: [...ask.rules.filter((x) => !rest.includes(x)), ...(r ?? [])] })} /></div>
+        : rest.length > 0 && <div className="wq-chips">{rest.map((r, i) => <span key={i} className="wq-chip">{ruleWords(r, fields.rules)}<button type="button" aria-label={`${t("Remove")}: ${ruleWords(r, fields.rules)}`} onClick={() => go({ rules: ask.rules.filter((x) => x !== r) })}>×</button></span>)}</div>}
+      {open === "look" && list.columns.length > 0 && <div className="wq-panel"><CaseListSettings v={list} set={look} subjects={subjects} />
+        <div className="cx-foot">{changed && <button type="button" className="btn-s" onClick={() => setEdit(undefined)}>{t("Put back")}</button>}
+          {mayEdit && <button type="button" className="btn-s danger" onClick={remove}>{t("Delete the list")}</button>}</div></div>}
+      <Err e={error ?? e} />
+      <Note text={a?.note} />
+      {search && !ready && <Nothing title={t("What are you looking for?")}>{t("Write a number, a title, a name or any words from the answers and remarks of a case. The conditions narrow what is found.")}</Nothing>}
+      {a && (a.total === 0 ? asked || list.filters?.length || changed ? <Nothing title={t("No case fits")} actions={asked && <button type="button" className="btn-o" onClick={() => go({ q: "", rules: [] })}>{t("Clear")}</button>}>{t(search ? "Try fewer or other words. Only cases you may see are searched." : "Clear the search or some of the conditions to see more.")}</Nothing>
+        : <Nothing title={t(listId === "mine" ? "You have not opened a case yet" : "No case yet")} actions={actions}>{t("Cases stand here with the step they are at, who has them and when they are due.")}</Nothing>
+        : search ? <Hits a={a} /> : <CaseTable a={a} sort={ask} onSort={sort} types={(subjects?.length ?? 0) > 1} />)}
+      {a && a.total > 0 && <Pages a={a} onPage={(p) => { go({ page: p }); document.getElementById("main")?.scrollIntoView(); }} />}
+      {open === "save" && <SaveDialog v={asList(list, ask)} old={mayEdit ? (known as SavedList) : undefined} search={search} share={!!saved?.mayShare} me={s?.id} onSave={save} onClose={() => setOpen("")} />}
+      {open === "export" && a && <ExportDialog a={a} title={name} body={JSON.parse(req)} onClose={() => setOpen("")} />}
+    </div>
+  );
+}
+
+/** What a search found: how many, what they add up to, and where the words stand. */
+function Hits({ a }: { a: Answer }) {
+  const sums = a.columns.filter((c) => a.sums?.[c.key]);
+  const type = a.columns.findIndex((c) => c.key === "caseType"), stage = a.columns.findIndex((c) => c.key === "stage");
+  return (<>
+    <p className="cx-found" aria-live="polite"><b>{a.total.toLocaleString()}</b> {t("cases found")}{sums.map((c) => <span key={c.key}>, {heading(c)} <b>{words(c.type, a.sums![c.key])}</b></span>)}</p>
+    <ol className="hits">{a.rows.map((r) => (
+      <li key={r.id}>
+        <div className="hit-h"><Link href={`/cases/${r.id}`}>{r.title || r.number}</Link><span className="hit-sp" /><Status s={r.status} /></div>
+        <div className="small muted">{[r.number, r.cells[type], r.cells[stage], ...a.columns.map((c, i) => (c.type === "money" && r.cells[i] ? `${heading(c)} ${money(r.cells[i])}` : ""))].filter(Boolean).map(String).join(", ")}</div>
+        {!!r.text?.length && r.where !== "Case" && <div className="hit-snip"><span className="muted">{COLUMNS.some((c) => c.label === r.where) || r.where === "Remarks" || r.where === "Files" ? t(r.where!) : r.where}: </span>{r.text.map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</div>}
+      </li>))}</ol>
+  </>);
+}
+
+function SaveDialog({ v, old, share, search, me, onSave, onClose }: { v: CaseView; old?: SavedList; share: boolean; search?: boolean; me?: string; onSave: (v: CaseView) => Promise<void>; onClose: () => void }) {
+  const { app } = useApp();
+  const [n, setN] = useState<CaseView>(old ? { ...v, id: old.id } : { ...v, id: undefined, name: v.name && !["All cases", "Opened by me", "Search"].includes(v.name) ? `${v.name} 2` : "", nameEn: undefined, shared: false, default: false, roles: undefined, columns: search ? ["title", "number", ...v.columns.filter((c) => c !== "title")] : v.columns });
+  const [e, setE] = useState<string>(), [busy, setBusy] = useState(false);
+  const { data: tenantRoles } = useLoad(async () => (share && !app ? await api.get<string[]>("/api/role-names").catch(() => []) : []), [share, app?.key]);
+  const roles = app ? (app.allRoles ?? []).map((r) => ({ value: r.key, label: tx(r.name) || r.key })) : roleOptions(tenantRoles ?? []);
+  const go = () => { setBusy(true); onSave({ ...n, name: n.name.trim() }).catch((x) => { setE(x.message); setBusy(false); }); };
+  return (
+    <Modal sheet title={t("Save the list")} onClose={onClose} footer={<><button type="button" className="btn-s" onClick={onClose}>{t("Cancel")}</button><button type="button" className="btn" disabled={busy || !n.name.trim()} onClick={go}>{t("Save")}</button></>}>
+      <p className="small muted">{t("The conditions, words, columns and order you see now are kept. The cases in it are always those of the moment.")}</p>
+      {old && <div className="fb-seg" role="group" aria-label={t("Save the list")}><button type="button" className={n.id ? "on" : ""} aria-pressed={!!n.id} onClick={() => setN({ ...n, id: old.id, name: old.name })}>{t("Change this list")}</button><button type="button" className={n.id ? "" : "on"} aria-pressed={!n.id} onClick={() => setN({ ...n, id: undefined, name: `${old.name} 2`, shared: false, default: false })}>{t("Make a new one")}</button></div>}
+      <label className="fld"><span className="fld-l">{t("Name of the list")}</span><input autoFocus value={n.name} onChange={(x) => setN({ ...n, name: x.target.value })} onKeyDown={(x) => x.key === "Enter" && n.name.trim() && go()} /></label>
+      {share && <button type="button" className="fb-toggle" aria-pressed={!!n.shared} onClick={() => setN({ ...n, shared: !n.shared })}><span>{t("Others use it too")}</span><i className={n.shared ? "on" : ""} /></button>}
+      {n.shared && <div className="fld"><span className="fld-l">{t("Who sees it")}</span><Dropdown multiple placeholder={t("Everyone")} value={n.roles ?? []} options={roles} onChange={(x: string[]) => setN({ ...n, roles: x.length ? x : undefined })} /></div>}
+      <button type="button" className="fb-toggle" aria-pressed={!!n.default} onClick={() => setN({ ...n, default: !n.default })}><span>{t(n.shared ? "Opens first for them" : "Opens first for me")}</span><i className={n.default ? "on" : ""} /></button>
+      <Err e={e} />
+    </Modal>
+  );
+}
+
+/** Excel or PDF of exactly what is on the screen, every page of it. */
+export function ExportDialog({ a, title, body, onClose }: { a: Answer; title: string; body: object; onClose: () => void }) {
+  const [busy, setBusy] = useState(""), [e, setE] = useState<string>(), acc = useMyAccess();
+  const go = (format: string) => {
+    setBusy(format);
+    const words = Object.fromEntries([...["running", "completed", "cancelled", "failed"].map((x) => [x, t(statusLabel[x])]), ["true", t("Yes")], ["false", t("No")], ["Total", t("Total")], ["cases", t("cases")]]);
+    api.download(`/api/case-lists/export?format=${format}`, { ...body, print: { title, heads: a.columns.map(heading), words, thai: currentLang() === "th" } }).then(onClose).catch((x) => { setE(x.message); setBusy(""); });
+  };
+  return (
+    <Modal sheet title={t("Export")} onClose={onClose} footer={<>{mayTake(acc, "print") && <button type="button" className="btn-s" disabled={!!busy} onClick={() => go("pdf")}>{t(busy === "pdf" ? "Preparing…" : "PDF")}</button>}{mayTake(acc, "export") && <button type="button" className="btn" disabled={!!busy} onClick={() => go("xlsx")}>{t(busy === "xlsx" ? "Preparing…" : "Excel")}</button>}</>}>
+      <p>{t("The file holds what the list shows now, all pages of it:")} <b>{a.total.toLocaleString()}</b> {t("cases")}</p>
+      <p className="small muted">{a.columns.map((c) => (isOwnColumn(c.key) ? t(c.label) : c.label)).join(", ")}</p>
+      <Err e={e} />
+    </Modal>
+  );
+}

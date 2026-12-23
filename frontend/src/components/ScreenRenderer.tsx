@@ -1,17 +1,28 @@
 "use client";
 // Renders a low-code screen layout (rows of widgets) for a task or case.
-import { actionName } from "@/lib/audit";
+import CaseChain from "./CaseChain";
+import SimilarBlock from "@lowcode/forms/Similar";
+import { sentence, type Teller } from "@/lib/story";
+import { roleWords } from "@/lib/words";
 import { fiscal, t } from "@/lib/i18n";
-import { useOrgNames } from "@/lib/orgs";
+import { useOrgNames } from "@lowcode/core/orgs";
 import Link from "@/components/TLink";
+import { useApp } from "@/lib/app";
 import { Case, DataFieldDef, Screen, Widget, Audit, Version } from "@/lib/api";
 import CaseData from "./CaseData";
-import { dt, fieldValue, money, th } from "@/lib/format";
-import { Viewer } from "./Bpmn";
-import { fileSize, openFile } from "./Files";
+import { dt, fieldValue } from "@lowcode/core/format";
+import { Viewer } from "@lowcode/flow/Bpmn";
+import { fileSize, openFile } from "@lowcode/forms/Files";
 import { Status } from "./ui";
+import Documents from "./Documents";
+import NextActivities from "./NextActivities";
 import { Contact, DashboardBlock, Faq, Heading, KPIs, Links, MyCases, MyWork, NewCase, NewsBlock, pick, PictureBlock } from "./PortalWidgets";
-import RichText from "./RichText";
+import RichText from "@lowcode/ui/RichText";
+import { AroundPage } from "./blocks/around";
+import { isSection, SectionRow } from "./blocks/Sections";
+import { siteNow } from "@/lib/tenant";
+import { Banner, ButtonBlock, Greeting, ListBlock, shows, Steps, Tile } from "./PageBlocks";
+import Talk from "./Talk";
 
 export type Ctx = {
   form?: React.ReactNode;          // the rendered task form (or external screen)
@@ -27,6 +38,7 @@ export type Ctx = {
 export const DEFAULT_TASK: Screen = { key: "_default", name: "", kind: "task", layout: { rows: [
   { cols: [{ width: 12, widget: "form" }] },
   { cols: [{ width: 12, widget: "caseInfo" }] },
+  { cols: [{ width: 12, widget: "talk" }] },
   { cols: [{ width: 12, widget: "history" }] },
 ] } };
 
@@ -35,18 +47,22 @@ export const WIDGETS: { value: string; label: string; for?: "task" | "portal" }[
   { value: "form", label: "Step form", for: "task" }, { value: "caseInfo", label: "Case details", for: "task" },
   { value: "history", label: "History", for: "task" }, { value: "flow", label: "Flow diagram with current position", for: "task" },
   { value: "attachments", label: "Attachments", for: "task" }, { value: "subCases", label: "Sub-cases", for: "task" },
-  { value: "relatedCases", label: "Related cases", for: "task" },
+  { value: "relatedCases", label: "Related cases", for: "task" }, { value: "chain", label: "Year by year", for: "task" }, { value: "similar", label: "Cases that look alike", for: "task" }, { value: "talk", label: "Discussion", for: "task" },
   { value: "worklist", label: "My work", for: "portal" }, { value: "myCases", label: "My cases", for: "portal" },
   { value: "newCase", label: "New case", for: "portal" }, { value: "kpi", label: "Work figures", for: "portal" },
-  { value: "dashboard", label: "Dashboard" }, { value: "news", label: "News", for: "portal" },
+  { value: "dashboard", label: "Dashboard" }, { value: "news", label: "News", for: "portal" }, { value: "documents", label: "Documents of cases", for: "portal" }, { value: "activities", label: "Next activities", for: "portal" },
   { value: "heading", label: "Heading", for: "portal" }, { value: "markdown", label: "Text" }, { value: "image", label: "Picture" },
+  { value: "greeting", label: "Greeting", for: "portal" }, { value: "tile", label: "Number tile" }, { value: "list", label: "List of cases", for: "portal" },
+  { value: "banner", label: "Notice bar" }, { value: "button", label: "Button" }, { value: "steps", label: "Steps" },
   { value: "links", label: "Links as cards", for: "portal" }, { value: "faq", label: "Questions and answers", for: "portal" }, { value: "contact", label: "Contact", for: "portal" },
   { value: "iframe", label: "External page" },
+  { value: "hero", label: "Beginning of the page", for: "portal" }, { value: "services", label: "Services", for: "portal" }, { value: "figures", label: "Live figures", for: "portal" },
+  { value: "beside", label: "Words beside a picture", for: "portal" }, { value: "logos", label: "Logos", for: "portal" }, { value: "files", label: "Files to load", for: "portal" }, { value: "codebox", label: "Box for a code", for: "portal" },
 ];
 export const widgetLabel = (k: string) => t(WIDGETS.find((x) => x.value === k)?.label ?? k);
 
 // widgets that only inform; on a work page they wait folded below the form
-const INFORMS = new Set(["caseInfo", "history", "flow", "subCases", "relatedCases", "attachments"]);
+const INFORMS = new Set(["caseInfo", "history", "flow", "subCases", "relatedCases", "attachments", "talk"]);
 
 /** Whether a widget has anything to show for this case. */
 function hasContent(w: Widget, ctx: Ctx) {
@@ -59,9 +75,11 @@ function hasContent(w: Widget, ctx: Ctx) {
   }
 }
 
-export default function ScreenRenderer({ screen, ctx, fold }: { screen?: Screen; ctx: Ctx; fold?: boolean }) {
+export default function ScreenRenderer({ screen, ctx, fold, wide }: { screen?: Screen; ctx: Ctx; fold?: boolean; /** sections from edge to edge, as on a site */ wide?: boolean }) {
   useOrgNames();
-  const sc = screen ?? DEFAULT_TASK;
+  const { app } = useApp(), all = screen ?? DEFAULT_TASK;
+  // the server leaves out what is not for the person; the builder's preview and that of an app do it here
+  const sc = { ...all, layout: { ...all.layout, rows: all.layout.rows.map((r) => ({ ...r, cols: r.cols.filter((c) => shows(c, app)) })).filter((r) => r.cols.length) } };
   if (fold) {
     // a widget beside the form stays where its designer put it; the ones
     // under the form are folded, and left out when empty
@@ -77,6 +95,10 @@ export default function ScreenRenderer({ screen, ctx, fold }: { screen?: Screen;
       </div>
     );
   }
+  // a page of sections; without any, a page looks as it always did
+  if (sc.layout.rows.some(isSection)) return (
+    <AroundPage><div className={"pgs" + (wide ?? siteNow() ? " wide" : "")}>{sc.layout.rows.map((r, i) => (isSection(r) ? <SectionRow key={i} row={r} draw={(w) => <W w={w} ctx={ctx} />} /> : <div key={i} className="ps-old"><Row cols={r.cols} ctx={ctx} /></div>))}</div></AroundPage>
+  );
   return (
     <div className="screen">
       {sc.layout.rows.map((r, i) => <Row key={i} cols={r.cols} ctx={ctx} />)}
@@ -84,7 +106,7 @@ export default function ScreenRenderer({ screen, ctx, fold }: { screen?: Screen;
   );
 }
 
-function Row({ cols, ctx }: { cols: Widget[]; ctx: Ctx }) {
+export function Row({ cols, ctx }: { cols: Widget[]; ctx: Ctx }) {
   return (
     <div className="srow">
       {cols.map((c, j) => (
@@ -110,7 +132,11 @@ function caseFiles(c?: Case, vars?: Record<string, unknown>): FileVal[] {
   return out;
 }
 
-function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
+/** What the history needs to say things in words, as on the page of a case (lib/story.ts). */
+const teller = (ctx: Ctx): Teller => ({ fields: ctx.fields ?? ctx.version?.model?.data ?? [], people: ctx.people ?? {}, steps: stepNames(ctx.version?.bpmn), work: {}, role: roleWords, stage: (k) => ctx.version?.model?.stages?.find((x) => x.key === k)?.name ?? "", value: fieldValue });
+
+/** One block, as it was drawn before there were sections. */
+export function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
   const c = ctx.c;
   switch (w.widget) {
     case "form":
@@ -138,9 +164,8 @@ function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
           <table className="tbl">
             <thead><tr><th>{t("Time")}</th><th>{t("By")}</th><th>{t("Event")}</th></tr></thead>
             <tbody>
-              {(ctx.audit ?? []).map((a, i) => (
-                <tr key={i}><td className="nw">{dt(a.at)}</td><td>{ctx.people?.[a.actor] ?? a.actor}</td><td>{auditText(a, ctx.version?.bpmn)}</td></tr>
-              ))}
+              {(ctx.audit ?? []).filter((a) => a.action !== "case.view").map((a, i) => { const s = sentence(a, teller(ctx)); return (
+                <tr key={i}><td className="nw">{dt(a.at)}</td><td>{ctx.people?.[a.actor] ?? a.actor}</td><td>{s.text}{s.note && <div className="small muted pre">{s.note}</div>}</td></tr>); })}
             </tbody>
           </table>
         </div>
@@ -168,6 +193,10 @@ function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
           ) : <div className="muted">-</div>}
         </div>
       );
+    case "chain":
+      return <CaseChain caseId={c?.id} />;
+    case "similar":
+      return <SimilarBlock caseId={c?.id} />;
     case "relatedCases":
       return <div><h3>{t("Related cases")}</h3><div className="muted">{c?.parentId ? <Link href={`/cases/${c.parentId}`}>{t("Parent case")}</Link> : "-"}</div></div>;
     case "attachments": {
@@ -176,6 +205,8 @@ function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
         <li key={(f.id ?? "") + i}>{f.id ? <button type="button" className="link" onClick={() => openFile({ id: f.id!, name: f.name }, c?.id).catch(() => {})}>{f.name}</button> : f.name}{f.size ? <span className="muted small"> {fileSize(f.size)}</span> : null}</li>
       ))}</ul> : <div className="muted">-</div>}</div>;
     }
+    case "talk":
+      return c ? <div><h3>{t("Discussion")}</h3><Talk caseId={c.id} /></div> : null;
     case "iframe":
       return w.url ? <iframe className="ext" src={w.url} title={pick(w, "title") || t("External page")} /> : null;
     case "markdown":
@@ -186,6 +217,18 @@ function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
       return <PictureBlock w={w} />;
     case "links":
       return <Links w={w} />;
+    case "greeting":
+      return <Greeting w={w} />;
+    case "tile":
+      return <Tile w={w} />;
+    case "list":
+      return <ListBlock w={w} />;
+    case "banner":
+      return <Banner w={w} />;
+    case "button":
+      return <ButtonBlock w={w} />;
+    case "steps":
+      return <Steps w={w} />;
     case "faq":
       return <Faq w={w} />;
     case "contact":
@@ -194,6 +237,10 @@ function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
       return <NewsBlock w={w} />;
     case "dashboard":
       return <DashboardBlock w={w} c={c} vars={ctx.vars} />;
+    case "documents":
+      return <div>{pick(w, "title") && <h3>{pick(w, "title")}</h3>}<Documents view={w.docs ?? {}} /></div>;
+    case "activities":
+      return <NextActivities w={w} />;
     case "worklist":
       return <MyWork />;
     case "myCases":
@@ -230,33 +277,4 @@ export function stepNames(bpmn?: string): Record<string, string> {
   for (const m of (bpmn ?? "").matchAll(/<(?:\w+:)?\w+\s[^>]*?\bid="([^"]+)"[^>]*?\bname="([^"]*)"/g)) if (m[2]) out[m[1]] = m[2];
   for (const m of (bpmn ?? "").matchAll(/<(?:\w+:)?\w+\s[^>]*?\bname="([^"]*)"[^>]*?\bid="([^"]+)"/g)) if (m[1] && !out[m[2]]) out[m[2]] = m[1];
   return out;
-}
-
-export function auditText(a: Audit, bpmn?: string) {
-  const d = a.data ?? {};
-  const names = stepNames(bpmn);
-  const step = (n: unknown) => String(d.name ?? names[String(n ?? "")] ?? n ?? "");
-  switch (a.action) {
-    case "case.start": return `${t("Opened case")} ${d.number ?? ""}`;
-    case "work.complete": return (d.approved === true ? `${step(d.node)}: ${t("Approved")}` : d.approved === false ? `${step(d.node)}: ${t("Rejected")}` : `${step(d.node)}: ${t("Submitted")}`) + (d.confirmed ? ` · ${t("confirmed who they are")}` : "");
-    case "work.sendback": return `${step(d.node)}: ${t("Sent back to")} ${d.toName ?? names[String(d.to)] ?? d.to}${d.reason ? " — " + d.reason : ""}`;
-    case "work.release": return t("Gave the work back");
-    case "work.take": return t("Took the work over from a colleague");
-    case "work.claim": return t("Took the work");
-    case "work.reassign": return `${t("Assigned to")} ${d.to || d.role || t("Queue")}`;
-    case "case.move": return `${t("Moved to")} ${names[String(d.to)] ?? d.to}${d.reason ? " — " + d.reason : ""}`;
-    case "case.cancel": return `${t("Cancelled case")}${d.reason ? " — " + d.reason : ""}`;
-    case "case.migrate": return t("Moved to a new version of the flow");
-    case "step.skip": return `${t("Skipped")} ${step(d.node)} (${t("not used in this version")})`;
-    case "file.upload": case "file.delete": case "file.preview": case "file.download": case "file.class": return `${actionName(a.action)}${d.name ? ` “${d.name}”` : ""}`;
-    default: return a.action.startsWith("action.") ? String(d.label ?? actionName(a.action)) : `${actionName(a.action)} ${d.status ? th(String(d.status)) : ""}`.trim();
-  }
-}
-
-/** Free-text remarks entered when a step was completed (e.g. an approver's comment). */
-export function auditComment(a: Audit, fields?: DataFieldDef[] | null): string {
-  if (a.action !== "work.complete") return "";
-  const data = (a.data?.data ?? {}) as Record<string, unknown>;
-  const long = new Set((fields ?? []).filter((f) => f.type === "longtext" || f.type === "textarea").map((f) => f.key));
-  return Object.entries(data).filter(([k, v]) => long.has(k) && typeof v === "string" && v.trim()).map(([, v]) => String(v)).join(" · ");
 }

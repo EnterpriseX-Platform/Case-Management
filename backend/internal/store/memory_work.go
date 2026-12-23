@@ -151,7 +151,7 @@ func (m *Memory) SLADue(ctx context.Context, now time.Time, limit int) ([]*Work,
 		if w.Status != WorkOpen && w.Status != WorkClaimed {
 			continue
 		}
-		if (w.GoalAt != nil && !w.GoalDone && !w.GoalAt.After(now)) || (w.DueAt != nil && !w.DeadlineDone && !w.DueAt.After(now)) {
+		if (w.GoalAt != nil && !w.GoalDone && !w.GoalAt.After(now)) || (w.DueAt != nil && !w.DeadlineDone && !w.DueAt.After(now)) || (w.RemindAt != nil && !w.RemindAt.After(now)) {
 			out = append(out, cp(w))
 			if len(out) >= limit {
 				break

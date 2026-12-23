@@ -10,15 +10,18 @@ import { Access, AppDetail, Check, Duty, Needs } from "@/lib/appdraft";
 import { Saver, SaveState } from "@/lib/appsave";
 import { t } from "@/lib/i18n";
 import { setDraft as setPreview, withTenant } from "@/lib/tenant";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import { Err, Page } from "@/components/ui";
 import Link from "@/components/TLink";
 import { AccessTab } from "./AccessTab";
+import { DataTab } from "./DataTab";
 import { LookTab } from "./LookTab";
 import { MenuTab } from "./MenuTab";
+import { versionsOf } from "@/lib/pick";
 import { PartsTab } from "./PartsTab";
 import { PublishTab } from "./PublishTab";
 import { NoticeTab, RolesTab } from "./RolesTab";
+import { SiteAnswers, SiteTab } from "./SiteTab";
 
 export type Shared = {
   d: AppDetail; c: AppContent; edit: (c: AppContent | ((c: AppContent) => AppContent)) => void; readOnly: boolean;
@@ -26,13 +29,13 @@ export type Shared = {
   access: Access; team: Duty[]; save: (b: { access?: Access; team?: Duty[] }) => void;
   /** Says that the list of who may use the app, as shown, was gone through. */
   review: () => void;
-  procs: ProcessDef[]; users: UserProfile[]; orgRoles: string[]; screens: Screen[]; dashboards: { id: string; name: string }[];
+  procs: ProcessDef[]; users: UserProfile[]; orgRoles: string[]; screens: Screen[]; dashboards: { id: string; name: string }[]; reports: { id: string; name: string; kind?: string; live?: number }[];
   versions: Record<string, Version[]>; needs: Record<string, Needs>; nameOf: (process: string) => string;
 };
 
 const TABS = [
   { key: "parts", label: "Micro apps" }, { key: "roles", label: "Roles" }, { key: "menu", label: "Menu and first page" },
-  { key: "look", label: "Look" }, { key: "access", label: "Who uses it" }, { key: "notice", label: "Privacy notice" }, { key: "publish", label: "Check and publish" },
+  { key: "look", label: "Look" }, { key: "site", label: "Public site" }, { key: "access", label: "Who uses it" }, { key: "notice", label: "Privacy notice" }, { key: "data", label: "Data sets" }, { key: "publish", label: "Check and publish" },
 ];
 
 export default function AppPage() {
@@ -46,13 +49,14 @@ export default function AppPage() {
   const { data: users } = useLoad(() => api.get<UserProfile[]>("/api/users").catch(() => [] as UserProfile[]));
   const { data: orgRoles } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
   const { data: screens } = useLoad(() => api.get<Screen[]>("/api/screens"));
+  const { data: reports } = useLoad(() => api.get<Shared["reports"]>("/api/report-templates").catch(() => []));
   const { data: dashboards } = useLoad(() => api.get<{ id: string; name: string }[]>("/api/dashboards").catch(() => []));
   const [c, setC] = useState<AppContent>();
   const [access, setAccess] = useState<Access>({});
   const [team, setTeam] = useState<Duty[]>([]);
   const [st, setSt] = useState<SaveState>({ state: "" });
   const { data: versions } = useLoad(async () => Object.fromEntries(await Promise.all((procs ?? []).map(async (p) => [p.key, await api.get<Version[]>(`/api/processes/${p.key}/versions`) ?? []] as const))), [procs]);
-  const pins = (c?.parts ?? []).map((p) => p.versionId).join(",");
+  const pins = Array.from(new Set((c?.parts ?? []).flatMap(versionsOf))).join(",");
   const { data: needs } = useLoad(async () => Object.fromEntries(await Promise.all(pins.split(",").filter(Boolean).map(async (v) => [v, await api.get<Needs>(`/api/versions/${v}/needs`).catch(() => ({ roles: [], children: [] }))] as const))), [pins]);
 
   const saver = useMemo(() => new Saver<AppContent, Access, Duty[]>((body) => api.put<{ rev: number }>(`/api/apps/${key}`, body), setSt), [key]);
@@ -92,8 +96,8 @@ export default function AppPage() {
   const review = () => { flush().then(() => api.post(`/api/apps/${key}/review`, { rev: saver.rev })).then(refresh).catch((x) => setSt({ state: "", error: x.message })); };
   const again = async () => { const x = await api.get<AppDetail>(`/api/apps/${key}`); show(x); };
 
-  if (!d || !c || !procs || !users || !screens || !dashboards || !versions || !needs || !orgRoles) return <Err e={error} />;
-  const shared: Shared = { d, c, edit, access, team, save, review, readOnly: !d.mayEdit, procs, users, orgRoles, screens, dashboards, versions, needs, nameOf: (k) => procs.find((p) => p.key === k)?.name ?? k };
+  if (!d || !c || !procs || !users || !screens || !dashboards || !reports || !versions || !needs || !orgRoles) return <Err e={error} />;
+  const shared: Shared = { d, c, edit, access, team, save, review, readOnly: !d.mayEdit, procs, users, orgRoles, screens, dashboards, reports, versions, needs, nameOf: (k) => procs.find((p) => p.key === k)?.name ?? k };
   const bad = (k: string) => d.checks.filter((x: Check) => x.level === "error" && x.tab === k).length;
   const at = TABS.findIndex((x) => x.key === tab);
   const preview = async () => { if (!await saver.flush()) return; setPreview({ app: key }); window.open(withTenant(`/a/${key}/home`), "_blank"); setPreview(null); };
@@ -112,8 +116,10 @@ export default function AppPage() {
       {tab === "roles" && <RolesTab {...shared} />}
       {tab === "menu" && <MenuTab {...shared} />}
       {tab === "look" && <LookTab {...shared} />}
+      {tab === "site" && <SiteTab {...shared} />}<SiteAnswers {...shared} />
       {tab === "access" && <AccessTab {...shared} />}
       {tab === "notice" && <NoticeTab {...shared} />}
+      {tab === "data" && <DataTab {...shared} />}
       {tab === "publish" && <PublishTab {...shared} open={open} flush={flush} reload={() => { if (saver.dirty) refresh().catch(() => {}); else again().catch(() => {}); }} />}
       {at < TABS.length - 1 && <div className="bar"><button className="btn-o" onClick={() => open(TABS[at + 1].key)}>{t("Next")}: {t(TABS[at + 1].label)} →</button>
         {tab === "parts" && <Link className="link" href="/studio">{t("Make a new micro app")}</Link>}</div>}

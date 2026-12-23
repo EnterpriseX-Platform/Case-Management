@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/report"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
 )
 
 type originKey struct{}
@@ -537,7 +537,7 @@ func (s *Service) RunAuditCheck(ctx context.Context) (int, error) {
 		slog.ErrorContext(ctx, "the audit trail was changed", "tenant", s.tenantOf(ctx), "problems", len(r.Problems))
 		us, _ := s.S.ListUsers(ctx)
 		for _, u := range us {
-			if a := s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}); u.Active && (a.Has(RoleAdmin) || a.Has(RoleAuditor)) {
+			if a := s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}); u.Works(s.Now()) && (a.Has(RoleAdmin) || a.Has(RoleAuditor)) {
 				s.notify(ctx, u.ID, "audit", fmt.Sprintf("The audit trail does not fit in %d places", len(r.Problems)), "/admin/audit")
 			}
 		}

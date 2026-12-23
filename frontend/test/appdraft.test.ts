@@ -10,6 +10,8 @@ test("a micro app brings its roles and a way to open a case", () => {
   c = addPart(c, { process: "mon", versionId: "m1", versionNo: 1 }, "ติดตาม", { roles: ["dga", "team"], children: [] });
   assert.deepEqual(c.roles!.map((r) => r.key), ["agency", "dga", "team"]);
   assert.deepEqual(c.menu!.map((m) => m.ref ?? m.kind), ["req", "work"]); // the one opened by another is not on the menu
+  assert.deepEqual(c.parts!.map((p) => p.rules), [[{ role: "*", without: ["delete"] }], [{ role: "*", without: ["delete"] }]]); // files stay until the app says otherwise
+  assert.deepEqual(setRule(c.parts![0], "agency", { create: true }).rules![1], { role: "agency", create: true, without: ["delete"] });
   c = { ...c, roles: c.roles!.map((r) => (r.key === "agency" ? { ...r, roles: ["org-agency"] } : r)) };
   const d = removePart(c, "req", [{ roles: ["dga", "team"], children: [] }]);
   assert.deepEqual(d.roles!.map((r) => r.key), ["agency", "dga", "team"]); // a role somebody was given stays
@@ -38,4 +40,8 @@ test("what changes is told in words", () => {
 test("the check names what it is about", () => {
   assert.match(checkText({ level: "error", code: "role-empty", args: { role: "ผู้ตรวจ" } }), /ผู้ตรวจ/);
   assert.equal(checkText({ level: "error", code: "something-new" }), "something-new");
+});
+test("a first rule of a role keeps what everybody may not do", () => {
+  const p = setRule({ process: "x", versionId: "v", rules: [{ role: "*", create: true, without: ["export"] }] }, "a", { see: "all" });
+  assert.deepEqual(p.rules![1], { role: "a", see: "all", without: ["export"] });
 });

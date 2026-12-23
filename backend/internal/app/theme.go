@@ -11,6 +11,8 @@ import (
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
+var iconName = regexp.MustCompile(`^[a-z0-9-]{1,24}$`)
+
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // Fonts are the ones the web application carries itself.
@@ -20,7 +22,8 @@ var Fonts = []string{"IBM Plex Sans Thai", "Sarabun", "Noto Sans Thai", "Prompt"
 // lies on top of it today.
 type ThemeNow struct {
 	store.Theme
-	Now *store.TimedTheme `json:"now,omitempty"`
+	Now    *store.TimedTheme `json:"now,omitempty"`
+	Portal *store.Theme      `json:"portal,omitempty"` // the pages for everyone
 }
 
 // ThemeNow returns the look of the organisation as it is today.
@@ -29,7 +32,7 @@ func (s *Service) ThemeNow(ctx context.Context) ThemeNow {
 	if err != nil || st == nil {
 		return ThemeNow{}
 	}
-	out := ThemeNow{}
+	out := ThemeNow{Portal: st.Portal}
 	if st.Theme != nil {
 		out.Theme = *st.Theme
 	}
@@ -93,6 +96,53 @@ func checkTheme(t *store.Theme) error {
 	if len(t.Product) > 240 || len(t.Org) > 360 || len(t.Footer) > 900 {
 		return invalid("text is too long")
 	}
+	return checkDesign(t.Design)
+}
+
+// designWords are what each part of a page can look like.
+var designWords = map[string][]string{
+	"nav": {"side", "rail", "top"}, "form": {"sections", "steps", "aside"}, "icons": {"off", "on"}, "mark": {"bar", "tint", "fill"}, "head": {"plain", "band"}, "button": {"corner", "pill"},
+	"field": {"line", "box", "fill"}, "labels": {"top", "side"}, "card": {"flat", "line", "shadow"},
+	"table": {"head", "lines", "stripes"}, "gap": {"tight", "normal", "wide"}, "width": {"full", "middle"},
+}
+
+func checkDesign(d *store.Design) error {
+	if d == nil {
+		return nil
+	}
+	for k, v := range map[string]string{"nav": d.Nav, "icons": d.Icons, "mark": d.Mark, "head": d.Head, "button": d.Button, "field": d.Field, "labels": d.Labels,
+		"card": d.Card, "table": d.Table, "gap": d.Gap, "width": d.Width, "form": d.Form} {
+		if v != "" && !slices.Contains(designWords[k], v) {
+			return invalid("the look has no %s %q", k, v)
+		}
+	}
+	if len(d.Charts) > 5 {
+		return invalid("a look has at most 5 chart colours")
+	}
+	title := d.Title
+	if title == "main" { // headings in the main colour, whichever it is
+		title = ""
+	}
+	for _, c := range append([]string{d.Ground, d.Surface, d.Ink, title, d.Link, d.Rail}, d.Charts...) {
+		if c != "" && !hexColor.MatchString(c) {
+			return invalid("colours must look like #0f62fe")
+		}
+	}
+	if d.Heading != "" && !slices.Contains(Fonts, d.Heading) {
+		return invalid("the font %q is not one of this system", d.Heading)
+	}
+	if d.HeadingSize != 0 && (d.HeadingSize < 18 || d.HeadingSize > 40) {
+		return invalid("the size of page titles must be between 18 and 40")
+	}
+	if d.CardRadius != nil && (*d.CardRadius < 0 || *d.CardRadius > 24) {
+		return invalid("the corners of cards must be between 0 and 24")
+	}
+	if d.Sign != "" && !iconName.MatchString(d.Sign) {
+		return invalid("the look has no sign %q", d.Sign)
+	}
+	if len(d.Style) > 60 {
+		return invalid("text is too long")
+	}
 	return nil
 }
 
@@ -101,6 +151,7 @@ func (s *Service) SaveTheme(ctx context.Context, by Actor, t *store.Theme) (*sto
 	if !by.Has(RoleAdmin) {
 		return nil, ErrForbidden
 	}
+	t.Design = nil // the system's own pages keep their design
 	if err := checkTheme(t); err != nil {
 		return nil, err
 	}

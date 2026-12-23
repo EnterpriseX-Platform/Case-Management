@@ -3,9 +3,9 @@ import { useStudioRedirect } from "@/components/StudioRedirect";
 import { t } from "@/lib/i18n";
 import { useParams } from "@/lib/nav";
 import { api, Version } from "@/lib/api";
-import { useLoad } from "@/lib/useLoad";
-import { Modeler } from "@/components/Bpmn";
-import DiagramEditor from "@/components/DiagramEditor";
+import { useLoad } from "@lowcode/core/useLoad";
+import { Modeler } from "@lowcode/flow/Bpmn";
+import DiagramEditor from "@lowcode/flow/DiagramEditor";
 import { Err, Page } from "@/components/ui";
 
 export default function FlowEditor() {

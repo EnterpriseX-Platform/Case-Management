@@ -70,7 +70,13 @@ func (s *Service) viewCase(ctx context.Context, by Actor, caseID string) (*store
 // that case; without one the file stays private to the uploader until a
 // case references it (a form field value) and someone opens it there.
 func (s *Service) UploadFile(ctx context.Context, by Actor, caseID, name string, data []byte) (*store.FileMeta, error) {
-	return s.upload(ctx, by, caseID, name, data, nil)
+	return s.upload(ctx, by, caseID, "", name, data, nil)
+}
+
+// UploadFor is UploadFile for a field: put into a case before the form is
+// sent, the file is open only to who may see that field.
+func (s *Service) UploadFor(ctx context.Context, by Actor, caseID, field, name string, data []byte) (*store.FileMeta, error) {
+	return s.upload(ctx, by, caseID, field, name, data, nil)
 }
 
 // UploadVersion stores a new version of a document of a case; the earlier
@@ -91,19 +97,21 @@ func (s *Service) UploadVersion(ctx context.Context, by Actor, fileID, name stri
 	if err := s.canOpen(ctx, by, fs, old, ""); err != nil {
 		return nil, err
 	}
-	if old.UploadedBy != by.ID {
-		c, err := s.viewCase(ctx, by, old.CaseID)
-		if err != nil {
-			return nil, err
-		}
-		if a := s.Access(ctx, by, c); !a.Can("work") && !a.Can("manage") {
-			return nil, ErrForbidden
-		}
+	c, err := s.viewCase(ctx, by, old.CaseID)
+	if err != nil {
+		return nil, err
 	}
-	return s.upload(ctx, by, old.CaseID, name, data, old)
+	acc := s.Access(ctx, by, c)
+	if old.UploadedBy != by.ID && !acc.Can("work") && !acc.Can("manage") {
+		return nil, ErrForbidden
+	}
+	if err := s.inTheirHands(ctx, by, c, acc); err != nil {
+		return nil, err
+	}
+	return s.upload(ctx, by, old.CaseID, "", name, data, old)
 }
 
-func (s *Service) upload(ctx context.Context, by Actor, caseID, name string, data []byte, old *store.FileMeta) (*store.FileMeta, error) {
+func (s *Service) upload(ctx context.Context, by Actor, caseID, field, name string, data []byte, old *store.FileMeta) (*store.FileMeta, error) {
 	fs, err := s.files()
 	if err != nil {
 		return nil, err
@@ -175,6 +183,11 @@ func (s *Service) upload(ctx context.Context, by Actor, caseID, name string, dat
 			f.No++
 			info["doc"], info["no"] = f.Doc, f.No
 		}
+		if caseID != "" && field != "" {
+			if err := s.S.PutDoc(ctx, "fileplace", caseID+"|"+f.ID+"|"+field, filePlace{File: f.ID, Field: field}); err != nil {
+				return err
+			}
+		}
 		if err := fs.PutFile(ctx, f); err != nil {
 			return err
 		}
@@ -226,15 +239,15 @@ func Inline(f *store.FileMeta) bool {
 // viewer of caseHint when that case's data references the file (which
 // attaches it to the case).
 func (s *Service) canOpen(ctx context.Context, by Actor, fs store.FileStore, f *store.FileMeta, caseHint string) error {
+	if kind, key, ok := strings.Cut(f.Owner, ":"); ok { // before the case: a case cannot take such a file
+		return s.canOpenOwned(ctx, by, kind, key, f.ID)
+	}
 	if f.CaseID != "" {
 		c, err := s.viewCase(ctx, by, f.CaseID)
 		if err == nil && f.UploadedBy != by.ID && s.hiddenFiles(ctx, by, c)[f.ID] {
 			return ErrForbidden
 		}
 		return err
-	}
-	if kind, key, ok := strings.Cut(f.Owner, ":"); ok {
-		return s.canOpenOwned(ctx, by, kind, key, f.ID)
 	}
 	if f.UploadedBy == by.ID {
 		return nil
@@ -249,9 +262,8 @@ func (s *Service) canOpen(ctx context.Context, by Actor, fs store.FileStore, f *
 	if !contains(fileRefs(c.Instance.Vars), f.ID) || s.hiddenFiles(ctx, by, c)[f.ID] {
 		return ErrForbidden
 	}
+	s.claimFiles(ctx, fs, c)
 	f.CaseID = c.ID
-	_ = fs.PutFile(ctx, f)
-	s.markStale(ctx, c.ID)
 	return nil
 }
 
@@ -394,12 +406,13 @@ func (s *Service) CaseFiles(ctx context.Context, by Actor, caseID string, withDe
 	return out, err
 }
 
-// claimFiles attaches unattached files that the case data references.
+// claimFiles attaches unattached files that the case data references. A file
+// of a page or an announcement stays what it is, whatever the answers say.
 func (s *Service) claimFiles(ctx context.Context, fs store.FileStore, c *store.Case) {
 	changed := false
 	for _, fid := range fileRefs(c.Instance.Vars) {
 		f, err := fs.GetFile(ctx, fid)
-		if err != nil || f.CaseID != "" {
+		if err != nil || f.CaseID != "" || f.Owner != "" {
 			continue
 		}
 		f.CaseID = c.ID
@@ -410,6 +423,30 @@ func (s *Service) claimFiles(ctx context.Context, fs store.FileStore, c *store.C
 	if changed {
 		s.markStale(ctx, c.ID)
 	}
+}
+
+// filePlace is a field a file of a case stood in (doc "fileplace", key
+// case|file|field): when it is replaced, who may not see the field may not see
+// the old file either.
+type filePlace struct {
+	File  string `json:"file"`
+	Field string `json:"field"`
+}
+
+// keepPlaces writes down where the files stood that new data replaces.
+func (s *Service) keepPlaces(ctx context.Context, c *store.Case, data map[string]any) error {
+	for k, v := range data {
+		now := fileRefs(v)
+		for _, f := range fileRefs(c.Instance.Vars[k]) {
+			if contains(now, f) {
+				continue
+			}
+			if err := s.S.PutDoc(ctx, "fileplace", c.ID+"|"+f+"|"+k, filePlace{File: f, Field: k}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // ownFiles gives files that somebody just uploaded to an announcement or a
@@ -441,7 +478,7 @@ func (s *Service) ownFiles(ctx context.Context, by Actor, owner string, refs []s
 	return nil
 }
 
-// canOpenOwned checks access to a file of an announcement or a page.
+// canOpenOwned checks access to a file of an announcement, a page or a form.
 func (s *Service) canOpenOwned(ctx context.Context, by Actor, kind, key, fileID string) error {
 	switch kind {
 	case "news":
@@ -455,7 +492,9 @@ func (s *Service) canOpenOwned(ctx context.Context, by Actor, kind, key, fileID 
 		}
 		_, _, err = s.loadNews(ctx, by, key) // a draft: those who write or approve
 		return err
-	case "page": // pictures of pages: everyone who can sign in to the organisation
+	case "activity":
+		return s.mayReadActivity(ctx, by, key, fileID)
+	case "page", "form", "formpart": // pictures of pages, instructions in forms: everyone who can sign in to the organisation
 		return nil
 	}
 	return ErrForbidden
@@ -507,13 +546,20 @@ func (s *Service) DeleteFile(ctx context.Context, by Actor, fileID, reason strin
 	if f.Deleted {
 		return store.ErrNotFound
 	}
-	if f.CaseID != "" {
+	if f.CaseID != "" && f.Owner == "" {
 		c, err := s.viewCase(ctx, by, f.CaseID)
 		if err != nil {
 			return err
 		}
-		if f.UploadedBy != by.ID && !s.Access(ctx, by, c).Can("manage") {
+		acc := s.Access(ctx, by, c)
+		if f.UploadedBy != by.ID && !acc.Can("manage") {
 			return ErrForbidden
+		}
+		if err := needRight(acc, RightDelete); err != nil {
+			return err
+		}
+		if err := s.inTheirHands(ctx, by, c, acc); err != nil {
+			return err
 		}
 	} else if f.UploadedBy != by.ID {
 		return ErrForbidden

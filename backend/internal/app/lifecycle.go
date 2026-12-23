@@ -13,9 +13,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 type Lifecycle = store.Lifecycle
@@ -74,6 +74,9 @@ func validateLifecycle(l *Lifecycle) error {
 					return invalid("step %s: it is sent back to %q, which does not exist", s.Name, to)
 				}
 			}
+			if err := checkDoer(s, stepOf(l)); err != nil {
+				return err
+			}
 			if human(s) && s.Group != nil && s.Multi != "" {
 				return invalid("step %s: choose either a group or one task per item", s.Name)
 			}
@@ -84,6 +87,47 @@ func validateLifecycle(l *Lifecycle) error {
 	}
 	return nil
 }
+
+func stepOf(l *Lifecycle) map[string]store.LCStep {
+	out := map[string]store.LCStep{}
+	for _, st := range l.Stages {
+		for _, s := range st.Steps {
+			out[s.Key] = s
+		}
+	}
+	return out
+}
+
+// checkDoer looks at who does a step and how often.
+func checkDoer(s store.LCStep, all map[string]store.LCStep) error {
+	if s.Doer != "" && s.Doer != DoerRequester {
+		return invalid("step %s: unknown doer %q", s.Name, s.Doer)
+	}
+	if s.Doer != "" && slices.Contains(s.NotSame, "requester") {
+		return invalid("step %s: it is for who opened the case, so it cannot be kept from them", s.Name)
+	}
+	for _, to := range strings.Split(s.SendBack, ",") {
+		if all[to].Repeat != nil {
+			return invalid("step %s: work cannot be sent back to %q, which is done in rounds", s.Name, all[to].Name)
+		}
+	}
+	if s.Repeat == nil {
+		return nil
+	}
+	if s.Kind != "task" || s.Group != nil || s.Multi != "" {
+		return invalid("step %s: only a task of one person can be done in rounds", s.Name)
+	}
+	if err := s.Repeat.Check(); err != nil {
+		return invalid("step %s: %v", s.Name, err)
+	}
+	return nil
+}
+
+// DoerRequester is a step for who opened the case.
+const DoerRequester = "requester"
+
+// roundsField is the table of the case that holds the rounds of a step.
+func roundsField(node string) string { return node + "_rounds" }
 
 // bpmn id helpers keep generated ids stable across regenerations so that
 // version migration can map running cases by id.
@@ -105,6 +149,12 @@ func stepBindings(l *Lifecycle) []store.Binding {
 				continue
 			}
 			b := store.Binding{NodeID: sid(s.Key), FormKey: s.Form, ScreenKey: s.Screen, URL: s.URL, Role: s.Role, SLA: s.SLA, Confirm: s.Confirm}
+			if s.Doer != "" && s.Group == nil {
+				b.Role = ""
+			}
+			if s.Repeat != nil { // every round has a day of its own
+				b.SLA = ""
+			}
 			if s.URL != "" {
 				b.UI = engine.UIExternal
 			} else if s.Form != "" || s.Screen != "" {
@@ -202,10 +252,16 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 			stepID[s.Key] = id
 		}
 		attrs := ""
-		if s.Role != "" {
+		if s.Doer != "" && human(s) && s.Group == nil {
+			attrs += ` cm:assignee="${initiator}"`
+		} else if s.Role != "" {
 			attrs += fmt.Sprintf(` cm:role="%s"`, esc(s.Role))
 		}
-		if s.SLA != "" && s.Kind != "timer" {
+		if s.Repeat != nil {
+			raw, _ := json.Marshal(s.Repeat)
+			attrs += fmt.Sprintf(` cm:repeat="%s"`, esc(string(raw)))
+		}
+		if s.SLA != "" && s.Kind != "timer" && s.Repeat == nil {
 			attrs += fmt.Sprintf(` cm:sla="%s"`, esc(s.SLA))
 		}
 		if s.Form != "" {
@@ -254,6 +310,9 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 		}
 		if s.Multi != "" && (tag == "userTask" || tag == "callActivity") {
 			inner += fmt.Sprintf(`<multiInstanceLoopCharacteristics cm:collection="%s" cm:elementVariable="item"/>`, esc(s.Multi))
+		}
+		if s.Repeat != nil {
+			inner += fmt.Sprintf(`<multiInstanceLoopCharacteristics cm:collection="%s" cm:elementVariable="item"/>`, roundsField(id))
 		}
 		if s.When == "" {
 			nodes = append(nodes, node{id: id, tag: tag, name: s.Name, attrs: attrs, inner: inner, x: cx, y: line + (80-h)/2, w: w, h: h})
@@ -358,7 +417,7 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 			stageEntry[st.Key] = entry(st)
 			cur, nx, ids := emit(st, Y, x, prev)
 			prev, x = cur, nx
-			model.Stages = append(model.Stages, store.Stage{Key: st.Key, Name: st.Name, Kind: "primary", Steps: ids, SLA: st.SLA, Entry: stageEntry[st.Key]})
+			model.Stages = append(model.Stages, store.Stage{Key: st.Key, Name: st.Name, Kind: "primary", Steps: ids, SLA: st.SLA, Entry: stageEntry[st.Key], StageLook: st.StageLook})
 		case "alternate":
 			stageEntry[st.Key] = entry(st)
 			cur, ex, ids := emit(st, altY, D*2, "")
@@ -369,7 +428,7 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 			nodes = append(nodes, node{id: endID, tag: "endEvent", name: st.Name, x: ex, y: altY + 22, w: 36, h: 36})
 			link(cur, endID)
 			ids = append(ids, endID) // ending here leaves the case in this stage
-			model.Stages = append(model.Stages, store.Stage{Key: st.Key, Name: st.Name, Kind: "alternate", Steps: ids, SLA: st.SLA, Entry: stageEntry[st.Key]})
+			model.Stages = append(model.Stages, store.Stage{Key: st.Key, Name: st.Name, Kind: "alternate", Steps: ids, SLA: st.SLA, Entry: stageEntry[st.Key], StageLook: st.StageLook})
 			altY += 200 + deep(st)
 		case "resolution":
 			resolutions = append(resolutions, st)
@@ -401,7 +460,7 @@ func GenerateBPMN(processKey, name string, l *Lifecycle) (string, *CaseModel, []
 	}
 	if len(resolutions) > 0 {
 		st := resolutions[0]
-		res := store.Stage{Key: st.Key, Name: st.Name, Kind: "resolution", Steps: endIDs}
+		res := store.Stage{Key: st.Key, Name: st.Name, Kind: "resolution", Steps: endIDs, StageLook: st.StageLook}
 		model.Stages = append(model.Stages, res)
 	}
 	// XML
@@ -507,6 +566,15 @@ func (s *Service) SaveLifecycle(ctx context.Context, by Actor, vid string, l *Li
 	}
 	m.Stages = gen.Stages
 	m.Lifecycle = l
+	// messages and amounts of the steps may speak of any question of the forms
+	keys := s.formsInOrder(ctx, vid)
+	for _, b := range binds {
+		if b.FormKey != "" && !contains(keys, b.FormKey) {
+			keys = append(keys, b.FormKey)
+		}
+	}
+	m.Data = withQuestions(m.Data, s.questions(ctx, vid, keys), false)
+	m.Letters = lettersOfSteps(m.Letters, p)
 	// checked before anything is written: a refused change leaves the flow as it was
 	if err := ValidateModel(m, p); err != nil {
 		return nil, nil, err

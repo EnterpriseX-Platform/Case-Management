@@ -21,6 +21,7 @@ type MailSettings struct {
 	FromName string              `json:"fromName,omitempty"`
 	From     string              `json:"from,omitempty"`    // only of a domain the platform allows
 	ReplyTo  string              `json:"replyTo,omitempty"` // answers go there
+	TestTo   string              `json:"testTo,omitempty"`  // test mode: everything goes here (maillog.go)
 	Kinds    map[string]MailText `json:"kinds,omitempty"`   // what is not here is sent in the usual words
 }
 
@@ -59,7 +60,8 @@ func staffMail(key, name, th, en string, always bool) MailKind {
 
 func visitorMail(key, name string, subject store.Text) MailKind {
 	return MailKind{Key: "visitor." + key, Name: name, Public: true, Fields: []string{"number", "link", "org"}, Subject: subject,
-		Body: store.Text{Th: "เปิด {{link}} แล้วใส่รหัสติดตามของคุณ", En: "Open {{link}} and enter your code."}}
+		// the link leads to the account of who has one, else to the page that asks for the code
+		Body: store.Text{Th: "ดูรายละเอียดและดำเนินการต่อที่ {{link}}\nใช้รหัสติดตามที่คุณได้รับ หรือเข้าสู่ระบบด้วยบัญชีของคุณ", En: "See it and go on at {{link}}\nUse the code you were given, or sign in to your account."}}
 }
 
 var mailKinds = []MailKind{
@@ -67,6 +69,8 @@ var mailKinds = []MailKind{
 	staffMail("queue", "In your queue", "มีงานใหม่ในคิวของคุณ", "New work in your queue", false),
 	staffMail("escalated", "Escalated", "งานใกล้หรือเลยกำหนด", "Work is due or late", false),
 	staffMail("taken", "A colleague took it over", "มีผู้รับงานนี้ต่อจากคุณแล้ว", "A colleague took this work over", false),
+	staffMail("round", "A round is about to close", "รอบเปิดรับใกล้ปิดแล้ว", "A round is about to close", false),
+	staffMail("result", "How your request ended", "คำขอของคุณดำเนินการเสร็จแล้ว", "Your request is finished", false),
 	staffMail("news-review", "News waits for your approval", "มีข่าวรอคุณอนุมัติ", "News waits for your approval", false),
 	staffMail("news-returned", "News returned for changes", "ข่าวถูกส่งกลับให้แก้ไข", "News was returned for changes", false),
 	staffMail("privacy-request", "A question about personal data", "มีคำขอเรื่องข้อมูลส่วนบุคคล", "A request about personal data", false),
@@ -156,7 +160,7 @@ func (s *Service) mayMailFrom(ctx context.Context, address string) bool {
 
 // orgName is how an organisation calls itself in its e-mails.
 func (s *Service) orgName(ctx context.Context) string {
-	return firstNonEmpty(s.Theme(ctx).Org, s.TenantName(ctx))
+	return firstNonEmpty(s.officeName(ctx), s.TenantName(ctx))
 }
 
 // signed puts the organisation's sender on a message.
@@ -201,6 +205,10 @@ func (s *Service) SaveMail(ctx context.Context, by Actor, in MailSettings) (*Mai
 	if in.ReplyTo != "" && !bareAddress(in.ReplyTo) {
 		return nil, invalid("the address for answers is not an e-mail address")
 	}
+	var err error
+	if in.TestTo, err = checkTestTo(in.TestTo); err != nil {
+		return nil, err
+	}
 	changedKinds := []string{}
 	for key, x := range in.Kinds {
 		k := mailKind(key, "other")
@@ -235,7 +243,7 @@ func (s *Service) SaveMail(ctx context.Context, by Actor, in MailSettings) (*Mai
 		changedKinds = append(changedKinds, key)
 	}
 	slices.Sort(changedKinds)
-	data := map[string]any{"fromName": in.FromName, "from": in.From, "replyTo": in.ReplyTo, "own": changedKinds}
+	data := map[string]any{"fromName": in.FromName, "from": in.From, "replyTo": in.ReplyTo, "testTo": in.TestTo, "own": changedKinds}
 	if err := s.record(ctx, by, "mail.save", "settings", "mail", data, func(ctx context.Context) error {
 		return s.S.PutDoc(ctx, "mail", "settings", in)
 	}); err != nil {
@@ -259,13 +267,13 @@ func (s *Service) TryMail(ctx context.Context, by Actor, kind, lang string) (str
 		return "", err
 	}
 	k := mailKind(kind, "other")
-	path := "/"
+	link := s.webURL(ctx, "/")
 	if k.Public {
-		path = "/public/track"
+		link = s.siteURL(ctx, "", "/track")
 	}
-	subject, body, ok := s.mailWords(ctx, k, lang, map[string]string{"title": "CASE-0001 · ตัวอย่าง", "number": "CASE-0001", "code": "XXXX-XXXX", "name": u.Name, "link": s.webURL(ctx, path)})
+	subject, body, ok := s.mailWords(ctx, k, lang, map[string]string{"title": "CASE-0001 · ตัวอย่าง", "number": "CASE-0001", "code": "XXXX-XXXX", "name": u.Name, "link": link})
 	if !ok {
 		return "", invalid("this kind of e-mail is turned off")
 	}
-	return u.Email, s.queueMail(ctx, []string{u.Email}, subject, body, nil)
+	return firstNonEmpty(s.mailSettings(ctx).TestTo, u.Email), s.queueMail(ctx, []string{u.Email}, subject, body, nil)
 }

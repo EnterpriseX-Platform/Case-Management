@@ -26,6 +26,27 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@lowcode/core/*": [
+        "./packages/core/src/*"
+      ],
+      "@lowcode/ui/*": [
+        "./packages/ui/src/*"
+      ],
+      "@lowcode/forms/*": [
+        "./packages/forms/src/*"
+      ],
+      "@lowcode/dashboards/*": [
+        "./packages/dashboards/src/*"
+      ],
+      "@lowcode/tables/*": [
+        "./packages/tables/src/*"
+      ],
+      "@lowcode/flow/*": [
+        "./packages/flow/src/*"
+      ],
+      "@lowcode/look/*": [
+        "./packages/look/src/*"
       ]
     }
   },

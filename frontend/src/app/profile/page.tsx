@@ -2,16 +2,19 @@
 // My profile: e-mail for notifications and out-of-office delegation.
 import { useEffect, useRef, useState } from "react";
 import { api, UserProfile } from "@/lib/api";
-import { fromLocal, toLocal } from "@/lib/format";
+import { fromLocal, toLocal } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
+import Face from "@/components/Person";
+import { roleWords } from "@/lib/words";
 import { Err, Field, Page } from "@/components/ui";
 import { authConfig } from "@/lib/localAuth";
 import ChangePassword from "@/components/ChangePassword";
 import MfaSetup from "@/components/MfaSetup";
 import { useInstall } from "@/lib/install";
-import { Look, myLook, setMyLook, useTheme } from "@/lib/theme";
+import { Look, myLook, setMyLook, useTheme } from "@lowcode/look/theme";
+import { personLabel } from "@lowcode/core/people";
 
 export default function Profile() {
   const { data } = useLoad(() => api.get<UserProfile>("/api/me/profile"));
@@ -33,15 +36,14 @@ export default function Profile() {
     api.post<UserProfile>("/api/me/email/confirm", { token }).then((x) => { setU(x); setMsg(t("E-mail address confirmed")); }).catch((x) => setE(x.message));
   }, [u]);
   if (!u) return null;
-  const away = !!u.ooo?.delegate;
+  const away = !!u.ooo?.delegate, roles = u.roles.map(roleWords).filter(Boolean);
   const save = () => api.put<UserProfile>("/api/me/profile", u).then((x) => { setU(x); setMsg(x.pendingEmail ? t("Saved. Open the link sent to the new address to start using it") : t("Saved")); setE(undefined); }).catch((x) => setE(x.message));
   return (
     <Page title={t("My profile")} actions={<button className="btn" onClick={save}>{t("Save")}</button>}>
       <Err e={e} />{msg && <div className="ok">{msg}</div>}
+      <div className="pf">
       <section className="card narrow">
-        <Field label={t("Name")}><div className="display">{u.name} <span className="muted small mono">{u.id}</span></div></Field>
-        <Field label={t("Roles")}><div className="display small">{u.roles.join(", ")}</div></Field>
-        {u.organization && <Field label={t("Organisation")}><div className="display small">{u.organization}</div></Field>}
+        <div className="pf-me"><Face name={u.name} size={56} /><div><h2>{u.name}</h2>{u.organization && <div>{u.organization}</div>}{roles.length > 0 && <div className="small muted">{roles.join(", ")}</div>}<div className="small muted">{t("Signs in as")} {u.id}</div></div></div>
         <Field label={t("E-mail for notifications")}><input type="email" value={u.email ?? ""} onChange={(x) => setU({ ...u, email: x.target.value })} />
           {u.pendingEmail && <div className="small muted">{t("Waiting for confirmation:")} {u.pendingEmail}</div>}</Field>
       </section>
@@ -60,13 +62,14 @@ export default function Profile() {
           <button className={"toggle" + (away ? " on" : "")} onClick={() => setU({ ...u, ooo: away ? undefined : { delegate: "" } })}><span className="toggle-track"><span className="toggle-knob" /></span>{away ? t("On") : t("Off")}</button>
         </div>
         {u.ooo && <>
-          <Field label={t("Delegate new work to")}><Dropdown options={(users ?? []).filter((x) => x.id !== u.id).map((x) => ({ value: x.id, label: x.name || x.id, hint: x.id }))} value={u.ooo.delegate} onChange={(v) => setU({ ...u, ooo: { ...u.ooo, delegate: v } })} /></Field>
+          <Field label={t("Delegate new work to")}><Dropdown options={(users ?? []).filter((x) => x.id !== u.id).map((x) => ({ value: x.id, label: personLabel(x), hint: x.organization }))} value={u.ooo.delegate} onChange={(v) => setU({ ...u, ooo: { ...u.ooo, delegate: v } })} /></Field>
           <div className="row2">
             <Field label={t("From")}><input type="datetime-local" value={toLocal(u.ooo.from)} onChange={(x) => setU({ ...u, ooo: { ...u.ooo, from: fromLocal(x.target.value) } })} /></Field>
             <Field label={t("To")}><input type="datetime-local" value={toLocal(u.ooo.to)} onChange={(x) => setU({ ...u, ooo: { ...u.ooo, to: fromLocal(x.target.value) } })} /></Field>
           </div>
         </>}
       </section>
+      </div>
     </Page>
   );
 }

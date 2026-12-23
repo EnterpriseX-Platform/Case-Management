@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/report"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
 )
 
 // What an assessor asks for: the state of each measure as the system finds it
@@ -121,7 +121,7 @@ var finders = []finder{
 		}
 		all, without := 0, 0
 		for _, u := range us {
-			if a := s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}); !u.Active || !a.Has(RoleAdmin) {
+			if a := s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}); !u.Works(s.Now()) || !a.Has(RoleAdmin) {
 				continue
 			}
 			if all++; s.mfaNeeded(ctx, u) {
@@ -136,7 +136,7 @@ var finders = []finder{
 	{"password", topicWho, store.Text{Th: "รหัสผ่านและการหมดเวลาใช้งาน", En: "Passwords and idle time"}, "/admin/security", func(ctx context.Context, s *Service) (string, store.Text, error) {
 		x := s.SecuritySettings(ctx)
 		return okIf(x.Password.MinLength >= 8), facts("รหัสผ่านอย่างน้อย %d ตัว ใช้อักขระ %d ประเภท ออกจากระบบเมื่อไม่ใช้งาน %d นาที ใช้ต่อเนื่องได้ไม่เกิน %d ชั่วโมง ใส่ผิด %d ครั้งแล้วล็อก",
-			"at least %d characters of %d kinds; signed out after %d idle minutes and after %d hours; locked after %d wrong tries", x.Password.MinLength, max(x.Password.Classes, 1), x.IdleMinutes, x.SessionHours, maxFailures), nil
+			"at least %d characters of %d kinds; signed out after %d idle minutes and after %d hours; locked after %d wrong tries", x.Password.MinLength, max(x.Password.Classes, 1), x.IdleMinutes, x.SessionHours, x.LockAfter), nil
 	}},
 	{"review", topicWho, store.Text{Th: "ทบทวนสิทธิ์ของแอป", En: "Rights in the apps are reviewed"}, "/designer/apps", func(ctx context.Context, s *Service) (string, store.Text, error) {
 		all, late := 0, []string{}

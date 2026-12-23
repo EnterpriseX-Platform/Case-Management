@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 type JobStatus string
@@ -56,6 +56,8 @@ type IncidentRec struct {
 	Node       string         `json:"node"`
 	NodeName   string         `json:"nodeName"`
 	Message    string         `json:"message"`
+	Letter     string         `json:"letter,omitempty"` // a letter that did not go out by itself: the case went on
+	Work       string         `json:"work,omitempty"`   // and the finished work it belongs to
 	Status     IncidentStatus `json:"status"`
 	CreatedAt  time.Time      `json:"createdAt"`
 	ResolvedAt *time.Time     `json:"resolvedAt,omitempty"`

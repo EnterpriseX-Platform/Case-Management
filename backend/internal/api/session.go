@@ -24,10 +24,14 @@ func (s *Server) secureCookies(r *http.Request) bool {
 }
 
 func (s *Server) sessionCookie(r *http.Request) string {
-	if s.secureCookies(r) {
-		return "__Host-cm_" + s.tenantKey(r) // the prefix stops other hosts of the domain from setting it
+	name := "cm_" + s.tenantKey(r)
+	if siteCall(r) { // a visitor of a site, beside the session of the organisation
+		name += ".site"
 	}
-	return "cm_" + s.tenantKey(r)
+	if s.secureCookies(r) {
+		return "__Host-" + name // the prefix stops other hosts of the domain from setting it
+	}
+	return name
 }
 
 func (s *Server) keepSession(w http.ResponseWriter, r *http.Request, token string, until time.Time) {

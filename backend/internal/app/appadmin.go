@@ -15,9 +15,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 var appKeyRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}[a-z0-9]$`)
@@ -81,7 +81,8 @@ func (s *Service) Apps(ctx context.Context, by Actor) ([]AppSummary, error) {
 
 // sameContent compares what people edit, without the copies in a release.
 func sameContent(a, b store.AppContent) bool {
-	a.Screens, a.Dashboards, b.Screens, b.Dashboards = nil, nil, nil, nil
+	a.Screens, a.Dashboards, a.Reports, b.Screens, b.Dashboards, b.Reports = nil, nil, nil, nil, nil, nil
+	a.Views, b.Views = nil, nil
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)
@@ -197,6 +198,9 @@ func (s *Service) SaveApp(ctx context.Context, by Actor, key string, in AppEdit)
 					return invalid("choose a version of %s", p.Process)
 				}
 				in.Draft.Parts[i].VersionNo = v.No
+				if err := s.cleanPick(ctx, &in.Draft.Parts[i]); err != nil {
+					return err
+				}
 			}
 			a.Draft = *in.Draft
 			what = append(what, "content")
@@ -296,9 +300,15 @@ func (s *Service) nameOf(ctx context.Context, user string) string {
 // cleanContent refuses content that could not work at all; what is merely
 // unfinished is told by CheckApp.
 func cleanContent(c *store.AppContent) error {
-	c.Screens, c.Dashboards = nil, nil
+	c.Screens, c.Dashboards, c.Reports, c.Views = nil, nil, nil, nil
 	if strings.TrimSpace(c.Name.String()) == "" {
 		return invalid("an app needs a name")
+	}
+	if err := cleanLists(c); err != nil {
+		return err
+	}
+	if err := cleanSite(c.Site); err != nil {
+		return err
 	}
 	roles, seen := map[string]bool{}, map[string]bool{}
 	for _, r := range c.Roles {
@@ -310,7 +320,13 @@ func cleanContent(c *store.AppContent) error {
 		}
 		roles[r.Key] = true
 	}
-	for _, p := range c.Parts {
+	for i, p := range c.Parts {
+		if x := c.Parts[i].Theme; x != nil {
+			x.Product, x.Org, x.Logo, x.Footer = "", "", "", "" // those are the app's
+			if err := checkTheme(x); err != nil {
+				return err
+			}
+		}
 		if seen[p.Process] {
 			return invalid("%q is in the app twice", p.Process)
 		}
@@ -322,10 +338,16 @@ func cleanContent(c *store.AppContent) error {
 			if r.Role != "*" && !roles[r.Role] {
 				return invalid("the app has no role %q", r.Role)
 			}
-			if r.See != "" && r.See != "org" && r.See != "all" {
+			if !slices.Contains([]string{"", "org", "below", "all"}, r.See) {
 				return invalid("unknown reach %q", r.See)
 			}
+			if err := checkWithout(r.Without); err != nil {
+				return err
+			}
 		}
+	}
+	if err := cleanDatasets(c.Datasets); err != nil {
+		return err
 	}
 	keys := map[string]bool{}
 	for i := range c.Menu {
@@ -337,6 +359,9 @@ func cleanContent(c *store.AppContent) error {
 			}
 		}
 		keys[m.Key] = true
+		if m.Icon != "" && !iconName.MatchString(m.Icon) {
+			return invalid("%q is not the name of an icon", m.Icon)
+		}
 		if m.Kind == "link" && !safeLink(m.Ref) {
 			return invalid("the link of %q must start with https:// or /", m.Label.String())
 		}
@@ -430,6 +455,9 @@ func (s *Service) DeleteApp(ctx context.Context, by Actor, key string) error {
 				return err
 			}
 		}
+		if err := s.dropDomains(ctx, key); err != nil {
+			return err
+		}
 		return s.S.DeleteApp(ctx, key)
 	})
 	s.flushApps(ctx)
@@ -513,6 +541,9 @@ func panelRoles(n *bpmn.Node) ([]string, error) {
 		return nil, err
 	}
 	out := []string{g.Role}
+	if g.Chair != "" {
+		out = append(out, g.Chair)
+	}
 	for _, l := range g.Levels {
 		out = append(out, l.Role)
 	}
@@ -547,12 +578,17 @@ func (s *Service) ProcessUses(ctx context.Context, processKey string) ([]Version
 	for _, a := range as {
 		add := func(c *store.AppContent, live bool) {
 			for _, p := range c.Parts {
-				if p.Process == processKey {
-					out = append(out, VersionUse{App: a.Key, Name: c.Name, VersionID: p.VersionID, VersionNo: p.VersionNo, Live: live})
+				if p.Process != processKey {
+					continue
+				}
+				for _, x := range p.Each() {
+					u := VersionUse{App: a.Key, Name: c.Name, VersionID: x.VersionID, VersionNo: x.VersionNo, Live: live}
+					if !slices.ContainsFunc(out, func(o VersionUse) bool { return o.App == u.App && o.VersionID == u.VersionID }) {
+						out = append(out, u)
+					}
 				}
 			}
 		}
-		n := len(out)
 		if a.Live > 0 {
 			r, err := s.S.GetAppRelease(ctx, a.Key, a.Live)
 			if err != nil {
@@ -560,9 +596,7 @@ func (s *Service) ProcessUses(ctx context.Context, processKey string) ([]Version
 			}
 			add(&r.Content, true)
 		}
-		if d := partOf(&a.Draft, processKey); d != nil && (len(out) == n || out[len(out)-1].VersionID != d.VersionID) {
-			add(&a.Draft, false)
-		}
+		add(&a.Draft, false)
 	}
 	return out, nil
 }
@@ -616,7 +650,7 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 		}
 		return key
 	}
-	for _, p := range c.Parts {
+	for _, p := range eachVersion(c) {
 		v, err := s.S.GetVersion(ctx, p.VersionID)
 		if err != nil {
 			say("error", "part-missing", "parts", "part", name(p.Process))
@@ -665,9 +699,12 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 				say("error", "child-missing", "parts", "part", name(p.Process), "child", name(k), "process", k)
 			}
 		}
+	}
+	for _, p := range c.Parts {
 		if !slices.ContainsFunc(p.Rules, func(r store.AppPartRule) bool { return r.Create }) && !s.isChild(ctx, c, p.Process) {
 			say("error", "nobody-creates", "parts", "part", name(p.Process))
 		}
+		s.checkPick(ctx, p, name(p.Process), say)
 	}
 	taken, err := s.prefixes(ctx, a.Key)
 	if err != nil {
@@ -706,13 +743,25 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 	}
 	place := func(kind, ref, label, tab string) {
 		switch kind {
-		case "home", "work", "cases", "news":
+		case "home", "work", "cases", "news", "documents":
+		case "calendar":
+			if ref != "" && s.S.GetDoc(ctx, "plan", ref, &Plan{}) != nil {
+				say("error", "menu-broken", tab, "entry", label)
+			}
+		case "list":
+			if listOf(c, ref) == nil {
+				say("error", "menu-broken", tab, "entry", label)
+			}
 		case "new":
 			if partOf(c, ref) == nil {
 				say("error", "menu-broken", tab, "entry", label)
 			}
 		case "dashboard":
 			if !slices.ContainsFunc(ds, func(d *store.Dashboard) bool { return d.ID == ref }) {
+				say("error", "menu-broken", tab, "entry", label)
+			}
+		case "report":
+			if t, err := s.findReport(ctx, ref); err != nil || t.Kind == documentKind && t.Live == 0 {
 				say("error", "menu-broken", tab, "entry", label)
 			}
 		case "page":
@@ -725,6 +774,23 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 			}
 		default:
 			say("error", "menu-broken", tab, "entry", label)
+		}
+	}
+	for i := range c.Datasets {
+		d := &c.Datasets[i]
+		if s.datasetProblem(ctx, c, d) != nil {
+			say("error", "data-broken", "data", "entry", d.Name)
+		} else if d.Open != nil {
+			if bad, err := s.openProblem(ctx, d); err != nil {
+				return nil, err
+			} else if bad != "" {
+				say("error", "data-closed", "data", "entry", d.Name, "column", bad)
+			}
+		}
+		for _, r := range d.Roles {
+			if roles[r] == nil {
+				say("error", "data-broken", "data", "entry", d.Name)
+			}
 		}
 	}
 	if len(c.Menu) == 0 {
@@ -747,6 +813,9 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 		}
 		if m.Kind == "new" && !canCreate(m.Ref, m.Roles) {
 			say("error", "menu-cannot-create", "menu", "entry", label)
+		}
+		if m.Count != "" && !contains([]string{"none", "work", "own"}, m.Count) && listOf(c, m.Count) == nil {
+			say("error", "menu-count", "menu", "entry", label)
 		}
 	}
 	for i, h := range c.Homes {
@@ -776,8 +845,14 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 					say("error", "page-dashboard", "menu", "page", sc.Name)
 				}
 			}
+			for _, ref := range listRefs(sc.Layout) {
+				if listOf(c, ref) == nil && s.sharedList(ctx, ref) == nil {
+					say("error", "page-list", "menu", "page", sc.Name)
+				}
+			}
 		}
 	}
+	s.checkSite(ctx, c, say)
 	if c.Notice == nil || (strings.TrimSpace(c.Notice.Body.String()) == "" && c.Notice.URL == "") {
 		say("error", "no-notice", "notice")
 	}
@@ -847,7 +922,7 @@ func (s *Service) checkDropped(ctx context.Context, a *store.App, c *store.AppCo
 
 // isChild reports whether another part of the app opens cases of a type.
 func (s *Service) isChild(ctx context.Context, c *store.AppContent, processKey string) bool {
-	for _, p := range c.Parts {
+	for _, p := range eachVersion(c) {
 		if n, err := s.Needs(ctx, p.VersionID); err == nil && p.Process != processKey && contains(n.Children, processKey) {
 			return true
 		}
@@ -860,7 +935,7 @@ func (s *Service) isChild(ctx context.Context, c *store.AppContent, processKey s
 // freeze copies what the app shows but does not own itself: pages, the
 // screens of its steps and dashboards.
 func (s *Service) freeze(ctx context.Context, c store.AppContent) (store.AppContent, error) {
-	c.Screens, c.Dashboards = nil, nil
+	c.Screens, c.Dashboards, c.Reports, c.Views = nil, nil, nil, nil
 	dashes := map[string]bool{}
 	for _, m := range c.Menu {
 		dashes[m.Ref] = dashes[m.Ref] || m.Kind == "dashboard"
@@ -877,6 +952,11 @@ func (s *Service) freeze(ctx context.Context, c store.AppContent) (store.AppCont
 		for _, ref := range dashRefs(sc.Layout) {
 			dashes[ref] = true
 		}
+		for _, ref := range listRefs(sc.Layout) {
+			if v := s.sharedList(ctx, ref); v != nil && listOf(&c, ref) == nil {
+				c.Views = append(c.Views, *v)
+			}
+		}
 	}
 	ds, err := s.S.ListDashboards(ctx)
 	if err != nil {
@@ -887,6 +967,9 @@ func (s *Service) freeze(ctx context.Context, c store.AppContent) (store.AppCont
 			d.Draft = nil // people see it once it is approved
 			c.Dashboards = append(c.Dashboards, *d)
 		}
+	}
+	if c.Reports, err = s.frozenReports(ctx, c.Menu); err != nil {
+		return c, err
 	}
 	return c, nil
 }
@@ -1025,7 +1108,7 @@ func (s *Service) DecideRelease(ctx context.Context, by Actor, key string, no in
 		if now, err := s.marks(ctx, r.Content); err != nil {
 			return err
 		} else {
-			for _, p := range r.Content.Parts {
+			for _, p := range eachVersion(&r.Content) {
 				if was := r.Marks[p.VersionID]; was != "" && was != now[p.VersionID] {
 					return conflict("version %d of %s was changed after the release was sent for approval: refuse the release and send it again", p.VersionNo, p.Process)
 				}
@@ -1101,7 +1184,7 @@ func (s *Service) waitingFor(ctx context.Context, versionID string, but *store.A
 			if err != nil {
 				return nil, err
 			}
-			if slices.ContainsFunc(r.Content.Parts, func(p store.AppPart) bool { return p.VersionID == versionID }) {
+			if slices.ContainsFunc(r.Content.Parts, func(p store.AppPart) bool { return p.Uses(versionID) }) {
 				out = append(out, r)
 			}
 		}
@@ -1156,7 +1239,7 @@ func (s *Service) returnParts(ctx context.Context, by Actor, r *store.AppRelease
 }
 
 func (s *Service) eachPart(ctx context.Context, c store.AppContent, f func(store.AppPart, *store.Version) error) error {
-	for _, p := range c.Parts {
+	for _, p := range eachVersion(&c) {
 		v, err := s.S.GetVersion(ctx, p.VersionID)
 		if err != nil {
 			return err
@@ -1171,7 +1254,7 @@ func (s *Service) eachPart(ctx context.Context, c store.AppContent, f func(store
 // goLive makes a release the one in use. The versions it names may have been
 // archived since, so they are looked at again.
 func (s *Service) goLive(ctx context.Context, a *store.App, r *store.AppRelease) error {
-	for _, p := range r.Content.Parts {
+	for _, p := range eachVersion(&r.Content) {
 		v, err := s.S.GetVersion(ctx, p.VersionID)
 		if err != nil || (v.Status != store.Published && v.Status != store.Deprecated) {
 			return conflict("version %d of %s cannot be used any more", p.VersionNo, p.Process)

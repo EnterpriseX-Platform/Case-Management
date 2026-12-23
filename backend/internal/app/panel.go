@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // members gives the engine the active people for a group step: everyone with
@@ -21,7 +21,7 @@ func (s *Service) members(ctx context.Context, role string, named []string) ([]s
 	role = s.appRole(ctx, engine.AppOf(ctx), role)
 	var out []string
 	for _, u := range users {
-		if u.Active && ((role != "" && s.holds(ctx, u, role)) || contains(named, u.ID)) {
+		if u.Works(s.Now()) && ((role != "" && s.holds(ctx, u, role)) || contains(named, u.ID)) {
 			out = append(out, u.ID)
 		}
 	}
@@ -52,18 +52,21 @@ type BackStep struct {
 	Name   string `json:"name"`
 	Person string `json:"person,omitempty"` // who did it last
 	Who    string `json:"who,omitempty"`    // their name
+	// Fields are the questions of that step, to mark what must be changed.
+	Fields []store.DataField `json:"fields,omitempty"`
 }
 
 // GroupState tells a member how far the group is. In a vote who answered what
 // is left out, so nobody's answer follows another's; a level of approval sees
 // what the levels before it said.
 type GroupState struct {
-	Kind     string   `json:"kind"`
-	Rule     string   `json:"rule,omitempty"`
-	Answered int      `json:"answered"`
-	Total    int      `json:"total"`
-	Levels   []string `json:"levels,omitempty"`
-	Before   []Answer `json:"before,omitempty"`
+	Kind     string      `json:"kind"`
+	Rule     string      `json:"rule,omitempty"`
+	Answered int         `json:"answered"`
+	Total    int         `json:"total"`
+	Levels   []string    `json:"levels,omitempty"`
+	Before   []Answer    `json:"before,omitempty"`
+	Score    *ScoreSheet `json:"score,omitempty"` // of a group that gives points
 	// Done: the group of an earlier step, named Step, has decided.
 	Done bool   `json:"done,omitempty"`
 	Step string `json:"step,omitempty"`
@@ -80,7 +83,7 @@ type Answer struct {
 
 // WorkExtras is what the work page shows beside the form: where the work can
 // be sent back to and how far a group is.
-func (s *Service) WorkExtras(ctx context.Context, w *store.Work, c *store.Case, hidden map[string]bool) (back []BackStep, group *GroupState) {
+func (s *Service) WorkExtras(ctx context.Context, by Actor, w *store.Work, c *store.Case, hidden map[string]bool) (back []BackStep, group *GroupState) {
 	if c == nil || c.Instance == nil {
 		return nil, nil
 	}
@@ -103,12 +106,20 @@ func (s *Service) WorkExtras(ctx context.Context, w *store.Work, c *store.Case, 
 		}
 	}
 	if pn, err := engine.PanelOf(n); err != nil || pn == nil {
-		group = s.decided(ctx, p, c, hidden)
+		group = s.decided(ctx, by, p, c, hidden)
 	} else {
 		for _, t := range c.Instance.Tokens {
 			if t.Node == w.Node && t.Wait == engine.WaitMulti {
 				rows, _ := c.Instance.Vars[pn.Result].([]any)
 				group = &GroupState{Kind: pn.Kind, Rule: pn.Rule, Answered: len(rows), Total: len(t.MIItems)}
+				if pn.Kind == "score" {
+					view := ""
+					if engine.Chairs(w.Input) {
+						view = pointsAll
+					}
+					group.Score = s.scoreSheet(ctx, by, pn, c, hidden, view)
+					group.Score.Chair, group.Score.Result, group.Score.Why, group.Score.By = view != "", "", "", ""
+				}
 				for i := 0; pn.Kind == "levels" && i < len(t.MIItems) && i < len(pn.Levels); i++ {
 					group.Levels = append(group.Levels, firstNonEmpty(pn.Levels[i].Name, pn.Levels[i].Role))
 				}
@@ -128,30 +139,38 @@ func (s *Service) WorkExtras(ctx context.Context, w *store.Work, c *store.Case, 
 // decided is what a group answered in an earlier step: whoever decides after
 // it reads the opinions, not only the outcome. A vote still going on is not
 // shown, and neither is one whose answers the person may not see.
-func (s *Service) decided(ctx context.Context, p *bpmn.Process, c *store.Case, hidden map[string]bool) *GroupState {
+func (s *Service) decided(ctx context.Context, by Actor, p *bpmn.Process, c *store.Case, hidden map[string]bool) *GroupState {
 	running := map[string]bool{}
 	for _, t := range c.Instance.Tokens {
 		running[t.Node] = true
 	}
 	var last *GroupState
-	at := ""
+	at, views := "", s.pointsFor(ctx, by, c)
 	for _, id := range nodeOrder(p) {
 		n := p.Nodes[id]
 		pn, err := engine.PanelOf(n)
-		if err != nil || pn == nil || running[id] || hidden[pn.Result] {
+		if err != nil || pn == nil || running[id] || hidden[pn.Result] && views[id] == "" || views[id] == pointsNone {
 			continue
 		}
 		rows, _ := c.Instance.Vars[pn.Result].([]any)
 		g := &GroupState{Kind: pn.Kind, Rule: pn.Rule, Step: firstNonEmpty(n.Name, n.ID), Done: true, Answered: len(rows), Total: len(rows)}
+		if pn.Kind == "score" {
+			g.Score = s.scoreSheet(ctx, by, pn, c, hidden, views[id])
+			if views[id] == pointsTold {
+				g.Answered, g.Total = 0, 0
+			}
+		}
 		when := ""
 		for _, x := range rows {
 			if row, ok := x.(map[string]any); ok {
 				a := s.levelAnswer(ctx, row, hidden)
-				g.Before = append(g.Before, a)
 				when = max(when, a.At)
+				if v := views[id]; v == "" || v == pointsAll || v == pointsOwn && row["by"] == by.ID {
+					g.Before = append(g.Before, a)
+				}
 			}
 		}
-		if len(g.Before) > 0 && when >= at {
+		if len(rows) > 0 && when >= at {
 			last, at = g, when
 		}
 	}
@@ -205,8 +224,18 @@ func (s *Service) lastDone(ctx context.Context, caseID string) []*store.Work {
 
 // SendBack opens an earlier step again with a reason. When it is done the
 // work returns to the person who asked, not through the steps in between.
-func (s *Service) SendBack(ctx context.Context, by Actor, workID, toNode, reason string) (*store.Case, error) {
+// Points say what is wrong question by question; then the reason may be left out.
+func (s *Service) SendBack(ctx context.Context, by Actor, workID, toNode, reason string, points ...Point) (*store.Case, error) {
 	reason = strings.TrimSpace(reason)
+	if reason == "" && len(points) > 0 {
+		var said []string
+		for _, x := range points {
+			if n := strings.TrimSpace(x.Note); n != "" && !contains(said, n) {
+				said = append(said, n)
+			}
+		}
+		reason = strings.Join(said, "; ")
+	}
 	if reason == "" {
 		return nil, invalid("write what must be changed")
 	}
@@ -249,12 +278,19 @@ func (s *Service) SendBack(ctx context.Context, by Actor, workID, toNode, reason
 		if err != nil {
 			return invalid("%v", err)
 		}
+		if err := s.setPoints(ctx, by, c, p, w.Node, toNode, points); err != nil {
+			return err
+		}
 		if err := s.audit(ctx, by, "work.sendback", "case", c.ID, map[string]any{"work": w.ID, "node": w.Node, "name": w.Name,
-			"to": toNode, "toName": firstNonEmpty(p.Nodes[toNode].Name, toNode), "reason": reason}); err != nil {
+			"to": toNode, "toName": firstNonEmpty(p.Nodes[toNode].Name, toNode), "reason": reason, "points": len(points)}); err != nil {
 			return err
 		}
 		out = c
-		return s.apply(ctx, by, c, p, fx)
+		if err := s.apply(ctx, by, c, p, fx); err != nil {
+			return err
+		}
+		s.tellBack(ctx, by, c, p, w)
+		return nil
 	})
 	return out, err
 }
@@ -271,7 +307,7 @@ func (s *Service) fixedWork(ctx context.Context, w *store.Work, c *store.Case, o
 	if strings.HasPrefix(w.Assignee, webPrefix) { // who sent the case in has no account
 		return nil
 	}
-	if u, err := s.S.GetUser(ctx, w.Assignee); (err != nil || u == nil || !u.Active) && w.Role != "" {
+	if u, err := s.S.GetUser(ctx, w.Assignee); (err != nil || u == nil || !u.Works(s.Now())) && w.Role != "" {
 		w.Assignee, w.Fixed = "", false
 		return nil
 	}
@@ -308,7 +344,7 @@ func (s *Service) openVotes(ctx context.Context, c *store.Case, fv *FieldView) (
 				return nil
 			}
 		}
-		if pn, err := engine.PanelOf(p.Nodes[t.Node]); err == nil && pn != nil && pn.Kind == "vote" {
+		if pn, err := engine.PanelOf(p.Nodes[t.Node]); err == nil && pn != nil && pn.Secret() {
 			if fv.Voting == nil {
 				fv.Voting = map[string]bool{}
 			}

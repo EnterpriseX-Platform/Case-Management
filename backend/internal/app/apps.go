@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 const appRolePrefix = "a:"
@@ -106,7 +106,8 @@ func plainRole(role string) string {
 	return role
 }
 
-// roleName is a role as people read it: the name the app gave it.
+// roleName is a role as people read it: the name the app gave it, or the
+// organisation; its key without one.
 func (s *Service) roleName(ctx context.Context, role string) string {
 	key := plainRole(role)
 	if x, ok := strings.CutPrefix(role, appRolePrefix); ok {
@@ -115,7 +116,7 @@ func (s *Service) roleName(ctx context.Context, role string) string {
 			return firstNonEmpty(la.roles[key].Name.String(), key)
 		}
 	}
-	return key
+	return firstNonEmpty(s.RoleTitles(ctx)[key].String(), key)
 }
 
 func intersects(a, b []string) bool {
@@ -306,14 +307,7 @@ func (s *Service) appSees(ctx context.Context, by Actor, c *store.Case) string {
 	}
 	org := ""
 	for _, r := range s.partRules(ctx, by, la, c.ProcessKey) {
-		ok := r.See == "all" || c.CreatedBy == by.ID
-		if r.See == "org" && !ok {
-			if org == "" {
-				org = firstNonEmpty(s.orgOf(ctx, by.ID), "-")
-			}
-			ok = org != "-" && strings.EqualFold(org, c.Organization)
-		}
-		if !ok {
+		if !s.ruleSees(ctx, by, r, c, &org) {
 			continue
 		}
 		if r.Manage {
@@ -339,10 +333,11 @@ func (s *Service) appAccess(ctx context.Context, by Actor, c *store.Case) CaseAc
 	if level == "none" && s.member(by, s.liveApps(ctx)[c.App]) && s.participant(ctx, by, c.ID) {
 		level = "view"
 	}
+	without := s.appWithout(ctx, by, s.liveApps(ctx)[c.App], c.ProcessKey, c)
 	if level == "none" || level == "view" {
-		return CaseAccess{Level: level, Actions: map[string]bool{}}
+		return CaseAccess{Level: level, Actions: map[string]bool{}, Without: without}
 	}
-	return CaseAccess{Level: level}
+	return CaseAccess{Level: level, Without: without}
 }
 
 // appTypeAccess is what a person may do with a case type inside an app.
@@ -351,7 +346,7 @@ func (s *Service) appTypeAccess(ctx context.Context, by Actor, app, processKey s
 	if la == nil || la.parts[processKey] == nil || !s.member(by, la) {
 		return CaseAccess{Level: "none", Actions: map[string]bool{}}
 	}
-	out := CaseAccess{Level: "work", Actions: map[string]bool{}}
+	out := CaseAccess{Level: "work", Actions: map[string]bool{}, Without: s.appWithout(ctx, by, la, processKey, nil)}
 	if by.duty(la.app, "owner") {
 		out.Level = "manage"
 	}
@@ -375,9 +370,9 @@ func (s *Service) appPool(ctx context.Context, by Actor, c *store.Case) bool {
 	if !s.member(by, la) {
 		return false
 	}
-	org, all := false, false
+	org, below, all := false, false, false
 	for _, r := range s.partRules(ctx, by, la, c.ProcessKey) {
-		org, all = org || r.See == "org", all || r.See == "all"
+		org, below, all = org || r.See == "org" || r.See == "below", below || r.See == "below", all || r.See == "all"
 	}
 	if la.parts[c.ProcessKey] == nil && la.old[c.ProcessKey] == nil {
 		org = true // not a part any more and nothing known about it: the careful reading
@@ -385,8 +380,7 @@ func (s *Service) appPool(ctx context.Context, by Actor, c *store.Case) bool {
 	if superuser(by) || !org || all {
 		return true
 	}
-	mine := s.orgOf(ctx, by.ID)
-	return mine != "" && strings.EqualFold(mine, c.Organization)
+	return s.orgReaches(ctx, s.orgOf(ctx, by.ID), c.Organization, below)
 }
 
 // ---- the app a request is made in

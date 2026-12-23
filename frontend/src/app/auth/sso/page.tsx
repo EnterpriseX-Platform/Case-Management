@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/nav";
 import Link from "@/components/TLink";
+import SignInPage from "@/components/SignInPage";
 import { t } from "@/lib/i18n";
 import { keepProviderSession, takeNext } from "@/lib/localAuth";
 
@@ -20,15 +21,15 @@ export default function SsoReturn() {
     }
     setE(q.get("error") || t("The sign-in was not completed"));
   }, [r]);
-  if (again) return <div className="login"><div className="login-card"><h2>{t("You are signed in")}</h2><p>{t("Close this tab and go on in the page you had open.")}</p><div className="bar"><Link className="btn" href="/">{t("Open the first page")}</Link></div></div></div>;
-  if (!e) return <div className="login" />;
+  if (again) return <SignInPage><div className="login-card"><h2>{t("You are signed in")}</h2><p>{t("Close this tab and go on in the page you had open.")}</p><div className="bar"><Link className="btn" href="/">{t("Open the first page")}</Link></div></div></SignInPage>;
+  if (!e) return <SignInPage />;
   return (
-    <div className="login">
+    <SignInPage>
       <div className="login-card">
         <h2>{t("Sign in")}</h2>
         <div className="err">{e}</div>
         <div className="bar"><Link className="btn" href="/login">{t("Back to sign-in")}</Link></div>
       </div>
-    </div>
+    </SignInPage>
   );
 }

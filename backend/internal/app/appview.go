@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // AppView is an app as one person sees it.
@@ -29,12 +29,15 @@ type AppView struct {
 	Notice      *store.AppNotice `json:"notice,omitempty"`
 	MayEdit     bool             `json:"mayEdit,omitempty"`
 	AllRoles    []store.AppRole  `json:"allRoles,omitempty"` // every role by name, for labels and for looking at a preview as one
+	All         bool             `json:"all,omitempty"`      // sees the entries and blocks of every role
+	Period      *PeriodView      `json:"period,omitempty"`
 }
 
 type AppPartView struct {
-	Process string `json:"process"`
-	Name    string `json:"name"`
-	Create  bool   `json:"create,omitempty"`
+	Process string       `json:"process"`
+	Name    string       `json:"name"`
+	Create  bool         `json:"create,omitempty"`
+	Theme   *store.Theme `json:"theme,omitempty"`
 }
 
 // rolesHere are the keys of the app roles a person has. In a preview the
@@ -77,7 +80,10 @@ func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, err
 	mine := s.rolesHere(ctx, by, la, as)
 	all := len(as) == 0 && (superuser(by) || by.duty(la.app, "owner")) // sees every entry
 	v := &AppView{Key: la.app.Key, Name: c.Name, Description: c.Description, Release: la.app.Live, Preview: preview, Paused: la.app.Status == "paused",
-		Theme: c.Theme, Notice: c.Notice, Menu: []store.AppMenu{}, Parts: []AppPartView{}, Roles: []store.AppRole{}, MayEdit: s.mayDesign(by, la.app)}
+		Theme: c.Theme, Notice: c.Notice, Menu: []store.AppMenu{}, Parts: []AppPartView{}, Roles: []store.AppRole{}, MayEdit: s.mayDesign(by, la.app), All: all}
+	if c.Period != nil {
+		v.Period = s.periodView(ctx, by, la.app.Key, c.Period)
+	}
 	for _, r := range c.Roles {
 		if contains(mine, r.Key) {
 			v.Roles = append(v.Roles, store.AppRole{Key: r.Key, Name: r.Name})
@@ -86,7 +92,7 @@ func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, err
 	}
 	creates := map[string]bool{}
 	for _, p := range c.Parts {
-		x := AppPartView{Process: p.Process, Name: p.Process}
+		x := AppPartView{Process: p.Process, Name: p.Process, Theme: p.Theme}
 		if d, err := s.S.GetProcess(ctx, p.Process); err == nil {
 			x.Name = d.Name
 		}
@@ -176,7 +182,7 @@ func (s *Service) appDashboards(ctx context.Context, by Actor, la *liveApp) ([]*
 	}
 	see := func(sc *store.Screen) {
 		if pages[sc.Key] || !onMenu(sc.Key) {
-			for _, r := range dashRefs(sc.Layout) {
+			for _, r := range dashRefs(s.pageFor(ctx, by, la, sc).Layout) {
 				refs[r] = true
 			}
 		}
@@ -221,24 +227,93 @@ func (s *Service) Screen(ctx context.Context, by Actor, key string) (*store.Scre
 				if s.pageHidden(ctx, by, la, key) {
 					return nil, ErrForbidden
 				}
-				return &sc, nil
+				return s.pageFor(ctx, by, la, &sc), nil
 			}
 		}
 	}
-	return s.S.GetScreen(ctx, key)
+	sc, err := s.S.GetScreen(ctx, key)
+	if err != nil || by.Has(RoleDesigner) { // who builds it sees all of it
+		return sc, err
+	}
+	return s.pageFor(ctx, by, s.appContent(ctx), sc), nil
+}
+
+// Screens are the pages, each with what the person may see of it.
+func (s *Service) Screens(ctx context.Context, by Actor) ([]*store.Screen, error) {
+	scs, err := s.S.ListScreens(ctx)
+	if err != nil || by.Has(RoleDesigner) {
+		return scs, err
+	}
+	la := s.appContent(ctx)
+	for i, sc := range scs {
+		scs[i] = s.pageFor(ctx, by, la, sc)
+	}
+	return scs, nil
+}
+
+// ListedScreen is a page in the list. InApp: an app shows it, on its site or
+// in its menu; it is no first page of the organisation just because no role is
+// named on it.
+type ListedScreen struct {
+	*store.Screen
+	InApp bool `json:"inApp,omitempty"`
+}
+
+// ScreenList are the pages with what apps do with them.
+func (s *Service) ScreenList(ctx context.Context, by Actor) ([]ListedScreen, error) {
+	scs, err := s.Screens(ctx, by)
+	if err != nil {
+		return nil, err
+	}
+	as, err := s.S.ListApps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in := map[string]bool{}
+	for _, a := range as {
+		cs := []*store.AppContent{&a.Draft}
+		if a.Live > 0 {
+			r, err := s.S.GetAppRelease(ctx, a.Key, a.Live)
+			if err != nil {
+				return nil, err
+			}
+			cs = append(cs, &r.Content)
+		}
+		for _, c := range cs {
+			for _, k := range siteScreens(c) {
+				in[k] = true
+			}
+			for _, m := range c.Menu {
+				in[m.Ref] = in[m.Ref] || m.Kind == "page"
+			}
+			for _, h := range c.Homes {
+				in[h.Ref] = in[h.Ref] || h.Kind == "page"
+			}
+		}
+	}
+	out := make([]ListedScreen, len(scs))
+	for i, sc := range scs {
+		out[i] = ListedScreen{Screen: sc, InApp: in[sc.Key]}
+	}
+	return out, nil
 }
 
 // Layout is the page a step of a case is worked on: in an app the copy of the
 // release in use, whatever page the person comes from.
-func (s *Service) Layout(ctx context.Context, app, key string) (*store.Screen, error) {
-	if la := s.liveApps(ctx)[app]; la != nil {
+func (s *Service) Layout(ctx context.Context, by Actor, app, key string) (*store.Screen, error) {
+	la := s.liveApps(ctx)[app]
+	if la != nil {
 		for i := range la.content.Screens {
 			if la.content.Screens[i].Key == key {
-				return &la.content.Screens[i], nil
+				return s.pageFor(ctx, by, la, &la.content.Screens[i]), nil
 			}
 		}
 	}
-	return s.S.GetScreen(ctx, key)
+	sc, err := s.S.GetScreen(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return s.pageFor(ctx, by, la, sc), nil
 }
 
 // CasePage is the page of a case type that its cases show first (kind case),
@@ -261,7 +336,7 @@ func (s *Service) CasePage(ctx context.Context, by Actor, caseID string) (*store
 	}
 	for _, sc := range scs {
 		if sc.Kind == "case" && sc.Process == c.ProcessKey && (len(sc.Roles) == 0 || anyOf(by, sc.Roles)) {
-			return sc, nil
+			return s.pageFor(ctx, by, s.liveApps(ctx)[c.App], sc), nil
 		}
 	}
 	return nil, nil
@@ -277,7 +352,10 @@ func (s *Service) appScreens(ctx context.Context, c *store.AppContent) ([]*store
 	for _, h := range c.Homes {
 		keys[h.Ref] = keys[h.Ref] || h.Kind == "page"
 	}
-	for _, p := range c.Parts {
+	for _, k := range siteScreens(c) {
+		keys[k] = true
+	}
+	for _, p := range eachVersion(c) {
 		parts[p.Process] = true
 		n, err := s.Needs(ctx, p.VersionID)
 		if err != nil {

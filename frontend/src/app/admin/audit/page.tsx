@@ -4,14 +4,16 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, Audit, UserProfile } from "@/lib/api";
 import { actionName, AUDIT_GROUPS, changes } from "@/lib/audit";
-import { dt, fieldValue } from "@/lib/format";
+import { dt, fieldValue } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import TrafficLog from "@/components/TrafficLog";
-import DateInput from "@/components/DateInput";
-import Dropdown from "@/components/Dropdown";
+import DateInput from "@lowcode/ui/DateInput";
+import Dropdown from "@lowcode/ui/Dropdown";
 import Link from "@/components/TLink";
-import { Empty, Err, Page } from "@/components/ui";
+import Nothing from "@/components/Nothing";
+import { Err, Page } from "@/components/ui";
+import { personLabel } from "@lowcode/core/people";
 
 type AuditPage = { items: Audit[]; people: Record<string, string> | null; cases: Record<string, string> | null; before: number; apps?: string[] };
 type Check = { at: string; sealed: number; problems: { kind: string; no: number; seq: number; at?: string }[] | null; waiting?: number };
@@ -50,7 +52,7 @@ function AuditTrail({ tabs }: { tabs: React.ReactNode }) {
   const people = more?.people ?? {}, cases = more?.cases ?? {};
   const what = (a: Audit) => {
     if (a.entity === "case") return <Link href={`/cases/${a.ref}`}>{cases[a.ref] ?? a.ref}</Link>;
-    return /^[a-z0-9]{24}$/.test(a.ref ?? "") ? null : <span className="small muted">{a.ref}</span>;
+    return /^[a-z0-9]{24}$/.test(a.ref ?? "") ? null : <span className="small muted dev-only">{a.ref}</span>;
   };
   const runCheck = async () => { setBusy(true); try { setCheck(await api.post<Check>("/api/audit/check", {})); } catch (x: any) { setE(x.message); } finally { setBusy(false); } };
   const bad = check?.problems ?? [];
@@ -59,26 +61,26 @@ function AuditTrail({ tabs }: { tabs: React.ReactNode }) {
       {tabs}<Err e={e} />
       {check !== undefined && <div className={"au-check" + (bad.length ? " bad" : "")}>
         <b>{!check ? t("Not checked yet") : bad.length ? `${t("The trail does not fit in places")}: ${bad.length}` : t("Complete and unchanged")}</b>
-        {check && <span className="small muted">{t("Checked")} {dt(check.at)} · {check.sealed.toLocaleString()} {t("entries")}</span>}
+        {check && <span className="small muted">{t("Checked")} {dt(check.at)}, {check.sealed.toLocaleString()} {t("entries")}</span>}
         <button className="link" disabled={busy} onClick={runCheck}>{busy ? t("Checking") : t("Check now")}</button>
-        {bad.length > 0 && <ul>{bad.slice(0, 10).map((p, i) => <li key={i}>{t(PROBLEM[p.kind] ?? p.kind)} · {t("entry")} {p.seq || p.no}{p.at ? ` · ${dt(p.at)}` : ""}</li>)}</ul>}
+        {bad.length > 0 && <ul>{bad.slice(0, 10).map((p, i) => <li key={i}>{t(PROBLEM[p.kind] ?? p.kind)}, {t("entry")} {p.seq || p.no}{p.at ? `, ${dt(p.at)}` : ""}</li>)}</ul>}
       </div>}
       <div className="filters au-f">
         <DateInput label={t("From")} value={f.from} onChange={(v) => setF({ ...f, from: v })} />
         <DateInput label={t("To")} value={f.to} onChange={(v) => setF({ ...f, to: v })} />
-        <Dropdown options={[{ value: "", label: t("Everybody") }, ...(users ?? []).map((u) => ({ value: u.id, label: u.name || u.id, hint: u.email }))]} value={f.actor} placeholder={t("Everybody")} allowCustom onChange={(v) => setF({ ...f, actor: v ?? "" })} />
+        <Dropdown options={[{ value: "", label: t("Everybody") }, ...(users ?? []).map((u) => ({ value: u.id, label: personLabel(u), hint: u.email }))]} value={f.actor} placeholder={t("Everybody")} allowCustom onChange={(v) => setF({ ...f, actor: v ?? "" })} />
         <Dropdown options={[{ value: "", label: t("Everything") }, ...AUDIT_GROUPS.map(([value, l]) => ({ value, label: t(l) }))]} value={f.action} placeholder={t("Everything")} onChange={(v) => setF({ ...f, action: v })} />
         <input type="search" placeholder={t("Case no. or reference")} aria-label={t("Case no. or reference")} value={f.ref} onChange={(x) => setF({ ...f, ref: x.target.value })} />
         <button type="button" className={"chip-b" + (f.denied ? " on" : "")} aria-pressed={!!f.denied} onClick={() => setF({ ...f, denied: f.denied ? "" : "1" })}>{t("Refused only")}</button>
         {f.app && <button type="button" className="chip-b on" onClick={() => setF({ ...f, app: "" })}>{f.app} ×</button>}
       </div>
-      {items && !items.length ? <Empty>{t("Nothing found")}</Empty> : <div className="tbl-fit"><table className="tbl st">
+      {items && !items.length ? <Nothing title={t("Nothing found")}>{t("Choose a longer time or fewer conditions.")}</Nothing> : <div className="tbl-fit"><table className="tbl st">
         <thead><tr><th>{t("Time")}</th><th>{t("Person")}</th><th>{t("What was done")}</th><th>{t("About")}</th><th>{t("IP address")}</th><th /></tr></thead>
         <tbody>{(items ?? []).map((a, i) => {
           const rest = Object.entries(a.data ?? {}).filter(([k, v]) => !SHOWN.has(k) && v !== null && v !== "" && v !== undefined), ch = changes(a.data);
           const has = rest.length + ch.length > 0 || !!a.data?.sealed;
           return <Fragment key={a.seq ?? i}>
-            <tr className={a.denied ? "au-no" : ""}><td className="nw">{dt(a.at)}</td><td>{people[a.actor] || a.actor}</td><td>{actionName(a.action)}{a.app && <span className="small muted"> · {a.app}</span>}</td><td>{what(a)}</td><td className="mono small">{a.ip || "-"}</td>
+            <tr className={a.denied ? "au-no" : ""}><td className="nw">{dt(a.at)}</td><td>{people[a.actor] || (a.actor === "system" || !a.actor ? t("The system") : a.actor)}</td><td>{actionName(a.action)}{a.app && <div className="small muted">{t("App")} {a.app}</div>}</td><td>{what(a)}</td><td className="mono small">{a.ip || "-"}</td>
               <td className="r">{has && <button className="link" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>{open === i ? t("Close") : t("Details")}</button>}</td></tr>
             {open === i && <tr className="au-d"><td colSpan={6}><AuditDetail a={a} rest={rest} /></td></tr>}
           </Fragment>;

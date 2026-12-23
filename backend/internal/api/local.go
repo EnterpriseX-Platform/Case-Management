@@ -74,7 +74,15 @@ func (s *Server) LocalAuth(r *http.Request) (app.Actor, error) {
 	if err != nil {
 		return app.Actor{}, err
 	}
-	a, st, err := s.S.VerifySession(r.Context(), tok)
+	ctx := r.Context()
+	if r.Header.Get("X-Idle") != "" { // the page asks by itself: nobody is using it
+		ctx = app.WithIdle(ctx)
+	}
+	verify := s.S.VerifySession
+	if siteCall(r) || s.S.OutsideToken(tok) { // a site takes accounts of the public only
+		verify = s.S.VerifyOutsideSession
+	}
+	a, st, err := verify(ctx, tok)
 	if err != nil {
 		return app.Actor{}, errUnauthorized
 	}
@@ -120,7 +128,11 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 			writeErr(w, err)
 			return
 		}
-		res, err := s.S.SignIn(r.Context(), in.Email, in.Password, s.clientInfo(r))
+		signIn := s.S.SignIn
+		if siteCall(r) {
+			signIn = s.S.SignInOutside
+		}
+		res, err := signIn(r.Context(), in.Email, in.Password, s.clientInfo(r))
 		s.loginReply(w, r, res, err)
 	})
 	m.HandleFunc("POST /api/auth/mfa", func(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +141,11 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 			writeErr(w, err)
 			return
 		}
-		res, err := s.S.SignInMFA(r.Context(), in.Ticket, in.Method, in.Code, s.clientInfo(r))
+		signIn := s.S.SignInMFA
+		if siteCall(r) {
+			signIn = s.S.SignInOutsideMFA
+		}
+		res, err := signIn(r.Context(), in.Ticket, in.Method, in.Code, s.clientInfo(r))
 		s.loginReply(w, r, res, err)
 	})
 	m.HandleFunc("POST /api/auth/mfa-code", func(w http.ResponseWriter, r *http.Request) {
@@ -182,7 +198,11 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 		}
 		if s.Local { // answered at once: how long it took tells nothing either
 			ctx, ci := context.WithoutCancel(r.Context()), s.clientInfo(r)
-			go s.S.ForgotPassword(ctx, in.Email, ci)
+			if siteCall(r) {
+				go s.S.ForgotOutside(ctx, r.Header.Get("X-App"), in.Email, ci)
+			} else {
+				go s.S.ForgotPassword(ctx, in.Email, ci)
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
@@ -199,9 +219,19 @@ func (s *Server) localRoutes(m *http.ServeMux, h func(string, func(http.Response
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	m.HandleFunc("POST /api/auth/verify", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Token string }
+		var in struct{ Token, Password string }
 		if err := decode(r, &in); err != nil {
 			writeErr(w, err)
+			return
+		}
+		if siteCall(r) { // the link and the password are what a sign-in asks for: it is one
+			email, err := s.S.VerifyOutside(r.Context(), in.Token, in.Password)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			res, err := s.S.SignInOutside(r.Context(), email, in.Password, s.clientInfo(r))
+			s.loginReply(w, r, res, err)
 			return
 		}
 		st, err := s.S.VerifyEmail(r.Context(), in.Token)

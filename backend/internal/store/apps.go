@@ -107,16 +107,62 @@ type AppDuty struct {
 }
 
 type AppContent struct {
-	Name        Text        `json:"name"`
-	Description string      `json:"description,omitempty"`
-	Parts       []AppPart   `json:"parts,omitempty"`
-	Roles       []AppRole   `json:"roles,omitempty"`
-	Menu        []AppMenu   `json:"menu,omitempty"`
-	Homes       []AppHome   `json:"homes,omitempty"`
-	Theme       *Theme      `json:"theme,omitempty"` // differences from the organisation's theme
-	Notice      *AppNotice  `json:"notice,omitempty"`
-	Screens     []Screen    `json:"screens,omitempty"`    // copies, in a release only
-	Dashboards  []Dashboard `json:"dashboards,omitempty"` // copies, in a release only
+	Name        Text             `json:"name"`
+	Description string           `json:"description,omitempty"`
+	Parts       []AppPart        `json:"parts,omitempty"`
+	Roles       []AppRole        `json:"roles,omitempty"`
+	Menu        []AppMenu        `json:"menu,omitempty"`
+	Homes       []AppHome        `json:"homes,omitempty"`
+	Theme       *Theme           `json:"theme,omitempty"` // differences from the organisation's theme
+	Notice      *AppNotice       `json:"notice,omitempty"`
+	Datasets    []Dataset        `json:"datasets,omitempty"`
+	Screens     []Screen         `json:"screens,omitempty"`    // copies, in a release only
+	Dashboards  []Dashboard      `json:"dashboards,omitempty"` // copies, in a release only
+	Reports     []ReportTemplate `json:"reports,omitempty"`    // copies, in a release only
+	// Lists are lists of cases made for the app: tabs of its case list, menu
+	// entries and blocks of its pages.
+	Lists []WorkView `json:"lists,omitempty"`
+	Views []WorkView `json:"views,omitempty"` // copies of shared views its pages show, in a release only
+	// Period: the app works by year; what it shows follows the year chosen.
+	Period *AppPeriod `json:"period,omitempty"`
+	// Site is the app for people without an account of the organisation.
+	Site *AppSite `json:"site,omitempty"`
+}
+
+// Dataset is a table other systems read: the cases of one case type, or the
+// rows of one of its tables. Whoever reads gets the cases and fields their own
+// rights allow.
+type Dataset struct {
+	Key     string          `json:"key"` // its name in the address
+	Name    string          `json:"name"`
+	About   string          `json:"about,omitempty"`
+	Process string          `json:"process"`
+	Table   string          `json:"table,omitempty"` // field of the table; "" = one row a case
+	Columns []DatasetColumn `json:"columns"`
+	Where   []ViewRule      `json:"where,omitempty"`
+	Roles   []string        `json:"roles,omitempty"` // systems with one of these roles of the app; none = every system of the app
+	Open    *OpenData       `json:"open,omitempty"`  // also for everybody, once a second person approved it
+}
+
+type DatasetColumn struct {
+	Field string `json:"field"` // number, title, stage … | data.<field> | row.<column>
+	Label string `json:"label"`
+}
+
+// OpenData is what everybody gets of a dataset: rows that are equal in the
+// chosen columns count together, and too small groups are left out.
+type OpenData struct {
+	Title   Text     `json:"title"`
+	About   Text     `json:"about"`
+	Licence string   `json:"licence"`
+	Columns []string `json:"columns"` // fields of the dataset
+	Least   int      `json:"least"`   // the smallest group shown
+}
+
+// AppPeriod says by which year an app works.
+type AppPeriod struct {
+	By    string `json:"by"`              // fiscalYear | calendarYear
+	Ahead int    `json:"ahead,omitempty"` // people start in the year so many after this one
 }
 
 // AppPart is a case type in the app, at a fixed version.
@@ -126,8 +172,10 @@ type AppPart struct {
 	VersionNo int           `json:"versionNo,omitempty"`
 	Prefix    string        `json:"prefix,omitempty"` // case numbers in this app start with it
 	Rules     []AppPartRule `json:"rules,omitempty"`
+	Pick      *PartPick     `json:"pick,omitempty"` // other versions, by rules
 	// Public: people without an account send in this case type on the web
 	Public *PublicService `json:"public,omitempty"`
+	Theme  *Theme         `json:"theme,omitempty"` // differences from the app's look, on the pages of this case type
 }
 
 // PublicService is a case type offered to the public. They fill in the form
@@ -146,6 +194,8 @@ type AppPartRule struct {
 	Create bool   `json:"create,omitempty"`
 	See    string `json:"see,omitempty"`    // "" only one's own | org | all
 	Manage bool   `json:"manage,omitempty"` // also reassign, cancel, correct
+
+	Without []string `json:"without,omitempty"` // rights taken away: export | print | delete
 }
 
 // AppRole is a role the flows of the app ask for, and who has it here.
@@ -159,9 +209,14 @@ type AppMenu struct {
 	Key   string   `json:"key"`
 	Label Text     `json:"label"`
 	Group Text     `json:"group"` // heading above the entries that share it
-	Kind  string   `json:"kind"`  // home | work | cases | new | dashboard | page | news | link
+	Kind  string   `json:"kind"`  // home | work | cases | list | new | dashboard | page | report | news | documents | calendar | link
 	Ref   string   `json:"ref,omitempty"`
 	Roles []string `json:"roles,omitempty"` // roles of the app; empty = everyone in the app
+	Icon  string   `json:"icon,omitempty"`  // name of a picture of the web application; empty = the usual one of the kind
+	// Count is the number beside it: "work" = work waiting for the person, "own"
+	// = the cases of its own list, "none", or a list of the app. Empty: work
+	// shows its number, others show none.
+	Count string `json:"count,omitempty"`
 }
 
 // AppHome is the first page of some roles; the first that fits is used.

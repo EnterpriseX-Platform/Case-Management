@@ -2,23 +2,22 @@
 // Sign-in. Built-in e-mail and password accounts (AUTH=local), SSO through
 // OIDC, or — in development only — picking an existing account.
 import { t } from "@/lib/i18n";
+import SignInPage from "@/components/SignInPage";
 import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { setSession } from "@/lib/api";
-import Dropdown from "@/components/Dropdown";
+import Dropdown from "@lowcode/ui/Dropdown";
 import { Field } from "@/components/ui";
 import { oidc, oidcEnabled, signIn } from "@/lib/oidc";
 import { AuthConfig, authConfig, keepNext, localSession, nextPage } from "@/lib/localAuth";
 import PasswordSignIn from "@/components/SignIn";
 import MfaSetup from "@/components/MfaSetup";
 import ChangePassword from "@/components/ChangePassword";
-import { useTheme } from "@/lib/theme";
 
 type Account = { id: string; name: string; roles: string[] };
 
 export default function Login() {
-  const theme = useTheme();
   const [cfg, setCfg] = useState<AuthConfig | null>(null);
   useEffect(() => {
     authConfig().then((c) => {
@@ -34,16 +33,14 @@ export default function Login() {
       setCfg(c);
     });
   }, []);
-  if (!cfg) return <div className="login" />;
+  if (!cfg) return <SignInPage />;
   return (
-    <div className="login">
-      <div className="login-brand">{theme.logo && <img className="login-logo" src={theme.logo} alt="" />}<span>{theme.product || "Case Management"}</span></div>
-      {theme.org && <div className="muted">{theme.org}</div>}
+    <SignInPage>
       {cfg.mode === "local" ? <LocalSignIn signUpOpen={cfg.signUpOpen} reset={!!cfg.reset} /> : <>
         {oidcEnabled() && <div className="bar"><button className="btn" onClick={() => signIn(nextPage())}>{t("Sign in with SSO")}</button></div>}
         {cfg.mode === "dev" && (!oidcEnabled() || oidc.devLogin) && <DevSignIn />}
       </>}
-    </div>
+    </SignInPage>
   );
 }
 

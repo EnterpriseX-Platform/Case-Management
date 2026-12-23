@@ -183,13 +183,17 @@ func (s *Service) SaveUserAttributes(ctx context.Context, by Actor, attrs []stor
 	return attrs, nil
 }
 
-// RoleNames are the roles of the organisation people have.
+// RoleNames are the roles of the organisation that people have, and those
+// that were given a name for later.
 func (s *Service) RoleNames(ctx context.Context) ([]string, error) {
 	us, err := s.S.ListUsers(ctx)
 	if err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
+	for k := range s.RoleTitles(ctx) {
+		seen[k] = true
+	}
 	for _, u := range us {
 		for _, x := range u.Roles {
 			if !strings.HasPrefix(x, "cm:") && !strings.HasPrefix(x, queuePrefix) && !strings.HasPrefix(x, appRolePrefix) {

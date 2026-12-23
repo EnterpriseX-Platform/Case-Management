@@ -5,9 +5,11 @@ import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, Screen } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
+import { useLoad } from "@lowcode/core/useLoad";
 import NewItem from "@/components/NewItem";
-import { Empty, Err, Page } from "@/components/ui";
+import Nothing from "@/components/Nothing";
+import { Err, Page } from "@/components/ui";
+import { roleText } from "@/lib/app";
 
 const KIND: Record<string, string> = { task: "Work page of a step", case: "First tab of a case", portal: "Page (home page or information)", dashboard: "Dashboard" };
 
@@ -24,14 +26,14 @@ export default function Screens() {
       <Err e={error ?? e} />
       {creating && <NewItem label={t(creating === "portal" ? "New page" : creating === "case" ? "New case page" : "New work page")} onCreate={create} onCancel={() => setCreating(undefined)} />}
       {data?.length ? (
-        <table className="tbl">
+        <div className="tbl-fit"><table className="tbl">
           <thead><tr><th>{t("Screen")}</th><th>{t("Used for")}</th><th>{t("Roles")}</th></tr></thead>
           <tbody>{data.map((s) => (
             <tr key={s.key}><td><Link href={`/designer/screens/${s.key}`}>{s.name || s.key}</Link><div className="small muted mono dev-only">{s.key}</div></td>
-              <td>{t(KIND[s.kind] ?? s.kind)}</td><td>{s.roles?.length ? s.roles.join(", ") : t("All roles")}</td></tr>
+              <td>{t(KIND[s.kind] ?? s.kind)}</td><td>{s.roles?.length ? s.roles.map(roleText).join(", ") : t("All roles")}</td></tr>
           ))}</tbody>
-        </table>
-      ) : data && <Empty>-</Empty>}
+        </table></div>
+      ) : data && !creating && <Nothing title={t("No page yet")} actions={<button type="button" className="btn" onClick={() => setCreating("portal")}>{t("New page")}</button>}>{t("Here one makes the first page of an app, pages that tell something, and the way a step or a case looks.")}</Nothing>}
     </Page>
   );
 }

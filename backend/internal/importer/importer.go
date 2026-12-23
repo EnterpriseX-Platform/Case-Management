@@ -26,25 +26,30 @@ import (
 )
 
 type ProcessItem struct {
-	Key        string           `json:"key"`
-	Name       string           `json:"name"`
-	Category   string           `json:"category,omitempty"`
-	ParentKey  string           `json:"parentKey,omitempty"`
-	Prefix     string           `json:"numberPrefix,omitempty"`
-	FiscalYear int              `json:"fiscalYear,omitempty"`
-	BPMN       string           `json:"-"`
-	Bindings   []store.Binding  `json:"bindings,omitempty"`
-	Model      *store.CaseModel `json:"model,omitempty"`
+	Key        string                  `json:"key"`
+	Name       string                  `json:"name"`
+	Category   string                  `json:"category,omitempty"`
+	ParentKey  string                  `json:"parentKey,omitempty"`
+	Prefix     string                  `json:"numberPrefix,omitempty"`
+	FiscalYear int                     `json:"fiscalYear,omitempty"`
+	Variant    string                  `json:"variant,omitempty"` // a further version of the type, for the rules of the app
+	Rounds     *app.RoundPlan          `json:"rounds,omitempty"`
+	Number     *store.CaseNumberFormat `json:"number,omitempty"`
+	BPMN       string                  `json:"-"`
+	Bindings   []store.Binding         `json:"bindings,omitempty"`
+	Model      *store.CaseModel        `json:"model,omitempty"`
 }
 
 type Bundle struct {
-	Processes  []ProcessItem     `json:"processes"`
-	Forms      []store.Form      `json:"forms"`
-	Screens    []store.Screen    `json:"screens"`
-	Cases      []app.StartInput  `json:"cases"`
-	Dashboards []store.Dashboard `json:"dashboards,omitempty"`
-	App        *app.AppFile      `json:"app,omitempty"`
-	Warnings   []string          `json:"warnings"`
+	Processes  []ProcessItem          `json:"processes"`
+	Forms      []store.Form           `json:"forms"`
+	Screens    []store.Screen         `json:"screens"`
+	Lists      []app.ListFile         `json:"lists,omitempty"`
+	Cases      []app.StartInput       `json:"cases"`
+	Dashboards []store.Dashboard      `json:"dashboards,omitempty"`
+	Reports    []store.ReportTemplate `json:"reports,omitempty"`
+	App        *app.AppFile           `json:"app,omitempty"`
+	Warnings   []string               `json:"warnings"`
 }
 
 // Options steer row imports (CSV/XLSX).
@@ -134,6 +139,9 @@ func Parse(fileName string, data []byte, o Options) (*Bundle, error) {
 }
 
 func typed(v string) any {
+	if len(v) > 1 && v[0] == '0' && v[1] >= '0' && v[1] <= '9' { // a code, not a number: 01
+		return v
+	}
 	if n, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", ""), 64); err == nil && v != "" {
 		return n
 	}
@@ -226,6 +234,8 @@ type manifest struct {
 	Forms      []string `json:"forms"`
 	Screens    []string `json:"screens"`
 	Dashboards []string `json:"dashboards"`
+	Lists      []string `json:"lists"`
+	Reports    []string `json:"reports"`
 	App        string   `json:"app"`
 }
 
@@ -294,6 +304,15 @@ func parsePack(data []byte) (*Bundle, error) {
 		}
 		b.Processes = append(b.Processes, item)
 	}
+	for _, pat := range m.Lists {
+		for _, name := range glob(pat) {
+			var l app.ListFile
+			if err := json.Unmarshal(files[name], &l); err != nil {
+				return nil, fmt.Errorf("pack %s: %w", name, err)
+			}
+			b.Lists = append(b.Lists, l)
+		}
+	}
 	for _, pat := range m.Forms {
 		for _, name := range glob(pat) {
 			var f store.Form
@@ -324,6 +343,18 @@ func parsePack(data []byte) (*Bundle, error) {
 			b.Dashboards = append(b.Dashboards, d)
 		}
 	}
+	for _, pat := range m.Reports {
+		for _, name := range glob(pat) {
+			var t store.ReportTemplate
+			if err := json.Unmarshal(files[name], &t); err != nil {
+				return nil, fmt.Errorf("pack %s: %w", name, err)
+			}
+			if t.ID == "" {
+				t.ID = strings.TrimSuffix(path.Base(name), ".json")
+			}
+			b.Reports = append(b.Reports, t)
+		}
+	}
 	if m.App != "" {
 		var a app.AppFile
 		raw, ok := files[path.Clean(m.App)]
@@ -344,19 +375,29 @@ func (b *Bundle) Summary() map[string]any {
 	for _, p := range b.Processes {
 		keys = append(keys, p.Key)
 	}
-	out := map[string]any{"processes": keys, "forms": len(b.Forms), "screens": len(b.Screens), "cases": len(b.Cases), "dashboards": len(b.Dashboards)}
+	out := map[string]any{"processes": keys, "forms": len(b.Forms), "screens": len(b.Screens), "cases": len(b.Cases), "dashboards": len(b.Dashboards), "reports": len(b.Reports)}
+	if len(b.Lists) > 0 {
+		out["lists"] = len(b.Lists)
+	}
 	if b.App != nil {
 		out["app"] = b.App.Key
 	}
 	return out
 }
 
-// Commit writes the bundle: forms and screens first (bindings refer to
-// them), then case types with a new draft version each, then cases.
+// Commit writes the bundle: lists, forms and screens first (forms refer to
+// lists, bindings to forms and screens), then case types with a new draft version each, then cases.
 func Commit(ctx context.Context, s *app.Service, by app.Actor, b *Bundle, fileName string) (*store.ImportJob, error) {
 	job := &store.ImportJob{ID: id.New(), Kind: "bundle", FileName: fileName, Status: "committed",
 		Summary: b.Summary(), CreatedBy: by.ID, CreatedAt: s.Now()}
 	err := s.S.Tx(ctx, func(ctx context.Context) error {
+		if len(b.Lists) > 0 {
+			notes, err := s.ImportLists(ctx, by, b.Lists)
+			if err != nil {
+				return err
+			}
+			job.Issues = append(job.Issues, notes...)
+		}
 		for _, f := range b.Forms {
 			if _, err := s.PutForm(ctx, by, f); err != nil {
 				return fmt.Errorf("form %s: %w", f.Key, err)
@@ -372,12 +413,22 @@ func Commit(ctx context.Context, s *app.Service, by app.Actor, b *Bundle, fileNa
 				return fmt.Errorf("dashboard %s: %w", b.Dashboards[i].Name, err)
 			}
 		}
+		for i := range b.Reports {
+			if err := s.ImportReport(ctx, by, &b.Reports[i]); err != nil {
+				return fmt.Errorf("report %s: %w", b.Reports[i].Name, err)
+			}
+		}
 		byKey := map[string]string{}
 		versions := []string{}
 		for _, p := range b.Processes {
 			if _, err := s.S.GetProcess(ctx, p.Key); err != nil {
-				if _, err := s.CreateProcess(ctx, by, store.ProcessDef{Key: p.Key, Name: p.Name, Category: p.Category, ParentKey: p.ParentKey, NumberPrefix: p.Prefix}); err != nil {
+				if _, err := s.CreateProcess(ctx, by, store.ProcessDef{Key: p.Key, Name: p.Name, Category: p.Category, ParentKey: p.ParentKey, NumberPrefix: p.Prefix, Number: p.Number}); err != nil {
 					return fmt.Errorf("case type %s: %w", p.Key, err)
+				}
+			}
+			if p.Rounds != nil {
+				if err := s.ImportRounds(ctx, by, p.Key, *p.Rounds); err != nil {
+					return fmt.Errorf("rounds of %s: %w", p.Key, err)
 				}
 			}
 			v, _, err := s.CreateDraft(ctx, by, p.Key, p.BPMN, "imported from "+fileName, p.FiscalYear)
@@ -395,7 +446,7 @@ func Commit(ctx context.Context, s *app.Service, by app.Actor, b *Bundle, fileNa
 				}
 			}
 			versions = append(versions, v.ID)
-			byKey[p.Key] = v.ID
+			byKey[p.Key+p.Variant] = v.ID
 		}
 		if b.App != nil {
 			if _, err := s.ImportAppDraft(ctx, by, b.App, byKey); err != nil {
@@ -405,6 +456,7 @@ func Commit(ctx context.Context, s *app.Service, by app.Actor, b *Bundle, fileNa
 		job.Summary["versions"] = versions
 		created := 0
 		for i, c := range b.Cases {
+			c.Loaded = true
 			if _, err := s.StartCase(ctx, by, c); err != nil {
 				return fmt.Errorf("row %d: %w", i+2, err)
 			}

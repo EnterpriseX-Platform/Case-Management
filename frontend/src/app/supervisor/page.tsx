@@ -5,9 +5,11 @@ import Link from "@/components/TLink";
 import { useState } from "react";
 import { api, ProcessDef } from "@/lib/api";
 import { locale, t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
-import { GroupedBars, StackBar } from "@/components/Charts";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { GroupedBars, StackBar } from "@lowcode/dashboards/Charts";
+import Figures from "@/components/Figures";
+import { nameWords } from "@/lib/words";
 import { Err, Page } from "@/components/ui";
 
 type Overview = {
@@ -18,7 +20,7 @@ type Overview = {
   unassigned: number; incidents: number;
 };
 
-const hours = (h: number) => (h === 0 ? "-" : h < 24 ? `${h.toFixed(1)} ${t("h")}` : `${(h / 24).toFixed(1)} ${t("d")}`);
+const hours = (h: number) => (h === 0 ? "-" : h < 1 ? `${Math.max(1, Math.round(h * 60))} ${t("minutes")}` : h < 24 ? `${h.toFixed(1)} ${t("h")}` : `${(h / 24).toFixed(1)} ${t("d")}`);
 const dayLabel = (d: string) => new Date(d).toLocaleDateString(locale(), { day: "numeric", month: "short" });
 
 export default function Overview() {
@@ -33,18 +35,12 @@ export default function Overview() {
         <div className="seg">{[7, 30, 90].map((d) => <button key={d} className={days === d ? "on" : ""} onClick={() => setDays(d)}>{d} {t("days")}</button>)}</div>
       </div>
       <Err e={error} />
-      {o && (o.sla.overdue > 0 || o.incidents > 0 || o.unassigned > 0) && (
-        <div className={"callout" + (o.sla.overdue || o.incidents ? " warn-l" : "")}>
-          <span>
-            {t("Overdue")}: <b>{o.sla.overdue}</b> · {t("Incidents")}: <b>{o.incidents}</b> · {t("Waiting for someone to pick up")}: <b>{o.unassigned}</b>
-          </span>
-          <span className="acts">
-            {o.sla.overdue > 0 && <Link className="btn-s" href="/ops/cases?sla=overdue">{t("Overdue cases")}</Link>}
-            {o.incidents > 0 && <Link className="btn-s" href="/incidents">{t("Incidents")}</Link>}
-            {o.unassigned > 0 && <Link className="btn-s" href="/ops/queues">{t("Work queues")}</Link>}
-          </span>
-        </div>
-      )}
+      {o && <Figures label={t("What needs attention now")} list={[
+        { label: t("Work past its due date"), value: o.sla.overdue, href: "/ops/cases?sla=overdue", tone: o.sla.overdue ? "bad" : undefined },
+        { label: t("Cases the system could not go on with"), value: o.incidents, href: "/incidents", tone: o.incidents ? "bad" : undefined },
+        { label: t("Waiting for someone to pick up"), value: o.unassigned, href: "/ops/queues", tone: o.unassigned ? "warn" : undefined },
+        { label: t("Open now"), value: o.running, href: "/ops/cases" },
+      ]} />}
       {o && (
         <>
           <div className="cols">
@@ -56,13 +52,10 @@ export default function Overview() {
             </section>
             <section className="card">
               <h3>{t("In the period")}</h3>
-              <table className="tbl"><tbody>
-                <tr><td>{t("Started")}</td><td className="r">{o.started}</td></tr>
-                <tr><td>{t("Closed")}</td><td className="r">{o.completed}</td></tr>
-                <tr><td>{t("Open now")}</td><td className="r">{o.running}</td></tr>
-                <tr><td>{t("Time to close (median)")}</td><td className="r">{hours(o.cycleP50Hours)}</td></tr>
-                <tr><td>{t("Time to close (9 in 10 within)")}</td><td className="r">{hours(o.cycleP90Hours)}</td></tr>
-              </tbody></table>
+              <dl className="sm-l">
+                <div><dt>{t("Started")}</dt><dd>{o.started}</dd></div><div><dt>{t("Closed")}</dt><dd>{o.completed}</dd></div>
+                <div><dt>{t("Half of the cases closed within")}</dt><dd>{hours(o.cycleP50Hours)}</dd></div><div><dt>{t("9 in 10 cases closed within")}</dt><dd>{hours(o.cycleP90Hours)}</dd></div>
+              </dl>
             </section>
           </div>
           <div className="cols mt">
@@ -75,9 +68,8 @@ export default function Overview() {
                 { key: "none", label: t("No SLA"), value: o.sla.none, color: "var(--status-none)" },
               ]} />
               <h3 className="mt">{t("Open cases by stage")}</h3>
-              {!(o.byStage ?? []).length ? <div className="small muted">{t("No open cases")}</div> : <table className="tbl"><tbody>
-                {(o.byStage ?? []).map((s) => <tr key={s.key}><td><Link href={`/ops/cases?stage=${s.key}`}>{s.name}</Link></td><td className="r">{s.count}</td></tr>)}
-              </tbody></table>}
+              {!(o.byStage ?? []).length ? <div className="small muted">{t("No open cases")}</div> : <ul className="sm-b">{(o.byStage ?? []).map((s) => (
+                <li key={s.key}><Link href={`/ops/cases?stage=${encodeURIComponent(s.key)}`}><span>{nameWords(s.name) || t("Without a stage")}</span><b>{s.count}</b><i aria-hidden style={{ width: `${(s.count / Math.max(...o.byStage!.map((x) => x.count))) * 100}%` }} /></Link></li>))}</ul>}
             </section>
             <section className="card">
               <h3>{t("Who carries the work")}</h3>
@@ -85,7 +77,7 @@ export default function Overview() {
                 <thead><tr><th>{t("Person")}</th><th className="r">{t("Open")}</th><th className="r">{t("Overdue")}</th><th className="r">{t("Done")}</th></tr></thead>
                 <tbody>{(o.workload ?? []).map((p) => (
                   <tr key={p.user}>
-                    <td><Link href={`/ops/cases?assignee=${encodeURIComponent(p.user)}`}>{p.name}</Link>{p.away && <span className="small muted"> · {t("away")}</span>}</td>
+                    <td><Link href={`/ops/cases?assignee=${encodeURIComponent(p.user)}`}>{p.name}</Link>{p.away && <span className="small muted"> ({t("away")})</span>}</td>
                     <td className="r">{p.open}</td><td className={"r" + (p.overdue ? " late-t" : "")}>{p.overdue}</td><td className="r">{p.done}</td>
                   </tr>
                 ))}</tbody>

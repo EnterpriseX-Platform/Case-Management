@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // ParseSearch reads a query: words are ANDed, "quoted phrases" stay whole,
@@ -153,6 +155,14 @@ func (s *Service) caseText(ctx context.Context, c *store.Case, by *Actor) string
 	sort.Strings(keys)
 	for _, k := range keys {
 		textOf(vars[k], add)
+	}
+	if c.Instance != nil { // people look for the name of a choice, the case holds its code
+		fed := s.fedBy(ctx, c.VersionID)
+		for _, path := range slices.Sorted(maps.Keys(fed)) {
+			for _, o := range s.namesAt(ctx, c, vars, path, fed[path]) {
+				add(o.Label)
+			}
+		}
 	}
 	for _, a := range audit {
 		for k, v := range a.Data {

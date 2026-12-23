@@ -5,8 +5,8 @@ import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { api, CaseModel, DecisionTable, Version } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { useLoad } from "@/lib/useLoad";
-import Dropdown from "@/components/Dropdown";
+import { useLoad } from "@lowcode/core/useLoad";
+import Dropdown from "@lowcode/ui/Dropdown";
 import { Err, Field } from "@/components/ui";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "table";
@@ -95,7 +95,7 @@ export default function Decisions() {
               </tbody>
             </table>
             {draft && <div className="bar"><button className="btn-s" onClick={() => setDT({ rows: [...dt.rows, { when: dt.inputs.map(() => ""), then: dt.outputs.map(() => "") }] })}>{t("Add row")}</button></div>}
-            <div className="small muted mt mono">&gt;= 1000000 · 100000..999999 · in ["it","vehicle"] · == "urgent" · true · -</div>
+            <div className="small muted mt mono">&gt;= 1000000, 100000..999999, in ["it","vehicle"], == "urgent", true, -</div>
           </section>
           <section className="card mt">
             <h3>{t("Test")}</h3>

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // What a person sends with a form is taken only for what the form asks them.
@@ -19,10 +19,10 @@ import (
 // the form does not have at all is left out: otherwise the amount that
 // decides who approves could be lowered by whoever does the step before.
 
-// answers puts data right in place and gives back what to do once the values
-// were worked out and checked: it takes the shown values out again, so only
-// answers are stored.
-func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, held map[string]any, extra ...string) (strip func(), err error) {
+// answers puts data right in place and gives back the fields whose value is
+// only shown, and what to do once the values were worked out and checked: it
+// takes the shown values out again, so only answers are stored.
+func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, held map[string]any, extra ...string) (kept []string, strip func(), err error) {
 	fs := fields(f)
 	held = ownCopy(held)
 	keys := map[string]map[string]any{}
@@ -32,14 +32,15 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 	}
 	copied, err := s.fromCase(ctx, by, fs, data, held)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for k := range data {
 		if keys[k] == nil && !contains(extra, k) {
 			delete(data, k)
 		}
 	}
-	kept := []string{} // shown to the person: not stored again
+	kept = []string{} // shown to the person: not stored again
+	x := &starter{s: s, ctx: ctx, by: by, vars: held}
 	shown := func(k string, fd map[string]any) {
 		if v, ok := copied[k]; ok {
 			data[k] = v
@@ -50,8 +51,12 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 			kept = append(kept, k)
 			return
 		}
-		if v, ok := defaultOf(fd, s.Now()); ok {
+		if v, ok := x.first(fd); ok {
 			data[k] = v
+			return
+		}
+		if rows := startRows(fd); fd["type"] == "table" && rows != nil {
+			data[k] = rows
 			return
 		}
 		delete(data, k)
@@ -66,7 +71,7 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 		t, _ := fd["type"].(string)
 		ro, _ := fd["readOnly"].(bool)
 		switch {
-		case t == "section":
+		case shownOnly(fd):
 			delete(data, k)
 		case t == "display" || ro:
 			shown(k, fd)
@@ -75,10 +80,25 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 			if c, ok := copied[k].([]any); ok {
 				rows = c
 			}
+			if data[k] == nil && rows == nil {
+				if start := startRows(fd); start != nil {
+					data[k] = start
+				}
+			}
 			if err := keepCells(fd, data, rows); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
+	}
+	scoreFields(fs, data) // conditions may ask for a score
+	// what a choice from a list brings along; again below, when more is known
+	fill := func() error {
+		wrote, err := s.fillShown(ctx, fs, []spot{{data, held}}, []spot{{held, nil}})
+		kept = slices.DeleteFunc(kept, func(k string) bool { return wrote[k] })
+		return err
+	}
+	if err := fill(); err != nil {
+		return nil, nil, err
 	}
 	// conditions are looked at once the shown values are the right ones
 	all := layer(held, data)
@@ -91,7 +111,10 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 		}
 		shown(k, fd)
 	}
-	return func() {
+	if err := fill(); err != nil {
+		return nil, nil, err
+	}
+	return kept, func() {
 		for _, k := range kept {
 			delete(data, k)
 		}
@@ -124,15 +147,19 @@ func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.F
 		// a field hidden from this person is neither asked nor missing
 		f = RedactForm(f, fv)
 	}
+	var shown []string
 	strip := func() {}
 	if !isSystem(by) { // another system reports what it worked out itself
 		var err error
-		if strip, err = s.answers(ctx, by, f, data, layer(c.Instance.Vars, input), extra...); err != nil {
+		if shown, strip, err = s.answers(ctx, by, f, data, layer(c.Instance.Vars, input), extra...); err != nil {
 			return err
 		}
 	}
 	ComputeForm(f, data, c.Instance.Vars)
-	if err := s.checkForm(ctx, c.VersionID, f, data, layer(c.Instance.Vars, input)); err != nil {
+	if err := s.checkForm(ctx, c.VersionID, f, data, layer(c.Instance.Vars, input), shown); err != nil {
+		return err
+	}
+	if err := s.onlyOnce(ctx, by, c, f, data); err != nil {
 		return err
 	}
 	strip()
@@ -210,6 +237,10 @@ func condRule(r map[string]any) string {
 		return ""
 	}
 	op, v := str("op"), str("value")
+	literal := condLiteral
+	if str("kind") == "text" { // the code of an entry of a list, also when it looks like a number
+		literal = func(v string) string { b, _ := json.Marshal(v); return string(b) }
+	}
 	sign := map[string]string{"eq": "==", "ne": "!=", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[op]
 	switch op {
 	case "empty", "filled":
@@ -219,7 +250,7 @@ func condRule(r map[string]any) string {
 		}
 		return fmt.Sprintf("%s %s 0", f, eq)
 	case "has":
-		return fmt.Sprintf("%s in (%s ?? [])", condLiteral(v), f)
+		return fmt.Sprintf("%s in (%s ?? [])", literal(v), f)
 	}
 	if sign == "" {
 		return ""
@@ -252,7 +283,7 @@ func condRule(r map[string]any) string {
 		if !plain && num {
 			return condNumbers(f, op, sign, condLiteral(v))
 		}
-		return fmt.Sprintf("%s %s %s", f, sign, condLiteral(v))
+		return fmt.Sprintf("%s %s %s", f, sign, literal(v))
 	}
 	if !plain {
 		return fmt.Sprintf("%s %s %s", f, sign, condLiteral(v))
@@ -281,6 +312,19 @@ func condOperand(o string) (expr string, plain bool) {
 		return o, true
 	}
 	kind, rest, _ := strings.Cut(o, ":")
+	if of, where, some := strings.Cut(rest, "?"); some && kind == "sum" { // only the rows where a column has a value
+		table, col, _ := strings.Cut(of, ".")
+		by, v, _ := strings.Cut(where, "=")
+		if !keyRe.MatchString(table) || !keyRe.MatchString(col) || !keyRe.MatchString(by) {
+			return "", false
+		}
+		none := `""`
+		if v == "true" || v == "false" {
+			none = "false"
+		}
+		b, _ := json.Marshal(v)
+		return fmt.Sprintf("sum(filter(%s ?? [], string(.%s ?? %s) == %s), (.%s ?? 0))", table, by, none, b, col), false
+	}
 	table, col, has := strings.Cut(rest, ".")
 	switch {
 	case !keyRe.MatchString(table):
@@ -327,6 +371,10 @@ func defaultOf(fd map[string]any, now time.Time) (any, bool) {
 func keepCells(fd, data map[string]any, held []any) error {
 	k, _ := fd["key"].(string)
 	fixed, _ := fd["fixedRows"].(bool)
+	had, start := held, startRows(fd)
+	if fixed && held == nil && start != nil {
+		held = start
+	}
 	sent, ok := data[k].([]any)
 	if !ok {
 		if fixed && held != nil {
@@ -387,24 +435,31 @@ func keepCells(fd, data map[string]any, held []any) error {
 			continue
 		}
 		var from map[string]any
+		sid := strOf(row[startMark])
 		if fixed && i < len(held) {
 			from, _ = held[i].(map[string]any)
-		} else {
+			sid = strOf(from[startMark])
+		} else if from = rowOf(held, sid); from == nil && rowOf(out, sid) == nil {
+			from = rowOf(start, sid) // a starting row that was not saved yet
+		}
+		if from == nil || !fixed && rowOf(out, sid) != nil {
+			sid = ""
+			delete(row, startMark) // a copy of such a row is a row like any other
 			from = match(i, row)
 		}
 		mine := map[string]any{}
 		for ck, v := range row {
-			if open(ck) {
+			if open(ck) && !lockedCell(fd, sid, ck) {
 				mine[ck] = v
 			}
 		}
 		for ck, v := range from {
-			if !open(ck) {
+			if !open(ck) || lockedCell(fd, sid, ck) {
 				mine[ck] = v
 			}
 		}
 		for ck, c := range cols {
-			if c["type"] == "table" && open(ck) {
+			if c["type"] == "table" && open(ck) && !lockedCell(fd, sid, ck) {
 				inner, _ := from[ck].([]any)
 				if err := keepCells(c, mine, inner); err != nil {
 					return err
@@ -414,7 +469,7 @@ func keepCells(fd, data map[string]any, held []any) error {
 		out[i] = mine
 	}
 	data[k] = out
-	return nil
+	return keptRows(fd, out, had)
 }
 
 func asJSON(v any) string {

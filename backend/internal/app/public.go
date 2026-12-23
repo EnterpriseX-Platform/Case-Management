@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/bpmn"
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // Services for people without an account. Somebody opens a service, gets a
@@ -42,10 +42,11 @@ type Visitor struct {
 	Process string    `json:"process"`
 	Email   string    `json:"email,omitempty"`
 	Lang    string    `json:"lang"`
-	At      time.Time `json:"at"`               // when it arrived
-	From    time.Time `json:"from"`             // when the time to answer starts: the next opening hour
-	Due     time.Time `json:"due,omitzero"`     // promised day
-	Notice  string    `json:"notice,omitempty"` // checksum of the privacy notice shown
+	At      time.Time `json:"at"`                // when it arrived
+	From    time.Time `json:"from"`              // when the time to answer starts: the next opening hour
+	Due     time.Time `json:"due,omitzero"`      // promised day
+	Notice  string    `json:"notice,omitempty"`  // checksum of the privacy notice shown
+	Account string    `json:"account,omitempty"` // of the public, that holds the request
 }
 
 // PublicOffer is one service as the public sees it.
@@ -56,29 +57,38 @@ type PublicOffer struct {
 	Intro   store.Text `json:"intro"`
 	Days    int        `json:"days,omitempty"`
 	AppName store.Text `json:"appName"`
+	// Round says when it takes requests; nil means at any time.
+	Round *RoundState `json:"round,omitempty"`
 }
 
 func (s *Service) offers(ctx context.Context) []PublicOffer {
 	out := []PublicOffer{}
-	names := s.processNames(ctx)
 	for _, la := range s.liveApps(ctx) {
-		if la.app.Status != "live" {
-			continue
-		}
-		for _, p := range la.content.Parts {
-			if p.Public == nil {
-				continue
-			}
-			o := PublicOffer{App: la.app.Key, Process: p.Process, Title: p.Public.Title, Intro: p.Public.Intro, Days: p.Public.Days, AppName: la.content.Name}
-			if o.Title.String() == "" {
-				o.Title = store.Text{Th: names[p.Process]}
-			}
-			out = append(out, o)
+		if la.app.Status == "live" {
+			out = append(out, s.contentOffers(ctx, la.app.Key, la.content)...)
 		}
 	}
 	slices.SortFunc(out, func(a, b PublicOffer) int {
 		return strings.Compare(a.AppName.String()+a.App+a.Title.String(), b.AppName.String()+b.App+b.Title.String())
 	})
+	return out
+}
+
+// contentOffers are the services of one app, in the order of its case types.
+func (s *Service) contentOffers(ctx context.Context, app string, c *store.AppContent) []PublicOffer {
+	out := []PublicOffer{}
+	names := s.processNames(ctx)
+	rounds, _ := s.RoundsNow(ctx, webActor(""))
+	for _, p := range c.Parts {
+		if p.Public == nil {
+			continue
+		}
+		o := PublicOffer{App: app, Process: p.Process, Title: p.Public.Title, Intro: p.Public.Intro, Days: p.Public.Days, AppName: c.Name, Round: rounds[p.Process]}
+		if o.Title.String() == "" {
+			o.Title = store.Text{Th: names[p.Process]}
+		}
+		out = append(out, o)
+	}
 	return out
 }
 
@@ -132,7 +142,8 @@ func (s *Service) PublicNewsItem(ctx context.Context, newsID string) (*NewsItem,
 	return &x, nil
 }
 
-// PublicFile is a picture or file of public news.
+// PublicFile is a picture or file of public news, of a form of a public
+// service, or of a page of a site.
 func (s *Service) PublicFile(ctx context.Context, fileID string) (*store.FileMeta, []byte, error) {
 	fs, err := s.files()
 	if err != nil {
@@ -143,8 +154,15 @@ func (s *Service) PublicFile(ctx context.Context, fileID string) (*store.FileMet
 		return nil, nil, err
 	}
 	kind, key, _ := strings.Cut(f.Owner, ":")
-	if f.Deleted || kind != "news" || f.Scan == "pending" {
+	if f.Deleted || kind != "news" && kind != "form" && kind != "page" || f.Scan == "pending" {
 		return nil, nil, store.ErrNotFound
+	}
+	if kind != "news" {
+		if kind == "form" && !s.publicFormFile(ctx, fileID) || kind == "page" && !s.sitePageFile(ctx, fileID) {
+			return nil, nil, store.ErrNotFound
+		}
+		data, err := s.getBlob(ctx, fs, f)
+		return outside(f), data, err
 	}
 	n, err := s.S.GetNews(ctx, key)
 	if err != nil {
@@ -170,6 +188,7 @@ type PublicForm struct {
 	// Rules across the fields of this form; what they are about elsewhere
 	// is the office's own business.
 	Rules []store.DataRule `json:"rules,omitempty"`
+	Look  []*store.Theme   `json:"look,omitempty"` // the app's, then the micro app's
 }
 
 const ticketLife = 24 * time.Hour
@@ -181,8 +200,7 @@ func (s *Service) ticketSum(ctx context.Context, x string) string {
 }
 
 func (s *Service) newTicket(ctx context.Context) string {
-	x := id.New() + "." + strconv.FormatInt(s.Now().Add(ticketLife).Unix(), 36)
-	return x + "." + s.ticketSum(ctx, x)
+	return s.ticketFor(ctx, id.New())
 }
 
 // visitor is who holds a ticket.
@@ -205,7 +223,12 @@ func webActor(user string) Actor { return Actor{ID: user, web: true} }
 func (s *Service) publicPart(ctx context.Context, app, process string) (context.Context, *store.AppPart, PublicOffer, error) {
 	for _, o := range s.offers(ctx) {
 		if o.App == app && o.Process == process {
-			return engine.WithApp(ctx, app), partOf(s.liveApps(ctx)[app].content, process), o, nil
+			part, fy := *partOf(s.liveApps(ctx)[app].content, process), 0
+			if o.Round != nil && len(o.Round.Open) > 0 {
+				fy = o.Round.Open[0].FiscalYear
+			}
+			part.VersionID = s.picked(ctx, &part, nil, fy) // nothing is known yet but the year
+			return engine.WithApp(ctx, app), &part, o, nil
 		}
 	}
 	return ctx, nil, PublicOffer{}, store.ErrNotFound
@@ -214,7 +237,7 @@ func (s *Service) publicPart(ctx context.Context, app, process string) (context.
 // publicFields are the kinds of question a form for the public may ask: the
 // others show people, organisations or cases of the office.
 var publicFields = map[string]bool{"text": true, "textarea": true, "number": true, "money": true, "date": true, "select": true, "radio": true,
-	"checkbox": true, "multiselect": true, "file": true, "table": true, "section": true, "display": true, "consent": true}
+	"checkbox": true, "multiselect": true, "file": true, "table": true, "section": true, "display": true, "consent": true, "note": true}
 
 // publicForm is the form of the first step, when the public can fill it in.
 func (s *Service) publicForm(ctx context.Context, versionID string) (*store.Form, error) {
@@ -225,6 +248,9 @@ func (s *Service) publicForm(ctx context.Context, versionID string) (*store.Form
 	n := firstStep(p)
 	if n == nil || !strings.Contains(n.Ext["assignee"], "initiator") || n.Ext["form"] == "" {
 		return nil, invalid("the first step has to be the form of whoever opens the case")
+	}
+	if x, err := engine.RepeatOf(n); err != nil || x != nil {
+		return nil, invalid("the first step is done in rounds: put the form of the request before it")
 	}
 	if b := s.bindingOf(ctx, versionID, n.ID); b != nil && b.Confirm {
 		return nil, invalid("the first step asks people to confirm who they are, which needs an account")
@@ -310,11 +336,14 @@ func (s *Service) PublicForm(ctx context.Context, app, process string) (*PublicF
 	if err != nil {
 		return nil, err
 	}
+	if o.Round != nil && len(o.Round.Open) == 0 { // what it is about, and when it opens
+		return &PublicForm{PublicOffer: o, Purposes: []*Purpose{}, Limits: s.FileLimits(ctx), Look: partLook(s.liveApps(ctx)[app].content, process)}, nil
+	}
 	f, err := s.publicForm(ctx, part.VersionID)
 	if err != nil {
 		return nil, err
 	}
-	out := &PublicForm{PublicOffer: o, Schema: f.Schema, Purposes: []*Purpose{}, Limits: s.FileLimits(ctx), Ticket: s.newTicket(ctx)}
+	out := &PublicForm{PublicOffer: o, Schema: f.Schema, Purposes: []*Purpose{}, Limits: s.FileLimits(ctx), Ticket: s.newTicket(ctx), Look: partLook(s.liveApps(ctx)[app].content, process)}
 	for _, fd := range fields(f) {
 		if fd["type"] == "consent" {
 			if p, err := s.purpose(ctx, fmt.Sprint(fd["purpose"])); err == nil {
@@ -337,11 +366,14 @@ func (s *Service) PublicUpload(ctx context.Context, app, process, ticket, name s
 	if err != nil {
 		return nil, err
 	}
+	if err := s.mayVisit(ctx, app); err != nil {
+		return nil, err
+	}
 	by, err := s.visitor(ctx, ticket)
 	if err != nil {
 		return nil, err
 	}
-	return s.upload(ctx, by, "", name, data, nil)
+	return s.upload(ctx, by, "", "", name, data, nil)
 }
 
 // Receipt is what the person keeps.
@@ -352,12 +384,16 @@ type Receipt struct {
 	From   time.Time  `json:"from"`
 	Due    *time.Time `json:"due,omitempty"`
 	Mailed bool       `json:"mailed,omitempty"`
+	ID     string     `json:"id,omitempty"` // it is in the account of who sent it: /me/{id}
 }
 
 // PublicSend opens a case with the filled-in form.
 func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice string, data map[string]any) (*Receipt, error) {
 	ctx, part, _, err := s.publicPart(ctx, app, process)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.mayVisit(ctx, app); err != nil {
 		return nil, err
 	}
 	by, err := s.visitor(ctx, ticket)
@@ -368,6 +404,10 @@ func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice s
 	// sent again gives the same receipt
 	if r, err := s.receipt(ctx, by); r != nil || err != nil {
 		return r, err
+	}
+	in := StartInput{ProcessKey: process}
+	if err := s.admit(ctx, by, process, &in); err != nil {
+		return nil, err
 	}
 	f, err := s.publicForm(ctx, part.VersionID)
 	if err != nil {
@@ -381,12 +421,12 @@ func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice s
 	data = onlyAsked(f, data)
 	// everything a person can get wrong is found before a number is given out
 	ComputeForm(f, data, map[string]any{})
-	if err := s.checkForm(ctx, part.VersionID, f, data, nil); err != nil {
+	if err := s.checkForm(ctx, part.VersionID, f, data, nil, nil); err != nil {
 		return nil, err
 	}
 	if v, err := s.S.GetVersion(ctx, part.VersionID); err != nil {
 		return nil, err
-	} else if err := applyData(v.Model, nil, ownCopy(data)); err != nil {
+	} else if err := applyData(asTheForm(v.Model, f), nil, ownCopy(data)); err != nil {
 		return nil, err
 	}
 	if err := s.takeFiles(ctx, by, "", data); err != nil {
@@ -398,8 +438,14 @@ func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice s
 			return nil, invalid("check the e-mail address")
 		}
 	}
+	account := outsiderOf(ctx)
+	if o, err := s.outsider(ctx, account); account != "" && err != nil {
+		return nil, err
+	} else if account != "" && email == "" { // the form asks for none: the account has one
+		email = o.Email
+	}
 	var out *Receipt
-	n, _, err := s.caseNumber(ctx, process, s.numberYear(ctx, 0), false)
+	n, wait, err := s.caseNumber(ctx, process, numberAsk{fy: in.FiscalYear, vars: s.openVars(ctx, part.VersionID, data), sent: true})
 	if err != nil {
 		return nil, err
 	}
@@ -421,11 +467,20 @@ func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice s
 		}
 		// the visitor is kept first: a step may write to them at once
 		code := s.codeOf(ctx, by)
-		c, err := s.startCase(ctx, by, StartInput{ProcessKey: process, number: n}, "")
+		in.number, in.unnumbered = n, wait
+		c, err := s.startCase(ctx, by, in, "")
 		if err != nil {
 			return err
 		}
 		v.Case = c.ID
+		if account != "" {
+			if err := s.keepInAccount(ctx, account, &v); err != nil {
+				return err
+			}
+			if err := s.S.DeleteDoc(ctx, "sitedraft", draftKey(account, app, process)); err != nil {
+				return err
+			}
+		}
 		if err := s.S.PutDoc(ctx, "visitor", by.ID, v); err != nil {
 			return err
 		}
@@ -446,6 +501,9 @@ func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice s
 			return err
 		}
 		out = &Receipt{Number: c.Number, Code: code, At: v.At, From: v.From}
+		if account != "" {
+			out.ID = c.ID
+		}
 		if !v.Due.IsZero() {
 			out.Due = &v.Due
 		}
@@ -467,7 +525,7 @@ func onlyAsked(f *store.Form, data map[string]any) map[string]any {
 		if x, _ := fd["calc"].(string); strings.TrimSpace(x) != "" { // worked out here
 			continue
 		}
-		if v, ok := data[k]; ok && fd["type"] != "display" && fd["type"] != "section" {
+		if v, ok := data[k]; ok && fd["type"] != "display" && !shownOnly(fd) {
 			out[k] = v
 		}
 	}
@@ -534,6 +592,9 @@ func (s *Service) receipt(ctx context.Context, by Actor) (*Receipt, error) {
 		return nil, err
 	}
 	out := &Receipt{Number: c.Number, Code: s.codeOf(ctx, by), At: v.At, From: v.From, Mailed: v.Email != "" && MailReady()}
+	if v.Account != "" && v.Account == outsiderOf(ctx) {
+		out.ID = c.ID
+	}
 	if !v.Due.IsZero() {
 		out.Due = &v.Due
 	}
@@ -547,13 +608,12 @@ func codeKey(code string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// byCode finds the case of a code; ctx is then inside its app.
+// byCode finds the case of a code, or of the account that holds it (see
+// ByAccount); ctx is then inside its app.
 func (s *Service) byCode(ctx context.Context, code string) (context.Context, Actor, *Visitor, *store.Case, error) {
-	var user string
 	v := &Visitor{}
-	if err := s.S.GetDoc(ctx, "visitcode", codeKey(code), &user); errors.Is(err, store.ErrNotFound) {
-		return ctx, Actor{}, nil, nil, ErrCode
-	} else if err != nil {
+	user, err := s.passOf(ctx, code)
+	if err != nil {
 		return ctx, Actor{}, nil, nil, err
 	}
 	if err := s.S.GetDoc(ctx, "visitor", user, v); err != nil {
@@ -575,10 +635,12 @@ type PublicStep struct {
 	Schema   map[string]any `json:"schema"`
 	Data     map[string]any `json:"data"`
 	Purposes []*Purpose     `json:"purposes"`
+	Points   []PointView    `json:"points,omitempty"` // what must be changed, one by one
 }
 
 // PublicCase is what the person may see of their case.
 type PublicCase struct {
+	App      string           `json:"app"`
 	Number   string           `json:"number"`
 	Title    store.Text       `json:"title"`
 	Status   string           `json:"status"`
@@ -593,6 +655,8 @@ type PublicCase struct {
 	Consents []MyConsent      `json:"consents"`
 	Matters  []*PrivacyMatter `json:"matters"` // what was asked about the personal data
 	Limits   FileLimits       `json:"limits"`
+	Look     []*store.Theme   `json:"look,omitempty"`
+	Talk     []PublicTalk     `json:"talk,omitzero"` // null: this case type has none for them
 }
 
 type PublicDoc struct {
@@ -610,11 +674,12 @@ func (s *Service) Track(ctx context.Context, code string) (*PublicCase, error) {
 		return nil, err
 	}
 	names := s.processNames(ctx)
-	out := &PublicCase{Number: c.Number, Title: store.Text{Th: names[v.Process]}, Status: c.Status, At: v.At, From: v.From, Stages: []StageView{}, Steps: []PublicStep{},
+	out := &PublicCase{App: v.App, Number: c.Number, Title: store.Text{Th: names[v.Process]}, Status: c.Status, At: v.At, From: v.From, Stages: []StageView{}, Steps: []PublicStep{},
 		Files: []PublicDoc{}, Letters: []*Issued{}, Consents: []MyConsent{}, Limits: s.FileLimits(ctx)}
 	for _, o := range s.offers(ctx) {
 		if o.App == v.App && o.Process == v.Process {
 			out.Title = o.Title
+			out.Look = partLook(s.liveApps(ctx)[o.App].content, o.Process)
 		}
 	}
 	if !v.Due.IsZero() {
@@ -627,7 +692,9 @@ func (s *Service) Track(ctx context.Context, code string) (*PublicCase, error) {
 		return out, nil
 	}
 	st, _, _ := s.CaseOverview(ctx, by, c)
+	version, _ := s.S.GetVersion(ctx, c.VersionID)
 	for _, x := range st {
+		x.Name, x.NameEn = publicStage(theStage(version, x.Key), x.Name)
 		x.DueAt = nil // how the office plans its work is its own affair
 		out.Stages = append(out.Stages, x)
 	}
@@ -653,6 +720,10 @@ func (s *Service) Track(ctx context.Context, code string) (*PublicCase, error) {
 				}
 			}
 		}
+		p.Schema = s.NamedForm(ctx, c, p.Data, f).Schema
+		if p.Points, _, err = s.PointsOf(ctx, by, w, c); err != nil {
+			return nil, err
+		}
 		out.Steps = append(out.Steps, p)
 	}
 	fs, err := s.files()
@@ -673,7 +744,10 @@ func (s *Service) Track(ctx context.Context, code string) (*PublicCase, error) {
 	for _, f := range last {
 		out.Files = append(out.Files, PublicDoc{f.ID, f.Name, f.Size, f.ContentType, f.UploadedAt})
 	}
-	if out.Letters, err = s.webLetters(ctx, c.ID); err != nil {
+	if out.Letters, err = s.webLetters(ctx, v.App, c.ID); err != nil {
+		return nil, err
+	}
+	if out.Talk, err = s.webTalk(ctx, by, c); err != nil {
 		return nil, err
 	}
 	slices.SortFunc(out.Files, func(a, b PublicDoc) int { return a.At.Compare(b.At) })
@@ -699,7 +773,8 @@ func (s *Service) TrackFile(ctx context.Context, code, fileID string) (*store.Fi
 	if err != nil {
 		return nil, nil, err
 	}
-	if !slices.ContainsFunc(seen.Files, func(f PublicDoc) bool { return f.ID == fileID }) {
+	of := func(f PublicDoc) bool { return f.ID == fileID }
+	if !slices.ContainsFunc(seen.Files, of) && !slices.ContainsFunc(seen.Talk, func(x PublicTalk) bool { return slices.ContainsFunc(x.Files, of) }) {
 		return nil, nil, store.ErrNotFound
 	}
 	ctx, by, _, c, err := s.byCode(ctx, code)
@@ -729,10 +804,10 @@ func (s *Service) TrackUpload(ctx context.Context, code, name string, data []byt
 	}
 	if ws, err := s.visitorWork(ctx, by, c.ID); err != nil {
 		return nil, err
-	} else if len(ws) == 0 {
+	} else if len(ws) == 0 && !s.publicTalk(ctx, c) {
 		return nil, invalid("nothing waits for you in this case")
 	}
-	return s.upload(ctx, by, "", name, data, nil)
+	return s.upload(ctx, by, "", "", name, data, nil)
 }
 
 // TrackSend completes a step that was sent back to the person.
@@ -803,7 +878,7 @@ func (s *Service) mailReceipt(ctx context.Context, v *Visitor, r *Receipt) {
 }
 
 func (s *Service) mailOut(ctx context.Context, v *Visitor, kind string, x map[string]string) {
-	x["link"] = s.webURL(ctx, "/public/track")
+	x["link"] = s.visitorURL(ctx, v)
 	if subject, body, ok := s.mailWords(ctx, mailKind(kind, "visitor.news"), v.Lang, x); ok {
 		_ = s.queueMail(ctx, []string{v.Email}, subject, body, nil)
 	}
@@ -813,8 +888,11 @@ func (s *Service) mailOut(ctx context.Context, v *Visitor, kind string, x map[st
 // has the number only: what it is about is behind the code.
 func (s *Service) mailVisitor(ctx context.Context, user, kind string) {
 	var v Visitor
-	if err := s.S.GetDoc(ctx, "visitor", user, &v); err != nil || v.Email == "" {
-		return // the first step of a case that is just being opened has no visitor yet
+	if err := s.S.GetDoc(ctx, "visitor", user, &v); isNotFound(err) {
+		s.mailOutsider(ctx, user, kind)
+		return // or the first step of a case that is just being opened: it has no visitor yet
+	} else if err != nil || v.Email == "" {
+		return
 	}
 	c, err := s.S.GetCase(ctx, v.Case)
 	if err != nil {
@@ -823,6 +901,19 @@ func (s *Service) mailVisitor(ctx context.Context, user, kind string) {
 	s.mailOut(ctx, &v, "visitor."+kind, map[string]string{"number": c.Number})
 }
 
+// officeName is what the organisation calls itself; "" when nobody said it.
+func (s *Service) officeName(ctx context.Context) string {
+	if x := s.Theme(ctx).Org; x != "" {
+		return x
+	}
+	if x := s.TenantName(ctx); x != noTenantName {
+		return x
+	}
+	return ""
+}
+
+const noTenantName = "Case Management"
+
 // TenantName is what the organisation is called.
 func (s *Service) TenantName(ctx context.Context) string {
 	if ts, ok := s.tenantStore(); ok {
@@ -830,5 +921,5 @@ func (s *Service) TenantName(ctx context.Context) string {
 			return t.Name
 		}
 	}
-	return "Case Management"
+	return noTenantName
 }

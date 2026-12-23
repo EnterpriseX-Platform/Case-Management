@@ -299,7 +299,7 @@ func TestSendBack(t *testing.T) {
 	b.s.Now = func() time.Time { return at }
 	b.must(buyClerk, "price", nil)
 	w := b.open("review")[0]
-	back, _ := b.s.WorkExtras(b.ctx, w, b.c0(), nil)
+	back, _ := b.s.WorkExtras(b.ctx, sysAdmin, w, b.c0(), nil)
 	if len(back) != 2 || back[0].Node != "price" || back[1].Person != "clerk2" {
 		t.Fatalf("back %+v", back)
 	}
@@ -404,7 +404,7 @@ func TestGroupSendsBack(t *testing.T) {
 		if w == nil {
 			t.Fatalf("%s: nothing for %s in %+v", name, x.asks, b.open("group"))
 		}
-		back, _ := b.s.WorkExtras(b.ctx, w, b.c0(), nil)
+		back, _ := b.s.WorkExtras(b.ctx, sysAdmin, w, b.c0(), nil)
 		if len(back) == 0 {
 			t.Fatalf("%s: not offered to send back", name)
 		}
@@ -420,7 +420,7 @@ func TestGroupSendsBack(t *testing.T) {
 		if len(g) != x.again || g[0].Note != "" {
 			t.Fatalf("%s: asked again %+v", name, g)
 		}
-		if _, st := b.s.WorkExtras(b.ctx, g[0], b.c0(), nil); st == nil || st.Answered != 0 {
+		if _, st := b.s.WorkExtras(b.ctx, sysAdmin, g[0], b.c0(), nil); st == nil || st.Answered != 0 {
 			t.Fatalf("%s: old answers still count: %+v", name, st)
 		}
 	}

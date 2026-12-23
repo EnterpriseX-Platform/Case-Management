@@ -8,15 +8,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // Work items routed to a queue carry the role "queue:<key>"; members of the
@@ -81,7 +82,7 @@ func (s *Service) candidates(ctx context.Context, w *store.Work, c *store.Case, 
 	now := s.Now()
 	var out []*store.UserProfile
 	for _, u := range users {
-		if !u.Active || u.Away(now) {
+		if !u.Works(now) || u.Away(now) {
 			continue
 		}
 		member := false
@@ -255,14 +256,16 @@ func (s *Service) relatedPerson(ctx context.Context, rel string, c *store.Case) 
 	}
 	switch {
 	case rel == "requester":
-		return c.CreatedBy
+		if u := requesterOf(c); !SystemID(u) {
+			return u
+		}
 	case strings.HasPrefix(rel, "requester."):
 		u, err := s.S.GetUser(ctx, c.CreatedBy)
 		if err != nil || u == nil {
 			return ""
 		}
 		id := u.Attributes[strings.TrimPrefix(rel, "requester.")]
-		if p, err := s.S.GetUser(ctx, id); err == nil && p != nil && p.Active {
+		if p, err := s.S.GetUser(ctx, id); err == nil && p != nil && p.Works(s.Now()) {
 			return p.ID
 		}
 	case strings.HasPrefix(rel, "step:"):
@@ -457,11 +460,19 @@ func intsToStr(v []int) []string {
 
 // RunSLA fires goal / deadline escalations of overdue work.
 func (s *Service) RunSLA(ctx context.Context) (int, error) {
+	n, err := s.remindRounds(ctx)
+	if err != nil {
+		return n, err
+	}
+	if m, err := s.mendLeftovers(ctx); err != nil {
+		return n, err
+	} else if n += m; m > 0 {
+		slog.InfoContext(ctx, "work that went to the wrong person after a send-back was put right", "cases", m)
+	}
 	due, err := s.S.SLADue(ctx, s.Now(), 100)
 	if err != nil {
-		return 0, err
+		return n, err
 	}
-	n := 0
 	for _, w := range due {
 		changed, err := s.escalate(ctx, w)
 		if err != nil {
@@ -490,7 +501,7 @@ func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
 	run := func(at string) {
 		ran := false
 		for _, e := range rules {
-			if e.At != at {
+			if e.At != at || timed(e) {
 				continue
 			}
 			ran = true
@@ -521,6 +532,10 @@ func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
 	if w.DueAt != nil && !w.DeadlineDone && !w.DueAt.After(now) {
 		run("deadline")
 		w.DeadlineDone, changed = true, true
+	}
+	if w.RemindAt != nil && !w.RemindAt.After(now) {
+		s.remind(ctx, c, w, rules)
+		changed = true
 	}
 	if !changed {
 		return false, nil
@@ -586,6 +601,19 @@ func (s *Service) escalationPeople(ctx context.Context, w *store.Work, target st
 		}
 		return out
 	default:
+		if role, ok := strings.CutPrefix(target, "role:"); ok {
+			var out []string
+			for _, u := range s.candidates(ctx, nil, nil, "", s.appRole(ctx, w.App, role), "") {
+				out = append(out, u.ID)
+			}
+			return out
+		}
+		if target == "requester" {
+			if c, err := s.S.GetCase(ctx, w.CaseID); err == nil {
+				return []string{requesterOf(c)}
+			}
+			return nil
+		}
 		return []string{target}
 	}
 }
@@ -729,6 +757,7 @@ func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
 	}
 	for _, m := range msgs {
 		var err error
+		var went string
 		switch m.Kind {
 		case "webhook":
 			err = s.deliverWebhook(ctx, m)
@@ -738,13 +767,20 @@ func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
 			}
 		default:
 			look := s.Theme(ctx)
-			err = Mailer(s.signed(ctx, Mail{ID: m.ID, To: m.To, Subject: m.Subject, Body: m.Body, HTML: mailPage(look, m.Subject, m.Body), Logo: look.Logo, Files: m.Attachments}))
+			to, subject, body := s.testMail(ctx, m)
+			went = to
+			err = Mailer(s.signed(ctx, Mail{ID: m.ID, To: to, Subject: subject, Body: body, HTML: mailPage(look, subject, body), Logo: look.Logo, Files: m.Attachments}))
 		}
 		switch {
 		case err == nil, errors.Is(err, errNoMailer):
 			Metrics.MailSent.Add(1)
 			if m.Kind == "webhook" {
 				s.logDelivery(ctx, m, nil, false)
+			}
+			if went != "" {
+				if err := s.logMail(ctx, m, went, err); err != nil {
+					slog.Error("the mail log cannot be written", "error", err) // the mail has left: it must not be sent again
+				}
 			}
 			if err := s.S.DeleteOutbox(ctx, m.ID); err != nil {
 				return 0, err
@@ -770,6 +806,12 @@ func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
 // Profile / settings helpers used by the API.
 
 func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfile) (*store.UserProfile, error) {
+	return s.saveProfile(ctx, by, u, nil)
+}
+
+// saveProfile also sets the last day of the account when until is given; who
+// sends a whole profile without knowing about it leaves it as it is.
+func (s *Service) saveProfile(ctx context.Context, by Actor, u *store.UserProfile, until *string) (*store.UserProfile, error) {
 	if u.ID != by.ID && !by.Has(RoleAdmin) && !by.Has(RoleSupervisor) {
 		return nil, ErrForbidden
 	}
@@ -780,7 +822,10 @@ func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfil
 		}
 		cur = &store.UserProfile{ID: u.ID, Name: u.Name, Active: true}
 	}
-	leave := cur.OOO
+	was, leave := *cur, cur.OOO
+	if until != nil && by.Has(RoleAdmin) {
+		cur.Until = *until
+	}
 	switch {
 	case by.Has(RoleAdmin):
 		if !strings.EqualFold(u.Email, cur.Email) {
@@ -844,7 +889,14 @@ func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfil
 		cp.Moved = leave != nil && leave.Moved && sameLeave(leave, &cp)
 		cur.OOO = &cp
 	}
-	if err := s.record(ctx, by, "user.update", "user", u.ID, map[string]any{"attributes": cur.Attributes, "roles": cur.Roles, "leave": cur.OOO}, func(ctx context.Context) error { return s.S.PutUser(ctx, cur) }); err != nil {
+	if err := s.record(ctx, by, "user.update", "user", u.ID, profileChange(&was, cur), func(ctx context.Context) error {
+		if by.Has(RoleAdmin) {
+			if err := s.keepAnAdmin(ctx, cur); err != nil {
+				return err
+			}
+		}
+		return s.S.PutUser(ctx, cur)
+	}); err != nil {
 		return nil, err
 	}
 	if cur.Away(s.Now()) && cur.OOO.Delegate != "" && !cur.OOO.Moved { // leave that starts later: RunStandIns
@@ -885,6 +937,10 @@ func (s *Service) SaveSettings(ctx context.Context, by Actor, in GeneralSettings
 	}
 	parts := []string{}
 	if in.Calendar != nil {
+		var err error
+		if in.Calendar.Holidays, in.Calendar.HolidayNames, err = checkHolidays(in.Calendar.Holidays, in.Calendar.HolidayNames); err != nil {
+			return in, err
+		}
 		parts = append(parts, "calendar")
 	}
 	if in.Files != nil {

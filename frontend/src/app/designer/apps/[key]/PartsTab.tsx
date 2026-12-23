@@ -2,22 +2,22 @@
 import { useState } from "react";
 import { api, Version } from "@/lib/api";
 import { AppPart, PublicService, tx } from "@/lib/app";
-import { addPart, Needs, removePart, setRule } from "@/lib/appdraft";
+import { addPart, Needs, removePart } from "@/lib/appdraft";
 import { t } from "@/lib/i18n";
 import Link from "@/components/TLink";
-import Dropdown from "@/components/Dropdown";
+import Dropdown from "@lowcode/ui/Dropdown";
 import { Err, Field } from "@/components/ui";
-import { Toggle } from "@/components/FieldParts";
-import { part, withPart } from "@/lib/text";
+import { Toggle } from "@lowcode/ui/Toggle";
+import { part, withPart } from "@lowcode/core/text";
 import { withTenant } from "@/lib/tenant";
+import { versionsOf } from "@/lib/pick";
+import Nothing from "@/components/Nothing";
+import Rights from "./Rights";
+import VersionRules from "./VersionRules";
 import type { Shared } from "./page";
 
 const usable = (v: Version) => v.status === "published" || v.status === "deprecated";
 const newest = (vs: Version[] = []) => vs.find((v) => v.status === "published") ?? vs.find(usable) ?? vs[0];
-
-const SEE = [
-  { value: "own", label: "Only their own" }, { value: "org", label: "Their organisation's" }, { value: "all", label: "All" },
-];
 
 /** The micro app as a service on the web, for people without an account. */
 function WebService({ p, set, need, name, readOnly, live }: { p: AppPart; set: (p: AppPart) => void; need?: Needs; name: string; readOnly: boolean; live?: string }) {
@@ -65,9 +65,9 @@ export function PartsTab({ c, edit, readOnly, procs, versions, needs, nameOf, d 
   return (
     <>
       <Err e={e} />
-      {!parts.length && <p className="muted">{t("A micro app is one kind of work with its own flow, forms and rules. The app can hold several, and one micro app can be in several apps without their cases mixing.")}</p>}
+      {!parts.length && <Nothing title={t("Which work does this app do?")}>{t("A micro app is one kind of work with its own flow, forms and rules. The app can hold several, and one micro app can be in several apps without their cases mixing.")}</Nothing>}
       {parts.map((p) => {
-        const vs = (versions[p.process] ?? []).filter((v) => usable(v) || v.id === p.versionId);
+        const vs = (versions[p.process] ?? []).filter((v) => usable(v) || v.id === p.versionId || p.pick?.rules?.some((r) => r.versionId === v.id));
         const cur = vs.find((v) => v.id === p.versionId), top = newest(vs), later = top && cur && top.no > cur.no && usable(top) ? top : undefined;
         return (
           <section className="card" key={p.process}>
@@ -77,23 +77,12 @@ export function PartsTab({ c, edit, readOnly, procs, versions, needs, nameOf, d 
                 options={vs.map((v) => ({ value: v.id, label: `${t("Version")} ${v.no}`, hint: v.status === "published" ? t("published") : v.status === "deprecated" ? t("older") : t("published with the app") }))} />
               {later && <button className="btn-s" disabled={readOnly} onClick={() => set({ ...p, versionId: later.id, versionNo: later.no })}>{t("Use version")} {later.no}</button>}
               {cur && <Link className="link" href={`/studio/${p.process}/${cur.id}/lifecycle`}>{t("Flow and forms")}</Link>}
-              <label className="ap-pre"><span>{t("Case numbers start with")}</span><input className="mono" maxLength={20} disabled={readOnly} value={p.prefix ?? ""} placeholder={procs.find((x) => x.key === p.process)?.numberPrefix || p.process.toUpperCase()}
-                onChange={(x) => set({ ...p, prefix: x.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, "") || undefined })} /></label>
-              {!readOnly && <button className="link danger" onClick={() => edit(removePart(c, p.process, parts.filter((x) => x !== p).map((x) => needs[x.versionId] ?? { roles: [], children: [] })))}>{t("Remove")}</button>}
+              <label className="ap-pre"><span>{t("Case numbers in this app start with")}</span><input className="mono" maxLength={20} title={t("Leave it empty to use what the micro app says itself")} disabled={readOnly} value={p.prefix ?? ""} placeholder={procs.find((x) => x.key === p.process)?.numberPrefix || p.process.toUpperCase()}
+                onChange={(x) => set({ ...p, prefix: x.target.value.toUpperCase().replace(/[^\p{L}\p{M}\p{Nd}.-]/gu, "") || undefined })} /></label>
+              {!readOnly && <button className="link danger" onClick={() => edit(removePart(c, p.process, parts.filter((x) => x !== p).flatMap((x) => versionsOf(x).map((v) => needs[v] ?? { roles: [], children: [] }))))}>{t("Remove")}</button>}
             </div>
-            <div className="tbl-wrap"><table className="tbl ap-rules">
-              <thead><tr><th>{t("Who")}</th><th>{t("May open a case")}</th><th>{t("Sees the cases")}</th><th>{t("Manages them")}</th></tr></thead>
-              <tbody>{roles.map((r) => {
-                const x = p.rules?.find((y) => y.role === r.key);
-                return (
-                  <tr key={r.key}><td>{r.name}</td>
-                    <td><input type="checkbox" disabled={readOnly} aria-label={`${r.name}: ${t("May open a case")}`} checked={!!x?.create} onChange={(y) => set(setRule(p, r.key, { create: y.target.checked }))} /></td>
-                    <td><Dropdown disabled={readOnly || !!x?.manage && !x.see} value={x?.see || "own"} onChange={(v) => set(setRule(p, r.key, { see: v === "own" || !v ? "" : v }))} options={SEE.map((o) => ({ value: o.value, label: t(o.label) }))} /></td>
-                    <td><input type="checkbox" disabled={readOnly || r.key === "*"} aria-label={`${r.name}: ${t("Manages them")}`} checked={!!x?.manage} onChange={(y) => set(setRule(p, r.key, { manage: y.target.checked }))} /></td></tr>
-                );
-              })}</tbody>
-            </table></div>
-            <div className="small muted">{t("People also see the cases they opened or worked on. Managing means reassigning, moving and cancelling.")}</div>
+            {(vs.length > 1 || p.pick) && <VersionRules p={p} versions={vs} set={set} readOnly={readOnly} />}
+            <Rights p={p} roles={roles} set={set} readOnly={readOnly} />
             {needs[p.versionId] && <WebService p={p} set={set} need={needs[p.versionId]} name={nameOf(p.process)} readOnly={readOnly} live={d.live && p.public ? `/public/s/${d.key}/${p.process}` : undefined} />}
           </section>
         );

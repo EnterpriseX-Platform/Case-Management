@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // The settings chosen on a stage step reach the generated flow, which can run.

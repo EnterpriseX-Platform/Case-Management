@@ -4,12 +4,12 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { tx } from "@/lib/app";
-import { dt } from "@/lib/format";
+import { dt } from "@lowcode/core/format";
 import { currentLang, t } from "@/lib/i18n";
 import { NoticeNow } from "@/lib/privacy";
 import Link from "./TLink";
-import Modal from "./Modal";
-import RichText from "./RichText";
+import Modal from "@lowcode/ui/Modal";
+import RichText from "@lowcode/ui/RichText";
 import { Err } from "./ui";
 
 export function NoticeText({ n, onClose, onAck }: { n: NoticeNow; onClose: () => void; onAck?: (n: NoticeNow) => void }) {

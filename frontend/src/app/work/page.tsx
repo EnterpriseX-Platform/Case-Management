@@ -2,19 +2,23 @@
 // Work list with saved views: pick columns (including case data), filter,
 // group, sort, density and highlight rules. Views are personal, or shared by
 // a supervisor with roles (optionally as their default).
-import { roleText } from "@/lib/app";
+import { roleWords } from "@/lib/words";
 import { t } from "@/lib/i18n";
-import { useOrgNames } from "@/lib/orgs";
+import { useOrgNames } from "@lowcode/core/orgs";
 import Link from "@/components/TLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@/lib/nav";
 import { api, DataFieldDef, ProcessDef, Work, workChanged } from "@/lib/api";
-import { dt, fieldValue, loopLabel, overdue } from "@/lib/format";
-import { useLoad } from "@/lib/useLoad";
+import { dt, fieldValue, loopLabel, overdue } from "@lowcode/core/format";
+import { useLoad } from "@lowcode/core/useLoad";
 import { writeQueue } from "@/lib/workQueue";
 import { has, useSession } from "@/lib/useSession";
-import { useDialog } from "@/components/useDialog";
-import Dropdown from "@/components/Dropdown";
+import { useDialog } from "@lowcode/ui/useDialog";
+import DecideMany from "@/components/DecideMany";
+import Dropdown from "@lowcode/ui/Dropdown";
+import { shown, Tone } from "@lowcode/ui/Tone";
+import Nothing from "@/components/Nothing";
+import { dueWords } from "@/lib/when";
 import { Err, Status } from "@/components/ui";
 
 type Rule = { field: string; op: string; value?: string };
@@ -23,7 +27,7 @@ type View = {
   columns: string[]; filters?: Rule[]; groupBy?: string; sortBy?: string; sortDesc?: boolean; density?: string;
   highlight?: { when: Rule[]; color: string }[]; builtin?: boolean;
 };
-type Row = { work: Work; who?: string; data: Record<string, any> | null };
+type Row = { work: Work; /** may be decided with others; may be sent back so */ many?: boolean; back?: boolean; who?: string; data: Record<string, any> | null };
 
 const COLS: { key: string; label: string; num?: boolean }[] = [
   { key: "urgency", label: "Urgency" }, { key: "caseNumber", label: "Case no." }, { key: "caseTitle", label: "Case" },
@@ -63,6 +67,7 @@ export default function Inbox() {
   const [tools, setTools] = useState(false); // filter, group, sort, columns ...
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
+  const [ticked, setTicked] = useState<string[]>([]);
   // confirmation handed over by the task screen after submitting
   useEffect(() => { try { const f = sessionStorage.getItem("cm.flash"); if (f) { setMsg(f); sessionStorage.removeItem("cm.flash"); } } catch { /* storage blocked */ } }, []);
 
@@ -101,7 +106,7 @@ export default function Inbox() {
       case "step": return w.name;
       case "caseType": return procName(row.data?._processKey);
       case "stage": return row.data?._stage ?? "";
-      case "role": return w.queue ? `${t("Queue")} ${w.queue}` : roleText(w.role);
+      case "role": return w.queue ? `${t("Queue")} ${w.queue}` : roleWords(w.role) || t("Those responsible for this step");
       case "assignee": return row.who || (w.assignee === s?.id ? s?.name : w.assignee) || "";
       case "received": return w.createdAt;
       case "due": return w.dueAt ?? "";
@@ -120,7 +125,8 @@ export default function Inbox() {
       case "gt": return !empty && Number(x) > Number(want);
       case "lt": return !empty && Number(x) < Number(want);
       case "ne": return String(x ?? "") !== want;
-      default: return String(x ?? "") === want;
+      // a stage by its name too: that is what the list shows
+      default: return String(x ?? "") === want || (f.field === "stage" && row.data?._stageName === want);
     }
   };
 
@@ -142,11 +148,15 @@ export default function Inbox() {
     return Array.from(m, ([key, rows]) => ({ key, rows }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list, v.groupBy]);
+  // ticks only count for what is on the screen: nobody decides what they do not see
+  const able = list.filter((x) => x.many).slice(0, 100), picked = able.filter((x) => ticked.includes(x.work.id)), cols = v.columns.length + (able.length ? 2 : 1);
+  const tick = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]);
   const keep = () => writeQueue(groups.flatMap((g) => g.rows.map((x) => x.work.id))); // the order the work page follows
   function cell(c: string, row: Row) {
     const x = val(row, c);
     if (c === "received" || c === "due") return dt(x || undefined);
     if (c === "urgency") return urgencyLabel(Number(x) || 0);
+    if (c === "stage") return row.data?._stageName ?? x;
     if (c.startsWith("data.")) return fieldValue(x, fieldDef(c.slice(5)) as any);
     return x;
   }
@@ -197,7 +207,7 @@ export default function Inbox() {
       {dlg.node}
       <div className="wq-main">
         <div className="wq-head">
-          <h1>{t("My work")}{dirty && <span className="muted small"> · {t("view changed")}</span>}</h1>
+          <h1>{t("My work")}{dirty && <span className="muted small"> ({t("view changed")})</span>}</h1>
           <span className="wq-sp" />
           {msg && <span className="small wq-ok">{msg}</span>}
           {dirty && canEdit && <button className="btn" onClick={() => save(false)}>{t("Save view")}</button>}
@@ -282,18 +292,20 @@ export default function Inbox() {
           </div>
         )}
 
+        <DecideMany picked={picked.map((x) => ({ id: x.work.id, case: x.work.caseNumber, title: x.work.caseTitle, step: x.work.name, back: x.back }))} clear={() => setTicked([])} onDone={reload} />
         {list.length ? (
           <div className={"wq-scroll" + (v.density === "compact" ? " compact" : "")}>
             <table className="tbl wq-tbl">
-              <thead><tr>{v.columns.map((c) => (
+              <thead><tr>{able.length > 0 && <th className="fl-tick"><input type="checkbox" aria-label={t("Choose all that can be decided here")} checked={picked.length === able.length} ref={(x) => { if (x) x.indeterminate = picked.length > 0 && picked.length < able.length; }} onChange={() => setTicked(picked.length === able.length ? [] : able.map((x) => x.work.id))} /></th>}{v.columns.map((c) => (
                 <th key={c} className={`wq-c-${c.replace(/\W/g, "_")} ` + (COLS.find((x) => x.key === c)?.num || fieldDef(c.slice(5))?.type === "money" || fieldDef(c.slice(5))?.type === "number" ? "r" : "")}>
                   <button className="wq-th" onClick={() => set(v.sortBy === c ? { sortDesc: !v.sortDesc } : { sortBy: c, sortDesc: false })}>{colLabel(c)}{v.sortBy === c ? (v.sortDesc ? " ↓" : " ↑") : ""}</button>
                 </th>))}<th className="wq-act"><span className="sr">{t("Action")}</span></th></tr></thead>
               <tbody>
                 {groups.map((g) => [
-                  g.key ? <tr key={"g" + g.key} className="wq-g"><td colSpan={v.columns.length + 1}>{g.key} · {g.rows.length}</td></tr> : null,
+                  g.key ? <tr key={"g" + g.key} className="wq-g"><td colSpan={cols}>{g.key} ({g.rows.length})</td></tr> : null,
                   ...g.rows.map((row) => (
                     <tr key={row.work.id} className={rowClass(row)}>
+                      {able.length > 0 && <td className="fl-tick">{able.includes(row) && <input type="checkbox" aria-label={`${t("Choose")} ${row.work.caseNumber} ${row.work.name}`} checked={ticked.includes(row.work.id)} onChange={() => tick(row.work.id)} />}</td>}
                       {v.columns.map((c) => {
                         const num = COLS.find((x) => x.key === c)?.num || ["money", "number"].includes(fieldDef(c.slice(5))?.type ?? "");
                         return (
@@ -302,7 +314,9 @@ export default function Inbox() {
                                 {(row.work.urgency ?? 0) >= 60 && !v.columns.includes("urgency") && <span className="wq-urg">{t("Urgent")}</span>}</>
                               : c === "caseTitle" ? <>{row.work.caseTitle}{!v.columns.includes("caseNumber") && <div className="small muted">{row.work.caseNumber}</div>}</>
                               : c === "status" ? <Status s={row.work.status} />
-                              : c === "due" ? <>{cell(c, row)}{overdue(row.work.dueAt) && <span className="late-t"> {t("Overdue")}</span>}</>
+                              : c === "due" ? <Due at={row.work.dueAt} />
+                              : c === "stage" ? <Tone color={row.data?._stageColor}>{cell(c, row)}</Tone>
+                              : c.startsWith("data.") ? shown(val(row, c), fieldDef(c.slice(5)) as any)
                               : cell(c, row)}
                           </td>
                         );
@@ -314,13 +328,22 @@ export default function Inbox() {
               </tbody>
             </table>
           </div>
-        ) : rows && <div className="wq-empty">{q || v.filters?.length ? t("Nothing matches. Clear the search or the filters.")
-          : v.scope === "mine" && waiting ? <>{t("Nothing is assigned to you.")} <button className="link" onClick={() => setView(BUILTIN[1])}>{waiting} {t("waiting in my team")}</button></>
-          : t("No work right now")}</div>}
+        ) : rows && (q || v.filters?.length
+          ? <Nothing title={t("No work fits")} actions={<button type="button" className="btn-o" onClick={() => { setQ(""); if (v.filters?.length) set({ filters: [] }); }}>{t("Show all")}</button>}>{t("Clear the search or some of the conditions to see more.")}</Nothing>
+          : v.scope === "mine" && waiting
+          ? <Nothing title={t("Nothing is assigned to you")} actions={<button type="button" className="btn" onClick={() => setView(BUILTIN[1])}>{t("Look at what waits in my team")} ({waiting})</button>}>{t("Your team has work that nobody has taken yet.")}</Nothing>
+          : <Nothing title={t(v.scope === "queue" ? "Nothing waits in your team" : v.scope === "held" ? "Nobody in your team holds work" : "Nothing is waiting for you")} actions={<Link className="btn-o" href="/cases">{t("Look at the cases")}</Link>}>{t("When somebody gives you a step or a case comes to your team, it stands here and you get a notification.")}</Nothing>)}
         {list.length > 8 && <div className="small muted mt">{list.length} {t("items")}</div>}
       </div>
     </div>
   );
+}
+
+/** How far the due day is, in words; the day itself under it. */
+function Due({ at }: { at?: string }) {
+  if (!at) return <span className="muted">-</span>;
+  const d = dueWords(at);
+  return <><span className={d.tone ? `due-${d.tone}` : ""}>{d.text}</span><div className="small muted">{dt(at)}</div></>;
 }
 
 function RulePanel({ title, fields, valueOpts, onAdd, withColor }: {

@@ -122,13 +122,18 @@ func (s *Service) VerifyToken(ctx context.Context, tok string) (Actor, bool, err
 
 // VerifySession checks a session token, the session's idle timeout and
 // lifetime, and returns the person behind it.
+// Accounts of the public are refused here: VerifyOutsideSession is for them.
 func (s *Service) VerifySession(ctx context.Context, tok string) (Actor, TokenState, error) {
+	return s.verifySession(ctx, false, tok)
+}
+
+func (s *Service) verifySession(ctx context.Context, outside bool, tok string) (Actor, TokenState, error) {
 	c, ok := s.parseToken(tok)
-	if !ok || c.St != "" || c.Sid == "" || s.Now().Unix() > c.Exp || c.T != s.tenantOf(ctx) {
+	if !ok || isOutside(c.Sub) != outside || c.St != "" || c.Sid == "" || s.Now().Unix() > c.Exp || c.T != s.tenantOf(ctx) {
 		return Actor{}, TokenState{}, ErrForbidden
 	}
-	u, err := s.S.GetUser(ctx, c.Sub)
-	if err != nil || u == nil || !u.Active {
+	u, err := s.person(ctx, c.Sub)
+	if err != nil || u == nil || !u.Works(s.Now()) {
 		return Actor{}, TokenState{}, ErrForbidden
 	}
 	setup := c.MS
@@ -149,7 +154,7 @@ func (s *Service) VerifySession(ctx context.Context, tok string) (Actor, TokenSt
 	if err := s.touchSession(ctx, c.Sid, u.ID, changed); err != nil {
 		return Actor{}, TokenState{}, err
 	}
-	return Actor{ID: u.ID, Name: u.Name, Roles: u.Roles}, TokenState{MustChange: c.MC, MFASetup: setup}, nil
+	return Actor{ID: u.ID, Name: u.Name, Roles: u.Roles, Outside: outside}, TokenState{MustChange: c.MC, MFASetup: setup}, nil
 }
 
 func validPassword(p string) error {
@@ -210,18 +215,34 @@ func (s *Service) issue(ctx context.Context, u *store.UserProfile, cr *store.Cre
 	return &SignInResult{
 		Token:      s.signToken(tokenClaims{Sub: u.ID, Exp: ss.Expires.Unix(), V: cr.ChangedAt.UnixNano(), MC: cr.MustChange, Sid: ss.ID, MS: mfaSetup, T: s.tenantOf(ctx)}),
 		Expires:    ss.Expires,
-		User:       Actor{ID: u.ID, Name: u.Name, Roles: u.Roles},
+		User:       Actor{ID: u.ID, Name: u.Name, Roles: u.Roles, Outside: isOutside(u.ID)},
 		MustChange: cr.MustChange,
 		MFASetup:   mfaSetup,
 	}, nil
 }
 
 // SignIn checks an e-mail and password. When the person has a second
-// factor the result carries a challenge instead of a session.
+// factor the result carries a challenge instead of a session. It knows the
+// people of the organisation only: see SignInOutside for the others.
 func (s *Service) SignIn(ctx context.Context, email, password string, ci ...ClientInfo) (*SignInResult, error) {
-	info := firstInfo(ci)
+	return s.signIn(ctx, false, email, password, firstInfo(ci))
+}
+
+func (s *Service) signIn(ctx context.Context, outside bool, email, password string, info ClientInfo) (*SignInResult, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	cr, err := s.S.GetCredential(ctx, email)
+	login := email
+	if outside {
+		login = webPrefix + email
+	}
+	cr, err := s.S.GetCredential(ctx, login)
+	if err == nil && isOutside(cr.UserID) != outside { // "web:…" typed into the sign-in of the organisation
+		err = store.ErrNotFound
+	}
+	if err != nil && outside { // anybody may try addresses there
+		locked, err := s.guess(ctx, login, password)
+		s.logSignIn(ctx, email, "", map[bool]string{true: "locked", false: "failure"}[locked], info)
+		return nil, err
+	}
 	if err != nil {
 		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password)) // take as long as a real check
 		s.logSignIn(ctx, email, "", "failure", info)
@@ -233,7 +254,7 @@ func (s *Service) SignIn(ctx context.Context, email, password string, ci ...Clie
 	}
 	fits := bcrypt.CompareHashAndPassword([]byte(cr.Hash), []byte(password)) == nil
 	ok, err := s.try(ctx, cr, func(n *store.Credential, _ time.Time) bool {
-		if fits && !n.MustChange && s.passwordExpired(ctx, n) {
+		if fits && !outside && !n.MustChange && s.passwordExpired(ctx, n) {
 			n.MustChange = true // the password expired: change it before anything else
 		}
 		return fits
@@ -253,8 +274,8 @@ func (s *Service) SignIn(ctx context.Context, email, password string, ci ...Clie
 		s.logSignIn(ctx, email, cr.UserID, res, info)
 		return nil, ErrBadLogin
 	}
-	u, err := s.S.GetUser(ctx, cr.UserID)
-	if err != nil || u == nil || !u.Active {
+	u, err := s.person(ctx, cr.UserID)
+	if err != nil || u == nil || !u.Works(s.Now()) {
 		s.logSignIn(ctx, email, cr.UserID, "inactive", info)
 		return nil, fmt.Errorf("%w: this account is not active", ErrForbidden)
 	}
@@ -269,7 +290,7 @@ func (s *Service) SignIn(ctx context.Context, email, password string, ci ...Clie
 
 // ChangePassword lets a signed-in person set a new password.
 func (s *Service) ChangePassword(ctx context.Context, by Actor, current, next string) (*SignInResult, error) {
-	u, err := s.S.GetUser(ctx, by.ID)
+	u, err := s.person(ctx, by.ID)
 	if err != nil || u == nil {
 		return nil, invalid("this account has no password")
 	}

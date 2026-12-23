@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { handleCallback } from "@/lib/oidc";
+import SignInPage from "@/components/SignInPage";
 import { Err } from "@/components/ui";
 
 export default function Callback() {
@@ -8,5 +9,5 @@ export default function Callback() {
   useEffect(() => {
     handleCallback().then((to) => location.replace(to)).catch((x) => setE(x.message));
   }, []);
-  return <div className="login"><Err e={e} /></div>;
+  return <SignInPage><Err e={e} /></SignInPage>;
 }
