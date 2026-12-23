@@ -1,0 +1,28 @@
+{
+ "name": "ลงนามเอกสาร",
+ "version": "1.0.0",
+ "app": "app.json",
+ "processes": [
+  {
+   "key": "sign-document",
+   "name": "ส่งเอกสารลงนาม",
+   "category": "ลงนามเอกสาร",
+   "numberPrefix": "SIGN",
+   "bpmn": "flows/sign-document.bpmn",
+   "bindings": "bindings/sign-document.json",
+   "model": "models/sign-document.json"
+  }
+ ],
+ "forms": [
+  "forms/*.json"
+ ],
+ "screens": [
+  "screens/*.json"
+ ],
+ "dashboards": [
+  "dashboards/*.json"
+ ],
+ "reports": [
+  "reports/*.json"
+ ]
+}

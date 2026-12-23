@@ -1,0 +1,40 @@
+{
+ "name": "แจ้งเหตุขัดข้องและแผนบำรุงรักษา",
+ "version": "1.0.0",
+ "app": "app.json",
+ "processes": [
+  {
+   "key": "monitor-incident",
+   "name": "แจ้งเหตุขัดข้อง",
+   "category": "แจ้งเหตุขัดข้องและแผนบำรุงรักษา",
+   "numberPrefix": "INC",
+   "bpmn": "flows/monitor-incident.bpmn",
+   "bindings": "bindings/monitor-incident.json",
+   "model": "models/monitor-incident.json"
+  },
+  {
+   "key": "monitor-maintenance",
+   "name": "แผนบำรุงรักษา",
+   "category": "แจ้งเหตุขัดข้องและแผนบำรุงรักษา",
+   "numberPrefix": "MNT",
+   "bpmn": "flows/monitor-maintenance.bpmn",
+   "bindings": "bindings/monitor-maintenance.json",
+   "model": "models/monitor-maintenance.json"
+  }
+ ],
+ "forms": [
+  "forms/*.json"
+ ],
+ "screens": [
+  "screens/*.json"
+ ],
+ "dashboards": [
+  "dashboards/*.json"
+ ],
+ "lists": [
+  "lists/*.json"
+ ],
+ "reports": [
+  "reports/*.json"
+ ]
+}

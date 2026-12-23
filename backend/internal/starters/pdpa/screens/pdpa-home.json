@@ -1,0 +1,80 @@
+{
+ "key": "pdpa-home",
+ "name": "หน้าแรกงานข้อมูลส่วนบุคคล",
+ "kind": "portal",
+ "layout": {
+  "rows": [
+   {
+    "cols": [
+     {
+      "widget": "heading",
+      "width": 12,
+      "title": "งานข้อมูลส่วนบุคคล",
+      "titleEn": "Personal data work",
+      "text": "ลงทะเบียนกิจกรรมที่ใช้ข้อมูลส่วนบุคคลของหน่วยงาน และประเมินผลกระทบก่อนเริ่มเรื่องที่มีความเสี่ยง",
+      "textEn": "Register what your unit does with personal data, and assess the impact before starting something risky."
+     }
+    ]
+   },
+   {
+    "cols": [
+     {
+      "widget": "button",
+      "width": 6,
+      "title": "ลงทะเบียนกิจกรรมใหม่",
+      "titleEn": "Register an activity",
+      "url": "/cases/new?type=pdpa-activity",
+      "text": "ใช้เวลาประมาณ 15 นาที บันทึกร่างไว้แล้วกลับมาทำต่อได้",
+      "textEn": "About 15 minutes. You can save a draft and go on later."
+     },
+     {
+      "widget": "button",
+      "width": 6,
+      "title": "เริ่มประเมินผลกระทบ",
+      "titleEn": "Start an impact assessment",
+      "url": "/cases/new?type=pdpa-assessment",
+      "text": "ใช้เมื่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคลแนะนำ หรือเมื่อเริ่มโครงการใหม่ที่มีความเสี่ยง",
+      "textEn": "When the data protection officer advises it, or for a new project with risks."
+     }
+    ]
+   },
+   {
+    "cols": [
+     {
+      "widget": "worklist",
+      "width": 6
+     },
+     {
+      "widget": "list",
+      "width": 6,
+      "ref": "pdpa-mine"
+     }
+    ]
+   },
+   {
+    "cols": [
+     {
+      "widget": "faq",
+      "width": 12,
+      "title": "คำถามที่พบบ่อย",
+      "titleEn": "Questions",
+      "items": [
+       {
+        "title": "ต้องลงทะเบียนอะไรบ้าง",
+        "titleEn": "What has to be registered?",
+        "text": "งานทุกเรื่องที่เก็บ ใช้ หรือส่งต่อข้อมูลที่ระบุตัวบุคคลได้ ทั้งในระบบและในกระดาษ หนึ่งวัตถุประสงค์ต่อหนึ่งรายการ",
+        "textEn": "Everything that keeps, uses or passes on data about a person, in systems and on paper. One entry for each purpose."
+       },
+       {
+        "title": "คำขอของเจ้าของข้อมูล และเหตุข้อมูลรั่วไหล แจ้งที่ไหน",
+        "titleEn": "Where do requests of people and breaches go?",
+        "text": "มีในระบบอยู่แล้ว ที่เมนูผู้ดูแลระบบ หัวข้อข้อมูลส่วนบุคคล เจ้าของข้อมูลที่มีบัญชีส่งคำขอเองได้ที่หน้าข้อมูลส่วนบุคคลของฉัน",
+        "textEn": "They are in the platform already: Admin, Personal data. A person with an account asks under My personal data."
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

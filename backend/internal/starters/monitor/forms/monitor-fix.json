@@ -1,0 +1,82 @@
+{
+ "key": "monitor-fix",
+ "name": "บันทึกผลการแก้ไข",
+ "schema": {
+  "fields": [
+   {
+    "key": "cause",
+    "label": "สาเหตุ",
+    "type": "select",
+    "required": true,
+    "from": {
+     "list": "monitor_causes"
+    },
+    "width": 6
+   },
+   {
+    "key": "fix_kind",
+    "label": "ผลการแก้ไข",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "fixed",
+      "label": "แก้ไขแล้ว ใช้งานได้ตามปกติ"
+     },
+     {
+      "value": "workaround",
+      "label": "มีวิธีใช้งานชั่วคราว ต้องแก้ถาวรภายหลัง"
+     }
+    ]
+   },
+   {
+    "key": "fix_detail",
+    "label": "แก้ไขอย่างไร",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 4000
+   },
+   {
+    "key": "down_minutes",
+    "label": "ใช้งานไม่ได้รวมกี่นาที",
+    "type": "number",
+    "required": true,
+    "min": 0,
+    "max": 100000,
+    "help": "ใส่ 0 หากบริการไม่ได้หยุด",
+    "width": 6
+   },
+   {
+    "key": "permanent_plan",
+    "label": "แผนแก้ไขถาวร",
+    "type": "textarea",
+    "required": true,
+    "maxLen": 4000,
+    "show": {
+     "rules": [
+      {
+       "field": "fix_kind",
+       "op": "eq",
+       "value": "workaround"
+      }
+     ]
+    },
+    "visibleIf": "fix_kind == \"workaround\""
+   },
+   {
+    "key": "fix_file",
+    "label": "เอกสารหรือภาพประกอบ",
+    "type": "file",
+    "accept": [
+     "image",
+     "pdf",
+     "word",
+     "sheet"
+    ],
+    "maxMB": 20
+   }
+  ],
+  "layout": "sections"
+ }
+}

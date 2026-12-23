@@ -1,0 +1,31 @@
+{
+ "key": "filehub-replace",
+ "name": "เปลี่ยนไฟล์เป็นฉบับใหม่",
+ "schema": {
+  "fields": [
+   {
+    "key": "doc_file",
+    "label": "ไฟล์เอกสาร",
+    "type": "file",
+    "required": true,
+    "help": "ไฟล์เดิมยังอยู่ในเอกสารของเรื่องนี้",
+    "accept": [
+     "image",
+     "pdf",
+     "word",
+     "sheet"
+    ],
+    "maxMB": 20
+   },
+   {
+    "key": "replace_reason",
+    "label": "เปลี่ยนเพราะเหตุใด",
+    "type": "textarea",
+    "required": true,
+    "help": "ระบุเลขที่คำขอแก้ไข หากมี",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

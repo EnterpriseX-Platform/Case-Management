@@ -1,0 +1,40 @@
+{
+ "name": "งานข้อมูลส่วนบุคคล (PDPA)",
+ "version": "1.0.0",
+ "app": "app.json",
+ "processes": [
+  {
+   "key": "pdpa-activity",
+   "name": "กิจกรรมที่ใช้ข้อมูลส่วนบุคคล",
+   "category": "ข้อมูลส่วนบุคคล",
+   "numberPrefix": "ROPA",
+   "bpmn": "flows/pdpa-activity.bpmn",
+   "bindings": "bindings/pdpa-activity.json",
+   "model": "models/pdpa-activity.json"
+  },
+  {
+   "key": "pdpa-assessment",
+   "name": "ประเมินผลกระทบด้านข้อมูลส่วนบุคคล",
+   "category": "ข้อมูลส่วนบุคคล",
+   "numberPrefix": "DPIA",
+   "bpmn": "flows/pdpa-assessment.bpmn",
+   "bindings": "bindings/pdpa-assessment.json",
+   "model": "models/pdpa-assessment.json"
+  }
+ ],
+ "forms": [
+  "forms/*.json"
+ ],
+ "screens": [
+  "screens/*.json"
+ ],
+ "dashboards": [
+  "dashboards/*.json"
+ ],
+ "lists": [
+  "lists/*.json"
+ ],
+ "reports": [
+  "reports/*.json"
+ ]
+}

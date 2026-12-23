@@ -1,0 +1,38 @@
+{
+ "key": "monitor-home",
+ "name": "หน้าแรก แจ้งเหตุขัดข้อง",
+ "kind": "portal",
+ "layout": {
+  "rows": [
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "greeting",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "newCase",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "list",
+      "width": 12,
+      "ref": "monitor_mine",
+      "title": "เรื่องที่ฉันแจ้ง"
+     }
+    ]
+   }
+  ]
+ }
+}

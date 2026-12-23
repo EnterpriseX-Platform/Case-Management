@@ -1,0 +1,39 @@
+{
+ "key": "filehub-borrow-hand",
+ "name": "มอบเอกสาร",
+ "schema": {
+  "fields": [
+   {
+    "key": "handed_date",
+    "label": "วันที่มอบ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "identity_seen",
+    "label": "ตรวจบัตรเจ้าหน้าที่ของผู้รับแล้ว",
+    "type": "checkbox",
+    "required": true
+   },
+   {
+    "key": "handed_pages",
+    "label": "จำนวนหน้า",
+    "type": "number",
+    "required": true,
+    "min": 1,
+    "max": 100000,
+    "width": 6
+   },
+   {
+    "key": "handed_note",
+    "label": "สภาพเอกสารและบันทึก",
+    "type": "textarea",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

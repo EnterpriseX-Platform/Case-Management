@@ -1,0 +1,52 @@
+{
+ "key": "filehub-borrow-back",
+ "name": "รับคืนเอกสาร",
+ "schema": {
+  "fields": [
+   {
+    "key": "back_date",
+    "label": "วันที่คืนหรืออ่านเสร็จ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "notBefore": "=handed_date",
+    "width": 6
+   },
+   {
+    "key": "back_state",
+    "label": "สภาพเมื่อรับคืน",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "whole",
+      "label": "ครบถ้วน"
+     },
+     {
+      "value": "missing",
+      "label": "ไม่ครบหรือชำรุด"
+     }
+    ]
+   },
+   {
+    "key": "back_problem",
+    "label": "สิ่งที่ขาดหรือชำรุด และการดำเนินการ",
+    "type": "textarea",
+    "required": true,
+    "maxLen": 4000,
+    "show": {
+     "rules": [
+      {
+       "field": "back_state",
+       "op": "eq",
+       "value": "missing"
+      }
+     ]
+    },
+    "visibleIf": "back_state == \"missing\""
+   }
+  ],
+  "layout": "sections"
+ }
+}

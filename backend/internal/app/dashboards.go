@@ -700,7 +700,7 @@ func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFil
 	if w.Type == "text" {
 		return &Result{}, nil
 	}
-	names := s.listNames(ctx, s.processNames(ctx))
+	names := s.peopleNames(ctx, s.listNames(ctx, s.processNames(ctx)))
 	page := s.pageFilter(ctx, w, f, names)
 	if usesOrgs(w, f) {
 		s.addOrgNames(ctx, names)
@@ -882,7 +882,22 @@ func (names dashNames) label(process, field string, v any) string {
 	if (names["orgfield:"+process+"|"+field] != "" || field == "org.parent" || field == "org.code") && names["org:"+k] != "" {
 		return names["org:"+k]
 	}
+	if field == "createdBy" || field == "assignee" || names["kind:"+process+"|"+field] == "user" {
+		return names.people(k)
+	}
 	return k
+}
+
+// people puts names for the ids of people; work of two is held as "a,b".
+func (names dashNames) people(ids string) string {
+	if n := names["user:"+ids]; n != "" {
+		return n
+	}
+	xs := strings.Split(ids, ",")
+	for i, x := range xs {
+		xs[i] = firstNonEmpty(names["user:"+strings.TrimSpace(x)], x)
+	}
+	return strings.Join(xs, ", ")
 }
 
 func (s *Service) processNames(ctx context.Context) dashNames {
@@ -944,6 +959,26 @@ func (s *Service) processNames(ctx context.Context) dashNames {
 		}
 	}
 	return out
+}
+
+// peopleNames adds the names of people. Two of one name are two groups, so
+// theirs come with what they sign in with.
+func (s *Service) peopleNames(ctx context.Context, names dashNames) dashNames {
+	us, _ := s.S.ListUsers(ctx)
+	same := map[string]int{}
+	for _, u := range us {
+		same[u.Name]++
+	}
+	for _, u := range us {
+		if u.Name == "" {
+			continue
+		}
+		names["user:"+u.ID] = u.Name
+		if same[u.Name] > 1 {
+			names["user:"+u.ID] = u.Name + " (" + u.ID + ")"
+		}
+	}
+	return names
 }
 
 // listNames adds the names of the choices that come from lists.

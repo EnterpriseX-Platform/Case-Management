@@ -1,0 +1,48 @@
+{
+ "key": "portal-info-give",
+ "name": "มอบข้อมูล",
+ "schema": {
+  "fields": [
+   {
+    "key": "given_date",
+    "label": "วันที่มอบ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "given_how",
+    "label": "มอบโดย",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "office",
+      "label": "ที่สำนักงาน"
+     },
+     {
+      "value": "post",
+      "label": "ไปรษณีย์"
+     },
+     {
+      "value": "mail",
+      "label": "อีเมล"
+     },
+     {
+      "value": "uncollected",
+      "label": "ผู้ขอไม่มารับ"
+     }
+    ]
+   },
+   {
+    "key": "given_note",
+    "label": "บันทึก",
+    "type": "textarea",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

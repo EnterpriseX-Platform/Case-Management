@@ -1,0 +1,49 @@
+{
+ "key": "portal-complaint-take",
+ "name": "รับเรื่อง",
+ "schema": {
+  "fields": [
+   {
+    "key": "topic",
+    "label": "หัวข้อ",
+    "type": "select",
+    "required": true,
+    "from": {
+     "list": "portal_topics"
+    },
+    "width": 6
+   },
+   {
+    "key": "weight",
+    "label": "ความสำคัญ",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "normal",
+      "label": "ทั่วไป"
+     },
+     {
+      "value": "fast",
+      "label": "ต้องตอบโดยเร็ว"
+     }
+    ],
+    "width": 6
+   },
+   {
+    "key": "take_note",
+    "label": "บันทึกถึงผู้ตรวจสอบ",
+    "type": "textarea",
+    "maxLen": 4000
+   },
+   {
+    "key": "not_taken_reason",
+    "label": "เหตุผลที่ไม่รับเรื่อง",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่รับ ข้อความนี้อยู่ในหนังสือแจ้งผู้ยื่น",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

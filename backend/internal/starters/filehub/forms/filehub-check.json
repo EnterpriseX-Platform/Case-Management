@@ -1,0 +1,54 @@
+{
+ "key": "filehub-check",
+ "name": "ตรวจและลงทะเบียน",
+ "schema": {
+  "fields": [
+   {
+    "key": "register_no",
+    "label": "เลขทะเบียน",
+    "type": "text",
+    "width": 6,
+    "maxLen": 40,
+    "help": "กรอกเมื่อรับ ตามบัญชีของงานทะเบียน เช่น ทบ. 15/2569"
+   },
+   {
+    "key": "register_date",
+    "label": "วันที่ลงทะเบียน",
+    "type": "date",
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "keep_until",
+    "label": "เก็บถึงวันที่",
+    "type": "date",
+    "notBefore": "today",
+    "help": "กรอกเมื่อรับ นับจากวันที่ของเอกสารตามอายุการเก็บของประเภท",
+    "width": 6
+   },
+   {
+    "key": "next_review",
+    "label": "ทบทวนครั้งแรกวันที่",
+    "type": "date",
+    "notBefore": "today",
+    "help": "กรอกเมื่อรับ หลังจากนั้นทบทวนทุก 12 เดือน",
+    "width": 6
+   },
+   {
+    "key": "check_note",
+    "label": "บันทึกของนายทะเบียน",
+    "type": "textarea",
+    "maxLen": 4000
+   },
+   {
+    "key": "refuse_reason",
+    "label": "เหตุผลที่ไม่รับ",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่รับขึ้นทะเบียน",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

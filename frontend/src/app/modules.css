@@ -1,0 +1,10 @@
+/* The base modules in a list, to tick or to add. */
+.mo-l { list-style: none; margin: 8px 0 0; padding: 0; }
+.mo-l > li { display: flex; gap: 12px; align-items: flex-start; padding: 16px 0; border-top: 1px solid var(--cds-border-subtle); line-height: 1.6; }
+.mo-l > li > div:not(.mo-a) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .mo-l p { margin: 0; max-width: 76ch; } .mo-l > li > input { flex: none; margin-top: 5px; }
+.mo-l input[type="checkbox"] { width: 18px; height: 18px; } .mo-l label { cursor: pointer; } .mo-l .mo-all { padding: 12px 0; } .mo-all label { display: flex; gap: 12px; align-items: center; }
+.mo-l summary { cursor: pointer; padding: 6px 0; font-size: 14px; color: var(--cds-link); width: fit-content; } .mo-l summary:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
+.mo-l dl { display: grid; grid-template-columns: minmax(140px, 200px) minmax(0, 1fr); gap: 8px 20px; margin: 4px 0 8px; font-size: 14px; } .mo-l dt { color: var(--cds-text-secondary); } .mo-l dd { margin: 0; max-width: 72ch; }
+.mo-a { flex: none; max-width: 220px; }
+@media (max-width: 672px) { .mo-l dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .mo-l dd { margin-bottom: 8px; } .mo-l > li:has(> .mo-a) { flex-direction: column; } .mo-a { max-width: none; } }
+.mo-f { border: 0; margin: 24px 0 8px; padding: 0; min-width: 0; } .mo-f legend { padding: 0; font-size: 18px; font-weight: 600; } .mo-f > p { margin: 4px 0 0; max-width: 76ch; line-height: 1.6; }

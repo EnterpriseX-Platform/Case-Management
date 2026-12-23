@@ -1,0 +1,16 @@
+{
+ "key": "filehub-change-approve",
+ "name": "อนุมัติการแก้ไข",
+ "schema": {
+  "fields": [
+   {
+    "key": "change_note",
+    "label": "ความเห็นของผู้อนุมัติ",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่อนุมัติ",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

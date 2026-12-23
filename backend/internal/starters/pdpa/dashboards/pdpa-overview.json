@@ -1,0 +1,182 @@
+{
+ "name": "ภาพรวมงานข้อมูลส่วนบุคคล",
+ "widgets": [
+  {
+   "id": "units",
+   "type": "chart",
+   "chart": "stacked",
+   "title": "กิจกรรมตามหน่วยงานและขั้น",
+   "w": 7,
+   "process": "pdpa-activity",
+   "groupBy": "data.unit",
+   "splitBy": "stage",
+   "dateField": "any",
+   "measures": [
+    {
+     "label": "กิจกรรม",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "basis",
+   "type": "chart",
+   "chart": "table",
+   "title": "กิจกรรมที่ใช้งานอยู่ตามฐานทางกฎหมาย",
+   "w": 5,
+   "process": "pdpa-activity",
+   "groupBy": "data.basis",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "inuse"
+    }
+   ],
+   "measures": [
+    {
+     "label": "กิจกรรม",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "sensitive",
+   "type": "chart",
+   "chart": "table",
+   "title": "กิจกรรมที่มีข้อมูลอ่อนไหวตามหน่วยงาน",
+   "w": 5,
+   "process": "pdpa-activity",
+   "groupBy": "data.unit",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "data.sensitive",
+     "op": "eq",
+     "value": "yes"
+    },
+    {
+     "field": "stage",
+     "op": "in",
+     "value": "describe,review,inuse"
+    }
+   ],
+   "measures": [
+    {
+     "label": "กิจกรรม",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "levels",
+   "type": "chart",
+   "chart": "stacked",
+   "title": "การประเมินผลกระทบตามระดับความเสี่ยงและขั้น",
+   "w": 7,
+   "process": "pdpa-assessment",
+   "groupBy": "data.riskLevel",
+   "splitBy": "stage",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "data.riskLevel",
+     "op": "filled"
+    }
+   ],
+   "measures": [
+    {
+     "label": "การประเมิน",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "late",
+   "type": "chart",
+   "chart": "table",
+   "title": "มาตรการที่เกินกำหนด แยกตามผู้รับผิดชอบ",
+   "w": 6,
+   "process": "pdpa-assessment",
+   "rows": "data.measures",
+   "groupBy": "data.measures.who",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "measures"
+    },
+    {
+     "field": "data.measures.due",
+     "op": "lt",
+     "value": "today"
+    },
+    {
+     "field": "data.measures.done",
+     "op": "ne",
+     "value": "yes"
+    }
+   ],
+   "measures": [
+    {
+     "label": "มาตรการ",
+     "agg": "count"
+    }
+   ],
+   "help": "นับเฉพาะเรื่องที่อนุมัติแล้วและอยู่ในขั้นทำตามมาตรการ"
+  },
+  {
+   "id": "state",
+   "type": "chart",
+   "chart": "bars",
+   "title": "มาตรการตามผล",
+   "w": 6,
+   "process": "pdpa-assessment",
+   "rows": "data.measures",
+   "groupBy": "data.measures.done",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "stage",
+     "op": "in",
+     "value": "measures,done"
+    }
+   ],
+   "measures": [
+    {
+     "label": "มาตรการ",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "high",
+   "type": "cases",
+   "title": "การประเมินความเสี่ยงสูงที่ยังไม่เสร็จ",
+   "w": 12,
+   "process": "pdpa-assessment",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "data.riskLevel",
+     "op": "eq",
+     "value": "high"
+    },
+    {
+     "field": "status",
+     "op": "eq",
+     "value": "running"
+    }
+   ],
+   "columns": [
+    "data.unit",
+    "stage",
+    "dueAt"
+   ],
+   "limit": 10
+  }
+ ],
+ "days": 365
+}

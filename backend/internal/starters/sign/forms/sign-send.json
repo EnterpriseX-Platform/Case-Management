@@ -1,0 +1,139 @@
+{
+ "key": "sign-send",
+ "name": "ส่งเอกสารให้ลงนาม",
+ "schema": {
+  "fields": [
+   {
+    "key": "s1",
+    "label": "เอกสาร",
+    "type": "section"
+   },
+   {
+    "key": "subject",
+    "label": "ชื่อเอกสาร",
+    "type": "text",
+    "required": true,
+    "maxLen": 200
+   },
+   {
+    "key": "kind",
+    "label": "ชนิดเอกสาร",
+    "type": "select",
+    "options": [
+     {
+      "value": "memo",
+      "label": "บันทึกข้อความ"
+     },
+     {
+      "value": "order",
+      "label": "คำสั่งหรือประกาศ"
+     },
+     {
+      "value": "contract",
+      "label": "สัญญาหรือข้อตกลง"
+     },
+     {
+      "value": "minutes",
+      "label": "รายงานการประชุม"
+     },
+     {
+      "value": "form",
+      "label": "แบบฟอร์มหรือใบรับรอง"
+     },
+     {
+      "value": "other",
+      "label": "เอกสารอื่น"
+     }
+    ],
+    "required": true,
+    "width": 6
+   },
+   {
+    "key": "refNo",
+    "label": "เลขที่เอกสาร",
+    "type": "text",
+    "width": 6,
+    "help": "ถ้ามี"
+   },
+   {
+    "key": "files",
+    "label": "ไฟล์ที่ให้ลงนาม",
+    "type": "file",
+    "required": true,
+    "accept": [
+     "pdf"
+    ],
+    "maxMB": 30,
+    "max": 5,
+    "help": "ไฟล์ PDF ที่แก้ไขเสร็จแล้ว ถ้าเปลี่ยนไฟล์หลังมีผู้ลงนาม ทุกคนต้องลงนามใหม่"
+   },
+   {
+    "key": "message",
+    "label": "ข้อความถึงผู้ลงนาม",
+    "type": "textarea",
+    "help": "เช่น ขอให้ตรวจข้อใดเป็นพิเศษ"
+   },
+   {
+    "key": "s2",
+    "label": "ผู้ลงนาม",
+    "type": "section",
+    "help": "ผู้ลงนามต้องมีบัญชีในระบบ คนที่อยู่ลำดับเดียวกันได้รับพร้อมกัน ลำดับถัดไปได้รับเมื่อลำดับก่อนหน้าลงนามครบ"
+   },
+   {
+    "key": "signers",
+    "label": "ผู้ลงนาม",
+    "type": "table",
+    "required": true,
+    "rowNo": true,
+    "columns": [
+     {
+      "key": "person",
+      "label": "ผู้ลงนาม",
+      "type": "user",
+      "required": true
+     },
+     {
+      "key": "post",
+      "label": "ลงนามในฐานะ",
+      "type": "text",
+      "required": true
+     },
+     {
+      "key": "turn",
+      "label": "ลำดับ",
+      "type": "select",
+      "options": [
+       {
+        "value": "1",
+        "label": "ลำดับที่ 1"
+       },
+       {
+        "value": "2",
+        "label": "ลำดับที่ 2"
+       },
+       {
+        "value": "3",
+        "label": "ลำดับที่ 3"
+       }
+      ],
+      "required": true
+     }
+    ]
+   },
+   {
+    "key": "due",
+    "label": "ต้องการให้ลงนามครบภายใน",
+    "type": "date",
+    "required": true,
+    "notBefore": "today",
+    "width": 6
+   },
+   {
+    "key": "limit",
+    "label": "",
+    "type": "note",
+    "text": "ลายมือชื่ออิเล็กทรอนิกส์ภายในระบบ ยืนยันตัวผู้ลงนามด้วยรหัสผ่านหรือรหัสยืนยันอีกครั้ง และเก็บหลักฐานในบันทึกการใช้งาน **ไม่ใช่ลายมือชื่อดิจิทัลที่ใช้ใบรับรอง (PKI)** และไม่ได้ฝังลายเซ็นลงในไฟล์ PDF"
+   }
+  ]
+ }
+}

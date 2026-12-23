@@ -1,0 +1,25 @@
+{
+ "name": "ทะเบียนเอกสารลงนาม",
+ "description": "เอกสารที่ลงนามครบแล้ว พร้อมผู้ลงนามและเวลา",
+ "process": "sign-document",
+ "where": [
+  {
+   "field": "stage",
+   "op": "in",
+   "value": "filing,done"
+  }
+ ],
+ "from": "now-365d",
+ "dateField": "created",
+ "columns": [
+  "number",
+  "title",
+  "data.kind",
+  "data.refNo",
+  "createdBy",
+  "data.asked",
+  "data.signatures",
+  "data.fileNames"
+ ],
+ "groupBy": "created.month"
+}

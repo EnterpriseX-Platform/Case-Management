@@ -1,0 +1,24 @@
+{
+ "key": "filehub-change-check",
+ "name": "ตรวจคำขอ",
+ "schema": {
+  "fields": [
+   {
+    "key": "change_opinion",
+    "label": "ความเห็นของนายทะเบียน",
+    "type": "textarea",
+    "required": true,
+    "help": "มีใครใช้เอกสารนี้อยู่ และกระทบเอกสารอื่นหรือไม่",
+    "maxLen": 4000
+   },
+   {
+    "key": "change_refuse",
+    "label": "เหตุผลที่ไม่รับคำขอ",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่รับ",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

@@ -1,0 +1,50 @@
+[
+ {
+  "formKey": "monitor-plan",
+  "nodeId": "plan",
+  "ui": "form"
+ },
+ {
+  "formKey": "monitor-plan-approve",
+  "nodeId": "approve_plan",
+  "role": "monitor-head",
+  "route": {
+   "notSame": [
+    "requester"
+   ]
+  },
+  "sla": "P2D",
+  "ui": "form"
+ },
+ {
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:monitor-head"
+   }
+  ],
+  "formKey": "monitor-announce",
+  "nodeId": "announce",
+  "role": "monitor-duty",
+  "sla": "P1D",
+  "ui": "form"
+ },
+ {
+  "formKey": "monitor-result",
+  "nodeId": "carry_out",
+  "ui": "form"
+ },
+ {
+  "formKey": "monitor-close",
+  "nodeId": "review",
+  "role": "monitor-head",
+  "route": {
+   "notSame": [
+    "requester"
+   ]
+  },
+  "sla": "P3D",
+  "ui": "form"
+ }
+]

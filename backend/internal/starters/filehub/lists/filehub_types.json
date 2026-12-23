@@ -1,0 +1,70 @@
+{
+ "key": "filehub_types",
+ "name": "ประเภทเอกสาร",
+ "note": "อายุการเก็บเป็นตัวอย่าง ให้แก้ตามตารางกำหนดอายุการเก็บเอกสารของหน่วยงาน",
+ "entries": [
+  {
+   "code": "order",
+   "label": "คำสั่ง ประกาศ และระเบียบ",
+   "values": {
+    "keep_years": 10
+   }
+  },
+  {
+   "code": "contract",
+   "label": "สัญญาและข้อตกลง",
+   "values": {
+    "keep_years": 10
+   }
+  },
+  {
+   "code": "minutes",
+   "label": "รายงานการประชุม",
+   "values": {
+    "keep_years": 10
+   }
+  },
+  {
+   "code": "manual",
+   "label": "คู่มือและแนวปฏิบัติ",
+   "values": {
+    "keep_years": 5
+   }
+  },
+  {
+   "code": "letter",
+   "label": "หนังสือโต้ตอบ",
+   "values": {
+    "keep_years": 10
+   }
+  },
+  {
+   "code": "finance",
+   "label": "เอกสารการเงินและพัสดุ",
+   "values": {
+    "keep_years": 10
+   }
+  },
+  {
+   "code": "report",
+   "label": "รายงานและผลการศึกษา",
+   "values": {
+    "keep_years": 10
+   }
+  },
+  {
+   "code": "other",
+   "label": "อื่น ๆ",
+   "values": {
+    "keep_years": 10
+   }
+  }
+ ],
+ "columns": [
+  {
+   "key": "keep_years",
+   "name": "เก็บไว้กี่ปี",
+   "type": "number"
+  }
+ ]
+}

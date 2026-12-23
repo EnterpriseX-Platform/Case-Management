@@ -1,0 +1,115 @@
+{
+ "key": "portal-booking-form",
+ "name": "นัดหมายเข้ามาที่สำนักงาน",
+ "schema": {
+  "fields": [
+   {
+    "key": "s_what",
+    "label": "เรื่องและเวลา",
+    "type": "section"
+   },
+   {
+    "key": "visit_topic",
+    "label": "ต้องการมาเรื่องใด",
+    "type": "select",
+    "required": true,
+    "from": {
+     "list": "portal_visits"
+    },
+    "width": 6
+   },
+   {
+    "key": "visit_people",
+    "label": "มากี่คน",
+    "type": "number",
+    "required": true,
+    "min": 1,
+    "max": 100,
+    "default": 1,
+    "width": 6
+   },
+   {
+    "key": "visit_detail",
+    "label": "รายละเอียด",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 2000,
+    "help": "บอกให้เจ้าหน้าที่เตรียมเอกสารหรือคนที่เกี่ยวข้องได้"
+   },
+   {
+    "key": "visit_date",
+    "label": "วันที่สะดวก",
+    "type": "date",
+    "required": true,
+    "notBefore": "today",
+    "width": 6
+   },
+   {
+    "key": "visit_slot",
+    "label": "ช่วงเวลา",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "morning",
+      "label": "ช่วงเช้า 09:00-12:00 น."
+     },
+     {
+      "value": "afternoon",
+      "label": "ช่วงบ่าย 13:00-16:00 น."
+     }
+    ],
+    "width": 6
+   },
+   {
+    "key": "visit_date2",
+    "label": "วันสำรอง",
+    "type": "date",
+    "notBefore": "today",
+    "help": "ใช้เมื่อวันแรกเต็ม",
+    "width": 6
+   },
+   {
+    "key": "visit_need",
+    "label": "สิ่งที่ต้องการให้ช่วยจัดเตรียม",
+    "type": "text",
+    "help": "เช่น ทางลาดสำหรับรถเข็น หรือล่ามภาษามือ",
+    "maxLen": 250
+   },
+   {
+    "key": "s_who",
+    "label": "ผู้ยื่นเรื่อง",
+    "type": "section"
+   },
+   {
+    "key": "person_name",
+    "label": "ชื่อและนามสกุล",
+    "type": "text",
+    "required": true,
+    "maxLen": 120
+   },
+   {
+    "key": "person_phone",
+    "label": "เบอร์โทร",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "pattern": "^[0-9+() -]{9,20}$",
+    "message": "กรอกเบอร์โทร เช่น 081 234 5678",
+    "maxLen": 250
+   },
+   {
+    "key": "person_email",
+    "label": "อีเมล",
+    "type": "text",
+    "help": "กรอกหากต้องการรับแจ้งความคืบหน้าทางอีเมล",
+    "width": 6,
+    "maxLen": 120,
+    "pattern": "^[^@ ]+@[^@ ]+[.][^@ ]+$",
+    "message": "กรอกอีเมลให้ครบ เช่น name@example.com"
+   }
+  ],
+  "layout": "sections"
+ }
+}

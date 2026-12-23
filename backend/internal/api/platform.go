@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/starters"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
@@ -13,11 +15,21 @@ func (s *Server) platformRoutes(m *http.ServeMux, h func(string, func(http.Respo
 		return s.S.ListTenants(r.Context(), actor(r))
 	})
 	h("POST /api/platform/tenants", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in store.TenantDef
+		var in struct {
+			store.TenantDef
+			Modules []string `json:"modules"` // base modules it begins with
+		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.CreateTenant(r.Context(), actor(r), in)
+		if !s.S.IsPlatformAdmin(r.Context(), actor(r)) {
+			return nil, app.ErrForbidden
+		}
+		ms, err := starters.Default.Modules(in.Modules)
+		if err != nil {
+			return nil, err
+		}
+		return s.S.CreateTenant(r.Context(), actor(r), in.TenantDef, ms...)
 	})
 	h("PUT /api/platform/tenants/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Active bool }

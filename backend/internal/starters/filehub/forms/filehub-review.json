@@ -1,0 +1,36 @@
+{
+ "key": "filehub-review",
+ "name": "ทบทวนเอกสาร",
+ "schema": {
+  "fields": [
+   {
+    "key": "review_result",
+    "label": "ผลการทบทวน",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "keep",
+      "label": "ใช้ต่อได้ตามเดิม"
+     },
+     {
+      "value": "change",
+      "label": "ต้องแก้ไข"
+     },
+     {
+      "value": "withdraw",
+      "label": "ควรถอนออกจากทะเบียน"
+     }
+    ]
+   },
+   {
+    "key": "review_note",
+    "label": "บันทึกการทบทวน",
+    "type": "textarea",
+    "help": "หากต้องแก้ไขหรือถอน ให้เปิดคำขอแก้ไขหรือถอนเอกสารต่อ",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

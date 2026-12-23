@@ -1,0 +1,62 @@
+[
+ {
+  "formKey": "filehub-borrow-ask",
+  "nodeId": "ask",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-borrow-check",
+  "nodeId": "examine",
+  "role": "filehub-registrar",
+  "sla": "P1D",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-borrow-approve",
+  "nodeId": "allow",
+  "role": "filehub-head",
+  "route": {
+   "notSame": [
+    "requester",
+    "previous"
+   ]
+  },
+  "sla": "P2D",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-borrow-hand",
+  "nodeId": "hand_over",
+  "role": "filehub-registrar",
+  "sla": "P2D",
+  "ui": "form"
+ },
+ {
+  "escalate": [
+   {
+    "at": "goal",
+    "do": "notify",
+    "target": "requester"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:filehub-head"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "every": "P1D",
+    "target": "requester",
+    "times": 10,
+    "wait": "P1D"
+   }
+  ],
+  "formKey": "filehub-borrow-back",
+  "goal": "P12D",
+  "nodeId": "give_back",
+  "role": "filehub-registrar",
+  "sla": "P15D",
+  "ui": "form"
+ }
+]

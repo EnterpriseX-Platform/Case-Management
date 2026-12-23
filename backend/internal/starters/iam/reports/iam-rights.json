@@ -1,0 +1,24 @@
+{
+ "name": "สิทธิ์ที่มีอยู่",
+ "description": "สิทธิ์ที่ผ่านคำขอในแอปนี้และยังไม่ครบกำหนด ใช้ทบทวนกับเจ้าของระบบ",
+ "process": "iam-access",
+ "where": [
+  {
+   "field": "stage",
+   "op": "eq",
+   "value": "inforce"
+  }
+ ],
+ "from": "now-730d",
+ "dateField": "created",
+ "columns": [
+  "number",
+  "data.person",
+  "data.right",
+  "data.rightDetail",
+  "data.account",
+  "data.givenOn",
+  "data.until"
+ ],
+ "groupBy": "data.system"
+}

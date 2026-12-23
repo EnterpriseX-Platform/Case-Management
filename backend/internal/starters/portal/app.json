@@ -1,0 +1,489 @@
+{
+ "key": "portal",
+ "content": {
+  "name": {
+   "th": "บริการประชาชน",
+   "en": "Public services"
+  },
+  "description": "เว็บไซต์รับเรื่องจากประชาชน และงานของเจ้าหน้าที่ที่ตอบ",
+  "parts": [
+   {
+    "process": "portal-complaint",
+    "prefix": "CMP",
+    "rules": [
+     {
+      "role": "portal-officer",
+      "create": true,
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "portal-head",
+      "create": true,
+      "see": "all",
+      "manage": true
+     }
+    ],
+    "public": {
+     "title": {
+      "th": "ร้องเรียนหรือเสนอแนะ",
+      "en": "Complaints and suggestions"
+     },
+     "intro": {
+      "th": "สำหรับผู้ที่ต้องการร้องเรียน เสนอแนะ หรือชมเชยการทำงานของหน่วยงาน เตรียมวันที่ สถานที่ และภาพถ่ายหากมี",
+      "en": "For anybody who wants to complain about, praise or improve our work. Have the date, the place and pictures at hand if you can."
+     },
+     "days": 10,
+     "email": "person_email",
+     "name": "person_name"
+    }
+   },
+   {
+    "process": "portal-info-request",
+    "prefix": "INF",
+    "rules": [
+     {
+      "role": "portal-officer",
+      "create": true,
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "portal-head",
+      "create": true,
+      "see": "all",
+      "manage": true
+     }
+    ],
+    "public": {
+     "title": {
+      "th": "ขอข้อมูลข่าวสารของราชการ",
+      "en": "Ask for official information"
+     },
+     "intro": {
+      "th": "ขอดูหรือขอสำเนาข้อมูลของหน่วยงาน ไม่ต้องบอกเหตุผล บอกชื่อเอกสารหรือช่วงเวลาให้ชัดที่สุดเท่าที่ทราบ",
+      "en": "See or get a copy of information we hold. You need not say why. Describe the document or the period as well as you can."
+     },
+     "days": 15,
+     "email": "person_email",
+     "name": "person_name"
+    }
+   },
+   {
+    "process": "portal-booking",
+    "prefix": "APT",
+    "rules": [
+     {
+      "role": "portal-officer",
+      "create": true,
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "portal-head",
+      "create": true,
+      "see": "all",
+      "manage": true
+     }
+    ],
+    "public": {
+     "title": {
+      "th": "นัดหมาย",
+      "en": "Book a visit"
+     },
+     "intro": {
+      "th": "เลือกวันและช่วงเวลาที่สะดวก เจ้าหน้าที่จะยืนยันเวลาและสถานที่ให้",
+      "en": "Choose a day and a time that suit you. An officer confirms the time and the place."
+     },
+     "days": 2,
+     "email": "person_email",
+     "name": "person_name"
+    }
+   }
+  ],
+  "roles": [
+   {
+    "key": "portal-officer",
+    "name": {
+     "th": "เจ้าหน้าที่บริการประชาชน",
+     "en": "Public service officer"
+    },
+    "roles": [
+     "portal-officer"
+    ]
+   },
+   {
+    "key": "portal-head",
+    "name": {
+     "th": "หัวหน้างานบริการประชาชน",
+     "en": "Head of public services"
+    },
+    "roles": [
+     "portal-head"
+    ]
+   }
+  ],
+  "homes": [
+   {
+    "kind": "page",
+    "ref": "portal-desk"
+   }
+  ],
+  "menu": [
+   {
+    "key": "home",
+    "label": {
+     "th": "หน้าแรก",
+     "en": "Home"
+    },
+    "kind": "home",
+    "group": {
+     "th": "",
+     "en": ""
+    }
+   },
+   {
+    "key": "work",
+    "label": {
+     "th": "งานที่รอฉัน",
+     "en": "Work waiting for me"
+    },
+    "kind": "work",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    }
+   },
+   {
+    "key": "open",
+    "label": {
+     "th": "เรื่องที่ยังไม่เสร็จ",
+     "en": "Open cases"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    },
+    "ref": "portal_open",
+    "count": "own"
+   },
+   {
+    "key": "complaints",
+    "label": {
+     "th": "ร้องเรียนและเสนอแนะ",
+     "en": "Complaints and suggestions"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    },
+    "ref": "portal_complaints"
+   },
+   {
+    "key": "info",
+    "label": {
+     "th": "คำขอข้อมูลข่าวสาร",
+     "en": "Requests for information"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    },
+    "ref": "portal_infos"
+   },
+   {
+    "key": "visits",
+    "label": {
+     "th": "นัดหมายที่จะถึง",
+     "en": "Coming visits"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    },
+    "ref": "portal_visits_next"
+   },
+   {
+    "key": "new-complaint",
+    "label": {
+     "th": "รับเรื่องแทนผู้มาติดต่อ",
+     "en": "Take a complaint at the counter"
+    },
+    "kind": "new",
+    "group": {
+     "th": "รับเรื่องที่สำนักงาน",
+     "en": "At the counter"
+    },
+    "ref": "portal-complaint"
+   },
+   {
+    "key": "new-info",
+    "label": {
+     "th": "รับคำขอข้อมูลที่สำนักงาน",
+     "en": "Take a request for information"
+    },
+    "kind": "new",
+    "group": {
+     "th": "รับเรื่องที่สำนักงาน",
+     "en": "At the counter"
+    },
+    "ref": "portal-info-request"
+   },
+   {
+    "key": "new-visit",
+    "label": {
+     "th": "บันทึกนัดหมาย",
+     "en": "Book a visit for somebody"
+    },
+    "kind": "new",
+    "group": {
+     "th": "รับเรื่องที่สำนักงาน",
+     "en": "At the counter"
+    },
+    "ref": "portal-booking"
+   },
+   {
+    "key": "figures",
+    "label": {
+     "th": "สถิติบริการ",
+     "en": "Figures"
+    },
+    "kind": "dashboard",
+    "group": {
+     "th": "ข้อมูลและรายงาน",
+     "en": "Figures and reports"
+    },
+    "ref": "portal-overview"
+   },
+   {
+    "key": "yearly",
+    "label": {
+     "th": "รายงานผลการให้บริการ",
+     "en": "Service report"
+    },
+    "kind": "report",
+    "group": {
+     "th": "ข้อมูลและรายงาน",
+     "en": "Figures and reports"
+    },
+    "ref": "portal-yearly"
+   },
+   {
+    "key": "news",
+    "label": {
+     "th": "ข่าวและประกาศ",
+     "en": "News"
+    },
+    "kind": "news",
+    "group": {
+     "th": "ข้อมูลและรายงาน",
+     "en": "Figures and reports"
+    }
+   }
+  ],
+  "lists": [
+   {
+    "id": "portal_open",
+    "name": "เรื่องที่ยังไม่เสร็จ",
+    "nameEn": "Open cases",
+    "scope": "all",
+    "roles": [
+     "portal-officer",
+     "portal-head"
+    ],
+    "columns": [
+     "number",
+     "title",
+     "caseType",
+     "step",
+     "assignee",
+     "createdAt",
+     "dueAt"
+    ],
+    "filters": [
+     {
+      "field": "status",
+      "op": "eq",
+      "value": "running"
+     }
+    ],
+    "sortBy": "dueAt"
+   },
+   {
+    "id": "portal_complaints",
+    "name": "ร้องเรียนและเสนอแนะ",
+    "nameEn": "Complaints and suggestions",
+    "scope": "all",
+    "roles": [
+     "portal-officer",
+     "portal-head"
+    ],
+    "columns": [
+     "number",
+     "title",
+     "data.matter_kind",
+     "data.topic",
+     "data.outcome",
+     "stage",
+     "createdAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "portal-complaint"
+     }
+    ],
+    "sortBy": "createdAt",
+    "sortDesc": true
+   },
+   {
+    "id": "portal_infos",
+    "name": "คำขอข้อมูลข่าวสาร",
+    "nameEn": "Requests for information",
+    "scope": "all",
+    "roles": [
+     "portal-officer",
+     "portal-head"
+    ],
+    "columns": [
+     "number",
+     "title",
+     "data.info_form",
+     "data.info_result",
+     "stage",
+     "createdAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "portal-info-request"
+     }
+    ],
+    "sortBy": "createdAt",
+    "sortDesc": true
+   },
+   {
+    "id": "portal_visits_next",
+    "name": "นัดหมายที่จะถึง",
+    "nameEn": "Coming visits",
+    "scope": "all",
+    "roles": [
+     "portal-officer",
+     "portal-head"
+    ],
+    "columns": [
+     "number",
+     "data.visit_topic",
+     "data.person_name",
+     "data.visit_people",
+     "data.meet_date",
+     "data.meet_time",
+     "data.meet_place",
+     "stage"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "portal-booking"
+     },
+     {
+      "field": "status",
+      "op": "eq",
+      "value": "running"
+     }
+    ],
+    "sortBy": "data.meet_date"
+   }
+  ],
+  "notice": {
+   "title": {
+    "th": "ร่างประกาศความเป็นส่วนตัว (ยังไม่สมบูรณ์)",
+    "en": "Draft privacy notice (to be completed)"
+   },
+   "body": {
+    "th": "ร่างนี้เป็นเพียงตัวอย่าง หน่วยงานต้องตรวจและเติมส่วนที่อยู่ในวงเล็บเหลี่ยมก่อนเปิดใช้งาน\n\n[ชื่อหน่วยงาน] เก็บข้อมูลของท่านเท่าที่จำเป็นเพื่อรับเรื่อง ตอบ และติดต่อกลับ โดยอาศัยฐานทางกฎหมาย [ระบุฐานตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562]\n\nข้อมูลเก็บไว้ [ระบุระยะเวลา] และเปิดเผยเฉพาะ [ระบุผู้รับข้อมูล]\n\nท่านขอดู ขอแก้ไข หรือใช้สิทธิอื่นตามกฎหมายได้ที่ [ชื่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล โทรศัพท์ อีเมล]",
+    "en": "This draft is only an example. The organisation has to check it and complete the parts in square brackets before use.\n\n[Name of the organisation] keeps your data only as far as needed to take up your case, answer it and get back to you, on the legal basis of [state the basis under the Personal Data Protection Act B.E. 2562].\n\nThe data is kept for [state how long] and is disclosed only to [state who receives it].\n\nYou may ask to see or correct your data, or use your other rights, at [name, telephone and e-mail of the data protection officer]."
+   }
+  },
+  "site": {
+   "on": true,
+   "title": {
+    "th": "บริการประชาชน [ชื่อหน่วยงาน]",
+    "en": "Public services of [name of the organisation]"
+   },
+   "tagline": {
+    "th": "ยื่นเรื่องและติดตามได้ทุกวัน",
+    "en": "Send in and follow your case any day"
+   },
+   "home": "portal-home",
+   "pages": [
+    {
+     "key": "portal-about",
+     "title": {
+      "th": "เกี่ยวกับหน่วยงาน",
+      "en": "About us"
+     }
+    }
+   ],
+   "menu": [
+    {
+     "label": {
+      "th": "หน้าแรก",
+      "en": "Home"
+     },
+     "kind": "home"
+    },
+    {
+     "label": {
+      "th": "บริการ",
+      "en": "Services"
+     },
+     "kind": "services"
+    },
+    {
+     "label": {
+      "th": "ติดตามเรื่อง",
+      "en": "Follow a case"
+     },
+     "kind": "track"
+    },
+    {
+     "label": {
+      "th": "ข่าว",
+      "en": "News"
+     },
+     "kind": "news"
+    },
+    {
+     "label": {
+      "th": "เกี่ยวกับหน่วยงาน",
+      "en": "About us"
+     },
+     "kind": "page",
+     "to": "portal-about"
+    }
+   ],
+   "accounts": "none",
+   "staff": true,
+   "contact": {
+    "address": {
+     "th": "[ที่อยู่หน่วยงาน]",
+     "en": "[address of the organisation]"
+    },
+    "phone": "",
+    "email": "",
+    "hours": {
+     "th": "วันจันทร์ถึงศุกร์ 08:30-16:30 น. เว้นวันหยุดราชการ",
+     "en": "Monday to Friday 08:30-16:30, except public holidays"
+    }
+   }
+  }
+ }
+}

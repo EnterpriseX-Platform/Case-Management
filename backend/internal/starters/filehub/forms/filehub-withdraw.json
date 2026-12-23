@@ -1,0 +1,30 @@
+{
+ "key": "filehub-withdraw",
+ "name": "ถอนออกจากทะเบียน",
+ "schema": {
+  "fields": [
+   {
+    "key": "withdraw_order",
+    "label": "เลขที่คำขอหรือหนังสืออนุมัติ",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "withdraw_reason",
+    "label": "เหตุผลที่ถอน",
+    "type": "textarea",
+    "required": true,
+    "maxLen": 4000
+   },
+   {
+    "key": "replaced_by",
+    "label": "เอกสารที่ใช้แทน",
+    "type": "text",
+    "maxLen": 250
+   }
+  ],
+  "layout": "sections"
+ }
+}

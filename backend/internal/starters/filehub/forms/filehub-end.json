@@ -1,0 +1,52 @@
+{
+ "key": "filehub-end",
+ "name": "สิ้นอายุการเก็บ",
+ "schema": {
+  "fields": [
+   {
+    "key": "end_action",
+    "label": "ดำเนินการกับเอกสาร",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "destroy",
+      "label": "ทำลายตามระเบียบ"
+     },
+     {
+      "value": "archive",
+      "label": "ส่งหอจดหมายเหตุแห่งชาติ"
+     },
+     {
+      "value": "keep",
+      "label": "เก็บต่อนอกทะเบียนนี้"
+     }
+    ]
+   },
+   {
+    "key": "end_order",
+    "label": "เลขที่หนังสือหรือคำสั่งอนุมัติ",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "end_date",
+    "label": "วันที่ดำเนินการ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "end_note",
+    "label": "บันทึก",
+    "type": "textarea",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

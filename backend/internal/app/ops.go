@@ -56,6 +56,9 @@ func (s *Service) applyOps(ctx context.Context, c *store.Case, p *bpmn.Process, 
 	for _, j := range fx.NewJobs {
 		max := 5
 		if n := p.Nodes[j.Node]; n != nil {
+			if r := s.connectorTries(ctx, c.VersionID, n.Ext["connector"]); r > 0 {
+				max = r
+			}
 			fmt.Sscan(n.Ext["retries"], &max)
 		}
 		rec := &store.JobRec{ID: id.New(), Queue: jobQueue(p.Nodes[j.Node]), Trace: traceHeader(ctx), Job: j, CaseID: c.ID, Status: store.JobPending, MaxAttempts: max, NextRunAt: now, CreatedAt: now}

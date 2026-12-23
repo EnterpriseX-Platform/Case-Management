@@ -1,0 +1,326 @@
+{
+ "stages": [
+  {
+   "key": "ask",
+   "name": "ขอสิทธิ์",
+   "kind": "primary",
+   "steps": [
+    "request"
+   ],
+   "entry": "request",
+   "color": "7"
+  },
+  {
+   "key": "agree",
+   "name": "พิจารณา",
+   "kind": "primary",
+   "steps": [
+    "boss_ok",
+    "boss_ok_ok",
+    "owner_ok",
+    "owner_ok_ok"
+   ],
+   "entry": "boss_ok",
+   "color": "4"
+  },
+  {
+   "key": "give",
+   "name": "ให้สิทธิ์",
+   "kind": "primary",
+   "steps": [
+    "grant"
+   ],
+   "entry": "grant",
+   "color": "2"
+  },
+  {
+   "key": "inforce",
+   "name": "มีสิทธิ์อยู่",
+   "kind": "primary",
+   "steps": [
+    "takeback"
+   ],
+   "entry": "takeback",
+   "color": "3"
+  },
+  {
+   "key": "early",
+   "name": "คืนสิทธิ์ก่อนกำหนด",
+   "kind": "alternate",
+   "steps": [
+    "take_now",
+    "early_end"
+   ],
+   "entry": "take_now",
+   "color": "1"
+  },
+  {
+   "key": "refused",
+   "name": "ไม่อนุญาต",
+   "kind": "alternate",
+   "steps": [
+    "refused_end"
+   ],
+   "entry": "refused_end",
+   "color": "5"
+  },
+  {
+   "key": "done",
+   "name": "ครบกำหนดและปิดเรื่อง",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "8"
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "key": "ask",
+    "name": "ขอสิทธิ์",
+    "kind": "primary",
+    "color": "7",
+    "steps": [
+     {
+      "key": "request",
+      "name": "เขียนคำขอสิทธิ์",
+      "kind": "task",
+      "doer": "requester",
+      "form": "iam-request",
+      "sla": "P5D"
+     }
+    ]
+   },
+   {
+    "key": "agree",
+    "name": "พิจารณา",
+    "kind": "primary",
+    "color": "4",
+    "steps": [
+     {
+      "key": "boss-ok",
+      "name": "ผู้บังคับบัญชาเห็นชอบ",
+      "kind": "approval",
+      "form": "iam-boss",
+      "sla": "P3D",
+      "sendBack": "request",
+      "onReject": "refused",
+      "notSame": [
+       "requester"
+      ]
+     },
+     {
+      "key": "owner-ok",
+      "name": "เจ้าของระบบอนุญาต",
+      "kind": "approval",
+      "role": "iam-owner",
+      "form": "iam-owner-review",
+      "sla": "P3D",
+      "onReject": "refused",
+      "notSame": [
+       "requester"
+      ]
+     }
+    ]
+   },
+   {
+    "key": "give",
+    "name": "ให้สิทธิ์",
+    "kind": "primary",
+    "color": "2",
+    "steps": [
+     {
+      "key": "grant",
+      "name": "ให้สิทธิ์และบันทึกผล",
+      "kind": "task",
+      "role": "iam-admin",
+      "form": "iam-give",
+      "sla": "P2D",
+      "notSame": [
+       "requester"
+      ]
+     }
+    ]
+   },
+   {
+    "key": "inforce",
+    "name": "มีสิทธิ์อยู่",
+    "kind": "primary",
+    "color": "3",
+    "steps": [
+     {
+      "key": "takeback",
+      "name": "ถอนสิทธิ์เมื่อครบกำหนด",
+      "kind": "task",
+      "role": "iam-admin",
+      "form": "iam-takeback",
+      "repeat": {
+       "every": 12,
+       "unit": "month",
+       "times": 1,
+       "first": "now",
+       "from": "remindOn",
+       "within": 14
+      }
+     }
+    ]
+   },
+   {
+    "key": "done",
+    "name": "ครบกำหนดและปิดเรื่อง",
+    "kind": "resolution",
+    "color": "8",
+    "steps": []
+   },
+   {
+    "key": "early",
+    "name": "คืนสิทธิ์ก่อนกำหนด",
+    "kind": "alternate",
+    "color": "1",
+    "steps": [
+     {
+      "key": "take-now",
+      "name": "ถอนสิทธิ์ก่อนกำหนด",
+      "kind": "task",
+      "role": "iam-admin",
+      "form": "iam-early-done",
+      "sla": "P1D"
+     }
+    ]
+   },
+   {
+    "key": "refused",
+    "name": "ไม่อนุญาต",
+    "kind": "alternate",
+    "color": "5",
+    "steps": []
+   }
+  ]
+ },
+ "titleFrom": "system",
+ "data": [
+  {
+   "key": "person",
+   "form": "iam-request",
+   "summary": true
+  },
+  {
+   "key": "system",
+   "form": "iam-request",
+   "summary": true,
+   "searchable": true
+  },
+  {
+   "key": "right",
+   "form": "iam-request",
+   "summary": true
+  },
+  {
+   "key": "until",
+   "form": "iam-request",
+   "summary": true
+  },
+  {
+   "key": "remindOn",
+   "label": "เริ่มเตือนให้ถอนสิทธิ์",
+   "type": "date",
+   "calc": "until == nil ? nil : addDays(until, -14)"
+  }
+ ],
+ "rules": [
+  {
+   "when": "from != nil && until != nil",
+   "check": "daysBetween(from, until) >= 0 && daysBetween(from, until) <= 366",
+   "message": "ขอสิทธิ์ได้ครั้งละไม่เกินหนึ่งปี"
+  },
+  {
+   "when": "boss != nil",
+   "check": "boss != initiator && boss != person",
+   "message": "ผู้บังคับบัญชาที่เห็นชอบต้องไม่ใช่ผู้ขอหรือผู้ที่จะใช้สิทธิ์"
+  },
+  {
+   "when": "boss_ok_approved == false",
+   "check": "trim(bossNote ?? \"\") != \"\"",
+   "message": "เขียนเหตุผลที่ไม่เห็นชอบ"
+  },
+  {
+   "when": "owner_ok_approved == false",
+   "check": "trim(ownerNote ?? \"\") != \"\"",
+   "message": "เขียนเหตุผลที่ไม่อนุญาต"
+  }
+ ],
+ "actions": [
+  {
+   "key": "again",
+   "label": "ส่งกลับให้แก้คำขอ",
+   "kind": "stage",
+   "target": "ask",
+   "formKey": "iam-again",
+   "stages": [
+    "agree",
+    "give"
+   ],
+   "roles": [
+    "iam-owner",
+    "iam-admin"
+   ],
+   "confirm": true
+  },
+  {
+   "key": "early",
+   "label": "คืนสิทธิ์ก่อนกำหนด",
+   "kind": "stage",
+   "target": "early",
+   "formKey": "iam-early",
+   "stages": [
+    "inforce"
+   ],
+   "confirm": true
+  }
+ ],
+ "reasons": [
+  "ขอสิทธิ์มากกว่าที่จำเป็น",
+  "ช่วงเวลาไม่ตรงกับงาน",
+  "ขอบเขตของสิทธิ์ยังไม่ชัดเจน"
+ ],
+ "notices": [
+  {
+   "key": "given",
+   "when": "done",
+   "step": "grant",
+   "to": [
+    {
+     "kind": "requester"
+    },
+    {
+     "kind": "field",
+     "value": "person"
+    }
+   ],
+   "subject": {
+    "th": "ให้สิทธิ์แล้ว: {{system}}",
+    "en": "Access given: {{system}}"
+   },
+   "body": {
+    "th": "ผู้ดูแลบันทึกว่าให้สิทธิ์แล้ว ใช้ได้ถึง {{until}} ถ้าต้องใช้ต่อให้ส่งคำขอใหม่ก่อนครบกำหนด",
+    "en": "The administrator recorded that access was given. It ends on {{until}}. To go on, ask again before that day."
+   }
+  },
+  {
+   "key": "early",
+   "when": "stage",
+   "stage": "early",
+   "to": [
+    {
+     "kind": "role",
+     "value": "iam-admin"
+    }
+   ],
+   "subject": {
+    "th": "ขอคืนสิทธิ์ก่อนกำหนด: {{system}}",
+    "en": "Access to be taken back early: {{system}}"
+   }
+  }
+ ]
+}

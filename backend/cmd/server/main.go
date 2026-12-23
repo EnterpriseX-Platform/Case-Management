@@ -122,6 +122,7 @@ func main() {
 	svc := app.New(st, connector.New(os.Getenv("RULES_URL"), os.Getenv("RULES_TOKEN")), []byte(secret))
 	svc.PlatformAdmins = strings.Split(envOr("PLATFORM_ADMINS", os.Getenv("ADMIN_EMAIL")), ",")
 	tenantKeys = svc.TenantKeys
+	svc.StartRuntime(ctx, os.Getenv("MODE")) // the cluster it runs in: docs/SERVICES.md
 	svc.EnsureDefaultDashboard(context.Background())
 	if nu := os.Getenv("EVENTS_NATS_URL"); nu != "" {
 		b, err := broker.NewNATS(nu, envOr("TENANT", "default"), "case-management")

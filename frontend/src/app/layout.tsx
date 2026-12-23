@@ -12,6 +12,8 @@ import "./frame.css";
 import "./screens.css";
 import "./site.css";
 import "./blocks.css";
+import "./modules.css";
+import "./runtime.css";
 import "./look.css";
 import { headers } from "next/headers";
 import { connection } from "next/server";

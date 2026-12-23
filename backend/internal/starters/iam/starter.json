@@ -1,0 +1,21 @@
+{
+ "key": "iam",
+ "order": 40,
+ "title": {
+  "th": "สิทธิ์และการลงชื่อเข้าใช้ (IAM / IdP)",
+  "en": "Access and sign-in (IAM / IdP)"
+ },
+ "version": "1.0.0",
+ "about": {
+  "th": "ขอสิทธิ์เข้าใช้ระบบ ผ่านผู้บังคับบัญชาและเจ้าของระบบ ผู้ดูแลให้สิทธิ์แล้วบันทึก และได้รับงานให้ถอนเมื่อใกล้ครบกำหนด รวมถึงคำขอเชื่อมแอปพลิเคชันกับการลงชื่อเข้าใช้ของหน่วยงาน",
+  "en": "People ask for access to a system; the superior and the owner decide, the administrator gives it and records it, and gets a task before it ends. Also requests to connect an application to the sign-in of the organisation."
+ },
+ "builtIn": {
+  "th": "มีในระบบอยู่แล้วโดยไม่ต้องใช้แอปนี้ ที่ผู้ดูแลระบบ ได้แก่ ผู้ใช้ สิทธิ์การใช้งานพร้อมวันสิ้นสุดและการทบทวน หน่วยงาน การสมัครใช้งาน ความปลอดภัยการลงชื่อเข้าใช้ บันทึกการลงชื่อเข้าใช้ และตัวบริการลงชื่อเข้าใช้ร่วมกัน (OpenID Connect)",
+  "en": "Already in the platform without this app, under Admin: users, access with end dates and reviews, organisations, registrations, sign-in security, the sign-in log, and the shared sign-in itself (OpenID Connect)."
+ },
+ "notes": {
+  "th": "แอปนี้ไม่ได้ให้หรือถอนสิทธิ์เอง ผู้ดูแลทำที่หน้าของระบบแล้วกลับมาบันทึก การลงทะเบียนแอปพลิเคชันทำที่ค่าตั้งของเครื่องแม่ข่าย ยังทำจากหน้าจอไม่ได้ รองรับ OpenID Connect เท่านั้น ยังไม่รองรับ SAML เจ้าของระบบทุกคนเห็นคำขอของทุกระบบ ถ้าต้องการแยก ให้ปรับผู้รับงานในขั้นเจ้าของระบบอนุญาต ชื่อและช่องทางติดต่อของผู้ดูแลแอปพลิเคชันระบุไว้ว่าเป็นข้อมูลส่วนบุคคลแล้ว ให้เลือกวัตถุประสงค์ก่อนใช้จริง",
+  "en": "This app never gives or takes a right: the administrator does it on the pages of the system and records it here. An application is registered in the settings of the server, not on a screen yet. OpenID Connect only, no SAML. Every owner of a system sees the requests for all systems; to keep them apart, change who gets the step of the owner. The name and contact of who looks after an application are marked as personal data; choose their purpose before use."
+ }
+}

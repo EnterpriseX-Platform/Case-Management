@@ -284,7 +284,7 @@ export default function Inbox() {
               <button type="button" className="fb-toggle" onClick={() => set({ shared: !v.shared })}><span>{t("Share with my team")}</span><i className={v.shared ? "on" : ""} /></button>
               {v.shared && <>
                 <div className="wq-add"><span className="small muted">{t("Roles that see this view (empty = everyone)")}</span>
-                  <Dropdown multiple allowCustom options={Array.from(new Set([...(s?.roles ?? []), ...(saved ?? []).flatMap((x) => x.roles ?? [])])).map((x) => ({ value: x, label: x }))} value={v.roles ?? []} onChange={(x: any) => set({ roles: x })} /></div>
+                  <Dropdown multiple allowCustom options={[...new Set([...(s?.roles ?? []), ...(saved ?? []).flatMap((x) => x.roles ?? [])])].map((x) => ({ value: x, label: roleWords(x) || x }))} value={v.roles ?? []} onChange={(x: any) => set({ roles: x })} /></div>
                 <button type="button" className="fb-toggle" onClick={() => set({ default: !v.default })}><span>{t("Default view for these roles")}</span><i className={v.default ? "on" : ""} /></button>
               </>}
             </> : <div className="small muted">{t("Only supervisors can share views.")}</div>}

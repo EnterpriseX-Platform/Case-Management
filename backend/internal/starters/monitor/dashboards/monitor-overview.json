@@ -1,0 +1,186 @@
+{
+ "name": "ภาพรวมเหตุขัดข้องและการบำรุงรักษา",
+ "days": 90,
+ "roles": [
+  "monitor-duty",
+  "monitor-team",
+  "monitor-head"
+ ],
+ "widgets": [
+  {
+   "type": "chart",
+   "title": "เหตุที่ยังไม่ปิด ตามความเร่งด่วน",
+   "w": 6,
+   "chart": "bars",
+   "process": "monitor-incident",
+   "groupBy": "data.urgency",
+   "dateField": "open",
+   "where": [
+    {
+     "field": "status",
+     "op": "eq",
+     "value": "running"
+    }
+   ],
+   "measures": [
+    {
+     "label": "จำนวนเรื่อง",
+     "agg": "count"
+    }
+   ],
+   "help": "เรื่องที่ยังไม่คัดแยกอยู่ในกลุ่มที่ยังไม่ระบุ",
+   "id": "p1"
+  },
+  {
+   "type": "chart",
+   "title": "เวลาตั้งแต่แจ้งจนปิดเรื่อง (ชั่วโมง)",
+   "w": 6,
+   "chart": "table",
+   "process": "monitor-incident",
+   "groupBy": "data.urgency",
+   "dateField": "closed",
+   "where": [
+    {
+     "field": "status",
+     "op": "eq",
+     "value": "completed"
+    },
+    {
+     "field": "data.urgency",
+     "op": "filled",
+     "value": ""
+    },
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "closed"
+    }
+   ],
+   "measures": [
+    {
+     "label": "ปิดแล้ว",
+     "agg": "count"
+    },
+    {
+     "label": "ค่ากลาง",
+     "agg": "median",
+     "field": "cycleHours"
+    },
+    {
+     "label": "9 ใน 10 เรื่องไม่เกิน",
+     "agg": "p90",
+     "field": "cycleHours"
+    }
+   ],
+   "id": "p2"
+  },
+  {
+   "type": "chart",
+   "title": "ระบบที่มีเหตุบ่อย",
+   "w": 6,
+   "chart": "bars",
+   "process": "monitor-incident",
+   "groupBy": "data.service",
+   "where": [
+    {
+     "field": "data.urgency",
+     "op": "filled",
+     "value": ""
+    }
+   ],
+   "measures": [
+    {
+     "label": "จำนวนเรื่อง",
+     "agg": "count"
+    }
+   ],
+   "limit": 10,
+   "id": "p3"
+  },
+  {
+   "type": "chart",
+   "title": "บริการหยุดรวม (นาที) ตามระบบ",
+   "w": 6,
+   "chart": "table",
+   "process": "monitor-incident",
+   "groupBy": "data.service",
+   "where": [
+    {
+     "field": "data.down_minutes",
+     "op": "gt",
+     "value": "0"
+    }
+   ],
+   "measures": [
+    {
+     "label": "ครั้ง",
+     "agg": "count"
+    },
+    {
+     "label": "นาทีที่หยุด",
+     "agg": "sum",
+     "field": "data.down_minutes"
+    }
+   ],
+   "id": "p4"
+  },
+  {
+   "type": "chart",
+   "title": "งานที่ค้าง ตามกำหนดเวลา",
+   "w": 6,
+   "chart": "stacked",
+   "source": "work",
+   "process": "monitor-incident",
+   "groupBy": "step",
+   "splitBy": "sla",
+   "dateField": "open",
+   "measures": [
+    {
+     "label": "งาน",
+     "agg": "count"
+    }
+   ],
+   "id": "p5"
+  },
+  {
+   "type": "chart",
+   "title": "เรื่องที่แจ้งรายเดือน",
+   "w": 6,
+   "chart": "bars",
+   "process": "monitor-incident",
+   "groupBy": "created.month",
+   "measures": [
+    {
+     "label": "แจ้งใหม่",
+     "agg": "count"
+    }
+   ],
+   "id": "p6"
+  },
+  {
+   "type": "cases",
+   "title": "แผนบำรุงรักษาที่กำลังจะถึง",
+   "w": 12,
+   "process": "monitor-maintenance",
+   "dateField": "open",
+   "where": [
+    {
+     "field": "status",
+     "op": "eq",
+     "value": "running"
+    }
+   ],
+   "columns": [
+    "number",
+    "title",
+    "data.plan_service",
+    "data.start_date",
+    "data.start_time",
+    "stage"
+   ],
+   "sort": "data.start_date",
+   "limit": 10,
+   "id": "p7"
+  }
+ ]
+}

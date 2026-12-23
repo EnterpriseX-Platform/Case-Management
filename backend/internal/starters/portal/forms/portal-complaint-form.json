@@ -1,0 +1,112 @@
+{
+ "key": "portal-complaint-form",
+ "name": "ร้องเรียนหรือเสนอแนะ",
+ "schema": {
+  "fields": [
+   {
+    "key": "s_what",
+    "label": "เรื่องที่ต้องการบอก",
+    "type": "section"
+   },
+   {
+    "key": "matter_kind",
+    "label": "ประเภทเรื่อง",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "complaint",
+      "label": "ร้องเรียน"
+     },
+     {
+      "value": "suggest",
+      "label": "เสนอแนะ"
+     },
+     {
+      "value": "praise",
+      "label": "ชมเชย"
+     }
+    ]
+   },
+   {
+    "key": "subject",
+    "label": "หัวข้อ",
+    "type": "text",
+    "required": true,
+    "minLen": 5,
+    "maxLen": 150
+   },
+   {
+    "key": "matter",
+    "label": "รายละเอียด",
+    "type": "textarea",
+    "required": true,
+    "minLen": 20,
+    "help": "เกิดอะไรขึ้น ที่ไหน เมื่อใด และต้องการให้หน่วยงานทำอะไร",
+    "maxLen": 4000
+   },
+   {
+    "key": "matter_date",
+    "label": "วันที่เกิดเหตุ",
+    "type": "date",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "matter_place",
+    "label": "สถานที่",
+    "type": "text",
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "matter_file",
+    "label": "ภาพหรือเอกสารประกอบ",
+    "type": "file",
+    "accept": [
+     "image",
+     "pdf"
+    ],
+    "maxMB": 10
+   },
+   {
+    "key": "s_who",
+    "label": "ผู้ยื่นเรื่อง",
+    "type": "section"
+   },
+   {
+    "key": "person_name",
+    "label": "ชื่อและนามสกุล",
+    "type": "text",
+    "required": true,
+    "maxLen": 120
+   },
+   {
+    "key": "person_phone",
+    "label": "เบอร์โทร",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "pattern": "^[0-9+() -]{9,20}$",
+    "message": "กรอกเบอร์โทร เช่น 081 234 5678",
+    "maxLen": 250
+   },
+   {
+    "key": "person_email",
+    "label": "อีเมล",
+    "type": "text",
+    "help": "กรอกหากต้องการรับแจ้งความคืบหน้าทางอีเมล",
+    "width": 6,
+    "maxLen": 120,
+    "pattern": "^[^@ ]+@[^@ ]+[.][^@ ]+$",
+    "message": "กรอกอีเมลให้ครบ เช่น name@example.com"
+   },
+   {
+    "key": "keep_name",
+    "label": "ขอให้ปกปิดชื่อของข้าพเจ้าจากผู้ที่ถูกกล่าวถึง",
+    "type": "checkbox"
+   }
+  ],
+  "layout": "sections"
+ }
+}

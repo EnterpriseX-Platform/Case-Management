@@ -1,0 +1,65 @@
+{
+ "key": "pdpa-look",
+ "name": "ทบทวนกิจกรรมประจำปี",
+ "schema": {
+  "fields": [
+   {
+    "key": "lookResult",
+    "label": "รายการนี้ยังตรงกับที่ทำอยู่หรือไม่",
+    "type": "radio",
+    "options": [
+     {
+      "value": "same",
+      "label": "ยังตรงทุกข้อ"
+     },
+     {
+      "value": "change",
+      "label": "มีบางข้อเปลี่ยนไป"
+     },
+     {
+      "value": "stop",
+      "label": "เลิกทำแล้ว"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "lookChange",
+    "label": "",
+    "type": "note",
+    "text": "ส่งแบบทบทวนนี้ก่อน แล้วเปิดเรื่องและกดปุ่ม **แก้ไขรายการ** เพื่อแก้รายละเอียดและส่งให้ตรวจใหม่",
+    "show": {
+     "rules": [
+      {
+       "field": "lookResult",
+       "op": "eq",
+       "value": "change"
+      }
+     ]
+    },
+    "visibleIf": "lookResult == \"change\""
+   },
+   {
+    "key": "lookStop",
+    "label": "",
+    "type": "note",
+    "text": "ส่งแบบทบทวนนี้ก่อน แล้วเปิดเรื่องและกดปุ่ม **เลิกกิจกรรม** เพื่อบันทึกวันที่เลิกและสิ่งที่ทำกับข้อมูลที่เก็บไว้",
+    "show": {
+     "rules": [
+      {
+       "field": "lookResult",
+       "op": "eq",
+       "value": "stop"
+      }
+     ]
+    },
+    "visibleIf": "lookResult == \"stop\""
+   },
+   {
+    "key": "lookNote",
+    "label": "สิ่งที่พบ",
+    "type": "textarea"
+   }
+  ]
+ }
+}

@@ -11,6 +11,8 @@
 # Before a new version runs in an existing namespace, compare its cm-config
 # with the one below: the Jenkinsfile changes images only, and the API does
 # not start without AUTH or OIDC_ISSUER.
+# app.kubernetes.io/part-of marks what the platform page may show, which is off
+# until runtime-access.yaml is applied (docs/SERVICES.md).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -33,7 +35,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: cm-api
-  labels: { app: cm-api }
+  labels: { app: cm-api, app.kubernetes.io/part-of: case-management }
 spec:
   replicas: 2
   selector: { matchLabels: { app: cm-api } }
@@ -57,7 +59,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: cm-engine
-  labels: { app: cm-engine }
+  labels: { app: cm-engine, app.kubernetes.io/part-of: case-management }
 spec:
   replicas: 2
   selector: { matchLabels: { app: cm-engine } }
@@ -81,7 +83,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: cm-integration
-  labels: { app: cm-integration }
+  labels: { app: cm-integration, app.kubernetes.io/part-of: case-management }
 spec:
   replicas: 2
   selector: { matchLabels: { app: cm-integration } }
@@ -105,7 +107,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: cm-scheduler
-  labels: { app: cm-scheduler }
+  labels: { app: cm-scheduler, app.kubernetes.io/part-of: case-management }
 spec:
   replicas: 2
   selector: { matchLabels: { app: cm-scheduler } }
@@ -129,7 +131,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: cm-notify
-  labels: { app: cm-notify }
+  labels: { app: cm-notify, app.kubernetes.io/part-of: case-management }
 spec:
   replicas: 1
   selector: { matchLabels: { app: cm-notify } }
@@ -152,7 +154,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: cm-web
-  labels: { app: cm-web }
+  labels: { app: cm-web, app.kubernetes.io/part-of: case-management }
 spec:
   replicas: 2
   selector: { matchLabels: { app: cm-web } }

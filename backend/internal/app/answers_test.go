@@ -165,6 +165,11 @@ func TestCaseField(t *testing.T) {
 	if err := k.do(ann, c.ID, "a", map[string]any{"plan": "NO-1"}); !errors.Is(err, app.ErrInvalid) {
 		t.Fatalf("a case that is not there: %v", err)
 	}
+	for _, x := range []any{map[string]any{"number": p.Number}, []any{p.Number}, 7.0, true} { // nobody would have looked whether it is there
+		if err := k.do(ann, c.ID, "a", map[string]any{"plan": x}); !errors.Is(err, app.ErrInvalid) {
+			t.Fatalf("a case given as %v: %v", x, err)
+		}
+	}
 	k.ok(k.do(ann, c.ID, "a", map[string]any{"plan": p.Number, "budget": 9e9, "who": "Zed"}))
 	if v := k.vars(c.ID); v["plan"] != p.Number || v["budget"] != 500.0 || v["who"] != "Bo" {
 		t.Fatalf("brought along %s", js(v))

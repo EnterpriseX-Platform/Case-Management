@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_portal_complaint" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="portal_complaint" name="ร้องเรียนและเสนอแนะ" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="send" name="กรอกเรื่อง" cm:assignee="${initiator}" cm:form="portal-complaint-form"></userTask>
+    <userTask id="receive" name="รับเรื่องและจัดหัวข้อ" cm:role="portal-officer" cm:sla="P1D" cm:form="portal-complaint-take" cm:sendBack="send"></userTask>
+    <exclusiveGateway id="receive_ok" name="รับเรื่องและจัดหัวข้อ?" default="receive_ok_no"></exclusiveGateway>
+    <userTask id="look_into" name="ตรวจสอบและร่างคำตอบ" cm:role="portal-officer" cm:sla="P7D" cm:form="portal-complaint-work"></userTask>
+    <userTask id="approve_answer" name="อนุมัติคำตอบ" cm:role="portal-head" cm:sla="P2D" cm:form="portal-complaint-approve" cm:sendBack="look_into"></userTask>
+    <exclusiveGateway id="approve_answer_ok" name="อนุมัติคำตอบ?" default="approve_answer_ok_no"></exclusiveGateway>
+    <endEvent id="not_taken_end" name="ไม่รับเรื่อง"></endEvent>
+    <endEvent id="end" name="ตอบแล้ว"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="send"/>
+    <sequenceFlow id="f2" sourceRef="send" targetRef="receive"/>
+    <sequenceFlow id="receive_ok_yes" sourceRef="receive_ok" targetRef="look_into"><conditionExpression>${taken_up == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="receive" targetRef="receive_ok"/>
+    <sequenceFlow id="f4" sourceRef="look_into" targetRef="approve_answer"/>
+    <sequenceFlow id="approve_answer_ok_yes" sourceRef="approve_answer_ok" targetRef="end"><conditionExpression>${answer_ok == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f5" sourceRef="approve_answer" targetRef="approve_answer_ok"/>
+    <sequenceFlow id="receive_ok_no" sourceRef="receive_ok" targetRef="not_taken_end"/>
+    <sequenceFlow id="approve_answer_ok_no" sourceRef="approve_answer_ok" targetRef="look_into"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="portal_complaint">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="send_di" bpmnElement="send"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="receive_di" bpmnElement="receive"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="receive_ok_di" bpmnElement="receive_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="look_into_di" bpmnElement="look_into"><dc:Bounds x="610" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_answer_di" bpmnElement="approve_answer"><dc:Bounds x="780" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_answer_ok_di" bpmnElement="approve_answer_ok" isMarkerVisible="true"><dc:Bounds x="925" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="not_taken_end_di" bpmnElement="not_taken_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1050" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="receive_ok_yes_di" bpmnElement="receive_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="730" y="160"/><di:waypoint x="780" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_answer_ok_yes_di" bpmnElement="approve_answer_ok_yes"><di:waypoint x="975" y="160"/><di:waypoint x="1050" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="900" y="160"/><di:waypoint x="925" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="receive_ok_no_di" bpmnElement="receive_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_answer_ok_no_di" bpmnElement="approve_answer_ok_no"><di:waypoint x="950" y="185"/><di:waypoint x="950" y="240"/><di:waypoint x="670" y="240"/><di:waypoint x="670" y="200"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

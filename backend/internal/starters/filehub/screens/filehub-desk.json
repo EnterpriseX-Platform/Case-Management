@@ -1,0 +1,49 @@
+{
+ "key": "filehub-desk",
+ "name": "หน้างานนายทะเบียน",
+ "kind": "portal",
+ "layout": {
+  "rows": [
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "greeting",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "worklist",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "list",
+      "width": 12,
+      "ref": "filehub_waiting",
+      "title": "เอกสารที่รอขึ้นทะเบียน"
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "list",
+      "width": 12,
+      "ref": "filehub_out",
+      "title": "เอกสารลับที่ยังไม่คืน"
+     }
+    ]
+   }
+  ]
+ }
+}

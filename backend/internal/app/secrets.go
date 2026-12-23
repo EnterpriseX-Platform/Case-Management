@@ -75,7 +75,12 @@ func (s *Service) SecretProblems(ctx context.Context) []string {
 			note(x.Secret, "data source "+x.Name)
 		}
 		for _, c := range s.connectorsInUse(ctx) {
-			for _, t := range append([]string{c.URL}, append(mapValues(c.Headers), mapValues(c.Body)...)...) {
+			said := slices.Concat([]string{c.URL}, mapValues(c.Headers), mapValues(c.Body), mapValues(c.Query))
+			if c.Auth != nil {
+				note(c.Auth.Secret, "connector "+c.Name)
+				said = append(said, c.Auth.User)
+			}
+			for _, t := range said {
 				for _, m := range tmpl.FindAllStringSubmatch(t, -1) {
 					if n, ok := strings.CutPrefix(strings.TrimSpace(m[1]), "secret:"); ok {
 						note(n, "connector "+c.Name)

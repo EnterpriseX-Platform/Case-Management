@@ -1,0 +1,338 @@
+{
+ "key": "iam",
+ "content": {
+  "name": {
+   "th": "สิทธิ์และการลงชื่อเข้าใช้",
+   "en": "Access and sign-in"
+  },
+  "description": "ขอสิทธิ์เข้าใช้ระบบ และขอเชื่อมแอปพลิเคชันกับการลงชื่อเข้าใช้",
+  "parts": [
+   {
+    "process": "iam-access",
+    "prefix": "ACC",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "iam-owner",
+      "see": "all"
+     },
+     {
+      "role": "iam-security",
+      "see": "all"
+     },
+     {
+      "role": "iam-admin",
+      "see": "all",
+      "manage": true
+     }
+    ]
+   },
+   {
+    "process": "iam-connect",
+    "prefix": "SSO",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "iam-security",
+      "see": "all"
+     },
+     {
+      "role": "iam-admin",
+      "see": "all",
+      "manage": true
+     }
+    ]
+   }
+  ],
+  "roles": [
+   {
+    "key": "iam-owner",
+    "name": {
+     "th": "เจ้าของระบบงาน",
+     "en": "Owner of a system"
+    },
+    "roles": [
+     "iam-owner"
+    ]
+   },
+   {
+    "key": "iam-security",
+    "name": {
+     "th": "ผู้ตรวจความปลอดภัยสารสนเทศ",
+     "en": "Information security"
+    },
+    "roles": [
+     "iam-security"
+    ]
+   },
+   {
+    "key": "iam-admin",
+    "name": {
+     "th": "ผู้ดูแลสิทธิ์",
+     "en": "Access administrator"
+    },
+    "roles": [
+     "iam-admin"
+    ]
+   }
+  ],
+  "menu": [
+   {
+    "key": "home",
+    "label": {
+     "th": "หน้าแรก",
+     "en": "Home"
+    },
+    "kind": "home"
+   },
+   {
+    "key": "work",
+    "label": {
+     "th": "งานของฉัน",
+     "en": "My work"
+    },
+    "kind": "work"
+   },
+   {
+    "key": "mine",
+    "label": {
+     "th": "คำขอของฉัน",
+     "en": "My requests"
+    },
+    "kind": "list",
+    "ref": "iam-mine"
+   },
+   {
+    "key": "held",
+    "label": {
+     "th": "สิทธิ์ที่มีอยู่",
+     "en": "Rights in force"
+    },
+    "kind": "list",
+    "ref": "iam-held",
+    "roles": [
+     "iam-owner",
+     "iam-security",
+     "iam-admin"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "requests",
+    "label": {
+     "th": "คำขอที่กำลังเดิน",
+     "en": "Requests under way"
+    },
+    "kind": "list",
+    "ref": "iam-open",
+    "count": "own",
+    "roles": [
+     "iam-owner",
+     "iam-security",
+     "iam-admin"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "apps",
+    "label": {
+     "th": "แอปพลิเคชันที่เชื่อม",
+     "en": "Connected applications"
+    },
+    "kind": "list",
+    "ref": "iam-apps",
+    "roles": [
+     "iam-security",
+     "iam-admin"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "overview",
+    "label": {
+     "th": "ภาพรวม",
+     "en": "Overview"
+    },
+    "kind": "dashboard",
+    "ref": "iam-overview",
+    "roles": [
+     "iam-owner",
+     "iam-security",
+     "iam-admin"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "report",
+    "label": {
+     "th": "พิมพ์สิทธิ์ที่มีอยู่",
+     "en": "Print the rights in force"
+    },
+    "kind": "report",
+    "ref": "iam-rights",
+    "roles": [
+     "iam-owner",
+     "iam-security",
+     "iam-admin"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   }
+  ],
+  "homes": [
+   {
+    "kind": "page",
+    "ref": "iam-home"
+   }
+  ],
+  "lists": [
+   {
+    "id": "iam-mine",
+    "name": "คำขอของฉัน",
+    "nameEn": "My requests",
+    "columns": [
+     "title",
+     "caseType",
+     "stage",
+     "step",
+     "updatedAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "in",
+      "value": "iam-access,iam-connect"
+     }
+    ],
+    "scope": "mine",
+    "sortBy": "updatedAt",
+    "sortDesc": true
+   },
+   {
+    "id": "iam-held",
+    "name": "สิทธิ์ที่มีอยู่",
+    "nameEn": "Rights in force",
+    "columns": [
+     "number",
+     "data.system",
+     "data.person",
+     "data.right",
+     "data.until",
+     "data.account"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "iam-access"
+     },
+     {
+      "field": "stage",
+      "op": "eq",
+      "value": "inforce"
+     }
+    ],
+    "sortBy": "data.until",
+    "highlight": [
+     {
+      "color": "red",
+      "when": [
+       {
+        "field": "data.until",
+        "op": "lt",
+        "value": "today"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "iam-open",
+    "name": "คำขอที่กำลังเดิน",
+    "nameEn": "Requests under way",
+    "columns": [
+     "number",
+     "title",
+     "caseType",
+     "step",
+     "assignee",
+     "dueAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "in",
+      "value": "iam-access,iam-connect"
+     },
+     {
+      "field": "status",
+      "op": "eq",
+      "value": "running"
+     },
+     {
+      "field": "stage",
+      "op": "ne",
+      "value": "inforce"
+     },
+     {
+      "field": "stage",
+      "op": "ne",
+      "value": "inuse"
+     }
+    ],
+    "sortBy": "dueAt"
+   },
+   {
+    "id": "iam-apps",
+    "name": "แอปพลิเคชันที่เชื่อม",
+    "nameEn": "Connected applications",
+    "columns": [
+     "number",
+     "title",
+     "data.place",
+     "data.clientId",
+     "data.contactUnit",
+     "stage"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "iam-connect"
+     }
+    ],
+    "sortBy": "title"
+   }
+  ],
+  "notice": {
+   "title": {
+    "th": "ประกาศความเป็นส่วนตัวของงานสิทธิ์และการลงชื่อเข้าใช้",
+    "en": "Privacy notice"
+   },
+   "body": {
+    "th": "ร่างตั้งต้น ให้หน่วยงานตรวจและเติมส่วนใน [ ] ก่อนใช้จริง\n\nแอปนี้เก็บชื่อผู้ขอ ผู้ใช้สิทธิ์ ผู้อนุญาต ชื่อบัญชี และชื่อกับช่องทางติดต่อของผู้ดูแลแอปพลิเคชัน เพื่อให้สิทธิ์ ตรวจสอบย้อนหลัง และถอนสิทธิ์เมื่อครบกำหนด ผู้ที่เห็นคือผู้เกี่ยวข้องกับคำขอ เจ้าของระบบ และผู้ดูแลสิทธิ์\n\nระยะเวลาเก็บ: [ระบุ]\n\nติดต่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล: [ระบุ]",
+    "en": "A first draft: check it and fill in what is in [ ] before use.\n\nThis app keeps who asked, who uses the right, who agreed, the account, and the name and contact of who looks after an application, to give access, to check it later and to take it back. Those concerned, the owners of the systems and the access administrators see them.\n\nKept for: [fill in]\n\nData protection officer: [fill in]"
+   }
+  }
+ }
+}

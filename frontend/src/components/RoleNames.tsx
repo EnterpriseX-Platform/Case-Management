@@ -41,7 +41,7 @@ export default function RoleNames({ roles, people, onSaved }: { roles: string[];
         <td data-l={t("People")}>{people(r.key).toLocaleString()}</td></tr>)}</tbody>
     </table>
     <button type="button" className="link" onClick={add}>+ {t("Add a role")}</button>
-    <div className="acx-bar mt"><span className="small muted">{empty ? `${empty} ${t("roles without a name")}` : ""}</span><span className="fb-sp" />
+    <div className="acx-bar mt"><span className="small muted">{empty ? `${empty} ${t(empty === 1 ? "role without a name" : "roles without a name")}` : ""}</span><span className="fb-sp" />
       {msg && <span className="small th-ok" role="status">{msg}</span>}<button className="btn" disabled={busy || !!bad} onClick={save}>{t("Save")}</button></div>
   </div>;
 }

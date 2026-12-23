@@ -263,6 +263,7 @@ func (s *Server) Handler() http.Handler {
 	s.localRoutes(m, h)
 	s.oidcRoutes(m)
 	s.platformRoutes(m, h)
+	s.runtimeRoutes(m, h)
 	s.identityRoutes(m, h)
 	h("GET /api/theme", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.ThemeNow(r.Context()), nil })
 	h("GET /api/mail", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.MailPage(r.Context(), actor(r)) })
@@ -550,11 +551,12 @@ func (s *Server) Handler() http.Handler {
 		var in struct {
 			Connector store.Connector `json:"connector"`
 			Vars      map[string]any  `json:"vars"`
+			Version   string          `json:"version"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.TestConnector(r.Context(), actor(r), &in.Connector, in.Vars)
+		return s.S.TestConnector(r.Context(), actor(r), in.Version, &in.Connector, in.Vars)
 	})
 	m.HandleFunc("GET /api/processes/{key}/export", func(w http.ResponseWriter, r *http.Request) {
 		if !actor(r).Has(app.RoleDesigner) && !actor(r).Has(app.RoleAdmin) {
@@ -621,7 +623,9 @@ func (s *Server) Handler() http.Handler {
 		f.Key = r.PathValue("key")
 		return s.S.PutForm(r.Context(), actor(r), f)
 	})
-	h("GET /api/screens", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.ScreenList(r.Context(), actor(r)) })
+	h("GET /api/screens", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.ScreenList(r.Context(), actor(r))
+	})
 	h("GET /api/screens/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.Screen(r.Context(), actor(r), r.PathValue("key"))
 	})

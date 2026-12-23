@@ -1,0 +1,139 @@
+[
+ {
+  "nodeId": "request",
+  "ui": "form",
+  "formKey": "iam-request",
+  "sla": "P5D"
+ },
+ {
+  "nodeId": "boss_ok",
+  "ui": "form",
+  "formKey": "iam-boss",
+  "sla": "P3D",
+  "route": {
+   "notSame": [
+    "requester"
+   ],
+   "mode": "user",
+   "user": "${boss}",
+   "fallbackRole": "iam-admin"
+  },
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ },
+ {
+  "nodeId": "owner_ok",
+  "ui": "form",
+  "formKey": "iam-owner-review",
+  "role": "iam-owner",
+  "sla": "P3D",
+  "route": {
+   "notSame": [
+    "requester"
+   ]
+  },
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-owner",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-owner",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ },
+ {
+  "nodeId": "grant",
+  "ui": "form",
+  "formKey": "iam-give",
+  "role": "iam-admin",
+  "sla": "P2D",
+  "route": {
+   "notSame": [
+    "requester"
+   ]
+  },
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ },
+ {
+  "nodeId": "takeback",
+  "ui": "form",
+  "formKey": "iam-takeback",
+  "role": "iam-admin",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ },
+ {
+  "nodeId": "take_now",
+  "ui": "form",
+  "formKey": "iam-early-done",
+  "role": "iam-admin",
+  "sla": "P1D",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ }
+]

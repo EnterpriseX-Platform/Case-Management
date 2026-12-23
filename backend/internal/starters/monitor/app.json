@@ -1,0 +1,343 @@
+{
+ "key": "monitor",
+ "content": {
+  "name": {
+   "th": "แจ้งเหตุขัดข้องและบำรุงรักษา",
+   "en": "Faults and maintenance"
+  },
+  "description": "แจ้งและแก้ไขเหตุขัดข้องของระบบ วางแผนและประกาศการบำรุงรักษา",
+  "parts": [
+   {
+    "process": "monitor-incident",
+    "prefix": "INC",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "monitor-duty",
+      "create": true,
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "monitor-team",
+      "create": true,
+      "see": "all"
+     },
+     {
+      "role": "monitor-head",
+      "create": true,
+      "see": "all",
+      "manage": true
+     }
+    ]
+   },
+   {
+    "process": "monitor-maintenance",
+    "prefix": "MNT",
+    "rules": [
+     {
+      "role": "monitor-team",
+      "create": true,
+      "see": "all"
+     },
+     {
+      "role": "monitor-duty",
+      "create": true,
+      "see": "all"
+     },
+     {
+      "role": "monitor-head",
+      "see": "all",
+      "manage": true
+     }
+    ]
+   }
+  ],
+  "roles": [
+   {
+    "key": "monitor-duty",
+    "name": {
+     "th": "เจ้าหน้าที่เวร",
+     "en": "Officer on duty"
+    },
+    "roles": [
+     "monitor-duty"
+    ]
+   },
+   {
+    "key": "monitor-team",
+    "name": {
+     "th": "ทีมแก้ไข",
+     "en": "Solving team"
+    },
+    "roles": [
+     "monitor-team"
+    ]
+   },
+   {
+    "key": "monitor-head",
+    "name": {
+     "th": "หัวหน้างานระบบ",
+     "en": "Head of systems"
+    },
+    "roles": [
+     "monitor-head"
+    ]
+   }
+  ],
+  "homes": [
+   {
+    "roles": [
+     "monitor-duty",
+     "monitor-team",
+     "monitor-head"
+    ],
+    "kind": "page",
+    "ref": "monitor-desk"
+   },
+   {
+    "kind": "page",
+    "ref": "monitor-home"
+   }
+  ],
+  "menu": [
+   {
+    "key": "home",
+    "label": {
+     "th": "หน้าแรก",
+     "en": "Home"
+    },
+    "kind": "home",
+    "group": {
+     "th": "",
+     "en": ""
+    }
+   },
+   {
+    "key": "report",
+    "label": {
+     "th": "แจ้งเหตุขัดข้อง",
+     "en": "Report a fault"
+    },
+    "kind": "new",
+    "group": {
+     "th": "",
+     "en": ""
+    },
+    "ref": "monitor-incident"
+   },
+   {
+    "key": "mine",
+    "label": {
+     "th": "เรื่องที่ฉันแจ้ง",
+     "en": "What I reported"
+    },
+    "kind": "list",
+    "group": {
+     "th": "",
+     "en": ""
+    },
+    "ref": "monitor_mine"
+   },
+   {
+    "key": "work",
+    "label": {
+     "th": "งานที่รอฉัน",
+     "en": "Work waiting for me"
+    },
+    "kind": "work",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    },
+    "roles": [
+     "monitor-duty",
+     "monitor-team",
+     "monitor-head"
+    ]
+   },
+   {
+    "key": "open",
+    "label": {
+     "th": "เหตุที่ยังไม่ปิด",
+     "en": "Open faults"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    },
+    "ref": "monitor_open",
+    "roles": [
+     "monitor-duty",
+     "monitor-team",
+     "monitor-head"
+    ],
+    "count": "own"
+   },
+   {
+    "key": "plan",
+    "label": {
+     "th": "วางแผนบำรุงรักษา",
+     "en": "Plan maintenance"
+    },
+    "kind": "new",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    },
+    "ref": "monitor-maintenance",
+    "roles": [
+     "monitor-duty",
+     "monitor-team"
+    ]
+   },
+   {
+    "key": "planned",
+    "label": {
+     "th": "แผนบำรุงรักษา",
+     "en": "Planned maintenance"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งาน",
+     "en": "Work"
+    },
+    "ref": "monitor_planned",
+    "roles": [
+     "monitor-duty",
+     "monitor-team",
+     "monitor-head"
+    ]
+   },
+   {
+    "key": "figures",
+    "label": {
+     "th": "ภาพรวม",
+     "en": "Overview"
+    },
+    "kind": "dashboard",
+    "group": {
+     "th": "ข้อมูลและรายงาน",
+     "en": "Figures and reports"
+    },
+    "ref": "monitor-overview",
+    "roles": [
+     "monitor-duty",
+     "monitor-team",
+     "monitor-head"
+    ]
+   },
+   {
+    "key": "monthly",
+    "label": {
+     "th": "รายงานประจำเดือน",
+     "en": "Monthly report"
+    },
+    "kind": "report",
+    "group": {
+     "th": "ข้อมูลและรายงาน",
+     "en": "Figures and reports"
+    },
+    "ref": "monitor-monthly",
+    "roles": [
+     "monitor-duty",
+     "monitor-head"
+    ]
+   }
+  ],
+  "lists": [
+   {
+    "id": "monitor_mine",
+    "name": "เรื่องที่ฉันแจ้ง",
+    "nameEn": "What I reported",
+    "scope": "mine",
+    "columns": [
+     "number",
+     "title",
+     "data.service",
+     "stage",
+     "createdAt"
+    ],
+    "filters": [],
+    "sortBy": "createdAt",
+    "sortDesc": true
+   },
+   {
+    "id": "monitor_open",
+    "name": "เหตุที่ยังไม่ปิด",
+    "nameEn": "Open faults",
+    "scope": "all",
+    "roles": [
+     "monitor-duty",
+     "monitor-team",
+     "monitor-head"
+    ],
+    "columns": [
+     "number",
+     "title",
+     "data.service",
+     "data.urgency",
+     "step",
+     "assignee",
+     "dueAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "monitor-incident"
+     },
+     {
+      "field": "status",
+      "op": "eq",
+      "value": "running"
+     }
+    ],
+    "sortBy": "dueAt"
+   },
+   {
+    "id": "monitor_planned",
+    "name": "แผนบำรุงรักษา",
+    "nameEn": "Planned maintenance",
+    "scope": "all",
+    "roles": [
+     "monitor-duty",
+     "monitor-team",
+     "monitor-head"
+    ],
+    "columns": [
+     "number",
+     "title",
+     "data.plan_service",
+     "data.start_date",
+     "data.start_time",
+     "data.end_date",
+     "stage"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "monitor-maintenance"
+     }
+    ],
+    "sortBy": "data.start_date",
+    "sortDesc": true
+   }
+  ],
+  "notice": {
+   "title": {
+    "th": "ร่างประกาศความเป็นส่วนตัว (ยังไม่สมบูรณ์)",
+    "en": "Draft privacy notice (to be completed)"
+   },
+   "body": {
+    "th": "ร่างนี้เป็นเพียงตัวอย่าง หน่วยงานต้องตรวจและเติมส่วนที่อยู่ในวงเล็บเหลี่ยมก่อนเปิดใช้งาน\n\n[ชื่อหน่วยงาน] เก็บข้อมูลของท่านเท่าที่จำเป็นเพื่อรับแจ้งและติดต่อกลับเรื่องเหตุขัดข้องของระบบ โดยอาศัยฐานทางกฎหมาย [ระบุฐานตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562]\n\nข้อมูลเก็บไว้ [ระบุระยะเวลา] และเปิดเผยเฉพาะ [ระบุผู้รับข้อมูล]\n\nท่านขอดู ขอแก้ไข หรือใช้สิทธิอื่นตามกฎหมายได้ที่ [ชื่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล โทรศัพท์ อีเมล]",
+    "en": "This draft is only an example. The organisation has to check it and complete the parts in square brackets before use.\n\n[Name of the organisation] keeps your data only as far as needed to take up faults of systems and get back to you, on the legal basis of [state the basis under the Personal Data Protection Act B.E. 2562].\n\nThe data is kept for [state how long] and is disclosed only to [state who receives it].\n\nYou may ask to see or correct your data, or use your other rights, at [name, telephone and e-mail of the data protection officer]."
+   }
+  }
+ }
+}

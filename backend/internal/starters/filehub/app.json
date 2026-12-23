@@ -1,0 +1,491 @@
+{
+ "key": "filehub",
+ "content": {
+  "name": {
+   "th": "ทะเบียนเอกสาร",
+   "en": "Register of documents"
+  },
+  "description": "ขึ้นทะเบียน ค้นหา ทบทวน และยืมเอกสารของหน่วยงาน",
+  "parts": [
+   {
+    "process": "filehub-document",
+    "prefix": "DOC",
+    "rules": [
+     {
+      "role": "*",
+      "create": true,
+      "see": "all"
+     },
+     {
+      "role": "filehub-registrar",
+      "create": true,
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "filehub-head",
+      "create": true,
+      "see": "all"
+     }
+    ]
+   },
+   {
+    "process": "filehub-restricted",
+    "prefix": "DOCS",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "filehub-registrar",
+      "create": true,
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "filehub-head",
+      "create": true,
+      "see": "all"
+     }
+    ]
+   },
+   {
+    "process": "filehub-change",
+    "prefix": "DCR",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "filehub-registrar",
+      "create": true,
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "filehub-head",
+      "create": true,
+      "see": "all"
+     }
+    ]
+   },
+   {
+    "process": "filehub-borrow",
+    "prefix": "DBR",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "filehub-registrar",
+      "create": true,
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "filehub-head",
+      "create": true,
+      "see": "all"
+     }
+    ]
+   }
+  ],
+  "roles": [
+   {
+    "key": "filehub-registrar",
+    "name": {
+     "th": "นายทะเบียนเอกสาร",
+     "en": "Registrar"
+    },
+    "roles": [
+     "filehub-registrar"
+    ]
+   },
+   {
+    "key": "filehub-head",
+    "name": {
+     "th": "ผู้อนุมัติเอกสาร",
+     "en": "Approver of documents"
+    },
+    "roles": [
+     "filehub-head"
+    ]
+   }
+  ],
+  "homes": [
+   {
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ],
+    "kind": "page",
+    "ref": "filehub-desk"
+   },
+   {
+    "kind": "page",
+    "ref": "filehub-home"
+   }
+  ],
+  "menu": [
+   {
+    "key": "home",
+    "label": {
+     "th": "หน้าแรก",
+     "en": "Home"
+    },
+    "kind": "home",
+    "group": {
+     "th": "",
+     "en": ""
+    }
+   },
+   {
+    "key": "register",
+    "label": {
+     "th": "เอกสารในทะเบียน",
+     "en": "Documents in the register"
+    },
+    "kind": "list",
+    "group": {
+     "th": "",
+     "en": ""
+    },
+    "ref": "filehub_public"
+   },
+   {
+    "key": "mine",
+    "label": {
+     "th": "คำขอของฉัน",
+     "en": "My requests"
+    },
+    "kind": "list",
+    "group": {
+     "th": "",
+     "en": ""
+    },
+    "ref": "filehub_mine"
+   },
+   {
+    "key": "submit",
+    "label": {
+     "th": "ขึ้นทะเบียนเอกสาร",
+     "en": "Register a document"
+    },
+    "kind": "new",
+    "group": {
+     "th": "ยื่นเรื่อง",
+     "en": "Ask for"
+    },
+    "ref": "filehub-document"
+   },
+   {
+    "key": "submit-secret",
+    "label": {
+     "th": "ขึ้นทะเบียนเอกสารลับ",
+     "en": "Register a secret document"
+    },
+    "kind": "new",
+    "group": {
+     "th": "ยื่นเรื่อง",
+     "en": "Ask for"
+    },
+    "ref": "filehub-restricted"
+   },
+   {
+    "key": "change",
+    "label": {
+     "th": "ขอแก้ไขหรือถอนเอกสาร",
+     "en": "Change or withdraw a document"
+    },
+    "kind": "new",
+    "group": {
+     "th": "ยื่นเรื่อง",
+     "en": "Ask for"
+    },
+    "ref": "filehub-change"
+   },
+   {
+    "key": "borrow",
+    "label": {
+     "th": "ขอยืมหรืออ่านเอกสารลับ",
+     "en": "Borrow or read a secret document"
+    },
+    "kind": "new",
+    "group": {
+     "th": "ยื่นเรื่อง",
+     "en": "Ask for"
+    },
+    "ref": "filehub-borrow"
+   },
+   {
+    "key": "work",
+    "label": {
+     "th": "งานที่รอฉัน",
+     "en": "Work waiting for me"
+    },
+    "kind": "work",
+    "group": {
+     "th": "งานทะเบียน",
+     "en": "Registry work"
+    },
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ]
+   },
+   {
+    "key": "waiting",
+    "label": {
+     "th": "เอกสารที่รอขึ้นทะเบียน",
+     "en": "Waiting to be registered"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งานทะเบียน",
+     "en": "Registry work"
+    },
+    "ref": "filehub_waiting",
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ],
+    "count": "own"
+   },
+   {
+    "key": "secret",
+    "label": {
+     "th": "ทะเบียนเอกสารลับ",
+     "en": "Secret documents"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งานทะเบียน",
+     "en": "Registry work"
+    },
+    "ref": "filehub_secret",
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ]
+   },
+   {
+    "key": "out",
+    "label": {
+     "th": "เอกสารลับที่ยังไม่คืน",
+     "en": "Secret documents not returned"
+    },
+    "kind": "list",
+    "group": {
+     "th": "งานทะเบียน",
+     "en": "Registry work"
+    },
+    "ref": "filehub_out",
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ]
+   },
+   {
+    "key": "figures",
+    "label": {
+     "th": "ภาพรวม",
+     "en": "Overview"
+    },
+    "kind": "dashboard",
+    "group": {
+     "th": "ข้อมูลและรายงาน",
+     "en": "Figures and reports"
+    },
+    "ref": "filehub-overview",
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ]
+   },
+   {
+    "key": "yearly",
+    "label": {
+     "th": "รายงานทะเบียนเอกสาร",
+     "en": "Register report"
+    },
+    "kind": "report",
+    "group": {
+     "th": "ข้อมูลและรายงาน",
+     "en": "Figures and reports"
+    },
+    "ref": "filehub-register",
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ]
+   },
+   {
+    "key": "files",
+    "label": {
+     "th": "ค้นหาไฟล์",
+     "en": "Search files"
+    },
+    "kind": "documents",
+    "group": {
+     "th": "ข้อมูลและรายงาน",
+     "en": "Figures and reports"
+    },
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ]
+   }
+  ],
+  "lists": [
+   {
+    "id": "filehub_public",
+    "name": "เอกสารในทะเบียน",
+    "nameEn": "Documents in the register",
+    "scope": "all",
+    "columns": [
+     "data.register_no",
+     "title",
+     "data.doc_type",
+     "data.owner_org",
+     "data.doc_date",
+     "data.keep_until"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "filehub-document"
+     },
+     {
+      "field": "stage",
+      "op": "eq",
+      "value": "in-use"
+     }
+    ],
+    "sortBy": "data.register_no"
+   },
+   {
+    "id": "filehub_mine",
+    "name": "คำขอของฉัน",
+    "nameEn": "My requests",
+    "scope": "mine",
+    "columns": [
+     "number",
+     "title",
+     "caseType",
+     "stage",
+     "createdAt"
+    ],
+    "filters": [],
+    "sortBy": "createdAt",
+    "sortDesc": true
+   },
+   {
+    "id": "filehub_waiting",
+    "name": "เอกสารที่รอขึ้นทะเบียน",
+    "nameEn": "Waiting to be registered",
+    "scope": "all",
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ],
+    "columns": [
+     "number",
+     "title",
+     "caseType",
+     "stage",
+     "assignee",
+     "dueAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "in",
+      "value": "filehub-document,filehub-restricted"
+     },
+     {
+      "field": "stage",
+      "op": "in",
+      "value": "submit,check,approve"
+     }
+    ],
+    "sortBy": "dueAt"
+   },
+   {
+    "id": "filehub_secret",
+    "name": "ทะเบียนเอกสารลับ",
+    "nameEn": "Secret documents",
+    "scope": "all",
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ],
+    "columns": [
+     "data.register_no",
+     "title",
+     "data.secret_class",
+     "data.owner_org",
+     "data.paper_place",
+     "data.keep_until"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "filehub-restricted"
+     },
+     {
+      "field": "stage",
+      "op": "eq",
+      "value": "in-use"
+     }
+    ],
+    "sortBy": "data.register_no"
+   },
+   {
+    "id": "filehub_out",
+    "name": "เอกสารลับที่ยังไม่คืน",
+    "nameEn": "Secret documents not returned",
+    "scope": "all",
+    "roles": [
+     "filehub-registrar",
+     "filehub-head"
+    ],
+    "columns": [
+     "number",
+     "data.borrowed_no",
+     "createdBy",
+     "data.handed_date",
+     "data.granted_until",
+     "late"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "filehub-borrow"
+     },
+     {
+      "field": "stage",
+      "op": "eq",
+      "value": "out"
+     }
+    ],
+    "sortBy": "data.granted_until"
+   }
+  ],
+  "notice": {
+   "title": {
+    "th": "ร่างประกาศความเป็นส่วนตัว (ยังไม่สมบูรณ์)",
+    "en": "Draft privacy notice (to be completed)"
+   },
+   "body": {
+    "th": "ร่างนี้เป็นเพียงตัวอย่าง หน่วยงานต้องตรวจและเติมส่วนที่อยู่ในวงเล็บเหลี่ยมก่อนเปิดใช้งาน\n\n[ชื่อหน่วยงาน] เก็บข้อมูลของท่านเท่าที่จำเป็นเพื่อจัดทำทะเบียนเอกสารและควบคุมการยืม โดยอาศัยฐานทางกฎหมาย [ระบุฐานตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562]\n\nข้อมูลเก็บไว้ [ระบุระยะเวลา] และเปิดเผยเฉพาะ [ระบุผู้รับข้อมูล]\n\nท่านขอดู ขอแก้ไข หรือใช้สิทธิอื่นตามกฎหมายได้ที่ [ชื่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล โทรศัพท์ อีเมล]",
+    "en": "This draft is only an example. The organisation has to check it and complete the parts in square brackets before use.\n\n[Name of the organisation] keeps your data only as far as needed to keep the register of documents and control borrowing, on the legal basis of [state the basis under the Personal Data Protection Act B.E. 2562].\n\nThe data is kept for [state how long] and is disclosed only to [state who receives it].\n\nYou may ask to see or correct your data, or use your other rights, at [name, telephone and e-mail of the data protection officer]."
+   }
+  }
+ }
+}

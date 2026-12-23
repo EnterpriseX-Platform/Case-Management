@@ -155,6 +155,11 @@ func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.F
 			return err
 		}
 	}
+	if by.External() {
+		if err := specKinds(f, data, shown); err != nil {
+			return err
+		}
+	}
 	ComputeForm(f, data, c.Instance.Vars)
 	if err := s.checkForm(ctx, c.VersionID, f, data, layer(c.Instance.Vars, input), shown); err != nil {
 		return err
@@ -487,8 +492,14 @@ func (s *Service) fromCase(ctx context.Context, by Actor, fs []map[string]any, d
 			continue
 		}
 		k, _ := fd["key"].(string)
-		n, _ := data[k].(string)
-		if ro, _ := fd["readOnly"].(bool); ro || n == "" || asJSON(held[k]) == asJSON(n) {
+		if ro, _ := fd["readOnly"].(bool); ro || asJSON(held[k]) == asJSON(data[k]) {
+			continue
+		}
+		n, word := data[k].(string)
+		if !word && data[k] != nil { // else it would be kept as it is, and nobody would have looked
+			return nil, invalid("%v: must be the number of a case", fd["label"])
+		}
+		if n == "" {
 			continue
 		}
 		process, _ := fd["process"].(string)

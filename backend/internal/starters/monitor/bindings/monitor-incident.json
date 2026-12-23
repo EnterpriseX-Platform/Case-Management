@@ -1,0 +1,127 @@
+[
+ {
+  "formKey": "monitor-report",
+  "nodeId": "report",
+  "ui": "form"
+ },
+ {
+  "escalate": [
+   {
+    "at": "goal",
+    "do": "notify",
+    "target": "role:monitor-duty"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:monitor-head"
+   }
+  ],
+  "formKey": "monitor-triage",
+  "goal": "PT30M",
+  "nodeId": "triage",
+  "role": "monitor-duty",
+  "sla": "PT1H",
+  "ui": "form"
+ },
+ {
+  "escalate": [
+   {
+    "at": "goal",
+    "do": "notify",
+    "target": "role:monitor-duty"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:monitor-head"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "every": "PT1H",
+    "target": "role:monitor-head",
+    "times": 4,
+    "wait": "PT1H"
+   }
+  ],
+  "formKey": "monitor-fix",
+  "goal": "PT2H",
+  "nodeId": "fix_critical",
+  "role": "monitor-team",
+  "sla": "PT4H",
+  "ui": "form",
+  "urgency": 80
+ },
+ {
+  "escalate": [
+   {
+    "at": "goal",
+    "do": "notify",
+    "target": "assignee"
+   },
+   {
+    "amount": 30,
+    "at": "deadline",
+    "do": "urgency"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:monitor-head"
+   }
+  ],
+  "formKey": "monitor-fix",
+  "goal": "PT6H",
+  "nodeId": "fix_high",
+  "role": "monitor-team",
+  "sla": "P1D",
+  "ui": "form",
+  "urgency": 40
+ },
+ {
+  "escalate": [
+   {
+    "at": "goal",
+    "do": "notify",
+    "target": "assignee"
+   },
+   {
+    "amount": 20,
+    "at": "deadline",
+    "do": "urgency"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:monitor-duty"
+   }
+  ],
+  "formKey": "monitor-fix",
+  "goal": "P2D",
+  "nodeId": "fix_normal",
+  "role": "monitor-team",
+  "sla": "P3D",
+  "ui": "form"
+ },
+ {
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "requester"
+   },
+   {
+    "at": "deadline",
+    "do": "reassign",
+    "target": "role:monitor-duty",
+    "times": 1,
+    "wait": "P3D"
+   }
+  ],
+  "formKey": "monitor-check",
+  "nodeId": "check",
+  "sla": "P2D",
+  "ui": "form"
+ }
+]

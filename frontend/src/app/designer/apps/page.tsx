@@ -9,6 +9,9 @@ import { dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
 import { has, useSession } from "@/lib/useSession";
+import { useDialog } from "@lowcode/ui/useDialog";
+import type { Module } from "@/lib/modules";
+import Modules from "@/components/Modules";
 import NewItem from "@/components/NewItem";
 import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
@@ -21,6 +24,9 @@ export default function Apps() {
   const { data, error } = useLoad(() => api.get<Row[]>("/api/apps"));
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
   const [creating, setCreating] = useState(false);
+  const dlg = useDialog();
+  const [shelf, setShelf] = useState<Module[]>(); // open while there
+  const [busy, setBusy] = useState("");
   const [e, setE] = useState<string>();
   const file = useRef<HTMLInputElement>(null);
   const make = has(s, "cm:designer");
@@ -35,14 +41,42 @@ export default function Apps() {
       if (key) r.push(`/designer/apps/${key}?tab=publish`); else setE(t("The file holds no app; its micro apps were imported as drafts."));
     } catch (x: any) { setE(x.message); }
   };
+  const modules = () => { setE(undefined); setCreating(false); api.get<Module[]>("/api/starters").then(setShelf).catch((x) => setE(x.message)); };
+  const add = async (m: Module, again = false) => {
+    if (m.here || again) {
+      const ok = await dlg.confirm(`${t("Bring in once more")}: ${tx(m.title)}?`, { ok: t("Bring in once more"),
+        body: t("Case types and the app get a new draft with what the module holds; what you changed in the present draft of the app is lost. Forms, pages, dashboards and reports get a new version, and the earlier ones stay in their lists. Apps in use change only when somebody publishes them.") });
+      if (!ok) return;
+      again = true;
+    }
+    setE(undefined); setBusy(m.key);
+    try {
+      const x = await api.post<{ app?: string }>(`/api/starters/${m.key}`, { again });
+      r.push(x.app ? `/designer/apps/${x.app}?tab=publish` : "/studio");
+    } catch (x: any) {
+      setBusy("");
+      if (x.status === 409 && !again) void add(m, true); // parts of it are here, for example a form: only when it is meant
+      else setE(x.message);
+    }
+  };
   const name = (k: string) => procs?.find((p) => p.key === k)?.name ?? k;
   return (
-    <Page title={t("Apps")} actions={make && !creating && <>
+    <Page title={t("Apps")} actions={make && !creating && !shelf && <>
+      <button className="btn-s" onClick={modules}>{t("Begin from a base module")}</button>
       <button className="btn-s" onClick={() => file.current?.click()}>{t("From a file")}</button>
       <input ref={file} type="file" accept=".cmpack,.zip" hidden onChange={(x) => { load(x.target.files?.[0]); x.target.value = ""; }} />
       <button className="btn" onClick={() => setCreating(true)}>{t("New app")}</button></>}>
       <Err e={error ?? e} />
       {creating && <NewItem label={t("New app")} keyLabel={t("Address: /a/…")} onCreate={create} onCancel={() => setCreating(false)} />}
+      {shelf && <section className="card" style={{ marginBottom: 16 }}>
+        <h2>{t("Begin from a base module")}</h2>
+        <p className="muted">{t("The module comes as a draft: look at it, change what you need, say who uses it, then ask for it to be published.")}</p>
+        {shelf.length ? <Modules list={shelf} action={(m) => <>
+          <button type="button" className="btn-s" disabled={!!busy || !!m.problem} onClick={() => add(m)}>{busy === m.key ? t("Bringing in…") : t(m.here ? "Bring in once more" : "Bring in as a draft")}</button>
+          {m.here && <div className="small muted">{t("Here already")}{m.last && <>, {t("Version")} {m.last.version}, {dt(m.last.at)}</>}</div>}</>} /> : <p>{t("This system brings no base modules.")}</p>}
+        <div className="bar"><button type="button" className="link" onClick={() => setShelf(undefined)}>{t("Cancel")}</button></div>
+      </section>}
+      {dlg.node}
       {data?.length ? (
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th>{t("App")}</th><th>{t("Micro apps")}</th><th>{t("In use")}</th><th>{t("Updated")}</th></tr></thead>
@@ -56,7 +90,7 @@ export default function Apps() {
             </tr>
           ))}</tbody>
         </table></div>
-      ) : data && !creating && <Nothing title={t("No app yet")} actions={make && <><button type="button" className="btn" onClick={() => setCreating(true)}>{t("New app")}</button><button type="button" className="btn-s" onClick={() => file.current?.click()}>{t("From a file")}</button></>}>
+      ) : data && !creating && !shelf && <Nothing title={t("No app yet")} actions={make && <><button type="button" className="btn" onClick={() => setCreating(true)}>{t("New app")}</button><button type="button" className="btn-s" onClick={modules}>{t("Begin from a base module")}</button><button type="button" className="btn-s" onClick={() => file.current?.click()}>{t("From a file")}</button></>}>
         {t("An app puts micro apps together under one address, with its own menu, first page and people.")}</Nothing>}
     </Page>
   );

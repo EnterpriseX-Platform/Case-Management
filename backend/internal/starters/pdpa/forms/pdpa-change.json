@@ -1,0 +1,15 @@
+{
+ "key": "pdpa-change",
+ "name": "แก้ไขรายการ",
+ "schema": {
+  "fields": [
+   {
+    "key": "changeWhy",
+    "label": "แก้ไขเพราะ",
+    "type": "textarea",
+    "required": true,
+    "help": "เช่น เก็บข้อมูลเพิ่ม เปลี่ยนระบบที่เก็บ เปลี่ยนผู้รับข้อมูล"
+   }
+  ]
+ }
+}

@@ -1,0 +1,65 @@
+{
+ "key": "iam-connect-register",
+ "name": "บันทึกการลงทะเบียนแอปพลิเคชัน",
+ "schema": {
+  "fields": [
+   {
+    "key": "regHow",
+    "label": "",
+    "type": "note",
+    "text": "**การส่งแบบนี้ไม่ได้ลงทะเบียนเอง และยังลงทะเบียนจากหน้าจอไม่ได้** ผู้ดูแลเครื่องแม่ข่ายเพิ่มแอปพลิเคชันในค่าตั้ง IDP_CLIENTS และ IDP_CLIENT_SECRETS แล้วเริ่มบริการใหม่ จากนั้นจึงกลับมาบันทึก\n\nส่งรหัสลับ (client secret) ให้ผู้ติดต่อทางช่องทางที่ปลอดภัย **ห้ามเขียนรหัสลับในแบบนี้**"
+   },
+   {
+    "key": "clientId",
+    "label": "รหัสแอปพลิเคชัน (client ID)",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "pattern": "^[A-Za-z0-9._-]{3,60}$",
+    "message": "ใช้ตัวอักษรอังกฤษ ตัวเลข จุด ขีด 3 ถึง 60 ตัว"
+   },
+   {
+    "key": "registeredOn",
+    "label": "ลงทะเบียนเมื่อ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "issuer",
+    "label": "ที่อยู่ของบริการลงชื่อเข้าใช้ (issuer)",
+    "type": "text",
+    "required": true,
+    "pattern": "^https?://[^\\s]+$",
+    "message": "ต้องขึ้นต้นด้วย https://"
+   },
+   {
+    "key": "secretHow",
+    "label": "ส่งรหัสลับทางใด",
+    "type": "radio",
+    "options": [
+     {
+      "value": "person",
+      "label": "ส่งให้กับมือ"
+     },
+     {
+      "value": "vault",
+      "label": "ผ่านระบบเก็บรหัสลับ"
+     },
+     {
+      "value": "none",
+      "label": "ไม่ใช้รหัสลับ"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "registerNote",
+    "label": "หมายเหตุ",
+    "type": "textarea"
+   }
+  ]
+ }
+}

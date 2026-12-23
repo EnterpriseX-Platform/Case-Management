@@ -1,0 +1,51 @@
+[
+ {
+  "formKey": "portal-complaint-form",
+  "nodeId": "send",
+  "ui": "form"
+ },
+ {
+  "formKey": "portal-complaint-take",
+  "nodeId": "receive",
+  "role": "portal-officer",
+  "sla": "P1D",
+  "ui": "form"
+ },
+ {
+  "escalate": [
+   {
+    "at": "goal",
+    "do": "notify",
+    "target": "assignee"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:portal-head"
+   },
+   {
+    "amount": 30,
+    "at": "deadline",
+    "do": "urgency"
+   }
+  ],
+  "formKey": "portal-complaint-work",
+  "goal": "P5D",
+  "nodeId": "look_into",
+  "role": "portal-officer",
+  "sla": "P7D",
+  "ui": "form"
+ },
+ {
+  "formKey": "portal-complaint-approve",
+  "nodeId": "approve_answer",
+  "role": "portal-head",
+  "route": {
+   "notSame": [
+    "previous"
+   ]
+  },
+  "sla": "P2D",
+  "ui": "form"
+ }
+]

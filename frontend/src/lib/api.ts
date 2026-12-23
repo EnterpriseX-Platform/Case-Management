@@ -97,6 +97,14 @@ export async function fetchBlob(path: string): Promise<Blob> {
   return r.blob();
 }
 
+/** An answer that goes on for minutes (server-sent events). */
+export async function openStream(path: string, signal: AbortSignal): Promise<Response> {
+  const r = await ask(path, { headers: authHeaders(), signal });
+  if (r.ok) return r;
+  const d = await r.json().catch(() => null);
+  throw new ApiError(r.status, d?.error || NO_WORDS, d);
+}
+
 /** The session ended while a page was open. The person signs in on top of it, and nothing typed is lost. */
 export const SESSION_ENDED = "cm-session-ended", SESSION_BACK = "cm-session-back";
 let ended = false;
@@ -296,6 +304,12 @@ export type DecisionTable = { key: string; name: string; inputs: DTColumn[]; out
 export type Connector = {
   key: string; name: string; method: string; url: string; headers?: Record<string, string>; body?: Record<string, string>;
   response?: Record<string, string>; timeout?: number; retries?: number;
+  query?: Record<string, string>; /** a dot in a name of the body leads one level down */ nest?: boolean; /** sent like a web form */ form?: boolean;
+  /** the kind the other system insists on */ bodyTypes?: Record<string, string>; /** name of a list in the body → name in its rows → our column */ bodyRows?: Record<string, Record<string, string>>;
+  /** table of the case → its column → place inside a row of the answer */ rows?: Record<string, Record<string, string>>;
+  auth?: { kind: "basic" | "oauth2"; user: string; secret: string; tokenUrl?: string; scope?: string; inBody?: boolean };
+  /** a no of the other system lets the case go on */ refused?: { codes?: number[]; field: string; answer?: Record<string, string> };
+  /** the description it was made from: only told */ source?: { title?: string; version?: string; operation?: string; checksum?: string };
 };
 
 // ---- work management ----

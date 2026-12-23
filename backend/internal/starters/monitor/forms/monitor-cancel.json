@@ -1,0 +1,16 @@
+{
+ "key": "monitor-cancel",
+ "name": "ยกเลิกแผน",
+ "schema": {
+  "fields": [
+   {
+    "key": "cancel_reason",
+    "label": "เหตุผลที่ยกเลิก",
+    "type": "textarea",
+    "required": true,
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

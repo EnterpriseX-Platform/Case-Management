@@ -1,0 +1,177 @@
+{
+ "key": "iam-connect-request",
+ "name": "คำขอเชื่อมแอปพลิเคชันกับการลงชื่อเข้าใช้",
+ "schema": {
+  "fields": [
+   {
+    "key": "againWhy",
+    "label": "มีผู้ส่งกลับให้แก้เพราะ",
+    "type": "display",
+    "show": {
+     "rules": [
+      {
+       "field": "againWhy",
+       "op": "filled"
+      }
+     ]
+    },
+    "visibleIf": "(againWhy ?? \"\") != \"\""
+   },
+   {
+    "key": "s1",
+    "label": "แอปพลิเคชัน",
+    "type": "section"
+   },
+   {
+    "key": "appName",
+    "label": "ชื่อแอปพลิเคชัน",
+    "type": "text",
+    "required": true,
+    "maxLen": 100,
+    "help": "ชื่อที่ผู้ใช้จะเห็นในหน้าลงชื่อเข้าใช้"
+   },
+   {
+    "key": "appWhat",
+    "label": "ใช้ทำอะไร ใครเป็นผู้ใช้",
+    "type": "textarea",
+    "required": true,
+    "minLen": 15
+   },
+   {
+    "key": "place",
+    "label": "ใช้กับ",
+    "type": "radio",
+    "options": [
+     {
+      "value": "test",
+      "label": "ระบบทดสอบ"
+     },
+     {
+      "value": "live",
+      "label": "ระบบจริง"
+     }
+    ],
+    "required": true,
+    "width": 6
+   },
+   {
+    "key": "startOn",
+    "label": "ต้องการใช้เมื่อ",
+    "type": "date",
+    "required": true,
+    "notBefore": "today",
+    "width": 6
+   },
+   {
+    "key": "s2",
+    "label": "ข้อมูลสำหรับผู้พัฒนา",
+    "type": "section",
+    "help": "ถามผู้พัฒนาแอปพลิเคชัน ระบบรองรับ OpenID Connect แบบขอรหัสยืนยัน (authorization code) ที่ใช้ PKCE เท่านั้น"
+   },
+   {
+    "key": "redirects",
+    "label": "ที่อยู่ที่ให้กลับไปหลังลงชื่อเข้าใช้",
+    "type": "table",
+    "required": true,
+    "rowNo": true,
+    "columns": [
+     {
+      "key": "url",
+      "label": "ที่อยู่ (redirect URI)",
+      "type": "text",
+      "required": true
+     }
+    ],
+    "help": "ขึ้นต้นด้วย https:// และต้องตรงกันทุกตัวอักษรกับที่แอปพลิเคชันใช้"
+   },
+   {
+    "key": "logoutUrl",
+    "label": "ที่อยู่ที่ให้กลับไปหลังออกจากระบบ",
+    "type": "text",
+    "pattern": "^https://[^\\s*]+$",
+    "message": "ต้องขึ้นต้นด้วย https:// และไม่มีเครื่องหมาย *"
+   },
+   {
+    "key": "backUrl",
+    "label": "ที่อยู่ที่ให้แจ้งเมื่อผู้ใช้ออกจากระบบ (back-channel logout)",
+    "type": "text",
+    "pattern": "^https://[^\\s*]+$",
+    "message": "ต้องขึ้นต้นด้วย https:// และไม่มีเครื่องหมาย *"
+   },
+   {
+    "key": "scopes",
+    "label": "ข้อมูลผู้ใช้ที่ต้องใช้",
+    "type": "multiselect",
+    "options": [
+     {
+      "value": "profile",
+      "label": "ชื่อ (profile)"
+     },
+     {
+      "value": "email",
+      "label": "อีเมล (email)"
+     },
+     {
+      "value": "roles",
+      "label": "บทบาทและหน่วยงาน (roles)"
+     }
+    ],
+    "required": true,
+    "help": "ทุกแอปพลิเคชันได้รหัสผู้ใช้เสมอ เลือกเพิ่มเท่าที่จำเป็น"
+   },
+   {
+    "key": "scopesWhy",
+    "label": "ใช้ข้อมูลเหล่านี้ทำอะไร",
+    "type": "textarea",
+    "required": true
+   },
+   {
+    "key": "s3",
+    "label": "ผู้ติดต่อ",
+    "type": "section"
+   },
+   {
+    "key": "contactName",
+    "label": "ชื่อผู้ดูแลแอปพลิเคชัน",
+    "type": "text",
+    "required": true,
+    "width": 6
+   },
+   {
+    "key": "contactUnit",
+    "label": "หน่วยงานหรือบริษัท",
+    "type": "text",
+    "required": true,
+    "width": 6
+   },
+   {
+    "key": "contactMail",
+    "label": "อีเมล",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+    "message": "รูปแบบอีเมลไม่ถูกต้อง"
+   },
+   {
+    "key": "contactPhone",
+    "label": "โทรศัพท์",
+    "type": "text",
+    "width": 6
+   },
+   {
+    "key": "papers",
+    "label": "เอกสารประกอบ",
+    "type": "file",
+    "accept": [
+     "pdf",
+     "word",
+     "image"
+    ],
+    "maxMB": 10,
+    "max": 3
+   }
+  ],
+  "layout": "steps"
+ }
+}

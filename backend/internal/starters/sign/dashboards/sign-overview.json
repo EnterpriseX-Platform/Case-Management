@@ -1,0 +1,129 @@
+{
+ "name": "ภาพรวมเอกสารลงนาม",
+ "widgets": [
+  {
+   "id": "stages",
+   "type": "chart",
+   "chart": "bars",
+   "title": "เอกสารตามขั้น",
+   "w": 6,
+   "process": "sign-document",
+   "dateField": "any",
+   "groupBy": "stage",
+   "measures": [
+    {
+     "label": "เอกสาร",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "kinds",
+   "type": "chart",
+   "chart": "stacked",
+   "title": "ชนิดเอกสารและขั้น",
+   "w": 6,
+   "process": "sign-document",
+   "dateField": "any",
+   "groupBy": "data.kind",
+   "splitBy": "stage",
+   "measures": [
+    {
+     "label": "เอกสาร",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "late",
+   "type": "cases",
+   "title": "เลยวันที่ต้องการแล้ว แต่ยังลงนามไม่ครบ",
+   "w": 12,
+   "process": "sign-document",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "signing"
+    },
+    {
+     "field": "data.due",
+     "op": "lt",
+     "value": "today"
+    }
+   ],
+   "columns": [
+    "createdBy",
+    "data.due",
+    "step"
+   ],
+   "limit": 10
+  },
+  {
+   "id": "asked",
+   "type": "chart",
+   "chart": "table",
+   "title": "ผู้ที่ถูกขอให้ลงนาม ในเอกสารที่ยังลงนามไม่ครบ",
+   "w": 6,
+   "process": "sign-document",
+   "dateField": "any",
+   "rows": "data.signers",
+   "groupBy": "data.signers.person",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "signing"
+    }
+   ],
+   "measures": [
+    {
+     "label": "เอกสาร",
+     "agg": "count"
+    }
+   ],
+   "help": "นับผู้ลงนามทุกลำดับของเอกสารที่ยังไม่ครบ รวมคนที่ลงนามไปแล้ว"
+  },
+  {
+   "id": "refused",
+   "type": "chart",
+   "chart": "table",
+   "title": "เอกสารที่ยุติก่อนลงนามครบ ตามสาเหตุ",
+   "w": 6,
+   "process": "sign-document",
+   "dateField": "any",
+   "groupBy": "data.endWhy",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "ended"
+    }
+   ],
+   "measures": [
+    {
+     "label": "เอกสาร",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "months",
+   "type": "chart",
+   "chart": "lines",
+   "title": "เอกสารที่ส่งลงนามรายเดือน",
+   "w": 12,
+   "process": "sign-document",
+   "dateField": "created",
+   "groupBy": "created.month",
+   "measures": [
+    {
+     "label": "เอกสาร",
+     "agg": "count"
+    }
+   ]
+  }
+ ],
+ "days": 365
+}

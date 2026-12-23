@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_pdpa_activity" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="pdpa_activity" name="กิจกรรมที่ใช้ข้อมูลส่วนบุคคล" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="fill" name="บันทึกรายละเอียดกิจกรรม" cm:assignee="${initiator}" cm:sla="P14D" cm:form="pdpa-activity"></userTask>
+    <userTask id="check" name="ตรวจรายการกิจกรรม" cm:role="pdpa-dpo" cm:sla="P7D" cm:form="pdpa-review" cm:sendBack="fill"></userTask>
+    <exclusiveGateway id="check_ok" name="ตรวจรายการกิจกรรม?" default="check_ok_no"></exclusiveGateway>
+    <userTask id="look_again" name="ทบทวนกิจกรรมประจำปี" cm:assignee="${initiator}" cm:repeat="{&quot;every&quot;:12,&quot;unit&quot;:&quot;month&quot;,&quot;times&quot;:10,&quot;first&quot;:&quot;later&quot;,&quot;within&quot;:30}" cm:form="pdpa-look"><multiInstanceLoopCharacteristics cm:collection="look_again_rounds" cm:elementVariable="item"/></userTask>
+    <endEvent id="refused_end" name="ไม่เห็นชอบ"></endEvent>
+    <endEvent id="ended_end" name="เลิกกิจกรรมแล้ว"></endEvent>
+    <endEvent id="end" name="ครบรอบทบทวน"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="fill"/>
+    <sequenceFlow id="f2" sourceRef="fill" targetRef="check"/>
+    <sequenceFlow id="check_ok_yes" sourceRef="check_ok" targetRef="look_again"><conditionExpression>${check_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="check" targetRef="check_ok"/>
+    <sequenceFlow id="f4" sourceRef="look_again" targetRef="end"/>
+    <sequenceFlow id="check_ok_no" sourceRef="check_ok" targetRef="refused_end"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="pdpa_activity">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fill_di" bpmnElement="fill"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="check_di" bpmnElement="check"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="check_ok_di" bpmnElement="check_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="look_again_di" bpmnElement="look_again"><dc:Bounds x="610" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="refused_end_di" bpmnElement="refused_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="ended_end_di" bpmnElement="ended_end"><dc:Bounds x="340" y="562" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="780" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="check_ok_yes_di" bpmnElement="check_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="730" y="160"/><di:waypoint x="780" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="check_ok_no_di" bpmnElement="check_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

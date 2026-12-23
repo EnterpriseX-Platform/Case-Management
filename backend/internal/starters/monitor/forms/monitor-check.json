@@ -1,0 +1,40 @@
+{
+ "key": "monitor-check",
+ "name": "ผู้แจ้งตรวจผล",
+ "schema": {
+  "fields": [
+   {
+    "key": "fix_detail",
+    "label": "แก้ไขอย่างไร",
+    "type": "display"
+   },
+   {
+    "key": "still_wrong",
+    "label": "ยังมีปัญหาอะไร",
+    "type": "textarea",
+    "help": "กรอกเมื่อยังใช้งานไม่ได้ ทีมจะรับเรื่องไปแก้ไขต่อ",
+    "maxLen": 4000
+   },
+   {
+    "key": "satisfaction",
+    "label": "ความพอใจต่อการแก้ไข",
+    "type": "radio",
+    "options": [
+     {
+      "value": "good",
+      "label": "พอใจ"
+     },
+     {
+      "value": "fair",
+      "label": "พอใช้"
+     },
+     {
+      "value": "poor",
+      "label": "ควรปรับปรุง"
+     }
+    ]
+   }
+  ],
+  "layout": "sections"
+ }
+}

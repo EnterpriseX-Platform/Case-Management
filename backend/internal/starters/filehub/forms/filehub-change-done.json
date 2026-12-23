@@ -1,0 +1,35 @@
+{
+ "key": "filehub-change-done",
+ "name": "บันทึกในทะเบียนแล้ว",
+ "schema": {
+  "fields": [
+   {
+    "key": "register_doc",
+    "label": "เอกสารในทะเบียน",
+    "type": "display"
+   },
+   {
+    "key": "changed_done",
+    "label": "ข้าพเจ้าแก้ไขหรือถอนรายการนี้ในทะเบียนแล้ว",
+    "type": "checkbox",
+    "required": true,
+    "help": "เปิดเรื่องของเอกสาร แล้วใช้คำสั่งแก้ไขรายการ เปลี่ยนไฟล์ หรือถอนออกจากทะเบียน"
+   },
+   {
+    "key": "changed_date",
+    "label": "วันที่มีผล",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "width": 6
+   },
+   {
+    "key": "changed_note",
+    "label": "บันทึก",
+    "type": "textarea",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

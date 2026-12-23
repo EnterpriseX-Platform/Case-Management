@@ -1,0 +1,99 @@
+[
+ {
+  "nodeId": "prepare",
+  "ui": "form",
+  "formKey": "sign-send",
+  "sla": "P7D"
+ },
+ {
+  "nodeId": "sign1",
+  "ui": "form",
+  "formKey": "sign-sign",
+  "sla": "P3D",
+  "confirm": true,
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P1D",
+    "times": 5
+   }
+  ]
+ },
+ {
+  "nodeId": "sign2",
+  "ui": "form",
+  "formKey": "sign-sign",
+  "sla": "P3D",
+  "confirm": true,
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P1D",
+    "times": 5
+   }
+  ]
+ },
+ {
+  "nodeId": "sign3",
+  "ui": "form",
+  "formKey": "sign-sign",
+  "sla": "P3D",
+  "confirm": true,
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P1D",
+    "times": 5
+   }
+  ]
+ },
+ {
+  "nodeId": "receive",
+  "ui": "form",
+  "formKey": "sign-receive",
+  "sla": "P5D",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P1D",
+    "times": 5
+   }
+  ]
+ }
+]

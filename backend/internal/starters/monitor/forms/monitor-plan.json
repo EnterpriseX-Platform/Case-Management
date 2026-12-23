@@ -1,0 +1,160 @@
+{
+ "key": "monitor-plan",
+ "name": "แผนปิดปรับปรุงระบบ",
+ "schema": {
+  "fields": [
+   {
+    "key": "s_plan",
+    "label": "งานที่จะทำ",
+    "type": "section"
+   },
+   {
+    "key": "plan_title",
+    "label": "ชื่องาน",
+    "type": "text",
+    "required": true,
+    "minLen": 5,
+    "maxLen": 150
+   },
+   {
+    "key": "plan_service",
+    "label": "ระบบหรือบริการ",
+    "type": "select",
+    "required": true,
+    "from": {
+     "list": "monitor_services"
+    },
+    "width": 6
+   },
+   {
+    "key": "plan_kind",
+    "label": "ประเภทงาน",
+    "type": "select",
+    "required": true,
+    "options": [
+     {
+      "value": "update",
+      "label": "ปรับปรุงรุ่นหรือแก้ช่องโหว่"
+     },
+     {
+      "value": "hardware",
+      "label": "เปลี่ยนหรือซ่อมอุปกรณ์"
+     },
+     {
+      "value": "move",
+      "label": "ย้ายระบบหรือข้อมูล"
+     },
+     {
+      "value": "test",
+      "label": "ทดสอบหรือซ้อมกู้คืน"
+     }
+    ],
+    "width": 6
+   },
+   {
+    "key": "plan_reason",
+    "label": "เหตุผลและสิ่งที่จะทำ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 4000
+   },
+   {
+    "key": "s_time",
+    "label": "ช่วงเวลา",
+    "type": "section"
+   },
+   {
+    "key": "start_date",
+    "label": "วันที่เริ่ม",
+    "type": "date",
+    "required": true,
+    "notBefore": "today",
+    "width": 6
+   },
+   {
+    "key": "start_time",
+    "label": "เวลาเริ่ม",
+    "type": "text",
+    "required": true,
+    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+    "message": "กรอกเวลาแบบ 24 ชั่วโมง เช่น 18:00",
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "end_date",
+    "label": "วันที่เสร็จ",
+    "type": "date",
+    "required": true,
+    "notBefore": "=start_date",
+    "width": 6
+   },
+   {
+    "key": "end_time",
+    "label": "เวลาเสร็จ",
+    "type": "text",
+    "required": true,
+    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+    "message": "กรอกเวลาแบบ 24 ชั่วโมง เช่น 18:00",
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "s_risk",
+    "label": "ผลกระทบและทางถอย",
+    "type": "section"
+   },
+   {
+    "key": "plan_stop",
+    "label": "ระหว่างทำใช้งานได้หรือไม่",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "stopped",
+      "label": "ใช้งานไม่ได้"
+     },
+     {
+      "value": "slow",
+      "label": "ใช้ได้แต่อาจช้าหรือหลุด"
+     },
+     {
+      "value": "none",
+      "label": "ไม่กระทบผู้ใช้"
+     }
+    ]
+   },
+   {
+    "key": "plan_who",
+    "label": "ผู้ได้รับผลกระทบ",
+    "type": "text",
+    "required": true,
+    "help": "เช่น เจ้าหน้าที่ทุกหน่วยงาน หรือประชาชนที่ใช้บริการออนไลน์",
+    "maxLen": 250
+   },
+   {
+    "key": "back_plan",
+    "label": "ทำอย่างไรหากไม่สำเร็จ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "help": "ขั้นตอนกลับไปใช้ของเดิม และใครเป็นผู้ตัดสินใจ",
+    "maxLen": 4000
+   },
+   {
+    "key": "plan_file",
+    "label": "เอกสารแผนงาน",
+    "type": "file",
+    "accept": [
+     "image",
+     "pdf",
+     "word",
+     "sheet"
+    ],
+    "maxMB": 20
+   }
+  ],
+  "layout": "sections"
+ }
+}

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_sign_document" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="sign_document" name="ส่งเอกสารลงนาม" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="prepare" name="เตรียมเอกสารและเลือกผู้ลงนาม" cm:assignee="${initiator}" cm:sla="P7D" cm:form="sign-send"></userTask>
+    <userTask id="sign1" name="ลงนามลำดับที่ 1" cm:sla="P3D" cm:form="sign-sign" cm:panel="{&quot;kind&quot;:&quot;vote&quot;,&quot;rule&quot;:&quot;all&quot;,&quot;field&quot;:&quot;turn1&quot;,&quot;decision&quot;:&quot;sign1_approved&quot;,&quot;result&quot;:&quot;sign1_answers&quot;}"></userTask>
+    <exclusiveGateway id="sign1_ok" name="ลงนามลำดับที่ 1?" default="sign1_ok_no"></exclusiveGateway>
+    <exclusiveGateway id="sign2_when" name="" default="sign2_when_skip"></exclusiveGateway>
+    <userTask id="sign2" name="ลงนามลำดับที่ 2" cm:sla="P3D" cm:form="sign-sign" cm:panel="{&quot;kind&quot;:&quot;vote&quot;,&quot;rule&quot;:&quot;all&quot;,&quot;field&quot;:&quot;turn2&quot;,&quot;decision&quot;:&quot;sign2_approved&quot;,&quot;result&quot;:&quot;sign2_answers&quot;}"></userTask>
+    <exclusiveGateway id="sign2_ok" name="ลงนามลำดับที่ 2?" default="sign2_ok_no"></exclusiveGateway>
+    <exclusiveGateway id="sign2_join" name=""></exclusiveGateway>
+    <exclusiveGateway id="sign3_when" name="" default="sign3_when_skip"></exclusiveGateway>
+    <userTask id="sign3" name="ลงนามลำดับที่ 3" cm:sla="P3D" cm:form="sign-sign" cm:panel="{&quot;kind&quot;:&quot;vote&quot;,&quot;rule&quot;:&quot;all&quot;,&quot;field&quot;:&quot;turn3&quot;,&quot;decision&quot;:&quot;sign3_approved&quot;,&quot;result&quot;:&quot;sign3_answers&quot;}"></userTask>
+    <exclusiveGateway id="sign3_ok" name="ลงนามลำดับที่ 3?" default="sign3_ok_no"></exclusiveGateway>
+    <exclusiveGateway id="sign3_join" name=""></exclusiveGateway>
+    <userTask id="receive" name="รับเอกสารที่ลงนามครบ" cm:assignee="${initiator}" cm:sla="P5D" cm:form="sign-receive"></userTask>
+    <endEvent id="ended_end" name="ยุติก่อนลงนามครบ"></endEvent>
+    <endEvent id="end" name="เก็บเข้าแฟ้มแล้ว"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="prepare"/>
+    <sequenceFlow id="f2" sourceRef="prepare" targetRef="sign1"/>
+    <sequenceFlow id="sign1_ok_yes" sourceRef="sign1_ok" targetRef="sign2_when"><conditionExpression>${sign1_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="sign1" targetRef="sign1_ok"/>
+    <sequenceFlow id="sign2_when_do" sourceRef="sign2_when" targetRef="sign2"><conditionExpression>${len(turn2 ?? []) &gt; 0}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="sign2_ok_yes" sourceRef="sign2_ok" targetRef="sign2_join"><conditionExpression>${sign2_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f4" sourceRef="sign2" targetRef="sign2_ok"/>
+    <sequenceFlow id="sign2_when_skip" sourceRef="sign2_when" targetRef="sign2_join"/>
+    <sequenceFlow id="f5" sourceRef="sign2_join" targetRef="sign3_when"/>
+    <sequenceFlow id="sign3_when_do" sourceRef="sign3_when" targetRef="sign3"><conditionExpression>${len(turn3 ?? []) &gt; 0}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="sign3_ok_yes" sourceRef="sign3_ok" targetRef="sign3_join"><conditionExpression>${sign3_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f6" sourceRef="sign3" targetRef="sign3_ok"/>
+    <sequenceFlow id="sign3_when_skip" sourceRef="sign3_when" targetRef="sign3_join"/>
+    <sequenceFlow id="f7" sourceRef="sign3_join" targetRef="receive"/>
+    <sequenceFlow id="f8" sourceRef="receive" targetRef="end"/>
+    <sequenceFlow id="sign1_ok_no" sourceRef="sign1_ok" targetRef="prepare"/>
+    <sequenceFlow id="sign2_ok_no" sourceRef="sign2_ok" targetRef="prepare"/>
+    <sequenceFlow id="sign3_ok_no" sourceRef="sign3_ok" targetRef="prepare"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="sign_document">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="prepare_di" bpmnElement="prepare"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign1_di" bpmnElement="sign1"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign1_ok_di" bpmnElement="sign1_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign2_when_di" bpmnElement="sign2_when" isMarkerVisible="true"><dc:Bounds x="610" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign2_di" bpmnElement="sign2"><dc:Bounds x="700" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign2_ok_di" bpmnElement="sign2_ok" isMarkerVisible="true"><dc:Bounds x="860" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign2_join_di" bpmnElement="sign2_join" isMarkerVisible="true"><dc:Bounds x="950" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign3_when_di" bpmnElement="sign3_when" isMarkerVisible="true"><dc:Bounds x="1040" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign3_di" bpmnElement="sign3"><dc:Bounds x="1130" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign3_ok_di" bpmnElement="sign3_ok" isMarkerVisible="true"><dc:Bounds x="1290" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="sign3_join_di" bpmnElement="sign3_join" isMarkerVisible="true"><dc:Bounds x="1380" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="receive_di" bpmnElement="receive"><dc:Bounds x="1470" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="ended_end_di" bpmnElement="ended_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1640" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign1_ok_yes_di" bpmnElement="sign1_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign2_when_do_di" bpmnElement="sign2_when_do"><di:waypoint x="660" y="160"/><di:waypoint x="700" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign2_ok_yes_di" bpmnElement="sign2_ok_yes"><di:waypoint x="910" y="160"/><di:waypoint x="950" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="820" y="160"/><di:waypoint x="860" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign2_when_skip_di" bpmnElement="sign2_when_skip"><di:waypoint x="660" y="160"/><di:waypoint x="950" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="1000" y="160"/><di:waypoint x="1040" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign3_when_do_di" bpmnElement="sign3_when_do"><di:waypoint x="1090" y="160"/><di:waypoint x="1130" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign3_ok_yes_di" bpmnElement="sign3_ok_yes"><di:waypoint x="1340" y="160"/><di:waypoint x="1380" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="1250" y="160"/><di:waypoint x="1290" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign3_when_skip_di" bpmnElement="sign3_when_skip"><di:waypoint x="1090" y="160"/><di:waypoint x="1380" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1430" y="160"/><di:waypoint x="1470" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f8_di" bpmnElement="f8"><di:waypoint x="1590" y="160"/><di:waypoint x="1640" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign1_ok_no_di" bpmnElement="sign1_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="240"/><di:waypoint x="230" y="240"/><di:waypoint x="230" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign2_ok_no_di" bpmnElement="sign2_ok_no"><di:waypoint x="885" y="185"/><di:waypoint x="885" y="240"/><di:waypoint x="230" y="240"/><di:waypoint x="230" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="sign3_ok_no_di" bpmnElement="sign3_ok_no"><di:waypoint x="1315" y="185"/><di:waypoint x="1315" y="240"/><di:waypoint x="230" y="240"/><di:waypoint x="230" y="200"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

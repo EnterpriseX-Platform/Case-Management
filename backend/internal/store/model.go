@@ -280,7 +280,44 @@ type Connector struct {
 	Body     map[string]string `json:"body,omitempty"`     // request JSON key -> expression
 	Response map[string]string `json:"response,omitempty"` // case field -> JSON path in the response (a.b.0.c)
 	Timeout  int               `json:"timeout,omitempty"`  // seconds
-	Retries  int               `json:"retries,omitempty"`
+	Retries  int               `json:"retries,omitempty"`  // how often it is tried before a person is asked
+
+	Query     map[string]string            `json:"query,omitempty"`     // name after the "?" -> expression; what is empty is left out
+	Nest      bool                         `json:"nest,omitempty"`      // a dot in a name of Body leads one level down; what is empty is left out
+	Form      bool                         `json:"form,omitempty"`      // sent like a web form instead of JSON
+	BodyTypes map[string]string            `json:"bodyTypes,omitempty"` // name in Body -> string | number | integer | boolean the other system insists on
+	BodyRows  map[string]map[string]string `json:"bodyRows,omitempty"`  // name in Body that takes a list -> name in its rows -> column of our table
+	Rows      map[string]map[string]string `json:"rows,omitempty"`      // case field that is a table -> column -> path inside a row of the answer
+	Auth      *ConnectorAuth               `json:"auth,omitempty"`
+	Refused   *ConnectorRefused            `json:"refused,omitempty"`
+	Source    *ConnectorSource             `json:"source,omitempty"`
+}
+
+// ConnectorAuth signs in with more than a header. Secret is a name, its value
+// is set on the server.
+type ConnectorAuth struct {
+	Kind     string `json:"kind"` // basic | oauth2 (client credentials)
+	User     string `json:"user"` // user name or client id; may be ${secret:NAME}
+	Secret   string `json:"secret"`
+	TokenURL string `json:"tokenUrl,omitempty"`
+	Scope    string `json:"scope,omitempty"`
+	InBody   bool   `json:"inBody,omitempty"` // the token is asked for with id and secret in the form, not in the header
+}
+
+// ConnectorRefused lets the flow go on when the other system says no, so that
+// the flow decides what happens then.
+type ConnectorRefused struct {
+	Codes  []int             `json:"codes,omitempty"`  // HTTP answers that mean no; else 400, 404, 409, 410 and 422
+	Field  string            `json:"field"`            // yes/no field of the case: true when it went well, false when refused
+	Answer map[string]string `json:"answer,omitempty"` // case field -> path in the answer that says no
+}
+
+// ConnectorSource is where a connector came from: only told, never read by a call.
+type ConnectorSource struct {
+	Title     string `json:"title,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Operation string `json:"operation,omitempty"`
+	Checksum  string `json:"checksum,omitempty"`
 }
 
 // Normalized returns a copy whose lists are never nil, so JSON clients

@@ -59,7 +59,7 @@ func TestMoneyIsWrittenAlike(t *testing.T) {
 		t.Errorf("one digit of the satang alone:\n%s", text)
 	}
 
-	run, err := r.s.RunReportTemplate(r.ctx, dashBoss, &store.ReportTemplate{Name: "R", Process: "bud", GroupBy: "data.agency", Columns: []string{"number", "data.amount", "ageDays"}, Totals: []string{"data.amount"}}, "now-30d", "now")
+	run, err := r.s.RunReportTemplate(r.ctx, dashBoss, &store.ReportTemplate{Name: "R", Lang: "en", Process: "bud", GroupBy: "data.agency", Columns: []string{"number", "data.amount", "ageDays"}, Totals: []string{"data.amount"}}, "now-30d", "now")
 	if err != nil {
 		t.Fatal(err)
 	}

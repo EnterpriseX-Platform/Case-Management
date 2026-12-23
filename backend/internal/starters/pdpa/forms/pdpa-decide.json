@@ -1,0 +1,14 @@
+{
+ "key": "pdpa-decide",
+ "name": "การตัดสินใจ",
+ "schema": {
+  "fields": [
+   {
+    "key": "decideNote",
+    "label": "เหตุผลหรือเงื่อนไข",
+    "type": "textarea",
+    "help": "ต้องเขียนเมื่อไม่อนุมัติ"
+   }
+  ]
+ }
+}

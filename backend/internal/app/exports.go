@@ -83,10 +83,11 @@ func (s *Service) ExportColumns(ctx context.Context) ([]ExportColumn, error) {
 	for _, f := range fs {
 		out = append(out, ExportColumn{Key: "data." + f.Key, Label: labelUnit(f), Numeric: f.Type == "number" || f.Type == "money", Decimals: f.Decimals})
 	}
-	return out, nil
+	return append(out, s.moreColumns(ctx, out)...), nil
 }
 
-func columnLabels(ctx context.Context, s *Service, keys []string) []string {
+func columnLabels(ctx context.Context, s *Service, lang string, keys []string) []string {
+	var names dashNames
 	cols, _ := s.ExportColumns(ctx)
 	byKey := map[string]string{}
 	for _, c := range cols {
@@ -94,7 +95,13 @@ func columnLabels(ctx context.Context, s *Service, keys []string) []string {
 	}
 	out := make([]string, len(keys))
 	for i, k := range keys {
-		out[i] = firstNonEmpty(byKey[k], strings.TrimPrefix(k, "data."))
+		if out[i] = byKey[k]; out[i] == "" { // a column of a table, or a field of a version no longer in use
+			if names == nil {
+				names = s.processNames(ctx)
+			}
+			out[i] = firstNonEmpty(names["field:"+k], strings.TrimPrefix(k, "data."))
+		}
+		out[i] = exportSay(lang, out[i])
 	}
 	return out
 }
@@ -137,15 +144,20 @@ type caseCtx struct {
 	users    map[string]string
 	orgKeys  []string
 	needVars bool
+	lang     string
+	fields   map[string]store.DataField // "type|field"
 }
 
-func (s *Service) newCaseCtx(ctx context.Context, by Actor, needVars bool) *caseCtx {
-	cc := &caseCtx{s: s, by: by, now: s.Now(), names: s.listNames(ctx, s.processNames(ctx)),
+func (s *Service) newCaseCtx(ctx context.Context, by Actor, lang string, needVars bool) *caseCtx {
+	cc := &caseCtx{s: s, by: by, lang: lang, now: s.Now(), names: s.peopleNames(ctx, s.listNames(ctx, s.processNames(ctx))),
 		work: map[string][]*store.Work{}, users: map[string]string{}, needVars: needVars}
 	if ws, err := s.reader().ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}}); err == nil {
 		for _, w := range ws {
 			cc.work[w.CaseID] = append(cc.work[w.CaseID], w)
 		}
+	}
+	if needVars {
+		cc.fields = s.caseFieldDefs(ctx)
 	}
 	if fs, err := s.WorkFields(ctx); err == nil {
 		for _, f := range fs {
@@ -249,18 +261,10 @@ func (cc *caseCtx) value(ctx context.Context, r *caseRec, key string) any {
 				return x
 			}
 			return cc.name(c, key, x)
-		case []any: // several choices
-			words := make([]string, len(x))
-			for i, o := range x {
-				if s, ok := o.(string); ok {
-					words[i] = cc.name(c, key, s)
-				} else {
-					return report.Cell(fmt.Sprint(x))
-				}
-			}
-			return strings.Join(words, ", ")
+		case []any:
+			return cc.many(c, key, x)
 		case map[string]any:
-			return report.Cell(fmt.Sprint(x))
+			return cc.many(c, key, []any{x})
 		}
 		return v
 	}
@@ -356,9 +360,10 @@ func (s *Service) caseList(ctx context.Context, by Actor, f CaseListFilter, righ
 	if err != nil {
 		return nil, "", err
 	}
-	cc := s.newCaseCtx(ctx, by, needsVars(cols, ruleFields(f.Where)))
+	lang := exportLang(ctx, "")
+	cc := s.newCaseCtx(ctx, by, lang, needsVars(cols, ruleFields(f.Where)))
 	q := strings.ToLower(f.Q)
-	t := &report.Table{Title: firstNonEmpty(f.Title, "Cases"), Columns: columnLabels(ctx, s, cols), Decimals: columnDecimals(ctx, s, cols), Money: columnMoney(ctx, s, f.Process, cols)}
+	t := &report.Table{Title: firstNonEmpty(f.Title, listTitle(lang)), Columns: columnLabels(ctx, s, lang, cols), Decimals: columnDecimals(ctx, s, cols), Money: columnMoney(ctx, s, f.Process, cols)}
 	note := ""
 	for _, c := range cs {
 		if in := engine.AppOf(ctx); in != "" && c.App != in {
@@ -437,16 +442,26 @@ func (s *Service) ExportCases(ctx context.Context, by Actor, f CaseListFilter, f
 	if err := s.audit(ctx, by, "export.cases", "export", f.Process, map[string]any{"format": format, "filter": caseFilterText(s, ctx, f), "rows": len(t.Rows)}); err != nil {
 		return nil, err
 	}
-	return tableFile(t, format, s.Now(), note, caseFilterText(s, ctx, f), fmt.Sprintf("%d cases", len(t.Rows)))
+	lang, cols := exportLang(ctx, ""), f.Columns
+	if len(cols) == 0 {
+		cols = defaultCaseColumns
+	}
+	for _, row := range t.Rows {
+		for i := range row {
+			row[i] = cellIn(lang, cols[i], row[i], format == "pdf")
+		}
+	}
+	return tableFile(t, lang, format, s.Now(), note, caseFilterText(s, ctx, f), howMany(lang, len(t.Rows)))
 }
 
 // tableFile writes a table as xlsx or pdf; says stand under its title, and the
 // note, that something is missing, is in both.
-func tableFile(t *report.Table, format string, now time.Time, note string, says ...string) (*File, error) {
+func tableFile(t *report.Table, lang, format string, now time.Time, note string, says ...string) (*File, error) {
+	note = noteIn(lang, note)
 	if format == "xlsx" {
 		ts := []report.Table{*t}
 		if note != "" {
-			ts = append(ts, report.Table{Title: "Note", Columns: []string{"Note"}, Rows: [][]any{{note}}})
+			ts = append(ts, report.Table{Title: exportSay(lang, "Note"), Columns: []string{exportSay(lang, "Note")}, Rows: [][]any{{note}}})
 		}
 		b, err := report.XLSX(ts...)
 		if err != nil {
@@ -454,7 +469,7 @@ func tableFile(t *report.Table, format string, now time.Time, note string, says 
 		}
 		return &File{Name: fileName(t.Title, "xlsx", now), Type: TypeXLSX, Data: b}, nil
 	}
-	d, err := report.NewDoc(len(t.Columns) > 5, t.Title+" · "+now.Format("2 Jan 2006 15:04"))
+	d, err := report.NewDocIn(len(t.Columns) > 5, t.Title+" · "+printDate(now, lang, true), func(x string) string { return say(lang, x) })
 	if err != nil {
 		return nil, err
 	}
@@ -482,23 +497,24 @@ func nonEmpty(xs ...string) []string {
 
 func caseFilterText(s *Service, ctx context.Context, f CaseListFilter) string {
 	var parts []string
+	lang := exportLang(ctx, "")
 	if f.Process != "" {
-		parts = append(parts, "Type: "+firstNonEmpty(s.processNames(ctx)[f.Process], f.Process))
+		parts = append(parts, exportSay(lang, "Type")+": "+firstNonEmpty(s.processNames(ctx)[f.Process], f.Process))
 	}
 	if f.Status != "" {
-		parts = append(parts, "Status: "+f.Status)
+		parts = append(parts, exportSay(lang, "Status")+": "+fmt.Sprint(cellIn(lang, "status", f.Status, true)))
 	}
 	if f.Stage != "" {
-		parts = append(parts, "Stage: "+firstNonEmpty(s.stageNames(ctx, f.Process)[f.Stage], f.Stage))
+		parts = append(parts, exportSay(lang, "Stage")+": "+firstNonEmpty(s.stageNames(ctx, f.Process)[f.Stage], f.Stage))
 	}
 	if f.Q != "" {
-		parts = append(parts, "Search: "+f.Q)
+		parts = append(parts, exportSay(lang, "Search")+": "+f.Q)
 	}
 	if f.SLA == "overdue" {
-		parts = append(parts, "Overdue only")
+		parts = append(parts, exportSay(lang, "Overdue only"))
 	}
 	if f.Mine {
-		parts = append(parts, "Started by me")
+		parts = append(parts, exportSay(lang, "Started by me"))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -702,26 +718,27 @@ type ReportRun struct {
 	Note       string        `json:"note,omitempty"`
 	TotalAt    []int         `json:"totalAt,omitempty"` // the column each of them adds up
 	totalKeys  []string
+	lang       string
 	Decimals   map[int]int  `json:"decimals,omitempty"` // of the columns that have some, by place
 	Money      map[int]bool `json:"money,omitempty"`    // the columns of amounts, by place
 }
 
-func groupLabel(key string) string {
+func groupLabel(lang, key string) string {
 	switch d, unit := timeField(key); d {
 	case "created":
-		return "Created (" + unitWords[unit] + ")"
+		return exportSay(lang, "Created") + " (" + say(lang, unitWords[unit]) + ")"
 	case "closed":
-		return "Closed (" + unitWords[unit] + ")"
+		return say(lang, "Closed") + " (" + say(lang, unitWords[unit]) + ")"
 	case "fiscalYear":
-		return "Budget year"
+		return say(lang, "Budget year")
 	}
 	for _, c := range builtinColumns {
 		if c.Key == key {
-			return c.Label
+			return exportSay(lang, c.Label)
 		}
 	}
 	if key == "organisation" {
-		return "Organisation"
+		return exportSay(lang, "Organisation")
 	}
 	return strings.TrimPrefix(key, "data.")
 }
@@ -753,6 +770,9 @@ func (s *Service) RunReportTemplate(ctx context.Context, by Actor, t *store.Repo
 // the person may not take out that way.
 func (s *Service) ReportForFiles(ctx context.Context, by Actor, t *store.ReportTemplate, fromS, toS string, formats ...string) (*ReportRun, error) {
 	left := 0
+	if t.Kind == documentKind {
+		return nil, invalid("this report is a written one: ask for it with /doc")
+	}
 	if err := validTemplate(&store.ReportTemplate{Name: firstNonEmpty(t.Name, "x"), Columns: t.Columns, DateField: t.DateField}); err != nil {
 		return nil, err
 	}
@@ -768,12 +788,13 @@ func (s *Service) ReportForFiles(ctx context.Context, by Actor, t *store.ReportT
 	if !to.After(from) {
 		return nil, invalid("the period ends before it starts")
 	}
-	run := &ReportRun{Name: t.Name, From: from, To: to, GroupBy: t.GroupBy, Columns: columnLabels(ctx, s, t.Columns), Keys: t.Columns, Decimals: columnDecimals(ctx, s, t.Columns), Money: columnMoney(ctx, s, t.Process, t.Columns)}
+	lang := exportLang(ctx, t.Lang)
+	run := &ReportRun{lang: lang, Name: t.Name, From: from, To: to, GroupBy: t.GroupBy, Columns: columnLabels(ctx, s, lang, t.Columns), Keys: t.Columns, Decimals: columnDecimals(ctx, s, t.Columns), Money: columnMoney(ctx, s, t.Process, t.Columns)}
 	if t.GroupBy != "" {
-		run.GroupLabel = groupLabel(t.GroupBy)
+		run.GroupLabel = groupLabel(lang, t.GroupBy)
 		if d, unit := timeField(t.GroupBy); unit != "" && dataField(d) != "" {
-			run.GroupLabel = columnLabels(ctx, s, []string{d})[0] + " (" + unitWords[unit] + ")"
-		} else if lbl := columnLabels(ctx, s, []string{t.GroupBy})[0]; unit == "" && lbl != "" {
+			run.GroupLabel = columnLabels(ctx, s, lang, []string{d})[0] + " (" + say(lang, unitWords[unit]) + ")"
+		} else if lbl := columnLabels(ctx, s, lang, []string{t.GroupBy})[0]; unit == "" && lbl != "" {
 			run.GroupLabel = lbl
 		}
 	}
@@ -782,7 +803,7 @@ func (s *Service) ReportForFiles(ctx context.Context, by Actor, t *store.ReportT
 			run.totalKeys = append(run.totalKeys, k)
 		}
 	}
-	run.Totals = columnLabels(ctx, s, run.totalKeys)
+	run.Totals = columnLabels(ctx, s, lang, run.totalKeys)
 	var types, dates []string
 	if t.Process != "" {
 		types = []string{t.Process}
@@ -794,7 +815,7 @@ func (s *Service) ReportForFiles(ctx context.Context, by Actor, t *store.ReportT
 	if err != nil {
 		return nil, err
 	}
-	cc := s.newCaseCtx(ctx, by, needsVars(t.Columns, []string{t.GroupBy, t.DateField}, ruleFields(t.Where)))
+	cc := s.newCaseCtx(ctx, by, lang, needsVars(t.Columns, []string{t.GroupBy, t.DateField}, ruleFields(t.Where)))
 	groups := map[string]*ReportGroup{}
 	group := func(k string) *ReportGroup {
 		g, ok := groups[k]
@@ -916,8 +937,8 @@ func (r *ReportRun) sum(col int, v float64) float64 {
 
 // SummaryTable is one row per group with the count and sums, and a total row.
 func (r *ReportRun) SummaryTable() report.Table {
-	cols := append([]string{firstNonEmpty(r.GroupLabel, "Group"), "Cases"}, r.Totals...)
-	t := report.Table{Title: "Summary", Columns: cols, Decimals: map[int]int{}, Money: map[int]bool{}}
+	cols := append([]string{firstNonEmpty(r.GroupLabel, exportSay(r.lang, "Group")), exportSay(r.lang, "Cases")}, r.Totals...)
+	t := report.Table{Title: exportSay(r.lang, "Summary"), Columns: cols, Decimals: map[int]int{}, Money: map[int]bool{}}
 	for i, k := range r.totalKeys {
 		at := slices.Index(r.Keys, k)
 		if dec, ok := r.Decimals[at]; ok {
@@ -926,15 +947,15 @@ func (r *ReportRun) SummaryTable() report.Table {
 		t.Money[i+2] = r.Money[at]
 	}
 	for _, g := range r.Groups {
-		t.Rows = append(t.Rows, append([]any{timeWords(r.GroupBy, g.Key), float64(g.Count)}, g.Sums...))
+		t.Rows = append(t.Rows, append([]any{groupWords(r.lang, r.GroupBy, g.Key), float64(g.Count)}, g.Sums...))
 	}
-	t.Totals = append([]any{"Total", float64(r.Count)}, r.Sums...)
+	t.Totals = append([]any{say(r.lang, "Total"), float64(r.Count)}, r.Sums...)
 	return t
 }
 
 // DetailTable lists every case, with the group as the first column when grouped.
 func (r *ReportRun) DetailTable() report.Table {
-	t := report.Table{Title: "Cases", Columns: r.Columns, Decimals: r.Decimals, Money: r.Money}
+	t := report.Table{Title: listTitle(r.lang), Columns: r.Columns, Decimals: r.Decimals, Money: r.Money}
 	if r.GroupBy != "" {
 		t.Decimals, t.Money = map[int]int{}, map[int]bool{}
 		for i, dec := range r.Decimals {
@@ -946,9 +967,9 @@ func (r *ReportRun) DetailTable() report.Table {
 		t.Columns = append([]string{r.GroupLabel}, r.Columns...)
 	}
 	for _, g := range r.Groups {
-		for _, row := range g.Rows {
+		for _, row := range r.rows(g, false) {
 			if r.GroupBy != "" {
-				row = append([]any{timeWords(r.GroupBy, g.Key)}, row...)
+				row = append([]any{groupWords(r.lang, r.GroupBy, g.Key)}, row...)
 			}
 			t.Rows = append(t.Rows, row)
 		}
@@ -987,22 +1008,22 @@ func (r *ReportRun) Files(formats []string, now time.Time) ([]File, error) {
 
 // PDF prints the summary, a chart of cases per group and each group's cases.
 func (r *ReportRun) PDF(now time.Time) ([]byte, error) {
-	d, err := report.NewDoc(len(r.Columns) > 5, r.Name+" · "+now.Format("2 Jan 2006 15:04"))
+	d, err := report.NewDocIn(len(r.Columns) > 5, r.Name+" · "+printDate(now, r.lang, true), func(x string) string { return say(r.lang, x) })
 	if err != nil {
 		return nil, err
 	}
 	d.Title(r.Name)
-	d.Subtitle(strings.Join(nonEmpty(r.From.Format("2 Jan 2006 15:04")+" to "+r.To.Format("2 Jan 2006 15:04"), fmt.Sprintf("%d cases", r.Count), r.Note), " · "))
+	d.Subtitle(strings.Join(nonEmpty(printPeriod(r.From, r.To, r.lang), howMany(r.lang, r.Count), noteIn(r.lang, r.Note)), " · "))
 	if r.GroupBy != "" || len(r.Totals) > 0 {
 		d.Table(r.SummaryTable())
 	}
 	if r.GroupBy != "" && len(r.Groups) > 1 {
-		ch := report.Chart{Title: "Cases per " + strings.ToLower(r.GroupLabel), Kind: "bars", Series: []report.Series{{Name: "Cases"}}}
+		ch := report.Chart{Title: exportSay(r.lang, "Cases per") + " " + strings.ToLower(r.GroupLabel), Kind: "bars", Series: []report.Series{{Name: exportSay(r.lang, "Cases")}}}
 		if isTimeline(r.GroupBy) {
 			ch.Kind = "lines"
 		}
 		for _, g := range r.Groups {
-			ch.Labels = append(ch.Labels, timeWords(r.GroupBy, g.Key))
+			ch.Labels = append(ch.Labels, groupWords(r.lang, r.GroupBy, g.Key))
 			ch.Series[0].Values = append(ch.Series[0].Values, float64(g.Count))
 		}
 		d.Chart(ch)
@@ -1012,13 +1033,13 @@ func (r *ReportRun) PDF(now time.Time) ([]byte, error) {
 		if len(g.Rows) == 0 {
 			continue
 		}
-		t := report.Table{Title: "Cases", Columns: r.Columns, Rows: g.Rows, Decimals: r.Decimals, Money: r.Money}
+		t := report.Table{Title: listTitle(r.lang), Columns: r.Columns, Rows: r.rows(g, true), Decimals: r.Decimals, Money: r.Money}
 		if r.GroupBy != "" {
-			t.Title = fmt.Sprintf("%s: %s (%d)", r.GroupLabel, timeWords(r.GroupBy, g.Key), g.Count)
+			t.Title = fmt.Sprintf("%s: %s (%d)", r.GroupLabel, groupWords(r.lang, r.GroupBy, g.Key), g.Count)
 		}
 		if len(r.totalKeys) > 0 {
 			t.Totals = make([]any, len(r.Columns))
-			t.Totals[0] = "Total"
+			t.Totals[0] = say(r.lang, "Total")
 			for i, k := range r.Totals {
 				for j, c := range r.Columns {
 					if c == k && j > 0 {
@@ -1028,7 +1049,7 @@ func (r *ReportRun) PDF(now time.Time) ([]byte, error) {
 			}
 		}
 		if printed+len(t.Rows) > 5000 {
-			d.Text("Further cases are in the Excel export.")
+			d.Text(exportSay(r.lang, "Further cases are in the Excel export."))
 			break
 		}
 		printed += len(t.Rows)
@@ -1072,16 +1093,16 @@ func (s *Service) sendTemplate(ctx context.Context, t *store.ReportTemplate) err
 		return err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n%s to %s\n%d cases\n", t.Name, run.From.Format("2 Jan 2006 15:04"), run.To.Format("2 Jan 2006 15:04"), run.Count)
+	fmt.Fprintf(&b, "%s\n%s\n%s\n", t.Name, printPeriod(run.From, run.To, run.lang), howMany(run.lang, run.Count))
 	if run.GroupBy != "" {
 		for _, g := range run.Groups {
-			fmt.Fprintf(&b, "  %-30s %d\n", timeWords(run.GroupBy, g.Key), g.Count)
+			fmt.Fprintf(&b, "  %-30s %d\n", groupWords(run.lang, run.GroupBy, g.Key), g.Count)
 		}
 	}
 	if base := webBase(); base != "" {
 		fmt.Fprintf(&b, "%s%s%s\n", base, s.TenantPath(ctx), appLink(engine.AppOf(ctx), "/dashboards/reports/"+t.ID))
 	}
-	subject := firstNonEmpty(t.Schedule.Subject, "Report: "+t.Name)
+	subject := firstNonEmpty(t.Schedule.Subject, exportSay(run.lang, "Report")+": "+t.Name)
 	if err := s.queueMail(ctx, t.Schedule.Emails, subject, b.String(), files); err != nil {
 		return err
 	}

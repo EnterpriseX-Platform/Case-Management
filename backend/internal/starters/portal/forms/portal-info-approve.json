@@ -1,0 +1,24 @@
+{
+ "key": "portal-info-approve",
+ "name": "พิจารณาคำสั่ง",
+ "schema": {
+  "fields": [
+   {
+    "key": "info_reason",
+    "label": "คำอธิบายถึงผู้ขอ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 4000
+   },
+   {
+    "key": "info_note",
+    "label": "ความเห็นถึงผู้เสนอ",
+    "type": "textarea",
+    "help": "กรอกเมื่อให้พิจารณาใหม่",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

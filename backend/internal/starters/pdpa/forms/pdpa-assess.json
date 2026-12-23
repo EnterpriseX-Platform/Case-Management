@@ -1,0 +1,288 @@
+{
+ "key": "pdpa-assess",
+ "name": "แบบประเมินผลกระทบต่อเจ้าของข้อมูล",
+ "schema": {
+  "fields": [
+   {
+    "key": "againWhy",
+    "label": "มีผู้ส่งกลับให้แก้เพราะ",
+    "type": "display",
+    "show": {
+     "rules": [
+      {
+       "field": "againWhy",
+       "op": "filled"
+      }
+     ]
+    },
+    "visibleIf": "(againWhy ?? \"\") != \"\""
+   },
+   {
+    "key": "a1",
+    "label": "เรื่องที่ประเมิน",
+    "type": "section"
+   },
+   {
+    "key": "subject",
+    "label": "ชื่อโครงการหรือกิจกรรม",
+    "type": "text",
+    "required": true,
+    "maxLen": 150
+   },
+   {
+    "key": "unit",
+    "label": "หน่วยงานเจ้าของเรื่อง",
+    "type": "select",
+    "required": true,
+    "width": 6,
+    "from": {
+     "list": "pdpa_units"
+    },
+    "other": true
+   },
+   {
+    "key": "startPlan",
+    "label": "จะเริ่มใช้ข้อมูลเมื่อ",
+    "type": "date",
+    "width": 6
+   },
+   {
+    "key": "what",
+    "label": "จะทำอะไรกับข้อมูลใด",
+    "type": "textarea",
+    "required": true,
+    "minLen": 30,
+    "help": "ใครเก็บ เก็บอะไร จากใคร ส่งต่อให้ใคร เก็บที่ไหน"
+   },
+   {
+    "key": "need",
+    "label": "จำเป็นอย่างไร และมีวิธีที่ใช้ข้อมูลน้อยกว่านี้หรือไม่",
+    "type": "textarea",
+    "required": true,
+    "minLen": 20
+   },
+   {
+    "key": "a2",
+    "label": "ระดับความเสี่ยง",
+    "type": "section",
+    "help": "เลือกคำตอบที่ใกล้เคียงที่สุด ระบบรวมคะแนนและบอกระดับให้ รวมได้ 0 ถึง 7 เป็นความเสี่ยงต่ำ 8 ถึง 12 ปานกลาง 13 ขึ้นไปสูง"
+   },
+   {
+    "key": "risk",
+    "label": "คำถามประเมินความเสี่ยง",
+    "type": "score",
+    "required": true,
+    "questions": [
+     {
+      "key": "kind",
+      "label": "ข้อมูลที่ใช้",
+      "options": [
+       {
+        "value": "0",
+        "label": "ข้อมูลติดต่อทั่วไป",
+        "points": 0
+       },
+       {
+        "value": "1",
+        "label": "เลขประจำตัวหรือข้อมูลการเงิน",
+        "points": 1
+       },
+       {
+        "value": "2",
+        "label": "มีข้อมูลอ่อนไหวบางส่วน",
+        "points": 2
+       },
+       {
+        "value": "3",
+        "label": "ข้อมูลอ่อนไหวเป็นหลัก",
+        "points": 3
+       }
+      ]
+     },
+     {
+      "key": "many",
+      "label": "จำนวนเจ้าของข้อมูล",
+      "options": [
+       {
+        "value": "0",
+        "label": "ไม่เกิน 100 คน",
+        "points": 0
+       },
+       {
+        "value": "1",
+        "label": "ไม่เกิน 1,000 คน",
+        "points": 1
+       },
+       {
+        "value": "2",
+        "label": "ไม่เกิน 100,000 คน",
+        "points": 2
+       },
+       {
+        "value": "3",
+        "label": "มากกว่า 100,000 คน",
+        "points": 3
+       }
+      ]
+     },
+     {
+      "key": "weak",
+      "label": "กลุ่มที่ต้องดูแลเป็นพิเศษ เช่น ผู้เยาว์ ผู้ป่วย",
+      "options": [
+       {
+        "value": "0",
+        "label": "ไม่มี",
+        "points": 0
+       },
+       {
+        "value": "1",
+        "label": "มีบ้าง",
+        "points": 1
+       },
+       {
+        "value": "2",
+        "label": "มีมาก",
+        "points": 2
+       },
+       {
+        "value": "3",
+        "label": "เป็นกลุ่มหลัก",
+        "points": 3
+       }
+      ]
+     },
+     {
+      "key": "share",
+      "label": "การส่งต่อข้อมูล",
+      "options": [
+       {
+        "value": "0",
+        "label": "ไม่ส่งออกนอกหน่วยงาน",
+        "points": 0
+       },
+       {
+        "value": "1",
+        "label": "ส่งให้หน่วยงานรัฐตามกฎหมาย",
+        "points": 1
+       },
+       {
+        "value": "2",
+        "label": "ใช้ผู้รับจ้างประมวลผล",
+        "points": 2
+       },
+       {
+        "value": "3",
+        "label": "ส่งไปต่างประเทศ หรือเปิดให้หลายฝ่ายใช้",
+        "points": 3
+       }
+      ]
+     },
+     {
+      "key": "auto",
+      "label": "การติดตามหรือตัดสินใจโดยอัตโนมัติ",
+      "options": [
+       {
+        "value": "0",
+        "label": "ไม่มี",
+        "points": 0
+       },
+       {
+        "value": "1",
+        "label": "ใช้ช่วยคัดกรอง แต่คนตัดสินใจ",
+        "points": 1
+       },
+       {
+        "value": "2",
+        "label": "ติดตามพฤติกรรมเป็นประจำ",
+        "points": 2
+       },
+       {
+        "value": "3",
+        "label": "ระบบตัดสินใจเองและมีผลต่อบุคคล",
+        "points": 3
+       }
+      ]
+     },
+     {
+      "key": "harm",
+      "label": "ถ้าข้อมูลรั่วไหล เจ้าของข้อมูลเสียหายอย่างไร",
+      "options": [
+       {
+        "value": "0",
+        "label": "แทบไม่มีผล",
+        "points": 0
+       },
+       {
+        "value": "1",
+        "label": "รำคาญหรือเสียเวลา",
+        "points": 1
+       },
+       {
+        "value": "2",
+        "label": "เสียเงินหรือเสียชื่อเสียง",
+        "points": 2
+       },
+       {
+        "value": "3",
+        "label": "กระทบความปลอดภัย การงาน หรือสิทธิ",
+        "points": 3
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "a3",
+    "label": "มาตรการลดความเสี่ยง",
+    "type": "section",
+    "help": "ความเสี่ยงปานกลางขึ้นไปต้องมีอย่างน้อยหนึ่งมาตรการ"
+   },
+   {
+    "key": "measures",
+    "label": "มาตรการ",
+    "type": "table",
+    "rowNo": true,
+    "columns": [
+     {
+      "key": "risk",
+      "label": "ความเสี่ยงที่พบ",
+      "type": "text",
+      "required": true
+     },
+     {
+      "key": "measure",
+      "label": "มาตรการที่จะทำ",
+      "type": "text",
+      "required": true
+     },
+     {
+      "key": "who",
+      "label": "ผู้รับผิดชอบ",
+      "type": "user",
+      "required": true
+     },
+     {
+      "key": "due",
+      "label": "แล้วเสร็จภายใน",
+      "type": "date",
+      "required": true
+     }
+    ]
+   },
+   {
+    "key": "papers",
+    "label": "เอกสารประกอบ",
+    "type": "file",
+    "accept": [
+     "pdf",
+     "word",
+     "sheet",
+     "image"
+    ],
+    "maxMB": 20,
+    "max": 5
+   }
+  ],
+  "layout": "steps"
+ }
+}

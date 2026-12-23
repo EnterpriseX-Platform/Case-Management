@@ -1,0 +1,160 @@
+{
+ "name": "ภาพรวมสิทธิ์และการลงชื่อเข้าใช้",
+ "widgets": [
+  {
+   "id": "stages",
+   "type": "chart",
+   "chart": "bars",
+   "title": "คำขอสิทธิ์ตามขั้น",
+   "w": 6,
+   "process": "iam-access",
+   "dateField": "any",
+   "groupBy": "stage",
+   "measures": [
+    {
+     "label": "คำขอ",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "held",
+   "type": "chart",
+   "chart": "stacked",
+   "title": "สิทธิ์ที่มีอยู่ตามระบบ",
+   "w": 6,
+   "process": "iam-access",
+   "dateField": "any",
+   "groupBy": "data.system",
+   "splitBy": "data.right",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "inforce"
+    }
+   ],
+   "measures": [
+    {
+     "label": "สิทธิ์",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "over",
+   "type": "cases",
+   "title": "เลยวันสิ้นสุดแล้ว แต่ยังไม่บันทึกว่าถอนสิทธิ์",
+   "w": 12,
+   "process": "iam-access",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "inforce"
+    },
+    {
+     "field": "data.until",
+     "op": "lt",
+     "value": "today"
+    }
+   ],
+   "columns": [
+    "data.person",
+    "data.right",
+    "data.until",
+    "assignee"
+   ],
+   "limit": 10
+  },
+  {
+   "id": "ending",
+   "type": "cases",
+   "title": "ใกล้ครบกำหนดใน 14 วัน",
+   "w": 12,
+   "process": "iam-access",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "inforce"
+    },
+    {
+     "field": "data.remindOn",
+     "op": "lte",
+     "value": "today"
+    },
+    {
+     "field": "data.until",
+     "op": "gte",
+     "value": "today"
+    }
+   ],
+   "columns": [
+    "data.person",
+    "data.right",
+    "data.until"
+   ],
+   "limit": 10
+  },
+  {
+   "id": "months",
+   "type": "chart",
+   "chart": "lines",
+   "title": "คำขอสิทธิ์รายเดือน",
+   "w": 6,
+   "process": "iam-access",
+   "dateField": "created",
+   "groupBy": "created.month",
+   "measures": [
+    {
+     "label": "คำขอ",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "refused",
+   "type": "chart",
+   "chart": "table",
+   "title": "คำขอที่ไม่อนุญาตตามระบบ",
+   "w": 6,
+   "process": "iam-access",
+   "dateField": "any",
+   "groupBy": "data.system",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "refused"
+    }
+   ],
+   "measures": [
+    {
+     "label": "คำขอ",
+     "agg": "count"
+    }
+   ]
+  },
+  {
+   "id": "apps",
+   "type": "chart",
+   "chart": "table",
+   "title": "แอปพลิเคชันที่เชื่อมกับการลงชื่อเข้าใช้ตามขั้น",
+   "w": 12,
+   "process": "iam-connect",
+   "dateField": "any",
+   "groupBy": "stage",
+   "splitBy": "data.place",
+   "measures": [
+    {
+     "label": "แอปพลิเคชัน",
+     "agg": "count"
+    }
+   ]
+  }
+ ],
+ "days": 365
+}

@@ -1,0 +1,273 @@
+{
+ "actions": [],
+ "data": [
+  {
+   "form": "portal-complaint-form",
+   "key": "subject",
+   "label": "หัวข้อ",
+   "searchable": true,
+   "summary": true,
+   "type": "text"
+  },
+  {
+   "form": "portal-complaint-form",
+   "key": "person_name",
+   "label": "ชื่อและนามสกุล",
+   "personal": "personal",
+   "type": "text"
+  },
+  {
+   "form": "portal-complaint-form",
+   "key": "person_phone",
+   "label": "เบอร์โทร",
+   "personal": "personal",
+   "type": "text"
+  },
+  {
+   "form": "portal-complaint-form",
+   "key": "person_email",
+   "label": "อีเมล",
+   "personal": "personal",
+   "type": "text"
+  }
+ ],
+ "letters": [
+  {
+   "auto": [
+    {
+     "signer": {
+      "kind": "doer"
+     },
+     "step": "approve_answer",
+     "when": "yes"
+    }
+   ],
+   "body": "{{org.name}}\n\nเลขที่ {{letter.no}} วันที่ {{letter.date}}\n\nเรียน คุณ{{person_name}}\n\nตามที่ท่านแจ้งเรื่อง {{subject}} เลขที่ {{case.number}} เมื่อวันที่ {{case.created}} หน่วยงานขอเรียนว่า\n\n{{answer}}\n\nขอแสดงความนับถือ\n\n{{letter.by}}",
+   "key": "complaint-answer",
+   "name": "หนังสือตอบเรื่องร้องเรียนและเสนอแนะ",
+   "public": true,
+   "roles": [
+    "portal-officer",
+    "portal-head"
+   ],
+   "stages": [
+    "answered"
+   ]
+  },
+  {
+   "auto": [
+    {
+     "signer": {
+      "kind": "doer"
+     },
+     "step": "receive",
+     "when": "no"
+    }
+   ],
+   "body": "{{org.name}}\n\nเลขที่ {{letter.no}} วันที่ {{letter.date}}\n\nเรียน คุณ{{person_name}}\n\nตามที่ท่านแจ้งเรื่อง {{subject}} เลขที่ {{case.number}} หน่วยงานไม่สามารถรับเรื่องนี้ได้ เนื่องจาก\n\n{{not_taken_reason}}\n\nขอแสดงความนับถือ\n\n{{letter.by}}",
+   "key": "complaint-refused",
+   "name": "หนังสือแจ้งไม่รับเรื่อง",
+   "public": true,
+   "roles": [
+    "portal-officer",
+    "portal-head"
+   ],
+   "stages": [
+    "not-taken"
+   ]
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "color": "1",
+    "key": "send",
+    "kind": "primary",
+    "name": "ยื่นเรื่อง",
+    "publicName": {
+     "en": "Sent in",
+     "th": "ส่งเรื่อง"
+    },
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "portal-complaint-form",
+      "key": "send",
+      "kind": "task",
+      "name": "กรอกเรื่อง"
+     }
+    ]
+   },
+   {
+    "color": "2",
+    "key": "receive",
+    "kind": "primary",
+    "name": "รับเรื่อง",
+    "publicName": {
+     "en": "An officer is reading it",
+     "th": "เจ้าหน้าที่กำลังอ่านเรื่อง"
+    },
+    "steps": [
+     {
+      "decisionField": "taken_up",
+      "form": "portal-complaint-take",
+      "key": "receive",
+      "kind": "approval",
+      "name": "รับเรื่องและจัดหัวข้อ",
+      "onReject": "not-taken",
+      "role": "portal-officer",
+      "sendBack": "send",
+      "sla": "P1D"
+     }
+    ]
+   },
+   {
+    "color": "3",
+    "key": "answer",
+    "kind": "primary",
+    "name": "ตรวจสอบและตอบ",
+    "publicName": {
+     "en": "Being looked into",
+     "th": "กำลังตรวจสอบ"
+    },
+    "steps": [
+     {
+      "form": "portal-complaint-work",
+      "key": "look-into",
+      "kind": "task",
+      "name": "ตรวจสอบและร่างคำตอบ",
+      "role": "portal-officer",
+      "sla": "P7D"
+     },
+     {
+      "decisionField": "answer_ok",
+      "form": "portal-complaint-approve",
+      "key": "approve-answer",
+      "kind": "approval",
+      "name": "อนุมัติคำตอบ",
+      "notSame": [
+       "previous"
+      ],
+      "onReject": "look-into",
+      "role": "portal-head",
+      "sendBack": "look-into",
+      "sla": "P2D"
+     }
+    ]
+   },
+   {
+    "key": "not-taken",
+    "kind": "alternate",
+    "name": "ไม่รับเรื่อง",
+    "publicName": {
+     "en": "Not a matter for this organisation",
+     "th": "ไม่อยู่ในหน้าที่ของหน่วยงาน"
+    },
+    "steps": []
+   },
+   {
+    "color": "5",
+    "key": "answered",
+    "kind": "resolution",
+    "name": "ตอบแล้ว",
+    "publicName": {
+     "en": "Answered",
+     "th": "ตอบแล้ว"
+    },
+    "steps": []
+   }
+  ]
+ },
+ "publicTalk": true,
+ "reasons": [
+  "รายละเอียดไม่พอ",
+  "ขอวันที่หรือสถานที่เกิดเหตุ",
+  "ขอเอกสารหรือภาพเพิ่ม"
+ ],
+ "rules": [
+  {
+   "check": "trim(string(not_taken_reason ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่รับเรื่อง",
+   "when": "taken_up == false"
+  },
+  {
+   "check": "trim(string(answer_note ?? \"\")) != \"\"",
+   "message": "บอกว่าต้องแก้ไขคำตอบอย่างไร",
+   "when": "answer_ok == false"
+  }
+ ],
+ "stages": [
+  {
+   "key": "send",
+   "name": "ยื่นเรื่อง",
+   "kind": "primary",
+   "steps": [
+    "send"
+   ],
+   "entry": "send",
+   "color": "1",
+   "publicName": {
+    "en": "Sent in",
+    "th": "ส่งเรื่อง"
+   }
+  },
+  {
+   "key": "receive",
+   "name": "รับเรื่อง",
+   "kind": "primary",
+   "steps": [
+    "receive",
+    "receive_ok"
+   ],
+   "entry": "receive",
+   "color": "2",
+   "publicName": {
+    "en": "An officer is reading it",
+    "th": "เจ้าหน้าที่กำลังอ่านเรื่อง"
+   }
+  },
+  {
+   "key": "answer",
+   "name": "ตรวจสอบและตอบ",
+   "kind": "primary",
+   "steps": [
+    "look_into",
+    "approve_answer",
+    "approve_answer_ok"
+   ],
+   "entry": "look_into",
+   "color": "3",
+   "publicName": {
+    "en": "Being looked into",
+    "th": "กำลังตรวจสอบ"
+   }
+  },
+  {
+   "key": "not-taken",
+   "name": "ไม่รับเรื่อง",
+   "kind": "alternate",
+   "steps": [
+    "not_taken_end"
+   ],
+   "entry": "not_taken_end",
+   "publicName": {
+    "en": "Not a matter for this organisation",
+    "th": "ไม่อยู่ในหน้าที่ของหน่วยงาน"
+   }
+  },
+  {
+   "key": "answered",
+   "name": "ตอบแล้ว",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "5",
+   "publicName": {
+    "en": "Answered",
+    "th": "ตอบแล้ว"
+   }
+  }
+ ],
+ "titleFrom": "subject"
+}

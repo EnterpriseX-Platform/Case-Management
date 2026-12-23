@@ -1,0 +1,271 @@
+{
+ "title": "ระบบทะเบียนผู้ประกอบการ (ตัวอย่าง)",
+ "version": "2.4.0",
+ "format": "OpenAPI 3.1.0",
+ "checksum": "54d02eddc0773c04566797de89157f989cdcf2cfc4837188cfd27b2ef5070861",
+ "operations": [
+  {
+   "id": "createLicense",
+   "name": "ขึ้นทะเบียนใบอนุญาตใหม่",
+   "group": "licenses",
+   "method": "POST",
+   "path": "/licenses",
+   "server": "https://gateway.registry.example.go.th/api/v2",
+   "params": [],
+   "body": [
+    {
+     "path": "applicant.citizenId",
+     "label": "เลขประจำตัวประชาชน",
+     "type": "string",
+     "required": true
+    },
+    {
+     "path": "applicant.manager",
+     "type": "object"
+    },
+    {
+     "path": "applicant.name",
+     "label": "ชื่อ-นามสกุล",
+     "type": "string",
+     "required": true
+    },
+    {
+     "path": "branches",
+     "type": "list",
+     "items": [
+      {
+       "path": "code",
+       "label": "รหัสสาขา",
+       "type": "string",
+       "required": true
+      },
+      {
+       "path": "staff",
+       "label": "จำนวนพนักงาน",
+       "type": "integer"
+      }
+     ]
+    },
+    {
+     "path": "capital",
+     "label": "ทุนจดทะเบียน",
+     "type": "number"
+    },
+    {
+     "path": "kind",
+     "label": "ประเภทคำขอ",
+     "type": "string",
+     "required": true,
+     "enum": [
+      "NEW",
+      "RENEW"
+     ]
+    },
+    {
+     "path": "startsOn",
+     "type": "string",
+     "format": "date"
+    }
+   ],
+   "answer": [
+    {
+     "path": "data.branches",
+     "type": "list",
+     "items": [
+      {
+       "path": "code",
+       "label": "รหัสสาขา",
+       "type": "string",
+       "required": true
+      },
+      {
+       "path": "staff",
+       "label": "จำนวนพนักงาน",
+       "type": "integer"
+      }
+     ]
+    },
+    {
+     "path": "data.expiresOn",
+     "type": "string",
+     "format": "date-time"
+    },
+    {
+     "path": "data.licenseNo",
+     "label": "เลขที่ใบอนุญาต",
+     "type": "string"
+    },
+    {
+     "path": "data.status",
+     "type": "string",
+     "enum": [
+      "ACTIVE",
+      "EXPIRED"
+     ]
+    }
+   ],
+   "errorCodes": [
+    409,
+    422
+   ],
+   "errors": [
+    {
+     "path": "detail",
+     "label": "เหตุผล",
+     "type": "string"
+    },
+    {
+     "path": "status",
+     "type": "integer"
+    },
+    {
+     "path": "title",
+     "type": "string"
+    }
+   ],
+   "auth": [
+    {
+     "kind": "oauth2",
+     "tokenUrl": "https://login.registry.example.go.th/oauth/token",
+     "scopes": [
+      "license.write"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "getLicense",
+   "name": "ตรวจสอบใบอนุญาต",
+   "group": "licenses",
+   "method": "GET",
+   "path": "/licenses/{licenseNo}",
+   "server": "https://gateway.registry.example.go.th/api/v2",
+   "params": [
+    {
+     "path": "licenseNo",
+     "in": "path",
+     "label": "เลขที่ใบอนุญาต",
+     "type": "string",
+     "required": true
+    },
+    {
+     "path": "asOf",
+     "in": "query",
+     "label": "ณ วันที่",
+     "type": "string",
+     "format": "date"
+    },
+    {
+     "path": "include",
+     "in": "query",
+     "type": "list",
+     "joined": true
+    },
+    {
+     "path": "X-Request-Channel",
+     "in": "header",
+     "type": "string",
+     "required": true,
+     "enum": [
+      "WORKFLOW"
+     ]
+    }
+   ],
+   "body": [],
+   "answer": [
+    {
+     "path": "data.branches",
+     "type": "list",
+     "items": [
+      {
+       "path": "code",
+       "label": "รหัสสาขา",
+       "type": "string",
+       "required": true
+      },
+      {
+       "path": "staff",
+       "label": "จำนวนพนักงาน",
+       "type": "integer"
+      }
+     ]
+    },
+    {
+     "path": "data.expiresOn",
+     "type": "string",
+     "format": "date-time"
+    },
+    {
+     "path": "data.licenseNo",
+     "label": "เลขที่ใบอนุญาต",
+     "type": "string"
+    },
+    {
+     "path": "data.status",
+     "type": "string",
+     "enum": [
+      "ACTIVE",
+      "EXPIRED"
+     ]
+    }
+   ],
+   "errorCodes": [
+    401,
+    404
+   ],
+   "errors": [
+    {
+     "path": "detail",
+     "label": "เหตุผล",
+     "type": "string"
+    },
+    {
+     "path": "status",
+     "type": "integer"
+    },
+    {
+     "path": "title",
+     "type": "string"
+    }
+   ],
+   "auth": [
+    {
+     "kind": "oauth2",
+     "tokenUrl": "https://login.registry.example.go.th/oauth/token",
+     "scopes": [
+      "license.write"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "uploadScan",
+   "name": "ส่งสำเนาใบอนุญาต",
+   "method": "PUT",
+   "path": "/licenses/{licenseNo}/scan",
+   "server": "https://gateway.registry.example.go.th/api/v2",
+   "old": true,
+   "params": [
+    {
+     "path": "licenseNo",
+     "in": "path",
+     "label": "เลขที่ใบอนุญาต",
+     "type": "string",
+     "required": true
+    }
+   ],
+   "cannot": "multipart/form-data",
+   "body": [],
+   "answer": [],
+   "auth": [
+    {
+     "kind": "oauth2",
+     "tokenUrl": "https://login.registry.example.go.th/oauth/token",
+     "scopes": [
+      "license.write"
+     ]
+    }
+   ]
+  }
+ ]
+}

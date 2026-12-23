@@ -1,0 +1,52 @@
+{
+ "key": "iam-give",
+ "name": "บันทึกการให้สิทธิ์",
+ "schema": {
+  "fields": [
+   {
+    "key": "giveHow",
+    "label": "",
+    "type": "note",
+    "text": "**การส่งแบบนี้ไม่ได้ให้สิทธิ์เอง** ให้สิทธิ์จริงก่อน แล้วจึงกลับมาบันทึก\n\n- สิทธิ์ในแพลตฟอร์มนี้ ให้ที่หน้า [ผู้ใช้และคิวงาน](/admin/users) หรือ [สิทธิ์การใช้งาน](/admin/access) และตั้งวันสิ้นสุดให้ตรงกับคำขอ\n- ระบบอื่น ให้ที่หน้าผู้ดูแลของระบบนั้น"
+   },
+   {
+    "key": "given",
+    "label": "ให้สิทธิ์จริงแล้ว",
+    "type": "radio",
+    "options": [
+     {
+      "value": "here",
+      "label": "ให้แล้วในแพลตฟอร์มนี้"
+     },
+     {
+      "value": "there",
+      "label": "ให้แล้วในระบบนั้น"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "account",
+    "label": "ชื่อบัญชีที่ได้รับสิทธิ์",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "help": "ห้ามเขียนรหัสผ่าน"
+   },
+   {
+    "key": "givenOn",
+    "label": "ให้สิทธิ์เมื่อ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "giveNote",
+    "label": "สิ่งที่ต่างจากคำขอ",
+    "type": "textarea"
+   }
+  ]
+ }
+}

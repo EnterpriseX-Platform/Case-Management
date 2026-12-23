@@ -1,0 +1,127 @@
+{
+ "key": "iam-request",
+ "name": "คำขอสิทธิ์เข้าใช้ระบบ",
+ "schema": {
+  "fields": [
+   {
+    "key": "againWhy",
+    "label": "มีผู้ส่งกลับให้แก้เพราะ",
+    "type": "display",
+    "show": {
+     "rules": [
+      {
+       "field": "againWhy",
+       "op": "filled"
+      }
+     ]
+    },
+    "visibleIf": "(againWhy ?? \"\") != \"\""
+   },
+   {
+    "key": "s1",
+    "label": "ขอให้ใคร ใช้ระบบใด",
+    "type": "section"
+   },
+   {
+    "key": "person",
+    "label": "ผู้ที่จะใช้สิทธิ์",
+    "type": "user",
+    "required": true,
+    "width": 6,
+    "help": "เลือกชื่อตนเองถ้าขอให้ตนเอง"
+   },
+   {
+    "key": "system",
+    "label": "ระบบ",
+    "type": "select",
+    "required": true,
+    "width": 6,
+    "from": {
+     "list": "iam_systems"
+    }
+   },
+   {
+    "key": "right",
+    "label": "ทำอะไรได้",
+    "type": "radio",
+    "options": [
+     {
+      "value": "read",
+      "label": "ดูข้อมูล"
+     },
+     {
+      "value": "write",
+      "label": "บันทึกและแก้ไขข้อมูล"
+     },
+     {
+      "value": "approve",
+      "label": "อนุมัติ"
+     },
+     {
+      "value": "admin",
+      "label": "ดูแลระบบ"
+     }
+    ],
+    "required": true,
+    "help": "ขอเท่าที่ต้องใช้ทำงาน"
+   },
+   {
+    "key": "rightDetail",
+    "label": "ขอบเขตของสิทธิ์",
+    "type": "textarea",
+    "required": true,
+    "help": "เช่น เฉพาะข้อมูลของกองคลัง หรือชื่อบทบาทในระบบนั้น"
+   },
+   {
+    "key": "s2",
+    "label": "ช่วงเวลาและเหตุผล",
+    "type": "section"
+   },
+   {
+    "key": "from",
+    "label": "ตั้งแต่",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notBefore": "today",
+    "width": 6
+   },
+   {
+    "key": "until",
+    "label": "ถึงวันที่",
+    "type": "date",
+    "required": true,
+    "notBefore": "=from",
+    "width": 6,
+    "help": "ไม่เกินหนึ่งปี ก่อนครบกำหนดผู้ดูแลจะได้รับงานให้ถอนสิทธิ์"
+   },
+   {
+    "key": "reason",
+    "label": "ต้องใช้ทำงานอะไร",
+    "type": "textarea",
+    "required": true,
+    "minLen": 15
+   },
+   {
+    "key": "boss",
+    "label": "ผู้บังคับบัญชาที่เห็นชอบ",
+    "type": "user",
+    "required": true,
+    "width": 6,
+    "help": "ต้องไม่ใช่ผู้ขอหรือผู้ที่จะใช้สิทธิ์"
+   },
+   {
+    "key": "papers",
+    "label": "เอกสารประกอบ",
+    "type": "file",
+    "accept": [
+     "pdf",
+     "word",
+     "image"
+    ],
+    "maxMB": 10,
+    "max": 3
+   }
+  ]
+ }
+}

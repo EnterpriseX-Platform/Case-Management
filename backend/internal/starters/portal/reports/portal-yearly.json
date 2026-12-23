@@ -1,0 +1,131 @@
+{
+ "name": "รายงานผลการให้บริการประชาชน",
+ "description": "สรุปเรื่องร้องเรียน การขอข้อมูลข่าวสาร และการนัดหมาย",
+ "kind": "document",
+ "roles": [
+  "portal-officer",
+  "portal-head"
+ ],
+ "head": {
+  "unit": "งานบริการประชาชน"
+ },
+ "from": "now-365d",
+ "values": [
+  {
+   "id": "vcmp",
+   "measure": {
+    "label": "ร้องเรียน",
+    "agg": "count",
+    "process": "portal-complaint"
+   }
+  },
+  {
+   "id": "vinf",
+   "measure": {
+    "label": "ขอข้อมูล",
+    "agg": "count",
+    "process": "portal-info-request"
+   }
+  },
+  {
+   "id": "vapt",
+   "measure": {
+    "label": "นัดหมาย",
+    "agg": "count",
+    "process": "portal-booking"
+   }
+  }
+ ],
+ "blocks": [
+  {
+   "id": "h1",
+   "type": "heading",
+   "text": "รายงานผลการให้บริการประชาชน"
+  },
+  {
+   "id": "t1",
+   "type": "text",
+   "text": "ในช่วง {{period}} หน่วยงานได้รับเรื่องร้องเรียนและเสนอแนะ {{vcmp}} เรื่อง คำขอข้อมูลข่าวสารของราชการ {{vinf}} คำขอ และคำขอนัดหมาย {{vapt}} ครั้ง"
+  },
+  {
+   "id": "h2",
+   "type": "heading",
+   "text": "เรื่องร้องเรียนและเสนอแนะ"
+  },
+  {
+   "id": "d1",
+   "type": "data",
+   "data": {
+    "type": "chart",
+    "title": "ตามหัวข้อและเวลาที่ใช้ตอบ",
+    "chart": "table",
+    "process": "portal-complaint",
+    "groupBy": "data.topic",
+    "where": [
+     {
+      "field": "data.topic",
+      "op": "filled",
+      "value": ""
+     }
+    ],
+    "measures": [
+     {
+      "label": "เรื่อง",
+      "agg": "count"
+     },
+     {
+      "label": "วันค่ากลาง",
+      "agg": "median",
+      "field": "cycleDays"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3",
+   "type": "heading",
+   "text": "การขอข้อมูลข่าวสารของราชการ"
+  },
+  {
+   "id": "d2",
+   "type": "data",
+   "data": {
+    "type": "chart",
+    "title": "ตามผลการพิจารณา",
+    "chart": "table",
+    "process": "portal-info-request",
+    "groupBy": "data.info_result",
+    "where": [
+     {
+      "field": "data.info_result",
+      "op": "filled",
+      "value": ""
+     }
+    ],
+    "measures": [
+     {
+      "label": "คำขอ",
+      "agg": "count"
+     },
+     {
+      "label": "วันค่ากลาง",
+      "agg": "median",
+      "field": "cycleDays"
+     }
+    ]
+   }
+  },
+  {
+   "id": "sg",
+   "type": "sign",
+   "sign": [
+    {
+     "role": "ผู้จัดทำ"
+    },
+    {
+     "role": "ผู้ตรวจ"
+    }
+   ]
+  }
+ ]
+}

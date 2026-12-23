@@ -1,0 +1,78 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "ระบบทะเบียนผู้ประกอบการ (ตัวอย่าง)", "version": "2.4.0", "description": "Made up for tests." },
+  "servers": [{ "url": "https://{zone}.registry.example.go.th/api/v2", "variables": { "zone": { "default": "gateway", "enum": ["gateway", "uat"] } } }],
+  "security": [{ "clientLogin": ["license.write"] }],
+  "tags": [{ "name": "licenses" }],
+  "paths": {
+    "/licenses/{licenseNo}": {
+      "parameters": [{ "$ref": "#/components/parameters/LicenseNo" }],
+      "get": {
+        "operationId": "getLicense", "tags": ["licenses"], "summary": "ตรวจสอบใบอนุญาต",
+        "parameters": [
+          { "name": "asOf", "in": "query", "description": "ณ วันที่", "schema": { "type": "string", "format": "date" } },
+          { "name": "include", "in": "query", "explode": false, "schema": { "type": "array", "items": { "type": "string", "enum": ["owners", "branches"] } } },
+          { "name": "X-Request-Channel", "in": "header", "required": true, "schema": { "type": "string", "const": "WORKFLOW" } }
+        ],
+        "responses": {
+          "200": { "description": "ใบอนุญาต", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LicenseAnswer" } } } },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/licenses": {
+      "post": {
+        "operationId": "createLicense", "tags": ["licenses"], "summary": "ขึ้นทะเบียนใบอนุญาตใหม่",
+        "requestBody": { "required": true, "content": {
+          "application/xml": { "schema": { "type": "object" } },
+          "application/json": { "schema": { "$ref": "#/components/schemas/NewLicense" } } } },
+        "responses": {
+          "201": { "description": "สร้างแล้ว", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LicenseAnswer" } } } },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/licenses/{licenseNo}/scan": {
+      "parameters": [{ "$ref": "#/components/parameters/LicenseNo" }],
+      "put": {
+        "operationId": "uploadScan", "summary": "ส่งสำเนาใบอนุญาต", "deprecated": true,
+        "requestBody": { "content": { "multipart/form-data": { "schema": { "type": "object", "properties": { "file": { "type": "string", "format": "binary" } } } } } },
+        "responses": { "204": { "description": "รับแล้ว" } }
+      }
+    }
+  },
+  "components": {
+    "parameters": { "LicenseNo": { "name": "licenseNo", "in": "path", "required": true, "description": "เลขที่ใบอนุญาต", "schema": { "type": "string" } } },
+    "securitySchemes": {
+      "clientLogin": { "type": "oauth2", "flows": { "clientCredentials": { "tokenUrl": "https://login.registry.example.go.th/oauth/token", "scopes": { "license.write": "write", "license.read": "read" } } } }
+    },
+    "responses": { "Problem": { "description": "ไม่สำเร็จ", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } } },
+    "schemas": {
+      "Problem": { "type": "object", "properties": { "title": { "type": "string" }, "detail": { "type": ["string", "null"], "description": "เหตุผล" }, "status": { "type": "integer" } } },
+      "Person": { "type": "object", "required": ["citizenId", "name"], "properties": {
+        "citizenId": { "type": "string", "pattern": "^[0-9]{13}$", "description": "เลขประจำตัวประชาชน" },
+        "name": { "type": "string", "description": "ชื่อ-นามสกุล" },
+        "manager": { "$ref": "#/components/schemas/Person" } } },
+      "Branch": { "type": "object", "required": ["code"], "properties": { "code": { "type": "string", "description": "รหัสสาขา" }, "staff": { "type": "integer", "description": "จำนวนพนักงาน" } } },
+      "NewLicense": {
+        "allOf": [
+          { "type": "object", "required": ["applicant"], "properties": { "applicant": { "$ref": "#/components/schemas/Person" } } },
+          { "type": "object", "properties": {
+            "id": { "type": "string", "readOnly": true },
+            "kind": { "type": "string", "enum": ["NEW", "RENEW"], "description": "ประเภทคำขอ" },
+            "capital": { "type": "number", "description": "ทุนจดทะเบียน" },
+            "startsOn": { "type": "string", "format": "date" },
+            "branches": { "type": "array", "items": { "$ref": "#/components/schemas/Branch" } } } }
+        ],
+        "required": ["kind"]
+      },
+      "LicenseAnswer": { "type": "object", "properties": { "data": { "type": "object", "properties": {
+        "licenseNo": { "type": "string", "description": "เลขที่ใบอนุญาต" },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRED"] },
+        "expiresOn": { "type": "string", "format": "date-time" },
+        "branches": { "type": "array", "items": { "$ref": "#/components/schemas/Branch" } } } } } }
+    }
+  }
+}

@@ -1,0 +1,283 @@
+{
+ "actions": [
+  {
+   "confirm": true,
+   "formKey": "monitor-cancel",
+   "key": "cancel-plan",
+   "kind": "stage",
+   "label": "ยกเลิกแผน",
+   "roles": [
+    "monitor-duty",
+    "monitor-head"
+   ],
+   "stages": [
+    "approve",
+    "announce",
+    "work"
+   ],
+   "target": "cancelled-plan"
+  }
+ ],
+ "data": [
+  {
+   "form": "monitor-plan",
+   "key": "plan_title",
+   "label": "ชื่องาน",
+   "searchable": true,
+   "summary": true,
+   "type": "text"
+  },
+  {
+   "form": "monitor-plan",
+   "from": {
+    "list": "monitor_services"
+   },
+   "key": "plan_service",
+   "label": "ระบบหรือบริการ",
+   "searchable": true,
+   "summary": true,
+   "type": "enum"
+  },
+  {
+   "form": "monitor-plan",
+   "key": "start_date",
+   "label": "วันที่เริ่ม",
+   "summary": true,
+   "type": "date"
+  }
+ ],
+ "letters": [
+  {
+   "body": "## ประกาศ{{org.name}}\n\nเรื่อง ปิดปรับปรุงระบบชั่วคราว\n\nด้วย{{org.name}}จะดำเนินการ {{plan_title}} จึงขอแจ้งปิดปรับปรุง {{plan_service}}\n\n- เริ่มวันที่ {{start_date}} เวลา {{start_time}} น.\n- เสร็จวันที่ {{end_date}} เวลา {{end_time}} น.\n- ผู้ได้รับผลกระทบ {{plan_who}}\n\n{{announce_text}}\n\nประกาศ ณ วันที่ {{letter.date}}\n\n{{letter.by}}",
+   "key": "monitor-announcement",
+   "name": "ประกาศปิดปรับปรุงระบบ",
+   "roles": [
+    "monitor-duty",
+    "monitor-head"
+   ],
+   "stages": [
+    "work",
+    "finished"
+   ]
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "color": "1",
+    "key": "plan",
+    "kind": "primary",
+    "name": "วางแผน",
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "monitor-plan",
+      "key": "plan",
+      "kind": "task",
+      "name": "จัดทำแผน"
+     }
+    ]
+   },
+   {
+    "color": "2",
+    "key": "approve",
+    "kind": "primary",
+    "name": "อนุมัติ",
+    "steps": [
+     {
+      "decisionField": "plan_ok",
+      "form": "monitor-plan-approve",
+      "key": "approve-plan",
+      "kind": "approval",
+      "name": "พิจารณาแผน",
+      "notSame": [
+       "requester"
+      ],
+      "onReject": "not-approved",
+      "role": "monitor-head",
+      "sendBack": "plan",
+      "sla": "P2D"
+     }
+    ]
+   },
+   {
+    "color": "3",
+    "key": "announce",
+    "kind": "primary",
+    "name": "ประกาศ",
+    "steps": [
+     {
+      "form": "monitor-announce",
+      "key": "announce",
+      "kind": "task",
+      "name": "ประกาศให้ผู้ใช้ทราบ",
+      "role": "monitor-duty",
+      "sla": "P1D"
+     }
+    ]
+   },
+   {
+    "color": "4",
+    "key": "work",
+    "kind": "primary",
+    "name": "ดำเนินการ",
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "monitor-result",
+      "key": "carry-out",
+      "kind": "task",
+      "name": "ดำเนินการและบันทึกผล"
+     },
+     {
+      "decisionField": "work_ok",
+      "form": "monitor-close",
+      "key": "review",
+      "kind": "approval",
+      "name": "ตรวจผล",
+      "notSame": [
+       "requester"
+      ],
+      "onReject": "plan",
+      "role": "monitor-head",
+      "sla": "P3D"
+     }
+    ]
+   },
+   {
+    "key": "not-approved",
+    "kind": "alternate",
+    "name": "ไม่อนุมัติ",
+    "steps": []
+   },
+   {
+    "key": "cancelled-plan",
+    "kind": "alternate",
+    "name": "ยกเลิกแผน",
+    "steps": []
+   },
+   {
+    "color": "5",
+    "key": "finished",
+    "kind": "resolution",
+    "name": "เสร็จสิ้น",
+    "steps": []
+   }
+  ]
+ },
+ "notices": [
+  {
+   "body": {
+    "en": "{{close_note}}",
+    "th": "{{close_note}}"
+   },
+   "key": "back-to-plan",
+   "step": "review",
+   "subject": {
+    "en": "{{case.number}} has to be planned again",
+    "th": "ต้องวางแผนใหม่ {{case.number}}"
+   },
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "when": "no"
+  }
+ ],
+ "reasons": [
+  "ช่วงเวลากระทบผู้ใช้มากเกินไป",
+  "ยังไม่มีทางถอยที่ชัดเจน",
+  "รายละเอียดไม่พอ"
+ ],
+ "rules": [
+  {
+   "check": "trim(string(plan_note ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่อนุมัติ",
+   "when": "plan_ok == false"
+  },
+  {
+   "check": "trim(string(close_note ?? \"\")) != \"\"",
+   "message": "บอกว่าต้องวางแผนทำอะไรใหม่",
+   "when": "work_ok == false"
+  },
+  {
+   "check": "start_time \u003c end_time",
+   "message": "เวลาเสร็จต้องอยู่หลังเวลาเริ่ม",
+   "when": "start_date != nil \u0026\u0026 start_date == end_date \u0026\u0026 start_time != nil \u0026\u0026 end_time != nil"
+  }
+ ],
+ "stages": [
+  {
+   "key": "plan",
+   "name": "วางแผน",
+   "kind": "primary",
+   "steps": [
+    "plan"
+   ],
+   "entry": "plan",
+   "color": "1"
+  },
+  {
+   "key": "approve",
+   "name": "อนุมัติ",
+   "kind": "primary",
+   "steps": [
+    "approve_plan",
+    "approve_plan_ok"
+   ],
+   "entry": "approve_plan",
+   "color": "2"
+  },
+  {
+   "key": "announce",
+   "name": "ประกาศ",
+   "kind": "primary",
+   "steps": [
+    "announce"
+   ],
+   "entry": "announce",
+   "color": "3"
+  },
+  {
+   "key": "work",
+   "name": "ดำเนินการ",
+   "kind": "primary",
+   "steps": [
+    "carry_out",
+    "review",
+    "review_ok"
+   ],
+   "entry": "carry_out",
+   "color": "4"
+  },
+  {
+   "key": "not-approved",
+   "name": "ไม่อนุมัติ",
+   "kind": "alternate",
+   "steps": [
+    "not_approved_end"
+   ],
+   "entry": "not_approved_end"
+  },
+  {
+   "key": "cancelled-plan",
+   "name": "ยกเลิกแผน",
+   "kind": "alternate",
+   "steps": [
+    "cancelled_plan_end"
+   ],
+   "entry": "cancelled_plan_end"
+  },
+  {
+   "key": "finished",
+   "name": "เสร็จสิ้น",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "5"
+  }
+ ],
+ "titleFrom": "plan_title"
+}

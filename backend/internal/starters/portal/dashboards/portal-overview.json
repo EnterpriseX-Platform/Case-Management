@@ -1,0 +1,188 @@
+{
+ "name": "สถิติบริการประชาชน",
+ "days": 90,
+ "roles": [
+  "portal-officer",
+  "portal-head"
+ ],
+ "widgets": [
+  {
+   "type": "chart",
+   "title": "เรื่องที่ยังไม่เสร็จ ตามบริการและขั้นตอน",
+   "w": 12,
+   "chart": "table",
+   "dateField": "open",
+   "groupBy": "processKey",
+   "splitBy": "stage",
+   "where": [
+    {
+     "field": "processKey",
+     "op": "in",
+     "value": "portal-complaint,portal-info-request,portal-booking"
+    },
+    {
+     "field": "status",
+     "op": "eq",
+     "value": "running"
+    }
+   ],
+   "measures": [
+    {
+     "label": "เรื่อง",
+     "agg": "count"
+    }
+   ],
+   "id": "p1"
+  },
+  {
+   "type": "chart",
+   "title": "เรื่องที่ได้รับรายเดือน",
+   "w": 6,
+   "chart": "stacked",
+   "groupBy": "created.month",
+   "splitBy": "processKey",
+   "where": [
+    {
+     "field": "processKey",
+     "op": "in",
+     "value": "portal-complaint,portal-info-request,portal-booking"
+    }
+   ],
+   "measures": [
+    {
+     "label": "เรื่อง",
+     "agg": "count"
+    }
+   ],
+   "id": "p2"
+  },
+  {
+   "type": "chart",
+   "title": "เวลาตอบ (วัน) ตามบริการ",
+   "w": 6,
+   "chart": "table",
+   "dateField": "closed",
+   "groupBy": "processKey",
+   "where": [
+    {
+     "field": "processKey",
+     "op": "in",
+     "value": "portal-complaint,portal-info-request,portal-booking"
+    },
+    {
+     "field": "status",
+     "op": "eq",
+     "value": "completed"
+    }
+   ],
+   "measures": [
+    {
+     "label": "เสร็จแล้ว",
+     "agg": "count"
+    },
+    {
+     "label": "ค่ากลาง",
+     "agg": "median",
+     "field": "cycleDays"
+    },
+    {
+     "label": "9 ใน 10 เรื่องไม่เกิน",
+     "agg": "p90",
+     "field": "cycleDays"
+    }
+   ],
+   "id": "p3"
+  },
+  {
+   "type": "chart",
+   "title": "เรื่องร้องเรียนและเสนอแนะ ตามหัวข้อ",
+   "w": 6,
+   "chart": "bars",
+   "process": "portal-complaint",
+   "groupBy": "data.topic",
+   "splitBy": "data.matter_kind",
+   "where": [
+    {
+     "field": "data.topic",
+     "op": "filled",
+     "value": ""
+    }
+   ],
+   "measures": [
+    {
+     "label": "เรื่อง",
+     "agg": "count"
+    }
+   ],
+   "id": "p4"
+  },
+  {
+   "type": "chart",
+   "title": "ผลการขอข้อมูลข่าวสาร",
+   "w": 6,
+   "chart": "table",
+   "process": "portal-info-request",
+   "groupBy": "data.info_result",
+   "where": [
+    {
+     "field": "data.info_result",
+     "op": "filled",
+     "value": ""
+    }
+   ],
+   "measures": [
+    {
+     "label": "คำขอ",
+     "agg": "count"
+    }
+   ],
+   "id": "p5"
+  },
+  {
+   "type": "chart",
+   "title": "งานที่รอเจ้าหน้าที่ ตามกำหนดเวลา",
+   "w": 6,
+   "chart": "stacked",
+   "source": "work",
+   "dateField": "open",
+   "groupBy": "step",
+   "splitBy": "sla",
+   "where": [
+    {
+     "field": "processKey",
+     "op": "in",
+     "value": "portal-complaint,portal-info-request,portal-booking"
+    }
+   ],
+   "measures": [
+    {
+     "label": "งาน",
+     "agg": "count"
+    }
+   ],
+   "id": "p6"
+  },
+  {
+   "type": "chart",
+   "title": "ผลการนัดหมาย",
+   "w": 6,
+   "chart": "table",
+   "process": "portal-booking",
+   "groupBy": "data.meet_result",
+   "where": [
+    {
+     "field": "data.meet_result",
+     "op": "filled",
+     "value": ""
+    }
+   ],
+   "measures": [
+    {
+     "label": "นัด",
+     "agg": "count"
+    }
+   ],
+   "id": "p7"
+  }
+ ]
+}

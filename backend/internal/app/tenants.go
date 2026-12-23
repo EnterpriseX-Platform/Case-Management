@@ -113,12 +113,16 @@ func (s *Service) ListTenants(ctx context.Context, by Actor) ([]*store.TenantDef
 type NewTenantResult struct {
 	Tenant        *store.TenantDef `json:"tenant"`
 	AdminPassword string           `json:"adminPassword,omitempty"` // shown once; must be changed at first sign-in
+	Modules       []ModuleMade     `json:"modules,omitempty"`
 }
 
 // CreateTenant registers a tenant and its first administrator. One that is
 // registered but has no account at all gets its administrator the same way:
 // before migration 021 the account was written into the home tenant.
-func (s *Service) CreateTenant(ctx context.Context, by Actor, in store.TenantDef) (*NewTenantResult, error) {
+//
+// The modules are there and in use when it returns (tenantmodules.go). When
+// one cannot be used, nothing was created.
+func (s *Service) CreateTenant(ctx context.Context, by Actor, in store.TenantDef, modules ...Module) (*NewTenantResult, error) {
 	if !s.IsPlatformAdmin(ctx, by) {
 		return nil, ErrForbidden
 	}
@@ -137,31 +141,64 @@ func (s *Service) CreateTenant(ctx context.Context, by Actor, in store.TenantDef
 	if err != nil {
 		return nil, err
 	}
-	if _, err := ts.GetTenantDef(ctx, in.Key); err == nil {
-		if us, err := s.S.ListUsers(store.WithTenant(ctx, in.Key)); err != nil {
-			return nil, err
-		} else if len(us) > 0 {
-			return nil, conflict("tenant %q exists", in.Key)
-		}
-	}
 	t := &store.TenantDef{Key: in.Key, Name: strings.TrimSpace(in.Name), Active: true, AdminEmail: email, CreatedAt: s.Now()}
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
-	pw := base64.RawURLEncoding.EncodeToString(b) + "9a"
-	if err := s.record(ctx, by, "tenant.create", "tenant", t.Key, map[string]any{"name": t.Name, "admin": email}, func(ctx context.Context) error {
-		if err := ts.PutTenantDef(ctx, t); err != nil {
+	out := &NewTenantResult{Tenant: t, AdminPassword: base64.RawURLEncoding.EncodeToString(b) + "9a"}
+	tctx := func(ctx context.Context) context.Context { return store.WithTenant(ctx, t.Key) }
+	data := map[string]any{"name": t.Name, "admin": email}
+	if len(modules) > 0 {
+		var l []string
+		for _, m := range modules {
+			l = append(l, m.Key+" "+m.Version)
+		}
+		data["modules"] = l
+	}
+	err = s.S.Tx(ctx, func(ctx context.Context) error {
+		if err := s.S.Lock(ctx, "tenant "+t.Key); err != nil { // two clicks on "Create"
 			return err
 		}
-		// the first administrator, inside the new tenant
-		tctx := store.WithTenant(ctx, t.Key)
-		if err := s.S.PutUser(tctx, &store.UserProfile{ID: email, Email: email, Name: email, Roles: []string{RoleAdmin, RoleDesigner, RoleApprover, RoleSupervisor}, Active: true}); err != nil {
+		was, err := ts.GetTenantDef(ctx, t.Key)
+		if err != nil && !isNotFound(err) {
 			return err
 		}
-		return s.setPassword(tctx, email, email, pw, true)
-	}); err != nil {
+		if was != nil {
+			if us, err := s.S.ListUsers(tctx(ctx)); err != nil {
+				return err
+			} else if len(us) > 0 {
+				return conflict("tenant %q exists", t.Key)
+			}
+		}
+		err = s.record(ctx, by, "tenant.create", "tenant", t.Key, data, func(ctx context.Context) error {
+			if err := ts.PutTenantDef(ctx, t); err != nil {
+				return err
+			}
+			// the first administrator, inside the new tenant
+			ctx = tctx(ctx)
+			first := Actor{ID: email, Name: email, Roles: []string{RoleAdmin, RoleDesigner, RoleApprover, RoleSupervisor}}
+			if err := s.S.PutUser(ctx, &store.UserProfile{ID: email, Email: email, Name: email, Roles: first.Roles, Active: true}); err != nil {
+				return err
+			}
+			if err := s.setPassword(ctx, email, email, out.AdminPassword, true); err != nil || len(modules) == 0 {
+				return err
+			}
+			var err error
+			out.Modules, err = s.beginWith(ctx, first, by.ID, modules)
+			return err
+		})
+		if m, ok := s.S.(interface{ UndoTenant(key string) }); ok && err != nil && was == nil {
+			m.UndoTenant(t.Key)
+		}
+		return err
+	})
+	if err != nil {
+		// what was remembered of it on the way was never there
+		s.flushApps(tctx(ctx))
+		s.titles.flush(t.Key)
+		s.sysroles.flush(t.Key)
 		return nil, err
 	}
-	return &NewTenantResult{Tenant: t, AdminPassword: pw}, nil
+	return out, nil
 }
 
 // TenantProblems says which active tenants nobody can use, and what to do. It

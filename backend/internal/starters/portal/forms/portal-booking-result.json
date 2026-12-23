@@ -1,0 +1,35 @@
+{
+ "key": "portal-booking-result",
+ "name": "ผลการนัด",
+ "schema": {
+  "fields": [
+   {
+    "key": "meet_result",
+    "label": "ผล",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "came",
+      "label": "มาตามนัด"
+     },
+     {
+      "value": "absent",
+      "label": "ไม่มา"
+     },
+     {
+      "value": "moved",
+      "label": "ขอเลื่อน และจะนัดใหม่"
+     }
+    ]
+   },
+   {
+    "key": "meet_note",
+    "label": "สิ่งที่ดำเนินการหรือตกลงกัน",
+    "type": "textarea",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

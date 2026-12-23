@@ -42,7 +42,7 @@ func TestPlainNumbersAreNoMoney(t *testing.T) {
 		t.Errorf("a length is written as money:\n%s", text)
 	}
 
-	run, err := r.s.RunReportTemplate(r.ctx, dashBoss, &store.ReportTemplate{Name: "R", Process: "road", Columns: []string{"data.amount"}}, "now-30d", "now")
+	run, err := r.s.RunReportTemplate(r.ctx, dashBoss, &store.ReportTemplate{Name: "R", Lang: "en", Process: "road", Columns: []string{"data.amount"}}, "now-30d", "now")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestPlainNumbersAreNoMoney(t *testing.T) {
 func TestAmountsKeptAsText(t *testing.T) {
 	r := dashSetup(t)
 	r.add("bud", "2026-12-01", "", map[string]any{"agency": "a", "amount": "1234.5", "project": "2569.5"})
-	run, err := r.s.RunReportTemplate(r.ctx, dashBoss, &store.ReportTemplate{Name: "R", Process: "bud", Columns: []string{"data.amount", "data.project"}, Totals: []string{"data.amount"}}, "now-30d", "now")
+	run, err := r.s.RunReportTemplate(r.ctx, dashBoss, &store.ReportTemplate{Name: "R", Lang: "en", Process: "bud", Columns: []string{"data.amount", "data.project"}, Totals: []string{"data.amount"}}, "now-30d", "now")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestTotalsKnowTheirColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.add("two", "2026-12-01", "", map[string]any{"len": 2.5, "sum": 7.5})
-	run, err := r.s.RunReportTemplate(r.ctx, dashBoss, &store.ReportTemplate{Name: "R", Process: "two", Columns: []string{"data.len", "data.sum"}, Totals: []string{"data.sum"}}, "now-30d", "now")
+	run, err := r.s.RunReportTemplate(r.ctx, dashBoss, &store.ReportTemplate{Name: "R", Lang: "en", Process: "two", Columns: []string{"data.len", "data.sum"}, Totals: []string{"data.sum"}}, "now-30d", "now")
 	if err != nil {
 		t.Fatal(err)
 	}

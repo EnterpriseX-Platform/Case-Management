@@ -1,0 +1,49 @@
+{
+ "name": "เว็บไซต์บริการประชาชน",
+ "version": "1.0.0",
+ "app": "app.json",
+ "processes": [
+  {
+   "key": "portal-complaint",
+   "name": "ร้องเรียนและเสนอแนะ",
+   "category": "เว็บไซต์บริการประชาชน",
+   "numberPrefix": "CMP",
+   "bpmn": "flows/portal-complaint.bpmn",
+   "bindings": "bindings/portal-complaint.json",
+   "model": "models/portal-complaint.json"
+  },
+  {
+   "key": "portal-info-request",
+   "name": "ขอข้อมูลข่าวสารของราชการ",
+   "category": "เว็บไซต์บริการประชาชน",
+   "numberPrefix": "INF",
+   "bpmn": "flows/portal-info-request.bpmn",
+   "bindings": "bindings/portal-info-request.json",
+   "model": "models/portal-info-request.json"
+  },
+  {
+   "key": "portal-booking",
+   "name": "นัดหมาย",
+   "category": "เว็บไซต์บริการประชาชน",
+   "numberPrefix": "APT",
+   "bpmn": "flows/portal-booking.bpmn",
+   "bindings": "bindings/portal-booking.json",
+   "model": "models/portal-booking.json"
+  }
+ ],
+ "forms": [
+  "forms/*.json"
+ ],
+ "screens": [
+  "screens/*.json"
+ ],
+ "dashboards": [
+  "dashboards/*.json"
+ ],
+ "lists": [
+  "lists/*.json"
+ ],
+ "reports": [
+  "reports/*.json"
+ ]
+}

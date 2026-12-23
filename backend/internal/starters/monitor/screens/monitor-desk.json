@@ -1,0 +1,49 @@
+{
+ "key": "monitor-desk",
+ "name": "หน้างานเจ้าหน้าที่ดูแลระบบ",
+ "kind": "portal",
+ "layout": {
+  "rows": [
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "greeting",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "worklist",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "list",
+      "width": 12,
+      "ref": "monitor_open",
+      "title": "เหตุที่ยังไม่ปิด"
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "list",
+      "width": 12,
+      "ref": "monitor_planned",
+      "title": "แผนบำรุงรักษา"
+     }
+    ]
+   }
+  ]
+ }
+}

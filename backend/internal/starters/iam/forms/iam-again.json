@@ -1,0 +1,16 @@
+{
+ "key": "iam-again",
+ "name": "ส่งกลับให้แก้คำขอ",
+ "schema": {
+  "fields": [
+   {
+    "key": "againWhy",
+    "label": "ต้องแก้อะไร",
+    "type": "textarea",
+    "required": true,
+    "minLen": 5,
+    "help": "เมื่อแก้แล้วคำขอเริ่มพิจารณาใหม่ตั้งแต่ต้น"
+   }
+  ]
+ }
+}

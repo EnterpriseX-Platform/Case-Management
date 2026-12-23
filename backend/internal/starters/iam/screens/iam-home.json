@@ -1,0 +1,90 @@
+{
+ "key": "iam-home",
+ "name": "หน้าแรกสิทธิ์และการลงชื่อเข้าใช้",
+ "kind": "portal",
+ "layout": {
+  "rows": [
+   {
+    "cols": [
+     {
+      "widget": "heading",
+      "width": 12,
+      "title": "สิทธิ์และการลงชื่อเข้าใช้",
+      "titleEn": "Access and sign-in",
+      "text": "ขอสิทธิ์เข้าใช้ระบบ และขอเชื่อมแอปพลิเคชันกับการลงชื่อเข้าใช้ของหน่วยงาน",
+      "textEn": "Ask for access to a system, or to connect an application to the sign-in of the organisation."
+     }
+    ]
+   },
+   {
+    "cols": [
+     {
+      "widget": "button",
+      "width": 6,
+      "title": "ขอสิทธิ์เข้าใช้ระบบ",
+      "titleEn": "Ask for access",
+      "url": "/cases/new?type=iam-access",
+      "text": "ขอให้ตนเองหรือให้คนในทีม ระบุวันสิ้นสุดทุกครั้ง",
+      "textEn": "For yourself or somebody of your team, always with a last day."
+     },
+     {
+      "widget": "button",
+      "width": 6,
+      "title": "ขอเชื่อมแอปพลิเคชัน",
+      "titleEn": "Connect an application",
+      "url": "/cases/new?type=iam-connect",
+      "text": "สำหรับผู้ดูแลแอปพลิเคชันที่จะใช้บัญชีเดียวกับหน่วยงาน",
+      "textEn": "For who looks after an application that will use the accounts of the organisation."
+     }
+    ]
+   },
+   {
+    "cols": [
+     {
+      "widget": "worklist",
+      "width": 6
+     },
+     {
+      "widget": "list",
+      "width": 6,
+      "ref": "iam-mine"
+     }
+    ]
+   },
+   {
+    "cols": [
+     {
+      "widget": "steps",
+      "width": 12,
+      "title": "คำขอสิทธิ์เดินทางอย่างไร",
+      "titleEn": "How a request goes",
+      "items": [
+       {
+        "title": "ส่งคำขอ",
+        "titleEn": "Send the request",
+        "text": "บอกว่าใคร ใช้ระบบใด ทำอะไรได้ และถึงวันไหน",
+        "textEn": "Who, which system, what right and until when."
+       },
+       {
+        "title": "ผู้บังคับบัญชาและเจ้าของระบบพิจารณา",
+        "titleEn": "The superior and the owner of the system decide"
+       },
+       {
+        "title": "ผู้ดูแลให้สิทธิ์แล้วบันทึก",
+        "titleEn": "The administrator gives the right and records it",
+        "text": "สิทธิ์เกิดขึ้นเมื่อผู้ดูแลทำจริงในระบบนั้น แอปนี้เก็บหลักฐาน",
+        "textEn": "The right exists when the administrator gives it there. This app keeps the record."
+       },
+       {
+        "title": "ครบกำหนดแล้วถอนสิทธิ์",
+        "titleEn": "The right is taken back at the end",
+        "text": "ผู้ดูแลได้รับงานล่วงหน้า 14 วัน",
+        "textEn": "The administrator gets the task 14 days before."
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

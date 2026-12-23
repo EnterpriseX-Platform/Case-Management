@@ -1,0 +1,35 @@
+{
+ "key": "pdpa-opinion",
+ "name": "ความเห็นของเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล",
+ "schema": {
+  "fields": [
+   {
+    "key": "opinion",
+    "label": "ความเห็น",
+    "type": "radio",
+    "options": [
+     {
+      "value": "go",
+      "label": "ทำได้"
+     },
+     {
+      "value": "measures",
+      "label": "ทำได้เมื่อทำตามมาตรการ"
+     },
+     {
+      "value": "stop",
+      "label": "ไม่ควรทำ"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "opinionNote",
+    "label": "เหตุผลและข้อแนะนำ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10
+   }
+  ]
+ }
+}

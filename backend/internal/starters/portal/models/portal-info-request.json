@@ -1,0 +1,398 @@
+{
+ "actions": [],
+ "data": [
+  {
+   "form": "portal-info-form",
+   "key": "info_title",
+   "label": "ชื่อข้อมูลหรือเอกสาร",
+   "searchable": true,
+   "summary": true,
+   "type": "text"
+  },
+  {
+   "form": "portal-info-decide",
+   "key": "info_result",
+   "label": "เสนอให้",
+   "options": [
+    {
+     "label": "เปิดเผยทั้งหมด",
+     "value": "full"
+    },
+    {
+     "label": "เปิดเผยบางส่วน",
+     "value": "part"
+    },
+    {
+     "label": "ไม่เปิดเผย",
+     "value": "refuse"
+    }
+   ],
+   "summary": true,
+   "type": "enum"
+  },
+  {
+   "form": "portal-info-form",
+   "key": "person_name",
+   "label": "ชื่อและนามสกุล",
+   "personal": "personal",
+   "type": "text"
+  },
+  {
+   "form": "portal-info-form",
+   "key": "person_phone",
+   "label": "เบอร์โทร",
+   "personal": "personal",
+   "type": "text"
+  },
+  {
+   "form": "portal-info-form",
+   "key": "person_email",
+   "label": "อีเมล",
+   "personal": "personal",
+   "type": "text"
+  },
+  {
+   "form": "portal-info-form",
+   "key": "person_address",
+   "label": "ที่อยู่สำหรับส่งเอกสาร",
+   "personal": "personal",
+   "type": "longtext"
+  }
+ ],
+ "letters": [
+  {
+   "auto": [
+    {
+     "signer": {
+      "kind": "doer"
+     },
+     "step": "approve_give",
+     "when": "yes"
+    }
+   ],
+   "body": "{{org.name}}\n\nเลขที่ {{letter.no}} วันที่ {{letter.date}}\n\nเรียน คุณ{{person_name}}\n\nตามคำขอข้อมูลข่าวสารของราชการ เรื่อง {{info_title}} เลขที่ {{case.number}} หน่วยงานพิจารณาแล้ว ผลคือ {{info_result}}\n\n{{info_reason}}\n\nหากท่านไม่เห็นด้วยกับส่วนที่ไม่เปิดเผย มีสิทธิอุทธรณ์ต่อคณะกรรมการวินิจฉัยการเปิดเผยข้อมูลข่าวสาร ภายใน 15 วันนับแต่วันที่ได้รับแจ้ง ตามมาตรา 18 แห่งพระราชบัญญัติข้อมูลข่าวสารของราชการ พ.ศ. 2540\n\nขอแสดงความนับถือ\n\n{{letter.by}}",
+   "key": "info-given",
+   "name": "หนังสือแจ้งให้เปิดเผยข้อมูล",
+   "public": true,
+   "roles": [
+    "portal-officer",
+    "portal-head"
+   ],
+   "stages": [
+    "deliver",
+    "finished"
+   ]
+  },
+  {
+   "auto": [
+    {
+     "signer": {
+      "kind": "doer"
+     },
+     "step": "approve_refuse",
+     "when": "yes"
+    }
+   ],
+   "body": "{{org.name}}\n\nเลขที่ {{letter.no}} วันที่ {{letter.date}}\n\nเรียน คุณ{{person_name}}\n\nตามคำขอข้อมูลข่าวสารของราชการ เรื่อง {{info_title}} เลขที่ {{case.number}} หน่วยงานพิจารณาแล้วไม่อาจเปิดเผยข้อมูลได้ เพราะ {{info_ground}}\n\n{{info_reason}}\n\nท่านมีสิทธิอุทธรณ์คำสั่งนี้ต่อคณะกรรมการวินิจฉัยการเปิดเผยข้อมูลข่าวสาร ภายใน 15 วันนับแต่วันที่ได้รับแจ้ง โดยยื่นที่คณะกรรมการข้อมูลข่าวสารของราชการ ตามมาตรา 18 แห่งพระราชบัญญัติข้อมูลข่าวสารของราชการ พ.ศ. 2540\n\nขอแสดงความนับถือ\n\n{{letter.by}}",
+   "key": "info-refused",
+   "name": "หนังสือแจ้งคำสั่งไม่เปิดเผยข้อมูล",
+   "public": true,
+   "roles": [
+    "portal-officer",
+    "portal-head"
+   ],
+   "stages": [
+    "finished"
+   ]
+  },
+  {
+   "auto": [
+    {
+     "signer": {
+      "kind": "doer"
+     },
+     "step": "receive",
+     "when": "no"
+    }
+   ],
+   "body": "{{org.name}}\n\nเลขที่ {{letter.no}} วันที่ {{letter.date}}\n\nเรียน คุณ{{person_name}}\n\nตามคำขอข้อมูลข่าวสารของราชการ เรื่อง {{info_title}} เลขที่ {{case.number}} หน่วยงานไม่สามารถรับคำขอนี้ได้ เนื่องจาก\n\n{{not_taken_reason}}\n\nขอแสดงความนับถือ\n\n{{letter.by}}",
+   "key": "info-not-taken",
+   "name": "หนังสือแจ้งไม่รับคำขอข้อมูล",
+   "public": true,
+   "roles": [
+    "portal-officer",
+    "portal-head"
+   ],
+   "stages": [
+    "not-taken"
+   ]
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "color": "1",
+    "key": "send",
+    "kind": "primary",
+    "name": "ยื่นคำขอ",
+    "publicName": {
+     "en": "Sent in",
+     "th": "ส่งคำขอ"
+    },
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "portal-info-form",
+      "key": "send",
+      "kind": "task",
+      "name": "กรอกคำขอ"
+     }
+    ]
+   },
+   {
+    "color": "2",
+    "key": "receive",
+    "kind": "primary",
+    "name": "รับคำขอ",
+    "publicName": {
+     "en": "An officer is checking it",
+     "th": "เจ้าหน้าที่กำลังตรวจคำขอ"
+    },
+    "steps": [
+     {
+      "decisionField": "taken_up",
+      "form": "portal-info-take",
+      "key": "receive",
+      "kind": "approval",
+      "name": "ตรวจคำขอ",
+      "onReject": "not-taken",
+      "role": "portal-officer",
+      "sendBack": "send",
+      "sla": "P1D"
+     }
+    ]
+   },
+   {
+    "color": "3",
+    "key": "consider",
+    "kind": "primary",
+    "name": "พิจารณา",
+    "publicName": {
+     "en": "Being considered",
+     "th": "กำลังพิจารณา"
+    },
+    "steps": [
+     {
+      "form": "portal-info-decide",
+      "key": "find",
+      "kind": "task",
+      "name": "ค้นข้อมูลและเสนอผล",
+      "role": "portal-officer",
+      "sla": "P7D"
+     },
+     {
+      "decisionField": "give_ok",
+      "form": "portal-info-approve",
+      "key": "approve-give",
+      "kind": "approval",
+      "name": "อนุมัติให้เปิดเผย",
+      "notSame": [
+       "previous"
+      ],
+      "onReject": "find",
+      "role": "portal-head",
+      "sendBack": "find",
+      "sla": "P3D",
+      "when": "info_result != \"refuse\""
+     },
+     {
+      "decisionField": "refuse_ok",
+      "form": "portal-info-approve",
+      "key": "approve-refuse",
+      "kind": "approval",
+      "name": "อนุมัติคำสั่งไม่เปิดเผย",
+      "notSame": [
+       "previous"
+      ],
+      "onReject": "find",
+      "role": "portal-head",
+      "sendBack": "find",
+      "sla": "P3D",
+      "when": "info_result == \"refuse\""
+     }
+    ]
+   },
+   {
+    "color": "4",
+    "key": "deliver",
+    "kind": "primary",
+    "name": "มอบข้อมูล",
+    "publicName": {
+     "en": "Ready for you",
+     "th": "พร้อมให้รับข้อมูล"
+    },
+    "steps": [
+     {
+      "form": "portal-info-give",
+      "key": "give",
+      "kind": "task",
+      "name": "มอบข้อมูลและบันทึก",
+      "role": "portal-officer",
+      "sla": "P5D",
+      "when": "info_result != \"refuse\""
+     }
+    ]
+   },
+   {
+    "key": "not-taken",
+    "kind": "alternate",
+    "name": "ไม่รับคำขอ",
+    "publicName": {
+     "en": "Not information of this organisation",
+     "th": "ไม่ใช่ข้อมูลของหน่วยงานนี้"
+    },
+    "steps": []
+   },
+   {
+    "color": "5",
+    "key": "finished",
+    "kind": "resolution",
+    "name": "เสร็จสิ้น",
+    "publicName": {
+     "en": "Decided",
+     "th": "พิจารณาเสร็จแล้ว"
+    },
+    "steps": []
+   }
+  ]
+ },
+ "publicTalk": true,
+ "reasons": [
+  "ไม่ทราบว่าเป็นข้อมูลใด",
+  "ขอระบุช่วงเวลาของข้อมูล",
+  "คำขอกว้างเกินไป"
+ ],
+ "rules": [
+  {
+   "check": "trim(string(not_taken_reason ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่รับคำขอ",
+   "when": "taken_up == false"
+  },
+  {
+   "check": "trim(string(info_place ?? \"\")) != \"\"",
+   "message": "กรอกหน่วยงานที่ถือข้อมูลก่อนรับคำขอ",
+   "when": "taken_up == true"
+  },
+  {
+   "check": "info_ground != nil \u0026\u0026 info_ground != \"\"",
+   "message": "เลือกเหตุที่ไม่เปิดเผยส่วนใดหรือทั้งหมด",
+   "when": "info_result in [\"part\", \"refuse\"]"
+  },
+  {
+   "check": "trim(string(info_note ?? \"\")) != \"\"",
+   "message": "บอกว่าต้องพิจารณาเรื่องใดใหม่",
+   "when": "give_ok == false"
+  },
+  {
+   "check": "trim(string(info_note ?? \"\")) != \"\"",
+   "message": "บอกว่าต้องพิจารณาเรื่องใดใหม่",
+   "when": "refuse_ok == false"
+  }
+ ],
+ "stages": [
+  {
+   "key": "send",
+   "name": "ยื่นคำขอ",
+   "kind": "primary",
+   "steps": [
+    "send"
+   ],
+   "entry": "send",
+   "color": "1",
+   "publicName": {
+    "en": "Sent in",
+    "th": "ส่งคำขอ"
+   }
+  },
+  {
+   "key": "receive",
+   "name": "รับคำขอ",
+   "kind": "primary",
+   "steps": [
+    "receive",
+    "receive_ok"
+   ],
+   "entry": "receive",
+   "color": "2",
+   "publicName": {
+    "en": "An officer is checking it",
+    "th": "เจ้าหน้าที่กำลังตรวจคำขอ"
+   }
+  },
+  {
+   "key": "consider",
+   "name": "พิจารณา",
+   "kind": "primary",
+   "steps": [
+    "find",
+    "approve_give_ok",
+    "approve_give_when",
+    "approve_give",
+    "approve_give_join",
+    "approve_refuse_ok",
+    "approve_refuse_when",
+    "approve_refuse",
+    "approve_refuse_join"
+   ],
+   "entry": "find",
+   "color": "3",
+   "publicName": {
+    "en": "Being considered",
+    "th": "กำลังพิจารณา"
+   }
+  },
+  {
+   "key": "deliver",
+   "name": "มอบข้อมูล",
+   "kind": "primary",
+   "steps": [
+    "give_when",
+    "give",
+    "give_join"
+   ],
+   "entry": "give_when",
+   "color": "4",
+   "publicName": {
+    "en": "Ready for you",
+    "th": "พร้อมให้รับข้อมูล"
+   }
+  },
+  {
+   "key": "not-taken",
+   "name": "ไม่รับคำขอ",
+   "kind": "alternate",
+   "steps": [
+    "not_taken_end"
+   ],
+   "entry": "not_taken_end",
+   "publicName": {
+    "en": "Not information of this organisation",
+    "th": "ไม่ใช่ข้อมูลของหน่วยงานนี้"
+   }
+  },
+  {
+   "key": "finished",
+   "name": "เสร็จสิ้น",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "5",
+   "publicName": {
+    "en": "Decided",
+    "th": "พิจารณาเสร็จแล้ว"
+   }
+  }
+ ],
+ "titleFrom": "info_title"
+}

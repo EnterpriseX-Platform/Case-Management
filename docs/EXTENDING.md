@@ -1,15 +1,91 @@
 # Connecting other systems
 
-Case Management talks to other systems in five ways. None of them needs a
+Case Management talks to other systems in six ways. None of them needs a
 change to the core.
 
 | Need | Use |
 |---|---|
-| Call another system from a flow step | Studio connector (REST, with field mapping and retries) |
+| Call another system from a flow step | Studio connector (REST, by hand or from an API description) |
 | Tell other systems when something happens | Webhooks, or a message broker (NATS) |
 | Let another system move a case forward | Signed inbound call, or `/api/messages` with a user token |
 | Add a step that is not REST (a database, a file share, a device) | Extension step written in Go |
+| Let another system open and work on cases of one app | An account of its own, and the description of the app's API (below) |
 | Build your own screens or tools | REST API under `/api/v1/` (OpenAPI at `/api/openapi.yaml`), Go and TypeScript SDKs |
+
+## Connecting and exporting: what can be set up on screens and what needs the operator
+
+| What | On screens | Needs the operator of the server |
+|---|---|---|
+| Call another system from a step | Studio → Integrations: by hand, or from its API description. Try the call, choose which fields are sent and kept | The value of each secret (`CM_SECRET_…`). `CM_CONNECTOR_ALLOW` when only some hosts may be called |
+| Tell other systems at once | Admin → Integrations: webhooks, their events, a test | The signing secret |
+| Message broker | None | `EVENTS_NATS_URL` |
+| Another system moves a case on | A step that waits for a message | `CM_SECRET_INBOUND_…`, and the secret given to the other side |
+| Another system uses the API of an app | App → Connect other systems: its own account, rights and secret | Nothing |
+| Report as a table of cases | Dashboards → Reports: PDF and Excel | Nothing |
+| Written report with letterhead, text and charts | Dashboards → Reports: PDF, Word and Excel | Nothing |
+| Report by e-mail every day, week or month | In the report: when, to whom, which files | The mail server, if it is not set up yet |
+| Dashboard or list of cases as a file | On the page itself: PDF and Excel | Nothing |
+| Rows for Excel, Power BI or a program | App → Data sets: OData, CSV and JSON, read with a secret of the app | Nothing |
+| Open data for everybody | App → Data sets, after somebody else agrees: CSV and JSON | Nothing |
+| Where uploaded files are kept | None | `CM_FILES_DIR`, or an S3 service with `CM_S3_…` |
+
+What a connector cannot do yet: send or fetch files (`multipart/form-data`),
+XML and SOAP, sign in in the name of a person, sign in with a certificate, sign
+the content of a call, and read an answer that comes in several pages. A
+report cannot be sent to another system by a schedule, only by e-mail.
+Extension steps (below) are the way for these.
+
+## Calling another system
+
+A connector belongs to a version of a case type. A step of the kind
+Automation calls it.
+
+**From an API description.** Integrations → *Take from an API description*
+reads OpenAPI 3.0, 3.1 and Swagger 2.0 as JSON, up to 5 MB. YAML is not read:
+save it as JSON first. References to other files or addresses are not
+followed, and nothing is called. Fields with the same name or label are
+matched; everything else is chosen. The result is an ordinary connector that
+remembers which description and operation it came from.
+
+**What is sent.** Values in the address, after the `?`, in headers and in the
+body, as JSON (with groups and lists of rows) or as a web form. A value in the
+address stays one part of it: `12/2567` is sent as `12%2F2567`. A step whose
+address needs a value that is empty does not call.
+
+**Signing in.** A header or address value with `${secret:NAME}`, a user name
+with password, or OAuth 2 client credentials. A token stays in the memory of
+the server until it runs out and is never stored. What the test shows of a
+call has the secrets hidden.
+
+**When it fails.** A call waits 30 seconds unless the connector says
+otherwise (at most 100), and is tried 5 times unless it says otherwise; then
+it is an incident. When a yes/no field is chosen under *When the other system
+says no*, the answers 400, 404, 409, 410 and 422 do not stop the case: the
+field becomes false, the reason can be kept, and the next steps decide with
+*Only when*. An answer `{"bpmnError": "CODE"}` still raises an error in the
+flow.
+
+**Which hosts.** Without `CM_CONNECTOR_ALLOW` a connector may call any host
+the server reaches, also inside the network. Set it in production.
+
+## The API of one app
+
+`GET /api/apps/{key}/openapi.json` describes, as OpenAPI 3.1, what another
+system can call in an app: opening a case of each type, the form of every
+step, files, data sets, the webhooks and the messages the flows wait for. It is
+made from the release in use, so it changes when a release changes a form.
+Another system reads it with its own secret and finds only what its roles
+reach. Builders and owners read it on the screen too, with examples: App →
+Connect other systems (`?draft=1` for the draft, `?roles=a,b` as a system with
+these roles). The secret itself is made under App → Who uses it.
+
+What a system sends has to be of the kind described: a day as `2027-01-31`,
+yes or no as `true` or `false`, a file as sending it answered. Until this was
+described the server took such values unread.
+
+What the description cannot say: a form somebody changed since a case was
+opened (an older case keeps its form: read `form` in `GET /work/{id}`), and
+rules across answers other than in words.
 
 ## Webhooks
 

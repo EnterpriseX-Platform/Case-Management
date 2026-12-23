@@ -1,0 +1,288 @@
+{
+ "stages": [
+  {
+   "key": "ask",
+   "name": "ส่งคำขอ",
+   "kind": "primary",
+   "steps": [
+    "describe"
+   ],
+   "entry": "describe",
+   "color": "7"
+  },
+  {
+   "key": "check",
+   "name": "ตรวจความปลอดภัย",
+   "kind": "primary",
+   "steps": [
+    "security",
+    "security_ok"
+   ],
+   "entry": "security",
+   "color": "4"
+  },
+  {
+   "key": "register",
+   "name": "ลงทะเบียนและทดลอง",
+   "kind": "primary",
+   "steps": [
+    "setup",
+    "trial",
+    "trial_ok"
+   ],
+   "entry": "setup",
+   "color": "2"
+  },
+  {
+   "key": "inuse",
+   "name": "ใช้งานอยู่",
+   "kind": "primary",
+   "steps": [
+    "look"
+   ],
+   "entry": "look",
+   "color": "3"
+  },
+  {
+   "key": "stopped",
+   "name": "เลิกเชื่อม",
+   "kind": "alternate",
+   "steps": [
+    "remove",
+    "stopped_end"
+   ],
+   "entry": "remove",
+   "color": "8"
+  },
+  {
+   "key": "refused",
+   "name": "ไม่อนุญาต",
+   "kind": "alternate",
+   "steps": [
+    "refused_end"
+   ],
+   "entry": "refused_end",
+   "color": "5"
+  },
+  {
+   "key": "done",
+   "name": "ปิดเรื่อง",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "8"
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "key": "ask",
+    "name": "ส่งคำขอ",
+    "kind": "primary",
+    "color": "7",
+    "steps": [
+     {
+      "key": "describe",
+      "name": "เขียนคำขอเชื่อมแอปพลิเคชัน",
+      "kind": "task",
+      "doer": "requester",
+      "form": "iam-connect-request",
+      "sla": "P10D"
+     }
+    ]
+   },
+   {
+    "key": "check",
+    "name": "ตรวจความปลอดภัย",
+    "kind": "primary",
+    "color": "4",
+    "steps": [
+     {
+      "key": "security",
+      "name": "ตรวจความปลอดภัย",
+      "kind": "approval",
+      "role": "iam-security",
+      "form": "iam-connect-check",
+      "sla": "P5D",
+      "sendBack": "describe",
+      "onReject": "refused",
+      "notSame": [
+       "requester"
+      ]
+     }
+    ]
+   },
+   {
+    "key": "register",
+    "name": "ลงทะเบียนและทดลอง",
+    "kind": "primary",
+    "color": "2",
+    "steps": [
+     {
+      "key": "setup",
+      "name": "ลงทะเบียนแอปพลิเคชันและบันทึกผล",
+      "kind": "task",
+      "role": "iam-admin",
+      "form": "iam-connect-register",
+      "sla": "P3D"
+     },
+     {
+      "key": "trial",
+      "name": "ทดลองลงชื่อเข้าใช้",
+      "kind": "approval",
+      "doer": "requester",
+      "form": "iam-connect-trial",
+      "sla": "P5D",
+      "onReject": "setup"
+     }
+    ]
+   },
+   {
+    "key": "inuse",
+    "name": "ใช้งานอยู่",
+    "kind": "primary",
+    "color": "3",
+    "steps": [
+     {
+      "key": "look",
+      "name": "ทบทวนการเชื่อมต่อประจำปี",
+      "kind": "task",
+      "doer": "requester",
+      "form": "iam-connect-look",
+      "repeat": {
+       "every": 12,
+       "unit": "month",
+       "times": 10,
+       "first": "later",
+       "within": 30
+      }
+     }
+    ]
+   },
+   {
+    "key": "done",
+    "name": "ปิดเรื่อง",
+    "kind": "resolution",
+    "color": "8",
+    "steps": []
+   },
+   {
+    "key": "stopped",
+    "name": "เลิกเชื่อม",
+    "kind": "alternate",
+    "color": "8",
+    "steps": [
+     {
+      "key": "remove",
+      "name": "นำแอปพลิเคชันออก",
+      "kind": "task",
+      "role": "iam-admin",
+      "form": "iam-connect-stopped",
+      "sla": "P2D"
+     }
+    ]
+   },
+   {
+    "key": "refused",
+    "name": "ไม่อนุญาต",
+    "kind": "alternate",
+    "color": "5",
+    "steps": []
+   }
+  ]
+ },
+ "titleFrom": "appName",
+ "data": [
+  {
+   "key": "appName",
+   "form": "iam-connect-request",
+   "searchable": true
+  },
+  {
+   "key": "place",
+   "form": "iam-connect-request",
+   "summary": true
+  },
+  {
+   "key": "clientId",
+   "form": "iam-connect-register",
+   "summary": true,
+   "searchable": true
+  },
+  {
+   "key": "contactUnit",
+   "form": "iam-connect-request",
+   "summary": true
+  },
+  {
+   "key": "contactName",
+   "form": "iam-connect-request",
+   "personal": "personal"
+  },
+  {
+   "key": "contactMail",
+   "form": "iam-connect-request",
+   "personal": "personal"
+  },
+  {
+   "key": "contactPhone",
+   "form": "iam-connect-request",
+   "personal": "personal"
+  }
+ ],
+ "rules": [
+  {
+   "when": "redirects != nil",
+   "check": "all(redirects, {string(.url ?? \"\") matches \"^https://[^ *]+$\"})",
+   "message": "ที่อยู่ที่ให้กลับไปต้องขึ้นต้นด้วย https:// และไม่มีเครื่องหมาย *"
+  },
+  {
+   "when": "security_approved == false",
+   "check": "trim(checkNote ?? \"\") != \"\"",
+   "message": "เขียนเหตุผลที่ไม่อนุญาต"
+  },
+  {
+   "when": "security_approved == true",
+   "check": "\"https\" in (checked ?? []) && \"least\" in (checked ?? [])",
+   "message": "อนุญาตได้เมื่อตรวจที่อยู่และข้อมูลที่ขอผ่านแล้ว"
+  },
+  {
+   "when": "trial_approved == false",
+   "check": "trim(trialNote ?? \"\") != \"\"",
+   "message": "เขียนว่าใช้ไม่ได้อย่างไร"
+  }
+ ],
+ "actions": [
+  {
+   "key": "again",
+   "label": "ส่งกลับให้แก้คำขอ",
+   "kind": "stage",
+   "target": "ask",
+   "formKey": "iam-again",
+   "stages": [
+    "register"
+   ],
+   "roles": [
+    "iam-admin"
+   ],
+   "confirm": true
+  },
+  {
+   "key": "stop",
+   "label": "เลิกเชื่อมแอปพลิเคชัน",
+   "kind": "stage",
+   "target": "stopped",
+   "formKey": "iam-connect-stop",
+   "stages": [
+    "inuse"
+   ],
+   "confirm": true
+  }
+ ],
+ "reasons": [
+  "ที่อยู่ที่ให้กลับไปไม่ถูกต้อง",
+  "ขอข้อมูลผู้ใช้มากกว่าที่จำเป็น",
+  "ข้อมูลผู้ติดต่อไม่ครบ"
+ ]
+}

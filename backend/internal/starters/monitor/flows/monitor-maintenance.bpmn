@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_monitor_maintenance" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="monitor_maintenance" name="แผนบำรุงรักษา" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="plan" name="จัดทำแผน" cm:assignee="${initiator}" cm:form="monitor-plan"></userTask>
+    <userTask id="approve_plan" name="พิจารณาแผน" cm:role="monitor-head" cm:sla="P2D" cm:form="monitor-plan-approve" cm:sendBack="plan"></userTask>
+    <exclusiveGateway id="approve_plan_ok" name="พิจารณาแผน?" default="approve_plan_ok_no"></exclusiveGateway>
+    <userTask id="announce" name="ประกาศให้ผู้ใช้ทราบ" cm:role="monitor-duty" cm:sla="P1D" cm:form="monitor-announce"></userTask>
+    <userTask id="carry_out" name="ดำเนินการและบันทึกผล" cm:assignee="${initiator}" cm:form="monitor-result"></userTask>
+    <userTask id="review" name="ตรวจผล" cm:role="monitor-head" cm:sla="P3D" cm:form="monitor-close"></userTask>
+    <exclusiveGateway id="review_ok" name="ตรวจผล?" default="review_ok_no"></exclusiveGateway>
+    <endEvent id="not_approved_end" name="ไม่อนุมัติ"></endEvent>
+    <endEvent id="cancelled_plan_end" name="ยกเลิกแผน"></endEvent>
+    <endEvent id="end" name="เสร็จสิ้น"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="plan"/>
+    <sequenceFlow id="f2" sourceRef="plan" targetRef="approve_plan"/>
+    <sequenceFlow id="approve_plan_ok_yes" sourceRef="approve_plan_ok" targetRef="announce"><conditionExpression>${plan_ok == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="approve_plan" targetRef="approve_plan_ok"/>
+    <sequenceFlow id="f4" sourceRef="announce" targetRef="carry_out"/>
+    <sequenceFlow id="f5" sourceRef="carry_out" targetRef="review"/>
+    <sequenceFlow id="review_ok_yes" sourceRef="review_ok" targetRef="end"><conditionExpression>${work_ok == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f6" sourceRef="review" targetRef="review_ok"/>
+    <sequenceFlow id="approve_plan_ok_no" sourceRef="approve_plan_ok" targetRef="not_approved_end"/>
+    <sequenceFlow id="review_ok_no" sourceRef="review_ok" targetRef="plan"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="monitor_maintenance">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="plan_di" bpmnElement="plan"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_plan_di" bpmnElement="approve_plan"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_plan_ok_di" bpmnElement="approve_plan_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="announce_di" bpmnElement="announce"><dc:Bounds x="610" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="carry_out_di" bpmnElement="carry_out"><dc:Bounds x="780" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="review_di" bpmnElement="review"><dc:Bounds x="950" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="review_ok_di" bpmnElement="review_ok" isMarkerVisible="true"><dc:Bounds x="1095" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="not_approved_end_di" bpmnElement="not_approved_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="cancelled_plan_end_di" bpmnElement="cancelled_plan_end"><dc:Bounds x="340" y="562" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1220" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_plan_ok_yes_di" bpmnElement="approve_plan_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="730" y="160"/><di:waypoint x="780" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="900" y="160"/><di:waypoint x="950" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="review_ok_yes_di" bpmnElement="review_ok_yes"><di:waypoint x="1145" y="160"/><di:waypoint x="1220" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="1070" y="160"/><di:waypoint x="1095" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_plan_ok_no_di" bpmnElement="approve_plan_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="review_ok_no_di" bpmnElement="review_ok_no"><di:waypoint x="1120" y="185"/><di:waypoint x="1120" y="240"/><di:waypoint x="230" y="240"/><di:waypoint x="230" y="200"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

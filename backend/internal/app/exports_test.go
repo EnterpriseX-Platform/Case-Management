@@ -17,7 +17,7 @@ func TestCaseListExport(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		startAndFill(t, s, ctx)
 	}
-	f, err := s.ExportCases(ctx, exportAdmin, app.CaseListFilter{Columns: []string{"number", "title", "caseType", "status", "createdAt", "data.amount"}}, "xlsx")
+	f, err := s.ExportCases(app.WithLang(ctx, "en"), exportAdmin, app.CaseListFilter{Columns: []string{"number", "title", "caseType", "status", "createdAt", "data.amount"}}, "xlsx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestReportTemplateGroupingTotals(t *testing.T) {
 	if _, err := s.SaveReportTemplate(ctx, clerk, &store.ReportTemplate{Name: "x", Columns: []string{"number"}}); err == nil {
 		t.Fatal("non-admin saved a template")
 	}
-	tpl, err := s.SaveReportTemplate(ctx, exportAdmin, &store.ReportTemplate{Name: "Daily tracking", Process: "ops", From: "now-4d",
+	tpl, err := s.SaveReportTemplate(ctx, exportAdmin, &store.ReportTemplate{Name: "Daily tracking", Lang: "en", Process: "ops", From: "now-4d",
 		Columns: []string{"number", "status", "data.amount"}, GroupBy: "created.day", Totals: []string{"data.amount"}, Roles: []string{"clerk"},
 		Schedule: &store.Report{Enabled: true, Every: "daily", At: "09:00", Emails: []string{"lead@example.test"}, Formats: []string{"pdf", "xlsx"}}})
 	if err != nil {

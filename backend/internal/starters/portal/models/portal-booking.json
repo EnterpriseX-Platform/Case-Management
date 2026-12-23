@@ -1,0 +1,264 @@
+{
+ "actions": [],
+ "data": [
+  {
+   "form": "portal-booking-form",
+   "from": {
+    "list": "portal_visits"
+   },
+   "key": "visit_topic",
+   "label": "ต้องการมาเรื่องใด",
+   "summary": true,
+   "type": "enum"
+  },
+  {
+   "form": "portal-booking-form",
+   "key": "visit_date",
+   "label": "วันที่สะดวก",
+   "summary": true,
+   "type": "date"
+  },
+  {
+   "form": "portal-booking-form",
+   "key": "person_name",
+   "label": "ชื่อและนามสกุล",
+   "personal": "personal",
+   "type": "text"
+  },
+  {
+   "form": "portal-booking-form",
+   "key": "person_phone",
+   "label": "เบอร์โทร",
+   "personal": "personal",
+   "type": "text"
+  },
+  {
+   "form": "portal-booking-form",
+   "key": "person_email",
+   "label": "อีเมล",
+   "personal": "personal",
+   "type": "text"
+  }
+ ],
+ "letters": [
+  {
+   "auto": [
+    {
+     "signer": {
+      "kind": "doer"
+     },
+     "step": "confirm",
+     "when": "yes"
+    }
+   ],
+   "body": "{{org.name}}\n\nเลขที่ {{letter.no}} วันที่ {{letter.date}}\n\nเรียน คุณ{{person_name}}\n\nยืนยันนัดเลขที่ {{case.number}} เรื่อง {{visit_topic}}\n\n- วันที่ {{meet_date}} เวลา {{meet_time}} น.\n- สถานที่ {{meet_place}}\n- สิ่งที่ต้องนำมา {{meet_bring}}\n\nหากมาไม่ได้ โปรดแจ้งในหน้าติดตามเรื่อง\n\nขอแสดงความนับถือ\n\n{{letter.by}}",
+   "key": "booking-confirmed",
+   "name": "ใบยืนยันนัดหมาย",
+   "public": true,
+   "roles": [
+    "portal-officer",
+    "portal-head"
+   ],
+   "stages": [
+    "visit",
+    "finished"
+   ]
+  },
+  {
+   "auto": [
+    {
+     "signer": {
+      "kind": "doer"
+     },
+     "step": "confirm",
+     "when": "no"
+    }
+   ],
+   "body": "{{org.name}}\n\nเลขที่ {{letter.no}} วันที่ {{letter.date}}\n\nเรียน คุณ{{person_name}}\n\nตามคำขอนัดเลขที่ {{case.number}} หน่วยงานไม่สามารถนัดตามที่ขอได้ เนื่องจาก\n\n{{no_reason}}\n\nขอแสดงความนับถือ\n\n{{letter.by}}",
+   "key": "booking-refused",
+   "name": "หนังสือแจ้งไม่รับนัด",
+   "public": true,
+   "roles": [
+    "portal-officer",
+    "portal-head"
+   ],
+   "stages": [
+    "no-visit"
+   ]
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "color": "1",
+    "key": "send",
+    "kind": "primary",
+    "name": "ขอนัด",
+    "publicName": {
+     "en": "Sent in",
+     "th": "ส่งคำขอนัด"
+    },
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "portal-booking-form",
+      "key": "send",
+      "kind": "task",
+      "name": "กรอกคำขอนัด"
+     }
+    ]
+   },
+   {
+    "color": "2",
+    "key": "confirm",
+    "kind": "primary",
+    "name": "ยืนยันนัด",
+    "publicName": {
+     "en": "Waiting for confirmation",
+     "th": "รอเจ้าหน้าที่ยืนยัน"
+    },
+    "steps": [
+     {
+      "decisionField": "booked",
+      "form": "portal-booking-confirm",
+      "key": "confirm",
+      "kind": "approval",
+      "name": "ยืนยันวันและเวลา",
+      "onReject": "no-visit",
+      "role": "portal-officer",
+      "sendBack": "send",
+      "sla": "P1D"
+     }
+    ]
+   },
+   {
+    "color": "4",
+    "key": "visit",
+    "kind": "primary",
+    "name": "รอวันนัด",
+    "publicName": {
+     "en": "Confirmed",
+     "th": "ยืนยันนัดแล้ว"
+    },
+    "steps": [
+     {
+      "form": "portal-booking-result",
+      "key": "meet",
+      "kind": "task",
+      "name": "พบตามนัดและบันทึกผล",
+      "role": "portal-officer"
+     }
+    ]
+   },
+   {
+    "key": "no-visit",
+    "kind": "alternate",
+    "name": "ไม่รับนัด",
+    "publicName": {
+     "en": "Could not be booked",
+     "th": "ไม่สามารถนัดได้"
+    },
+    "steps": []
+   },
+   {
+    "color": "5",
+    "key": "finished",
+    "kind": "resolution",
+    "name": "เสร็จสิ้น",
+    "publicName": {
+     "en": "Finished",
+     "th": "เสร็จสิ้น"
+    },
+    "steps": []
+   }
+  ]
+ },
+ "publicTalk": true,
+ "reasons": [
+  "วันที่ขอเต็มแล้ว โปรดเลือกวันใหม่",
+  "ขอรายละเอียดเพิ่ม"
+ ],
+ "rules": [
+  {
+   "check": "trim(string(no_reason ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่รับนัด",
+   "when": "booked == false"
+  },
+  {
+   "check": "meet_date != nil \u0026\u0026 trim(string(meet_time ?? \"\")) != \"\" \u0026\u0026 trim(string(meet_place ?? \"\")) != \"\" \u0026\u0026 trim(string(meet_bring ?? \"\")) != \"\"",
+   "message": "กรอกวัน เวลา สถานที่ และสิ่งที่ต้องนำมาให้ครบ",
+   "when": "booked == true"
+  }
+ ],
+ "stages": [
+  {
+   "key": "send",
+   "name": "ขอนัด",
+   "kind": "primary",
+   "steps": [
+    "send"
+   ],
+   "entry": "send",
+   "color": "1",
+   "publicName": {
+    "en": "Sent in",
+    "th": "ส่งคำขอนัด"
+   }
+  },
+  {
+   "key": "confirm",
+   "name": "ยืนยันนัด",
+   "kind": "primary",
+   "steps": [
+    "confirm",
+    "confirm_ok"
+   ],
+   "entry": "confirm",
+   "color": "2",
+   "publicName": {
+    "en": "Waiting for confirmation",
+    "th": "รอเจ้าหน้าที่ยืนยัน"
+   }
+  },
+  {
+   "key": "visit",
+   "name": "รอวันนัด",
+   "kind": "primary",
+   "steps": [
+    "meet"
+   ],
+   "entry": "meet",
+   "color": "4",
+   "publicName": {
+    "en": "Confirmed",
+    "th": "ยืนยันนัดแล้ว"
+   }
+  },
+  {
+   "key": "no-visit",
+   "name": "ไม่รับนัด",
+   "kind": "alternate",
+   "steps": [
+    "no_visit_end"
+   ],
+   "entry": "no_visit_end",
+   "publicName": {
+    "en": "Could not be booked",
+    "th": "ไม่สามารถนัดได้"
+   }
+  },
+  {
+   "key": "finished",
+   "name": "เสร็จสิ้น",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "5",
+   "publicName": {
+    "en": "Finished",
+    "th": "เสร็จสิ้น"
+   }
+  }
+ ]
+}

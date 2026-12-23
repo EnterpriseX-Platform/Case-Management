@@ -1,9 +1,11 @@
 // The tenant is the first segment of every address: /{tenant}/home, /{tenant}/cases/…
 // Pages are written without it; links, navigation and API calls add it here.
-import { quiet } from "./idle";
-import { placeOf, SITE_PAGES, siteHref, siteLocal, type Place } from "./siteaddr";
+import { quiet } from "./idle.ts";
+import { placeOf, SITE_PAGES, siteHref, siteLocal, type Place } from "./siteaddr.ts";
 
-const ROOT_PAGES = new Set(["", "admin", "start", "idp", "welcome"]); // addresses outside every tenant
+const ROOT_PAGES = new Set(["", "admin", "platform", "start", "idp", "welcome"]); // addresses outside every tenant
+/** Whether this page stands outside every tenant, also while it talks to one. On the domain of a site no page does: its "/" is the site. */
+export const outside = () => typeof window !== "undefined" && !siteNow() && ROOT_PAGES.has(window.location.pathname.split("/")[1] ?? "");
 
 let override = "";
 

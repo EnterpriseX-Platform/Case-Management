@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_monitor_incident" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="monitor_incident" name="แจ้งเหตุขัดข้อง" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="report" name="แจ้งเหตุขัดข้อง" cm:assignee="${initiator}" cm:form="monitor-report"></userTask>
+    <userTask id="triage" name="รับเรื่องและกำหนดความเร่งด่วน" cm:role="monitor-duty" cm:sla="PT1H" cm:form="monitor-triage" cm:sendBack="report"></userTask>
+    <exclusiveGateway id="triage_ok" name="รับเรื่องและกำหนดความเร่งด่วน?" default="triage_ok_no"></exclusiveGateway>
+    <exclusiveGateway id="fix_critical_when" name="" default="fix_critical_when_skip"></exclusiveGateway>
+    <userTask id="fix_critical" name="แก้ไขเหตุวิกฤต" cm:role="monitor-team" cm:sla="PT4H" cm:form="monitor-fix" cm:sendBack="triage"></userTask>
+    <exclusiveGateway id="fix_critical_join" name=""></exclusiveGateway>
+    <exclusiveGateway id="fix_high_when" name="" default="fix_high_when_skip"></exclusiveGateway>
+    <userTask id="fix_high" name="แก้ไขเหตุด่วน" cm:role="monitor-team" cm:sla="P1D" cm:form="monitor-fix" cm:sendBack="triage"></userTask>
+    <exclusiveGateway id="fix_high_join" name=""></exclusiveGateway>
+    <exclusiveGateway id="fix_normal_when" name="" default="fix_normal_when_skip"></exclusiveGateway>
+    <userTask id="fix_normal" name="แก้ไขเหตุปกติ" cm:role="monitor-team" cm:sla="P3D" cm:form="monitor-fix" cm:sendBack="triage"></userTask>
+    <exclusiveGateway id="fix_normal_join" name=""></exclusiveGateway>
+    <userTask id="check" name="ตรวจว่าใช้งานได้แล้ว" cm:assignee="${initiator}" cm:sla="P2D" cm:form="monitor-check"></userTask>
+    <exclusiveGateway id="check_ok" name="ตรวจว่าใช้งานได้แล้ว?" default="check_ok_no"></exclusiveGateway>
+    <endEvent id="not_taken_end" name="ไม่รับเป็นเหตุขัดข้อง"></endEvent>
+    <endEvent id="end" name="ปิดเรื่อง"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="report"/>
+    <sequenceFlow id="f2" sourceRef="report" targetRef="triage"/>
+    <sequenceFlow id="triage_ok_yes" sourceRef="triage_ok" targetRef="fix_critical_when"><conditionExpression>${accepted == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="triage" targetRef="triage_ok"/>
+    <sequenceFlow id="fix_critical_when_do" sourceRef="fix_critical_when" targetRef="fix_critical"><conditionExpression>${urgency == &quot;critical&quot;}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f4" sourceRef="fix_critical" targetRef="fix_critical_join"/>
+    <sequenceFlow id="fix_critical_when_skip" sourceRef="fix_critical_when" targetRef="fix_critical_join"/>
+    <sequenceFlow id="f5" sourceRef="fix_critical_join" targetRef="fix_high_when"/>
+    <sequenceFlow id="fix_high_when_do" sourceRef="fix_high_when" targetRef="fix_high"><conditionExpression>${urgency == &quot;high&quot;}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f6" sourceRef="fix_high" targetRef="fix_high_join"/>
+    <sequenceFlow id="fix_high_when_skip" sourceRef="fix_high_when" targetRef="fix_high_join"/>
+    <sequenceFlow id="f7" sourceRef="fix_high_join" targetRef="fix_normal_when"/>
+    <sequenceFlow id="fix_normal_when_do" sourceRef="fix_normal_when" targetRef="fix_normal"><conditionExpression>${urgency == &quot;normal&quot;}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f8" sourceRef="fix_normal" targetRef="fix_normal_join"/>
+    <sequenceFlow id="fix_normal_when_skip" sourceRef="fix_normal_when" targetRef="fix_normal_join"/>
+    <sequenceFlow id="f9" sourceRef="fix_normal_join" targetRef="check"/>
+    <sequenceFlow id="check_ok_yes" sourceRef="check_ok" targetRef="end"><conditionExpression>${solved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f10" sourceRef="check" targetRef="check_ok"/>
+    <sequenceFlow id="triage_ok_no" sourceRef="triage_ok" targetRef="not_taken_end"/>
+    <sequenceFlow id="check_ok_no" sourceRef="check_ok" targetRef="fix_critical_when"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="monitor_incident">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="report_di" bpmnElement="report"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="triage_di" bpmnElement="triage"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="triage_ok_di" bpmnElement="triage_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_critical_when_di" bpmnElement="fix_critical_when" isMarkerVisible="true"><dc:Bounds x="610" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_critical_di" bpmnElement="fix_critical"><dc:Bounds x="700" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_critical_join_di" bpmnElement="fix_critical_join" isMarkerVisible="true"><dc:Bounds x="860" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_high_when_di" bpmnElement="fix_high_when" isMarkerVisible="true"><dc:Bounds x="950" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_high_di" bpmnElement="fix_high"><dc:Bounds x="1040" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_high_join_di" bpmnElement="fix_high_join" isMarkerVisible="true"><dc:Bounds x="1200" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_normal_when_di" bpmnElement="fix_normal_when" isMarkerVisible="true"><dc:Bounds x="1290" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_normal_di" bpmnElement="fix_normal"><dc:Bounds x="1380" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="fix_normal_join_di" bpmnElement="fix_normal_join" isMarkerVisible="true"><dc:Bounds x="1540" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="check_di" bpmnElement="check"><dc:Bounds x="1630" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="check_ok_di" bpmnElement="check_ok" isMarkerVisible="true"><dc:Bounds x="1775" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="not_taken_end_di" bpmnElement="not_taken_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1900" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="triage_ok_yes_di" bpmnElement="triage_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fix_critical_when_do_di" bpmnElement="fix_critical_when_do"><di:waypoint x="660" y="160"/><di:waypoint x="700" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="820" y="160"/><di:waypoint x="860" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fix_critical_when_skip_di" bpmnElement="fix_critical_when_skip"><di:waypoint x="660" y="160"/><di:waypoint x="860" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="910" y="160"/><di:waypoint x="950" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fix_high_when_do_di" bpmnElement="fix_high_when_do"><di:waypoint x="1000" y="160"/><di:waypoint x="1040" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="1160" y="160"/><di:waypoint x="1200" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fix_high_when_skip_di" bpmnElement="fix_high_when_skip"><di:waypoint x="1000" y="160"/><di:waypoint x="1200" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1250" y="160"/><di:waypoint x="1290" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fix_normal_when_do_di" bpmnElement="fix_normal_when_do"><di:waypoint x="1340" y="160"/><di:waypoint x="1380" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f8_di" bpmnElement="f8"><di:waypoint x="1500" y="160"/><di:waypoint x="1540" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="fix_normal_when_skip_di" bpmnElement="fix_normal_when_skip"><di:waypoint x="1340" y="160"/><di:waypoint x="1540" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f9_di" bpmnElement="f9"><di:waypoint x="1590" y="160"/><di:waypoint x="1630" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="check_ok_yes_di" bpmnElement="check_ok_yes"><di:waypoint x="1825" y="160"/><di:waypoint x="1900" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f10_di" bpmnElement="f10"><di:waypoint x="1750" y="160"/><di:waypoint x="1775" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="triage_ok_no_di" bpmnElement="triage_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="check_ok_no_di" bpmnElement="check_ok_no"><di:waypoint x="1800" y="185"/><di:waypoint x="1800" y="225"/><di:waypoint x="635" y="225"/><di:waypoint x="635" y="185"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

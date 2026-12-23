@@ -1,0 +1,138 @@
+{
+ "key": "filehub-submit-restricted",
+ "name": "ส่งเอกสารลับขึ้นทะเบียน",
+ "schema": {
+  "fields": [
+   {
+    "key": "s_doc",
+    "label": "เอกสาร",
+    "type": "section"
+   },
+   {
+    "key": "doc_title",
+    "label": "ชื่อเอกสาร",
+    "type": "text",
+    "required": true,
+    "minLen": 3,
+    "maxLen": 250
+   },
+   {
+    "key": "doc_type",
+    "label": "ประเภทเอกสาร",
+    "type": "select",
+    "required": true,
+    "from": {
+     "list": "filehub_types",
+     "fill": {
+      "keep_years": "keep_years"
+     }
+    },
+    "width": 6
+   },
+   {
+    "key": "keep_years",
+    "label": "อายุการเก็บตามประเภท (ปี)",
+    "type": "number",
+    "readOnly": true,
+    "width": 6
+   },
+   {
+    "key": "doc_no",
+    "label": "เลขที่เอกสาร",
+    "type": "text",
+    "width": 6,
+    "maxLen": 60,
+    "help": "เช่น คำสั่งที่ 12/2569 เว้นว่างได้"
+   },
+   {
+    "key": "doc_date",
+    "label": "วันที่ของเอกสาร",
+    "type": "date",
+    "required": true,
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "owner_org",
+    "label": "หน่วยงานเจ้าของ",
+    "type": "org",
+    "required": true,
+    "first": "org.code",
+    "width": 6
+   },
+   {
+    "key": "owner_name",
+    "label": "ผู้รับผิดชอบเอกสาร",
+    "type": "text",
+    "required": true,
+    "first": "person.name",
+    "width": 6,
+    "maxLen": 120
+   },
+   {
+    "key": "doc_summary",
+    "label": "เนื้อหาโดยย่อ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 1000,
+    "help": "ใช้ค้นหาในทะเบียน อย่าเขียนเนื้อหาที่เป็นความลับ"
+   },
+   {
+    "key": "s_class",
+    "label": "ชั้นของเอกสารและไฟล์",
+    "type": "section"
+   },
+   {
+    "key": "secret_class",
+    "label": "ชั้นความลับ",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "secret",
+      "label": "ลับ"
+     },
+     {
+      "value": "very",
+      "label": "ลับมาก"
+     },
+     {
+      "value": "top",
+      "label": "ลับที่สุด"
+     }
+    ]
+   },
+   {
+    "key": "secret_reason",
+    "label": "เหตุผลที่กำหนดชั้นความลับ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 4000
+   },
+   {
+    "key": "paper_place",
+    "label": "ที่เก็บต้นฉบับ",
+    "type": "text",
+    "required": true,
+    "help": "เช่น ตู้นิรภัย ห้องทะเบียน ชั้น 2",
+    "maxLen": 250
+   },
+   {
+    "key": "secret_file",
+    "label": "ไฟล์เอกสาร",
+    "type": "file",
+    "help": "แนบเมื่อหน่วยงานอนุญาตให้เก็บเอกสารชั้นนี้ในระบบ ผู้เห็นได้คือผู้ส่ง นายทะเบียน และผู้อนุมัติ",
+    "accept": [
+     "image",
+     "pdf",
+     "word",
+     "sheet"
+    ],
+    "maxMB": 20
+   }
+  ],
+  "layout": "sections"
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "key": "filehub",
+ "order": 25,
+ "title": {
+  "th": "ทะเบียนเอกสาร",
+  "en": "Register of documents"
+ },
+ "about": {
+  "th": "รับเอกสารเข้าทะเบียนพร้อมประเภท เจ้าของ ชั้นความลับ และอายุการเก็บ ทบทวนตามรอบ ขอแก้ไขหรือถอนออก และขอยืมหรือขออ่านเอกสารลับโดยมีผู้อนุมัติและวันคืน",
+  "en": "Documents are taken into a register with their type, owner, class of secrecy and how long they are kept, reviewed from time to time, changed or withdrawn on request, and secret ones are borrowed or read with an approval and a day to give them back."
+ },
+ "builtIn": {
+  "th": "แพลตฟอร์มเก็บไฟล์ให้อยู่แล้ว ทั้งรุ่นของไฟล์ ชั้นการเข้าถึง การตรวจไวรัส การระงับการลบ อายุการเก็บของแต่ละประเภทเรื่อง และหน้าเอกสารที่ค้นไฟล์ได้ทุกเรื่อง โมดูลนี้เพิ่มทะเบียนและงานของนายทะเบียนรอบไฟล์เหล่านั้น",
+  "en": "The platform already keeps files: versions, classes of access, virus check, holds against deletion, how long each case type is kept, and a documents page that searches the files of all cases. This module adds the register and the registrar's work around them."
+ },
+ "notes": {
+  "th": "เอกสารลับใช้ประเภทเรื่องแยก เพราะสิทธิ์เห็นกำหนดตามประเภทเรื่อง คำขอแก้ไขที่อนุมัติแล้วไม่เปลี่ยนทะเบียนให้เอง นายทะเบียนต้องแก้ในทะเบียน การยืมไม่เปิดสิทธิ์อ่านไฟล์ในระบบชั่วคราว จึงเป็นการอ่านที่งานทะเบียนหรือยืมต้นฉบับ และกำหนดคืนไม่เกิน 15 วัน เอกสารชั้นลับที่สุดควรตรวจข้อกำหนดของหน่วยงานก่อนแนบไฟล์",
+  "en": "Secret documents are a case type of their own, because rights to see are given by case type. An approved change does not alter the register by itself: the registrar does it. Borrowing does not open a file in the system for a time: people read at the registry or borrow the original, for 15 days at most. Check the rules of the organisation before attaching a file of the highest class."
+ },
+ "version": "1.0.0"
+}

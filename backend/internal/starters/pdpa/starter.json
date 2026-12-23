@@ -1,0 +1,21 @@
+{
+ "key": "pdpa",
+ "order": 20,
+ "title": {
+  "th": "งานข้อมูลส่วนบุคคล (PDPA)",
+  "en": "Personal data work (PDPA)"
+ },
+ "version": "1.0.0",
+ "about": {
+  "th": "หน่วยงานลงทะเบียนกิจกรรมที่ใช้ข้อมูลส่วนบุคคลให้เจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคลตรวจ และทบทวนทุกปี เรื่องที่มีความเสี่ยงทำแบบประเมินผลกระทบ มีคะแนน ผู้ตัดสินใจ และติดตามมาตรการจนเสร็จ",
+  "en": "Units register what they do with personal data, the data protection officer checks it, and it is looked at again every year. Risky projects get an impact assessment with points, a decision and measures that are followed up."
+ },
+ "builtIn": {
+  "th": "มีในระบบอยู่แล้วโดยไม่ต้องใช้แอปนี้ ที่ผู้ดูแลระบบ > ข้อมูลส่วนบุคคล ได้แก่ คำขอของเจ้าของข้อมูล การแจ้งเหตุรั่วไหล วัตถุประสงค์และความยินยอม ประกาศความเป็นส่วนตัว บันทึกกิจกรรมของแอปในระบบนี้ และการทำลายข้อมูลที่ครบกำหนด",
+  "en": "Already in the platform without this app, under Admin > Personal data: requests of the people concerned, breaches, purposes and consent, the privacy notice, the record of processing of the apps here, and the destruction of data past its time."
+ },
+ "notes": {
+  "th": "ทะเบียนในแอปนี้คนเป็นผู้บันทึก ใช้กับงานนอกระบบได้ แต่ไม่ได้ดึงจากบันทึกกิจกรรมที่ระบบสร้างเอง ช่วงคะแนนความเสี่ยงและรายชื่อหน่วยงานเป็นค่าตั้งต้น ให้หน่วยงานปรับก่อนใช้ ทบทวนประจำปีตั้งไว้ 10 ครั้ง",
+  "en": "People fill in this register, also for work outside the platform; it does not copy the record the platform makes by itself. The bands of the points and the names of units are a start: change them first. The yearly look is planned ten times."
+ }
+}

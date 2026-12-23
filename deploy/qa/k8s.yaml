@@ -3,6 +3,8 @@
 # nginx ingress with a cert-manager certificate.
 # __HOST__, __NAMESPACE__ and __STORAGE_CLASS__ are filled in by deploy/qa/Jenkinsfile.
 # Secret cm-secret is created by the pipeline and never committed.
+# app.kubernetes.io/part-of marks what the platform page may show (docs/SERVICES.md, "The cluster on
+# the platform page"); it is on the deployments only, so adding it restarts nothing.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata: { name: cm-postgres-pvc, namespace: __NAMESPACE__ }
@@ -13,7 +15,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: cm-postgres, namespace: __NAMESPACE__, labels: { app: cm-postgres } }
+metadata: { name: cm-postgres, namespace: __NAMESPACE__, labels: { app: cm-postgres, app.kubernetes.io/part-of: case-management, case-management.io/actions: "off" } }
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -45,7 +47,7 @@ spec: { selector: { app: cm-postgres }, ports: [{ port: 5432, targetPort: 5432 }
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: cm-api, namespace: __NAMESPACE__, labels: { app: cm-api } }
+metadata: { name: cm-api, namespace: __NAMESPACE__, labels: { app: cm-api, app.kubernetes.io/part-of: case-management } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: cm-api } }
@@ -86,7 +88,7 @@ spec: { selector: { app: cm-api }, ports: [{ port: 8080, targetPort: 8080 }] }
 # (MODE=identity), the same database; its pages and protocol are under /idp. Client secrets: IDP_CLIENT_SECRETS in cm-secret.
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: cm-identity, namespace: __NAMESPACE__, labels: { app: cm-identity } }
+metadata: { name: cm-identity, namespace: __NAMESPACE__, labels: { app: cm-identity, app.kubernetes.io/part-of: case-management } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: cm-identity } }
@@ -118,7 +120,7 @@ spec: { selector: { app: cm-identity }, ports: [{ port: 8090, targetPort: 8090 }
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: cm-web, namespace: __NAMESPACE__, labels: { app: cm-web } }
+metadata: { name: cm-web, namespace: __NAMESPACE__, labels: { app: cm-web, app.kubernetes.io/part-of: case-management } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: cm-web } }

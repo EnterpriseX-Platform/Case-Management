@@ -1,0 +1,27 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Population check (sample)", "version": "v1" },
+  "host": "pop.example.go.th:8443", "basePath": "/svc/", "schemes": ["http", "https"],
+  "consumes": ["application/json"],
+  "securityDefinitions": { "app": { "type": "oauth2", "flow": "application", "tokenUrl": "https://pop.example.go.th/token", "scopes": { "check": "check a person" } }, "login": { "type": "basic" }, "key": { "type": "apiKey", "in": "query", "name": "api_key" } },
+  "security": [{ "login": [], "key": [] }],
+  "parameters": { "office": { "name": "office", "in": "path", "required": true, "type": "string", "description": "Office code" } },
+  "paths": {
+    "/offices/{office}/check": {
+      "parameters": [{ "$ref": "#/parameters/office" }],
+      "post": { "operationId": "check", "summary": "Check a person", "consumes": ["application/x-www-form-urlencoded"], "security": [{ "app": ["check"] }],
+        "parameters": [ { "name": "pid", "in": "formData", "type": "string", "required": true, "description": "Citizen number" }, { "name": "birthYear", "in": "formData", "type": "integer" } ],
+        "responses": { "200": { "description": "ok", "schema": { "$ref": "#/definitions/Result" } }, "400": { "description": "no", "schema": { "$ref": "#/definitions/Fault" } } } }
+    },
+    "/offices/{office}/reports": {
+      "parameters": [{ "$ref": "#/parameters/office" }],
+      "post": { "operationId": "report", "summary": "Send a report",
+        "parameters": [ { "name": "years", "in": "query", "type": "array", "items": { "type": "integer" }, "collectionFormat": "csv" }, { "name": "body", "in": "body", "schema": { "type": "object", "properties": { "total": { "type": "number" }, "note": { "type": "string" } } } } ],
+        "responses": { "200": { "description": "ok" } } }
+    }
+  },
+  "definitions": {
+    "Result": { "type": "object", "properties": { "found": { "type": "boolean" }, "fullName": { "type": "string" } } },
+    "Fault": { "type": "object", "properties": { "code": { "type": "string" }, "reason": { "type": "string" } } }
+  }
+}

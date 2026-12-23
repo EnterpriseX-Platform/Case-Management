@@ -1,0 +1,37 @@
+{
+ "key": "iam-early",
+ "name": "คืนสิทธิ์ก่อนกำหนด",
+ "schema": {
+  "fields": [
+   {
+    "key": "earlyWhy",
+    "label": "เหตุผล",
+    "type": "radio",
+    "options": [
+     {
+      "value": "moved",
+      "label": "ย้ายหน้าที่"
+     },
+     {
+      "value": "left",
+      "label": "พ้นจากหน่วยงาน"
+     },
+     {
+      "value": "done",
+      "label": "งานเสร็จแล้ว"
+     },
+     {
+      "value": "misuse",
+      "label": "ใช้สิทธิ์ไม่ถูกต้อง"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "earlyNote",
+    "label": "รายละเอียด",
+    "type": "textarea"
+   }
+  ]
+ }
+}

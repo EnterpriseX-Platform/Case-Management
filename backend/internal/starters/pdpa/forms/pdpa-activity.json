@@ -1,0 +1,476 @@
+{
+ "key": "pdpa-activity",
+ "name": "รายละเอียดกิจกรรมที่ใช้ข้อมูลส่วนบุคคล",
+ "schema": {
+  "fields": [
+   {
+    "key": "changeWhy",
+    "label": "แก้ไขรายการเพราะ",
+    "type": "display",
+    "show": {
+     "rules": [
+      {
+       "field": "changeWhy",
+       "op": "filled"
+      }
+     ]
+    },
+    "visibleIf": "(changeWhy ?? \"\") != \"\""
+   },
+   {
+    "key": "s1",
+    "label": "กิจกรรม",
+    "type": "section",
+    "help": "หนึ่งรายการต่อหนึ่งวัตถุประสงค์ เช่น รับสมัครงาน จ่ายเงินเดือน รับเรื่องร้องเรียน"
+   },
+   {
+    "key": "activityName",
+    "label": "ชื่อกิจกรรม",
+    "type": "text",
+    "required": true,
+    "maxLen": 150,
+    "help": "ชื่อที่คนในหน่วยงานใช้เรียก"
+   },
+   {
+    "key": "unit",
+    "label": "หน่วยงานเจ้าของกิจกรรม",
+    "type": "select",
+    "required": true,
+    "width": 6,
+    "from": {
+     "list": "pdpa_units"
+    },
+    "other": true
+   },
+   {
+    "key": "startedOn",
+    "label": "เริ่มทำเมื่อ",
+    "type": "date",
+    "width": 6,
+    "help": "ไม่ทราบวันแน่นอนให้เว้นไว้"
+   },
+   {
+    "key": "purpose",
+    "label": "เก็บและใช้ข้อมูลเพื่ออะไร",
+    "type": "textarea",
+    "required": true,
+    "minLen": 20,
+    "help": "เขียนให้เจ้าของข้อมูลอ่านแล้วเข้าใจ"
+   },
+   {
+    "key": "basis",
+    "label": "ฐานทางกฎหมาย (มาตรา 24)",
+    "type": "radio",
+    "options": [
+     {
+      "value": "consent",
+      "label": "ความยินยอมของเจ้าของข้อมูล"
+     },
+     {
+      "value": "contract",
+      "label": "จำเป็นเพื่อปฏิบัติตามสัญญา"
+     },
+     {
+      "value": "public",
+      "label": "ภารกิจเพื่อประโยชน์สาธารณะ หรือใช้อำนาจรัฐ"
+     },
+     {
+      "value": "law",
+      "label": "ปฏิบัติตามกฎหมาย"
+     },
+     {
+      "value": "legitimate",
+      "label": "ประโยชน์โดยชอบด้วยกฎหมาย"
+     },
+     {
+      "value": "vital",
+      "label": "ป้องกันหรือระงับอันตรายต่อชีวิต ร่างกาย หรือสุขภาพ"
+     },
+     {
+      "value": "research",
+      "label": "จดหมายเหตุ วิจัย หรือสถิติ"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "basisNote",
+    "label": "กฎหมาย สัญญา หรือเหตุผลที่อ้าง",
+    "type": "textarea",
+    "help": "เช่น ชื่อกฎหมายและมาตรา ถ้าใช้ประโยชน์โดยชอบด้วยกฎหมาย ให้เขียนว่าชั่งน้ำหนักกับสิทธิของเจ้าของข้อมูลอย่างไร"
+   },
+   {
+    "key": "s2",
+    "label": "ข้อมูลและเจ้าของข้อมูล",
+    "type": "section"
+   },
+   {
+    "key": "subjects",
+    "label": "ข้อมูลของใคร",
+    "type": "multiselect",
+    "options": [
+     {
+      "value": "citizen",
+      "label": "ประชาชนหรือผู้รับบริการ"
+     },
+     {
+      "value": "staff",
+      "label": "บุคลากร"
+     },
+     {
+      "value": "applicant",
+      "label": "ผู้สมัครงาน"
+     },
+     {
+      "value": "vendor",
+      "label": "คู่ค้าหรือผู้รับจ้าง"
+     },
+     {
+      "value": "visitor",
+      "label": "ผู้มาติดต่อ"
+     },
+     {
+      "value": "child",
+      "label": "ผู้เยาว์"
+     },
+     {
+      "value": "other",
+      "label": "กลุ่มอื่น"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "dataKinds",
+    "label": "ข้อมูลที่เก็บ",
+    "type": "multiselect",
+    "options": [
+     {
+      "value": "name",
+      "label": "ชื่อและนามสกุล"
+     },
+     {
+      "value": "id",
+      "label": "เลขประจำตัวประชาชนหรือหนังสือเดินทาง"
+     },
+     {
+      "value": "contact",
+      "label": "ที่อยู่ โทรศัพท์ อีเมล"
+     },
+     {
+      "value": "money",
+      "label": "ข้อมูลการเงิน"
+     },
+     {
+      "value": "work",
+      "label": "ประวัติการศึกษาหรือการทำงาน"
+     },
+     {
+      "value": "picture",
+      "label": "ภาพถ่ายหรือภาพจากกล้อง"
+     },
+     {
+      "value": "place",
+      "label": "ตำแหน่งที่อยู่ขณะใช้งาน"
+     },
+     {
+      "value": "computer",
+      "label": "ข้อมูลการใช้ระบบคอมพิวเตอร์"
+     },
+     {
+      "value": "other",
+      "label": "ข้อมูลอื่น"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "headcount",
+    "label": "จำนวนเจ้าของข้อมูลโดยประมาณ",
+    "type": "number",
+    "required": true,
+    "min": 1,
+    "unit": "คน",
+    "width": 6
+   },
+   {
+    "key": "sensitive",
+    "label": "มีข้อมูลอ่อนไหว (มาตรา 26) หรือไม่",
+    "type": "radio",
+    "options": [
+     {
+      "value": "yes",
+      "label": "ใช่"
+     },
+     {
+      "value": "no",
+      "label": "ไม่ใช่"
+     }
+    ],
+    "required": true,
+    "help": "เชื้อชาติ ความเห็นทางการเมือง ความเชื่อ ศาสนา พฤติกรรมทางเพศ ประวัติอาชญากรรม สุขภาพ ความพิการ สหภาพแรงงาน พันธุกรรม ข้อมูลชีวภาพ"
+   },
+   {
+    "key": "sensitiveKinds",
+    "label": "ข้อมูลอ่อนไหวที่เก็บ",
+    "type": "multiselect",
+    "options": [
+     {
+      "value": "health",
+      "label": "สุขภาพหรือความพิการ"
+     },
+     {
+      "value": "bio",
+      "label": "ลายนิ้วมือ ใบหน้า หรือข้อมูลชีวภาพอื่น"
+     },
+     {
+      "value": "crime",
+      "label": "ประวัติอาชญากรรม"
+     },
+     {
+      "value": "belief",
+      "label": "ศาสนาหรือความเชื่อ"
+     },
+     {
+      "value": "race",
+      "label": "เชื้อชาติ"
+     },
+     {
+      "value": "politic",
+      "label": "ความเห็นทางการเมืองหรือสหภาพแรงงาน"
+     },
+     {
+      "value": "other",
+      "label": "ข้อมูลอ่อนไหวอื่น"
+     }
+    ],
+    "required": true,
+    "show": {
+     "rules": [
+      {
+       "field": "sensitive",
+       "op": "eq",
+       "value": "yes"
+      }
+     ]
+    },
+    "visibleIf": "sensitive == \"yes\""
+   },
+   {
+    "key": "sensitiveBasis",
+    "label": "เหตุที่เก็บข้อมูลอ่อนไหวได้",
+    "type": "select",
+    "options": [
+     {
+      "value": "explicit",
+      "label": "ได้ความยินยอมโดยชัดแจ้ง"
+     },
+     {
+      "value": "vital",
+      "label": "ป้องกันอันตรายต่อชีวิตของผู้ที่ให้ความยินยอมไม่ได้"
+     },
+     {
+      "value": "claim",
+      "label": "สิทธิเรียกร้องตามกฎหมาย"
+     },
+     {
+      "value": "law",
+      "label": "กฎหมายกำหนด เช่น สาธารณสุข คุ้มครองแรงงาน ประโยชน์สาธารณะที่สำคัญ"
+     },
+     {
+      "value": "open",
+      "label": "เจ้าของข้อมูลเปิดเผยต่อสาธารณะเอง"
+     }
+    ],
+    "required": true,
+    "show": {
+     "rules": [
+      {
+       "field": "sensitive",
+       "op": "eq",
+       "value": "yes"
+      }
+     ]
+    },
+    "visibleIf": "sensitive == \"yes\""
+   },
+   {
+    "key": "source",
+    "label": "ได้ข้อมูลมาจาก",
+    "type": "multiselect",
+    "options": [
+     {
+      "value": "person",
+      "label": "เจ้าของข้อมูลโดยตรง"
+     },
+     {
+      "value": "agency",
+      "label": "หน่วยงานอื่น"
+     },
+     {
+      "value": "public",
+      "label": "แหล่งสาธารณะ"
+     },
+     {
+      "value": "system",
+      "label": "ระบบเก็บให้เอง"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "s3",
+    "label": "การส่งต่อและการเก็บรักษา",
+    "type": "section"
+   },
+   {
+    "key": "recipients",
+    "label": "ส่งหรือเปิดเผยให้ใคร",
+    "type": "table",
+    "rowNo": true,
+    "help": "ไม่ได้ส่งให้ใครให้เว้นตารางไว้",
+    "columns": [
+     {
+      "key": "name",
+      "label": "ผู้รับข้อมูล",
+      "type": "text",
+      "required": true
+     },
+     {
+      "key": "role",
+      "label": "ฐานะ",
+      "type": "select",
+      "options": [
+       {
+        "value": "processor",
+        "label": "ผู้ประมวลผลแทนเรา"
+       },
+       {
+        "value": "controller",
+        "label": "หน่วยงานอื่นที่ใช้เพื่อตนเอง"
+       },
+       {
+        "value": "inside",
+        "label": "หน่วยงานภายใน"
+       }
+      ],
+      "required": true
+     },
+     {
+      "key": "why",
+      "label": "เพื่ออะไร",
+      "type": "text"
+     }
+    ]
+   },
+   {
+    "key": "abroad",
+    "label": "ส่งหรือเก็บข้อมูลนอกประเทศหรือไม่",
+    "type": "radio",
+    "options": [
+     {
+      "value": "yes",
+      "label": "ใช่"
+     },
+     {
+      "value": "no",
+      "label": "ไม่ใช่"
+     }
+    ],
+    "required": true,
+    "help": "รวมถึงระบบบนอินเทอร์เน็ตที่เครื่องอยู่ต่างประเทศ"
+   },
+   {
+    "key": "abroadWhere",
+    "label": "ประเทศ และวิธีคุ้มครองข้อมูลที่ส่งไป",
+    "type": "textarea",
+    "required": true,
+    "show": {
+     "rules": [
+      {
+       "field": "abroad",
+       "op": "eq",
+       "value": "yes"
+      }
+     ]
+    },
+    "visibleIf": "abroad == \"yes\""
+   },
+   {
+    "key": "storage",
+    "label": "เก็บไว้ที่ไหน",
+    "type": "text",
+    "required": true,
+    "help": "ชื่อระบบ แฟ้ม หรือตู้เอกสาร"
+   },
+   {
+    "key": "keepYears",
+    "label": "เก็บนานเท่าใด",
+    "type": "number",
+    "required": true,
+    "min": 0,
+    "max": 100,
+    "unit": "ปี",
+    "width": 6,
+    "help": "นับจากวันที่ใช้งานเสร็จ น้อยกว่าหนึ่งปีให้ใส่ 0 และอธิบายด้านล่าง"
+   },
+   {
+    "key": "keepWhy",
+    "label": "เหตุผลของระยะเวลา และวิธีทำลาย",
+    "type": "textarea",
+    "required": true
+   },
+   {
+    "key": "security",
+    "label": "มาตรการรักษาความปลอดภัยที่ใช้อยู่",
+    "type": "multiselect",
+    "options": [
+     {
+      "value": "access",
+      "label": "กำหนดสิทธิ์ผู้เข้าถึง"
+     },
+     {
+      "value": "log",
+      "label": "บันทึกการเข้าดูและแก้ไข"
+     },
+     {
+      "value": "crypt",
+      "label": "เข้ารหัสข้อมูล"
+     },
+     {
+      "value": "backup",
+      "label": "สำรองข้อมูล"
+     },
+     {
+      "value": "lock",
+      "label": "เก็บเอกสารในที่ปิดล็อก"
+     },
+     {
+      "value": "contract",
+      "label": "มีข้อตกลงกับผู้ประมวลผล"
+     },
+     {
+      "value": "train",
+      "label": "อบรมผู้ปฏิบัติงาน"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "papers",
+    "label": "เอกสารประกอบ",
+    "type": "file",
+    "accept": [
+     "pdf",
+     "word",
+     "sheet",
+     "image"
+    ],
+    "maxMB": 20,
+    "max": 5,
+    "help": "เช่น แบบฟอร์มที่ใช้เก็บข้อมูล ประกาศความเป็นส่วนตัว ข้อตกลงประมวลผลข้อมูล"
+   }
+  ],
+  "layout": "steps"
+ }
+}

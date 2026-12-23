@@ -1,0 +1,83 @@
+{
+ "key": "pdpa-carry",
+ "name": "ผลการทำตามมาตรการ",
+ "schema": {
+  "fields": [
+   {
+    "key": "measures",
+    "label": "มาตรการ",
+    "type": "table",
+    "rowNo": true,
+    "fixedRows": true,
+    "columns": [
+     {
+      "key": "risk",
+      "label": "ความเสี่ยงที่พบ",
+      "type": "text",
+      "required": true,
+      "readOnly": true
+     },
+     {
+      "key": "measure",
+      "label": "มาตรการที่จะทำ",
+      "type": "text",
+      "required": true,
+      "readOnly": true
+     },
+     {
+      "key": "who",
+      "label": "ผู้รับผิดชอบ",
+      "type": "user",
+      "required": true,
+      "readOnly": true
+     },
+     {
+      "key": "due",
+      "label": "แล้วเสร็จภายใน",
+      "type": "date",
+      "required": true,
+      "readOnly": true
+     },
+     {
+      "key": "done",
+      "label": "ผล",
+      "type": "select",
+      "options": [
+       {
+        "value": "wait",
+        "label": "ยังไม่เริ่ม",
+        "color": "8"
+       },
+       {
+        "value": "doing",
+        "label": "กำลังทำ",
+        "color": "4"
+       },
+       {
+        "value": "yes",
+        "label": "เสร็จแล้ว",
+        "color": "3"
+       }
+      ]
+     },
+     {
+      "key": "doneOn",
+      "label": "เสร็จเมื่อ",
+      "type": "date",
+      "notAfter": "today"
+     },
+     {
+      "key": "doneNote",
+      "label": "หมายเหตุ",
+      "type": "text"
+     }
+    ]
+   },
+   {
+    "key": "carryNote",
+    "label": "สรุปผล",
+    "type": "textarea"
+   }
+  ]
+ }
+}

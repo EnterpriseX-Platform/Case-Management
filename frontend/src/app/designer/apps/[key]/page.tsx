@@ -14,6 +14,7 @@ import { useLoad } from "@lowcode/core/useLoad";
 import { Err, Page } from "@/components/ui";
 import Link from "@/components/TLink";
 import { AccessTab } from "./AccessTab";
+import { ApiTab } from "./ApiTab";
 import { DataTab } from "./DataTab";
 import { LookTab } from "./LookTab";
 import { MenuTab } from "./MenuTab";
@@ -35,7 +36,7 @@ export type Shared = {
 
 const TABS = [
   { key: "parts", label: "Micro apps" }, { key: "roles", label: "Roles" }, { key: "menu", label: "Menu and first page" },
-  { key: "look", label: "Look" }, { key: "site", label: "Public site" }, { key: "access", label: "Who uses it" }, { key: "notice", label: "Privacy notice" }, { key: "data", label: "Data sets" }, { key: "publish", label: "Check and publish" },
+  { key: "look", label: "Look" }, { key: "site", label: "Public site" }, { key: "access", label: "Who uses it" }, { key: "notice", label: "Privacy notice" }, { key: "data", label: "Data sets" }, { key: "api", label: "Connect other systems" }, { key: "publish", label: "Check and publish" },
 ];
 
 export default function AppPage() {
@@ -120,6 +121,7 @@ export default function AppPage() {
       {tab === "access" && <AccessTab {...shared} />}
       {tab === "notice" && <NoticeTab {...shared} />}
       {tab === "data" && <DataTab {...shared} />}
+      {tab === "api" && <ApiTab {...shared} open={open} />}
       {tab === "publish" && <PublishTab {...shared} open={open} flush={flush} reload={() => { if (saver.dirty) refresh().catch(() => {}); else again().catch(() => {}); }} />}
       {at < TABS.length - 1 && <div className="bar"><button className="btn-o" onClick={() => open(TABS[at + 1].key)}>{t("Next")}: {t(TABS[at + 1].label)} →</button>
         {tab === "parts" && <Link className="link" href="/studio">{t("Make a new micro app")}</Link>}</div>}

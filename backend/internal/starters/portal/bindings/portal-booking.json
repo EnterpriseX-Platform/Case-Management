@@ -1,0 +1,20 @@
+[
+ {
+  "formKey": "portal-booking-form",
+  "nodeId": "send",
+  "ui": "form"
+ },
+ {
+  "formKey": "portal-booking-confirm",
+  "nodeId": "confirm",
+  "role": "portal-officer",
+  "sla": "P1D",
+  "ui": "form"
+ },
+ {
+  "formKey": "portal-booking-result",
+  "nodeId": "meet",
+  "role": "portal-officer",
+  "ui": "form"
+ }
+]

@@ -853,6 +853,9 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 		}
 	}
 	s.checkSite(ctx, c, say)
+	if err := s.checkUnfilled(ctx, c, say); err != nil {
+		return nil, err
+	}
 	if c.Notice == nil || (strings.TrimSpace(c.Notice.Body.String()) == "" && c.Notice.URL == "") {
 		say("error", "no-notice", "notice")
 	}

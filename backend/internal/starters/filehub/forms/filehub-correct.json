@@ -1,0 +1,48 @@
+{
+ "key": "filehub-correct",
+ "name": "แก้ไขรายการในทะเบียน",
+ "schema": {
+  "fields": [
+   {
+    "key": "doc_title",
+    "label": "ชื่อเอกสาร",
+    "type": "text",
+    "required": true,
+    "minLen": 3,
+    "maxLen": 250
+   },
+   {
+    "key": "register_no",
+    "label": "เลขทะเบียน",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "maxLen": 40
+   },
+   {
+    "key": "owner_name",
+    "label": "ผู้รับผิดชอบเอกสาร",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "maxLen": 120
+   },
+   {
+    "key": "keep_until",
+    "label": "เก็บถึงวันที่",
+    "type": "date",
+    "required": true,
+    "width": 6
+   },
+   {
+    "key": "correct_reason",
+    "label": "แก้ไขเพราะเหตุใด",
+    "type": "textarea",
+    "required": true,
+    "help": "ระบุเลขที่คำขอแก้ไข หากมี",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

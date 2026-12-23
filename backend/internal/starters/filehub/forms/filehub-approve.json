@@ -1,0 +1,16 @@
+{
+ "key": "filehub-approve",
+ "name": "อนุมัติขึ้นทะเบียน",
+ "schema": {
+  "fields": [
+   {
+    "key": "approve_note",
+    "label": "ความเห็นของผู้อนุมัติ",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่อนุมัติ หรือมีเงื่อนไข",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

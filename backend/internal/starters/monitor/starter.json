@@ -1,0 +1,21 @@
+{
+ "key": "monitor",
+ "order": 10,
+ "title": {
+  "th": "แจ้งเหตุขัดข้องและแผนบำรุงรักษา",
+  "en": "Faults and planned maintenance"
+ },
+ "about": {
+  "th": "เจ้าหน้าที่แจ้งเมื่อระบบหรือบริการมีปัญหา เจ้าหน้าที่เวรคัดแยกความเร่งด่วน ทีมงานแก้ไข แล้วผู้แจ้งตรวจผลก่อนปิดเรื่อง และใช้วางแผน อนุมัติ และประกาศการปิดปรับปรุงระบบ",
+  "en": "Staff report trouble with a system or service, the officer on duty decides how urgent it is, the team solves it and the reporter checks before it is closed. Planned maintenance is approved and announced here too."
+ },
+ "builtIn": {
+  "th": "แพลตฟอร์มเฝ้าดูตัวเองอยู่แล้ว ได้แก่ สถานะระบบ บันทึกการทำงาน การแจ้งเตือน และขั้นตอนอัตโนมัติที่ติดขัด ในเมนูผู้ดูแลระบบ โมดูลนี้ไม่ได้ทำซ้ำ แต่เป็นงานของคนเมื่อบริการใดบริการหนึ่งของหน่วยงานมีปัญหา",
+  "en": "The platform already watches itself: the state of the system, logs, alerts and automatic steps that got stuck are in the administrator's menu. This module does not repeat them. It is the work people do when any service of the organisation is in trouble."
+ },
+ "notes": {
+  "th": "การแจ้งเตือนจากเครื่องมือเฝ้าระวังไม่เปิดเรื่องให้เอง คนต้องแจ้ง หรือเชื่อมต่อผ่าน API เวลาแก้ไขตามความเร่งด่วนนับตามปฏิทินการทำงานที่หน่วยงานตั้งไว้ และแก้ได้ที่ขั้นตอนแก้ไขแต่ละระดับ",
+  "en": "Alerts of monitoring tools do not open a case by themselves: a person reports it, or another system does through the API. The time to solve follows the calendar of the organisation and is changed on the step of each level of urgency."
+ },
+ "version": "1.0.0"
+}

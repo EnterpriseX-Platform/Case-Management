@@ -1,0 +1,300 @@
+{
+ "key": "pdpa",
+ "content": {
+  "name": {
+   "th": "งานข้อมูลส่วนบุคคล",
+   "en": "Personal data work"
+  },
+  "description": "ทะเบียนกิจกรรมที่ใช้ข้อมูลส่วนบุคคล และการประเมินผลกระทบ",
+  "parts": [
+   {
+    "process": "pdpa-activity",
+    "prefix": "ROPA",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "pdpa-dpo",
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "pdpa-head",
+      "see": "all"
+     }
+    ]
+   },
+   {
+    "process": "pdpa-assessment",
+    "prefix": "DPIA",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "pdpa-dpo",
+      "see": "all",
+      "manage": true
+     },
+     {
+      "role": "pdpa-head",
+      "see": "all"
+     }
+    ]
+   }
+  ],
+  "roles": [
+   {
+    "key": "pdpa-dpo",
+    "name": {
+     "th": "เจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล",
+     "en": "Data protection officer"
+    },
+    "roles": [
+     "pdpa-dpo"
+    ]
+   },
+   {
+    "key": "pdpa-head",
+    "name": {
+     "th": "ผู้ตัดสินใจเรื่องข้อมูลส่วนบุคคล",
+     "en": "Decides on personal data"
+    },
+    "roles": [
+     "pdpa-head"
+    ]
+   }
+  ],
+  "menu": [
+   {
+    "key": "home",
+    "label": {
+     "th": "หน้าแรก",
+     "en": "Home"
+    },
+    "kind": "home"
+   },
+   {
+    "key": "work",
+    "label": {
+     "th": "งานของฉัน",
+     "en": "My work"
+    },
+    "kind": "work"
+   },
+   {
+    "key": "mine",
+    "label": {
+     "th": "รายการของฉัน",
+     "en": "My entries"
+    },
+    "kind": "list",
+    "ref": "pdpa-mine"
+   },
+   {
+    "key": "register",
+    "label": {
+     "th": "ทะเบียนกิจกรรม",
+     "en": "Register of activities"
+    },
+    "kind": "list",
+    "ref": "pdpa-register-list",
+    "roles": [
+     "pdpa-dpo",
+     "pdpa-head"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "waiting",
+    "label": {
+     "th": "รอเจ้าหน้าที่ตรวจ",
+     "en": "Waiting for a check"
+    },
+    "kind": "list",
+    "ref": "pdpa-waiting",
+    "count": "own",
+    "roles": [
+     "pdpa-dpo"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "assessments",
+    "label": {
+     "th": "การประเมินผลกระทบ",
+     "en": "Impact assessments"
+    },
+    "kind": "list",
+    "ref": "pdpa-assessments",
+    "roles": [
+     "pdpa-dpo",
+     "pdpa-head"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "overview",
+    "label": {
+     "th": "ภาพรวม",
+     "en": "Overview"
+    },
+    "kind": "dashboard",
+    "ref": "pdpa-overview",
+    "roles": [
+     "pdpa-dpo",
+     "pdpa-head"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "report",
+    "label": {
+     "th": "พิมพ์ทะเบียนกิจกรรม",
+     "en": "Print the register"
+    },
+    "kind": "report",
+    "ref": "pdpa-register",
+    "roles": [
+     "pdpa-dpo",
+     "pdpa-head"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   }
+  ],
+  "homes": [
+   {
+    "kind": "page",
+    "ref": "pdpa-home"
+   }
+  ],
+  "lists": [
+   {
+    "id": "pdpa-mine",
+    "name": "รายการของฉัน",
+    "nameEn": "My entries",
+    "columns": [
+     "title",
+     "caseType",
+     "stage",
+     "step",
+     "updatedAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "in",
+      "value": "pdpa-activity,pdpa-assessment"
+     }
+    ],
+    "scope": "mine",
+    "sortBy": "updatedAt",
+    "sortDesc": true
+   },
+   {
+    "id": "pdpa-register-list",
+    "name": "ทะเบียนกิจกรรม",
+    "nameEn": "Register of activities",
+    "columns": [
+     "number",
+     "title",
+     "data.unit",
+     "data.basis",
+     "data.sensitive",
+     "stage",
+     "data.reviewedOn"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "pdpa-activity"
+     }
+    ],
+    "groupBy": "data.unit"
+   },
+   {
+    "id": "pdpa-waiting",
+    "name": "รอเจ้าหน้าที่ตรวจ",
+    "nameEn": "Waiting for a check",
+    "columns": [
+     "number",
+     "title",
+     "caseType",
+     "data.unit",
+     "step",
+     "dueAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "in",
+      "value": "pdpa-activity,pdpa-assessment"
+     },
+     {
+      "field": "status",
+      "op": "eq",
+      "value": "running"
+     },
+     {
+      "field": "stage",
+      "op": "in",
+      "value": "review,opinion"
+     }
+    ],
+    "sortBy": "dueAt"
+   },
+   {
+    "id": "pdpa-assessments",
+    "name": "การประเมินผลกระทบ",
+    "nameEn": "Impact assessments",
+    "columns": [
+     "number",
+     "title",
+     "data.unit",
+     "data.riskLevel",
+     "stage",
+     "step",
+     "dueAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "pdpa-assessment"
+     }
+    ],
+    "sortBy": "updatedAt",
+    "sortDesc": true
+   }
+  ],
+  "notice": {
+   "title": {
+    "th": "ประกาศความเป็นส่วนตัวของงานข้อมูลส่วนบุคคล",
+    "en": "Privacy notice"
+   },
+   "body": {
+    "th": "ร่างตั้งต้น ให้หน่วยงานตรวจและเติมส่วนใน [ ] ก่อนใช้จริง\n\nแอปนี้เก็บชื่อผู้บันทึก ผู้ตรวจ และผู้รับผิดชอบมาตรการ เพื่อติดตามงานคุ้มครองข้อมูลส่วนบุคคลตามกฎหมาย ผู้ที่เห็นคือผู้เกี่ยวข้องกับเรื่องนั้นและเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล\n\nระยะเวลาเก็บ: [ระบุ]\n\nติดต่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล: [ระบุ]",
+    "en": "A first draft: check it and fill in what is in [ ] before use.\n\nThis app keeps the names of those who register, check and carry out measures, to follow the work the law asks for. Those concerned and the data protection officer see them.\n\nKept for: [fill in]\n\nData protection officer: [fill in]"
+   }
+  }
+ }
+}

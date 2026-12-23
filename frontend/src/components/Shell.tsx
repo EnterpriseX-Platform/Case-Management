@@ -11,7 +11,7 @@ import Icon from "@lowcode/ui/Icon";
 import Mark from "@lowcode/ui/Mark";
 import AppSign from "@/components/AppSign";
 import IdleNotice from "./IdleNotice";
-import { appKey, herePath, setDraft, tenant, withTenant } from "@/lib/tenant";
+import { appKey, herePath, outside, setDraft, tenant, withTenant } from "@/lib/tenant";
 import { NewsBar } from "./News";
 import { Foot, NoticeBar } from "./Notice";
 import { useNotice } from "@/lib/privacy";
@@ -211,7 +211,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const was = useRef(false); // someone was signed in on this page: they signed out themselves
   useEffect(() => {
     if (s) was.current = true;
-    if (forAll(path, s)) return;
+    if (forAll(path, s) || outside()) return;
     if (tenant() && s === null && !path.startsWith("/login") && !path.startsWith("/signup") && !path.startsWith("/auth/")) router.replace(was.current || path === "/" || (path === "/home" && !appKey()) ? "/login" : `/login?next=${encodeURIComponent(herePath())}`);
   }, [s, path, router]);
   useAway(menuRef, () => setOpen(false));
@@ -254,7 +254,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   // pages outside a tenant (the sign-in entry, the platform page) and the sign-in pages have no shell
   if (!ready) return null;
-  if (!tenant() || path.startsWith("/login") || path.startsWith("/signup") || path.startsWith("/auth/")) return <>{children}</>;
+  if (!tenant() || outside() || path.startsWith("/login") || path.startsWith("/signup") || path.startsWith("/auth/")) return <>{children}</>;
   if (forAll(path, s)) return <PublicShell>{children}</PublicShell>;
   if (!s) return null;
   const byDuty = (i: Item) => !!i.duties && apps.some((a) => a.duties?.some((d) => i.duties!.includes(d)));

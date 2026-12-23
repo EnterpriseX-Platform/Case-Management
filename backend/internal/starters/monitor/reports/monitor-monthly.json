@@ -1,0 +1,166 @@
+{
+ "name": "รายงานเหตุขัดข้องประจำเดือน",
+ "description": "สรุปจำนวนเหตุ เวลาแก้ไข และระบบที่หยุด สำหรับเสนอผู้บริหาร",
+ "kind": "document",
+ "roles": [
+  "monitor-duty",
+  "monitor-head"
+ ],
+ "head": {
+  "unit": "งานดูแลระบบสารสนเทศ"
+ },
+ "from": "now-30d",
+ "values": [
+  {
+   "id": "vall",
+   "measure": {
+    "label": "แจ้งทั้งหมด",
+    "agg": "count",
+    "process": "monitor-incident"
+   }
+  },
+  {
+   "id": "vdone",
+   "measure": {
+    "label": "ปิดแล้ว",
+    "agg": "count",
+    "process": "monitor-incident",
+    "where": [
+     {
+      "field": "stage",
+      "op": "eq",
+      "value": "closed"
+     }
+    ]
+   }
+  },
+  {
+   "id": "vmin",
+   "measure": {
+    "label": "นาทีที่หยุด",
+    "agg": "sum",
+    "field": "data.down_minutes",
+    "process": "monitor-incident"
+   }
+  }
+ ],
+ "blocks": [
+  {
+   "id": "h1",
+   "type": "heading",
+   "text": "รายงานเหตุขัดข้องของระบบและบริการ"
+  },
+  {
+   "id": "t1",
+   "type": "text",
+   "text": "ในช่วง {{period}} มีการแจ้งเหตุขัดข้อง {{vall}} เรื่อง ปิดเรื่องแล้ว {{vdone}} เรื่อง บริการหยุดรวม {{vmin}} นาที"
+  },
+  {
+   "id": "h2",
+   "type": "heading",
+   "text": "เหตุขัดข้องตามระบบและบริการ"
+  },
+  {
+   "id": "d1",
+   "type": "data",
+   "data": {
+    "type": "chart",
+    "title": "จำนวนเรื่องและเวลาแก้ไข",
+    "chart": "table",
+    "process": "monitor-incident",
+    "groupBy": "data.service",
+    "measures": [
+     {
+      "label": "เรื่อง",
+      "agg": "count"
+     },
+     {
+      "label": "เวลาค่ากลาง (ชั่วโมง)",
+      "agg": "median",
+      "field": "cycleHours"
+     },
+     {
+      "label": "นาทีที่หยุด",
+      "agg": "sum",
+      "field": "data.down_minutes"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3",
+   "type": "heading",
+   "text": "สาเหตุ"
+  },
+  {
+   "id": "d2",
+   "type": "data",
+   "data": {
+    "type": "chart",
+    "title": "สาเหตุที่พบ",
+    "chart": "table",
+    "process": "monitor-incident",
+    "groupBy": "data.cause",
+    "where": [
+     {
+      "field": "data.cause",
+      "op": "filled",
+      "value": ""
+     }
+    ],
+    "measures": [
+     {
+      "label": "เรื่อง",
+      "agg": "count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h4",
+   "type": "heading",
+   "text": "การบำรุงรักษาตามแผน"
+  },
+  {
+   "id": "d3",
+   "type": "data",
+   "data": {
+    "type": "chart",
+    "title": "งานบำรุงรักษาตามผลงาน",
+    "chart": "table",
+    "process": "monitor-maintenance",
+    "groupBy": "data.work_result",
+    "where": [
+     {
+      "field": "data.work_result",
+      "op": "filled",
+      "value": ""
+     }
+    ],
+    "measures": [
+     {
+      "label": "งาน",
+      "agg": "count"
+     },
+     {
+      "label": "นาทีที่หยุดจริง",
+      "agg": "sum",
+      "field": "data.stopped_minutes"
+     }
+    ]
+   }
+  },
+  {
+   "id": "sg",
+   "type": "sign",
+   "sign": [
+    {
+     "role": "ผู้จัดทำ"
+    },
+    {
+     "role": "ผู้ตรวจ"
+    }
+   ]
+  }
+ ]
+}

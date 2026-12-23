@@ -1,0 +1,55 @@
+{
+ "key": "monitor-result",
+ "name": "ผลการบำรุงรักษา",
+ "schema": {
+  "fields": [
+   {
+    "key": "work_result",
+    "label": "ผลงาน",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "done",
+      "label": "สำเร็จตามแผน"
+     },
+     {
+      "value": "partly",
+      "label": "สำเร็จบางส่วน"
+     },
+     {
+      "value": "back",
+      "label": "ไม่สำเร็จ กลับไปใช้ของเดิม"
+     }
+    ]
+   },
+   {
+    "key": "done_date",
+    "label": "วันที่ทำจริง",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "stopped_minutes",
+    "label": "ระบบหยุดจริงกี่นาที",
+    "type": "number",
+    "required": true,
+    "min": 0,
+    "max": 100000,
+    "width": 6
+   },
+   {
+    "key": "work_note",
+    "label": "สรุปสิ่งที่ทำและสิ่งที่พบ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

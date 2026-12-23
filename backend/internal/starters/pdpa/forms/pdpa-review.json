@@ -1,0 +1,40 @@
+{
+ "key": "pdpa-review",
+ "name": "ผลการตรวจของเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล",
+ "schema": {
+  "fields": [
+   {
+    "key": "dpiaNeeded",
+    "label": "ต้องประเมินผลกระทบก่อนหรือไม่",
+    "type": "radio",
+    "options": [
+     {
+      "value": "no",
+      "label": "ไม่ต้อง"
+     },
+     {
+      "value": "yes",
+      "label": "ต้องประเมิน"
+     }
+    ],
+    "required": true,
+    "help": "ควรประเมินเมื่อมีข้อมูลอ่อนไหวจำนวนมาก ติดตามพฤติกรรม ใช้เทคโนโลยีใหม่ หรือตัดสินใจโดยอัตโนมัติ"
+   },
+   {
+    "key": "reviewedOn",
+    "label": "วันที่ตรวจ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "reviewNote",
+    "label": "ความเห็นและคำแนะนำ",
+    "type": "textarea",
+    "help": "ต้องเขียนเมื่อไม่เห็นชอบ"
+   }
+  ]
+ }
+}

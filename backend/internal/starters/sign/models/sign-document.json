@@ -1,0 +1,388 @@
+{
+ "stages": [
+  {
+   "key": "prepare",
+   "name": "เตรียมเอกสาร",
+   "kind": "primary",
+   "steps": [
+    "prepare"
+   ],
+   "entry": "prepare",
+   "color": "7"
+  },
+  {
+   "key": "signing",
+   "name": "รอลงนาม",
+   "kind": "primary",
+   "steps": [
+    "sign1",
+    "sign1_ok",
+    "sign2_ok",
+    "sign2_when",
+    "sign2",
+    "sign2_join",
+    "sign3_ok",
+    "sign3_when",
+    "sign3",
+    "sign3_join"
+   ],
+   "entry": "sign1",
+   "color": "4"
+  },
+  {
+   "key": "filing",
+   "name": "ลงนามครบแล้ว",
+   "kind": "primary",
+   "steps": [
+    "receive"
+   ],
+   "entry": "receive",
+   "color": "2"
+  },
+  {
+   "key": "ended",
+   "name": "ยุติก่อนลงนามครบ",
+   "kind": "alternate",
+   "steps": [
+    "ended_end"
+   ],
+   "entry": "ended_end",
+   "color": "5"
+  },
+  {
+   "key": "done",
+   "name": "เก็บเข้าแฟ้มแล้ว",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "3"
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "key": "prepare",
+    "name": "เตรียมเอกสาร",
+    "kind": "primary",
+    "color": "7",
+    "steps": [
+     {
+      "key": "prepare",
+      "name": "เตรียมเอกสารและเลือกผู้ลงนาม",
+      "kind": "task",
+      "doer": "requester",
+      "form": "sign-send",
+      "sla": "P7D"
+     }
+    ]
+   },
+   {
+    "key": "signing",
+    "name": "รอลงนาม",
+    "kind": "primary",
+    "color": "4",
+    "steps": [
+     {
+      "key": "sign1",
+      "name": "ลงนามลำดับที่ 1",
+      "kind": "approval",
+      "form": "sign-sign",
+      "sla": "P3D",
+      "confirm": true,
+      "onReject": "prepare",
+      "group": {
+       "kind": "vote",
+       "rule": "all",
+       "field": "turn1"
+      }
+     },
+     {
+      "key": "sign2",
+      "name": "ลงนามลำดับที่ 2",
+      "kind": "approval",
+      "form": "sign-sign",
+      "sla": "P3D",
+      "confirm": true,
+      "onReject": "prepare",
+      "group": {
+       "kind": "vote",
+       "rule": "all",
+       "field": "turn2"
+      },
+      "when": "len(turn2 ?? []) > 0"
+     },
+     {
+      "key": "sign3",
+      "name": "ลงนามลำดับที่ 3",
+      "kind": "approval",
+      "form": "sign-sign",
+      "sla": "P3D",
+      "confirm": true,
+      "onReject": "prepare",
+      "group": {
+       "kind": "vote",
+       "rule": "all",
+       "field": "turn3"
+      },
+      "when": "len(turn3 ?? []) > 0"
+     }
+    ]
+   },
+   {
+    "key": "filing",
+    "name": "ลงนามครบแล้ว",
+    "kind": "primary",
+    "color": "2",
+    "steps": [
+     {
+      "key": "receive",
+      "name": "รับเอกสารที่ลงนามครบ",
+      "kind": "task",
+      "doer": "requester",
+      "form": "sign-receive",
+      "sla": "P5D"
+     }
+    ]
+   },
+   {
+    "key": "done",
+    "name": "เก็บเข้าแฟ้มแล้ว",
+    "kind": "resolution",
+    "color": "3",
+    "steps": []
+   },
+   {
+    "key": "ended",
+    "name": "ยุติก่อนลงนามครบ",
+    "kind": "alternate",
+    "color": "5",
+    "steps": []
+   }
+  ]
+ },
+ "titleFrom": "subject",
+ "data": [
+  {
+   "key": "subject",
+   "form": "sign-send",
+   "searchable": true
+  },
+  {
+   "key": "kind",
+   "form": "sign-send",
+   "summary": true
+  },
+  {
+   "key": "refNo",
+   "form": "sign-send",
+   "summary": true,
+   "searchable": true
+  },
+  {
+   "key": "due",
+   "form": "sign-send",
+   "summary": true
+  },
+  {
+   "key": "turn1",
+   "label": "ผู้ลงนามลำดับที่ 1",
+   "type": "list",
+   "calc": "map(filter(signers ?? [], {string(.turn) == \"1\"}), {.person})"
+  },
+  {
+   "key": "turn2",
+   "label": "ผู้ลงนามลำดับที่ 2",
+   "type": "list",
+   "calc": "map(filter(signers ?? [], {string(.turn) == \"2\"}), {.person})"
+  },
+  {
+   "key": "turn3",
+   "label": "ผู้ลงนามลำดับที่ 3",
+   "type": "list",
+   "calc": "map(filter(signers ?? [], {string(.turn) == \"3\"}), {.person})"
+  },
+  {
+   "key": "asked",
+   "label": "จำนวนผู้ลงนาม",
+   "type": "number",
+   "calc": "len(signers ?? [])"
+  },
+  {
+   "key": "signatures",
+   "label": "ผู้ที่ลงนามแล้ว",
+   "type": "list",
+   "columns": [
+    {
+     "key": "person",
+     "label": "ผู้ลงนาม",
+     "type": "user"
+    },
+    {
+     "key": "at",
+     "label": "ลงนามเมื่อ (เวลาประเทศไทย)",
+     "type": "text"
+    },
+    {
+     "key": "remark",
+     "label": "ความเห็น",
+     "type": "text"
+    }
+   ],
+   "calc": "map(concat((len(turn1 ?? []) > 0 ? (sign1_answers ?? []) : []), (len(turn2 ?? []) > 0 ? (sign2_answers ?? []) : []), (len(turn3 ?? []) > 0 ? (sign3_answers ?? []) : [])), {{\"person\": .by, \"at\": (let d = date(.at).In(timezone(\"Asia/Bangkok\")); d.Format(\"02/01/\") + string(d.Year() + 543) + d.Format(\" 15:04:05\")), \"remark\": (.signNote ?? \"\")}})"
+  },
+  {
+   "key": "fileNames",
+   "label": "ไฟล์ที่ลงนาม",
+   "type": "text",
+   "calc": "join(map(files ?? [], {.name}), \", \")"
+  },
+  {
+   "key": "refText",
+   "label": "เลขที่เอกสาร (ในบันทึก)",
+   "type": "text",
+   "calc": "trim(refNo ?? \"\") == \"\" ? \"ไม่มี\" : refNo"
+  }
+ ],
+ "rules": [
+  {
+   "when": "signers != nil",
+   "check": "len(map(filter(signers ?? [], {string(.turn) == \"1\"}), {.person})) > 0",
+   "message": "ต้องมีผู้ลงนามลำดับที่ 1 อย่างน้อยหนึ่งคน"
+  },
+  {
+   "when": "len(map(filter(signers ?? [], {string(.turn) == \"3\"}), {.person})) > 0",
+   "check": "len(map(filter(signers ?? [], {string(.turn) == \"2\"}), {.person})) > 0",
+   "message": "มีลำดับที่ 3 แต่ไม่มีลำดับที่ 2"
+  },
+  {
+   "when": "signers != nil",
+   "check": "all(signers, {let p = .person; count(signers, {.person == p}) == 1})",
+   "message": "ใส่ผู้ลงนามคนเดียวกันได้ครั้งเดียว"
+  },
+  {
+   "when": "sign1_approved == false && none(sign1_answers ?? [], {.approved == false})",
+   "check": "trim(signNote ?? \"\") != \"\"",
+   "message": "เขียนเหตุผลที่ไม่ลงนาม"
+  },
+  {
+   "when": "sign2_approved == false && none(sign2_answers ?? [], {.approved == false})",
+   "check": "trim(signNote ?? \"\") != \"\"",
+   "message": "เขียนเหตุผลที่ไม่ลงนาม"
+  },
+  {
+   "when": "sign3_approved == false && none(sign3_answers ?? [], {.approved == false})",
+   "check": "trim(signNote ?? \"\") != \"\"",
+   "message": "เขียนเหตุผลที่ไม่ลงนาม"
+  },
+  {
+   "when": "sign1_approved == false && none(sign1_answers ?? [], {.approved == false})",
+   "check": "(noKind ?? \"\") != \"\"",
+   "message": "เลือกว่าให้แก้เอกสารหรือปฏิเสธลงนาม"
+  },
+  {
+   "when": "sign2_approved == false && none(sign2_answers ?? [], {.approved == false})",
+   "check": "(noKind ?? \"\") != \"\"",
+   "message": "เลือกว่าให้แก้เอกสารหรือปฏิเสธลงนาม"
+  },
+  {
+   "when": "sign3_approved == false && none(sign3_answers ?? [], {.approved == false})",
+   "check": "(noKind ?? \"\") != \"\"",
+   "message": "เลือกว่าให้แก้เอกสารหรือปฏิเสธลงนาม"
+  }
+ ],
+ "actions": [
+  {
+   "key": "end",
+   "label": "ยุติการส่งเอกสาร",
+   "kind": "stage",
+   "target": "ended",
+   "formKey": "sign-end",
+   "stages": [
+    "prepare",
+    "signing"
+   ],
+   "confirm": true
+  }
+ ],
+ "letters": [
+  {
+   "key": "record",
+   "name": "บันทึกการลงนาม",
+   "stages": [
+    "filing",
+    "done"
+   ],
+   "shows": [
+    "subject",
+    "fileNames"
+   ],
+   "auto": [
+    {
+     "step": "receive",
+     "when": "done",
+     "signer": {
+      "kind": "doer"
+     }
+    }
+   ],
+   "body": "## บันทึกการลงนามอิเล็กทรอนิกส์ภายในระบบ\n\nเลขที่ {{letter.no}}\n\nออกเมื่อ {{letter.date}}\n\n**เอกสาร** {{subject}}\n\n**เลขที่เอกสาร** {{refText}}\n\n**ชนิดเอกสาร** {{kind}}\n\n**ไฟล์** {{fileNames}}\n\n**ผู้ลงนาม**\n\n{{signatures}}\n\nผู้ลงนามทุกคนยืนยันตัวตนอีกครั้งก่อนลงนาม ลำดับเหตุการณ์และค่าตรวจสอบ (SHA-256) ของไฟล์อยู่ในบันทึกการใช้งานของเรื่องเลขที่ {{case.number}}\n\nบันทึกนี้รับรองการลงนามภายในระบบ ไม่ใช่ลายมือชื่อดิจิทัลที่ใช้ใบรับรอง (PKI)\n\nผู้ส่งเอกสาร {{letter.by}}"
+  }
+ ],
+ "notices": [
+  {
+   "key": "no1",
+   "when": "no",
+   "step": "sign1",
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "subject": {
+    "th": "ยังไม่ได้รับลงนาม: {{subject}}",
+    "en": "Not signed: {{subject}}"
+   },
+   "body": {
+    "th": "มีผู้ไม่ลงนาม เปิดงานเพื่ออ่านเหตุผล แล้วแก้เอกสารส่งใหม่ หรือยุติการส่ง เมื่อส่งใหม่ทุกคนต้องลงนามอีกครั้ง",
+    "en": "Somebody did not sign. Open the task to read why, then correct the document and send it again, or end it. Everybody signs anew."
+   }
+  },
+  {
+   "key": "no2",
+   "when": "no",
+   "step": "sign2",
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "subject": {
+    "th": "ยังไม่ได้รับลงนาม: {{subject}}",
+    "en": "Not signed: {{subject}}"
+   },
+   "body": {
+    "th": "มีผู้ไม่ลงนาม เปิดงานเพื่ออ่านเหตุผล แล้วแก้เอกสารส่งใหม่ หรือยุติการส่ง เมื่อส่งใหม่ทุกคนต้องลงนามอีกครั้ง",
+    "en": "Somebody did not sign. Open the task to read why, then correct the document and send it again, or end it. Everybody signs anew."
+   }
+  },
+  {
+   "key": "no3",
+   "when": "no",
+   "step": "sign3",
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "subject": {
+    "th": "ยังไม่ได้รับลงนาม: {{subject}}",
+    "en": "Not signed: {{subject}}"
+   },
+   "body": {
+    "th": "มีผู้ไม่ลงนาม เปิดงานเพื่ออ่านเหตุผล แล้วแก้เอกสารส่งใหม่ หรือยุติการส่ง เมื่อส่งใหม่ทุกคนต้องลงนามอีกครั้ง",
+    "en": "Somebody did not sign. Open the task to read why, then correct the document and send it again, or end it. Everybody signs anew."
+   }
+  }
+ ]
+}

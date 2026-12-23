@@ -1,0 +1,49 @@
+{
+ "key": "portal-desk",
+ "name": "หน้างานเจ้าหน้าที่บริการประชาชน",
+ "kind": "portal",
+ "layout": {
+  "rows": [
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "greeting",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "worklist",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "list",
+      "width": 12,
+      "ref": "portal_open",
+      "title": "เรื่องที่ยังไม่เสร็จ"
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "list",
+      "width": 12,
+      "ref": "portal_visits_next",
+      "title": "นัดหมายที่จะถึง"
+     }
+    ]
+   }
+  ]
+ }
+}

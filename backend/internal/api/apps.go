@@ -154,8 +154,8 @@ func (s *Server) appRoutes(m *http.ServeMux, h func(string, func(http.ResponseWr
 	})
 }
 
-// asService answers a call of another system: only cases, work and files, and
-// only in the app its account belongs to.
+// asService answers a call of another system: only cases, work, files, data sets
+// and the description of all this, and only in the app its account belongs to.
 func (s *Server) asService(m http.Handler, w http.ResponseWriter, r *http.Request, tok string) {
 	a, key, err := s.S.VerifyService(app.WithOrigin(r.Context(), s.clientIP(r)), tok)
 	if err != nil {
@@ -166,7 +166,7 @@ func (s *Server) asService(m http.Handler, w http.ResponseWriter, r *http.Reques
 	if sw, ok := w.(*statusWriter); ok {
 		sw.by = &a
 	}
-	if x := r.Header.Get("X-App"); !app.ServicePath(r.URL.Path) || (x != "" && x != key) || r.Header.Get("X-App-Draft") != "" || r.Header.Get("X-View-As") != "" {
+	if x := r.Header.Get("X-App"); !app.ServicePath(r.URL.Path) && r.URL.Path != specPath(key) || (x != "" && x != key) || r.Header.Get("X-App-Draft") != "" || r.Header.Get("X-View-As") != "" {
 		writeErr(w, app.ErrForbidden)
 		return
 	}

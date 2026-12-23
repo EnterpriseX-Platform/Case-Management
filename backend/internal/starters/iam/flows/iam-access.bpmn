@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_iam_access" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="iam_access" name="ขอสิทธิ์เข้าใช้ระบบ" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="request" name="เขียนคำขอสิทธิ์" cm:assignee="${initiator}" cm:sla="P5D" cm:form="iam-request"></userTask>
+    <userTask id="boss_ok" name="ผู้บังคับบัญชาเห็นชอบ" cm:sla="P3D" cm:form="iam-boss" cm:sendBack="request"></userTask>
+    <exclusiveGateway id="boss_ok_ok" name="ผู้บังคับบัญชาเห็นชอบ?" default="boss_ok_ok_no"></exclusiveGateway>
+    <userTask id="owner_ok" name="เจ้าของระบบอนุญาต" cm:role="iam-owner" cm:sla="P3D" cm:form="iam-owner-review"></userTask>
+    <exclusiveGateway id="owner_ok_ok" name="เจ้าของระบบอนุญาต?" default="owner_ok_ok_no"></exclusiveGateway>
+    <userTask id="grant" name="ให้สิทธิ์และบันทึกผล" cm:role="iam-admin" cm:sla="P2D" cm:form="iam-give"></userTask>
+    <userTask id="takeback" name="ถอนสิทธิ์เมื่อครบกำหนด" cm:role="iam-admin" cm:repeat="{&quot;every&quot;:12,&quot;unit&quot;:&quot;month&quot;,&quot;times&quot;:1,&quot;first&quot;:&quot;now&quot;,&quot;from&quot;:&quot;remindOn&quot;,&quot;within&quot;:14}" cm:form="iam-takeback"><multiInstanceLoopCharacteristics cm:collection="takeback_rounds" cm:elementVariable="item"/></userTask>
+    <userTask id="take_now" name="ถอนสิทธิ์ก่อนกำหนด" cm:role="iam-admin" cm:sla="P1D" cm:form="iam-early-done"></userTask>
+    <endEvent id="early_end" name="คืนสิทธิ์ก่อนกำหนด"></endEvent>
+    <endEvent id="refused_end" name="ไม่อนุญาต"></endEvent>
+    <endEvent id="end" name="ครบกำหนดและปิดเรื่อง"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="request"/>
+    <sequenceFlow id="f2" sourceRef="request" targetRef="boss_ok"/>
+    <sequenceFlow id="boss_ok_ok_yes" sourceRef="boss_ok_ok" targetRef="owner_ok"><conditionExpression>${boss_ok_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="boss_ok" targetRef="boss_ok_ok"/>
+    <sequenceFlow id="owner_ok_ok_yes" sourceRef="owner_ok_ok" targetRef="grant"><conditionExpression>${owner_ok_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f4" sourceRef="owner_ok" targetRef="owner_ok_ok"/>
+    <sequenceFlow id="f5" sourceRef="grant" targetRef="takeback"/>
+    <sequenceFlow id="f6" sourceRef="take_now" targetRef="early_end"/>
+    <sequenceFlow id="f7" sourceRef="takeback" targetRef="end"/>
+    <sequenceFlow id="boss_ok_ok_no" sourceRef="boss_ok_ok" targetRef="refused_end"/>
+    <sequenceFlow id="owner_ok_ok_no" sourceRef="owner_ok_ok" targetRef="refused_end"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="iam_access">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="request_di" bpmnElement="request"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="boss_ok_di" bpmnElement="boss_ok"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="boss_ok_ok_di" bpmnElement="boss_ok_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="owner_ok_di" bpmnElement="owner_ok"><dc:Bounds x="610" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="owner_ok_ok_di" bpmnElement="owner_ok_ok" isMarkerVisible="true"><dc:Bounds x="755" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="grant_di" bpmnElement="grant"><dc:Bounds x="880" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="takeback_di" bpmnElement="takeback"><dc:Bounds x="1050" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="take_now_di" bpmnElement="take_now"><dc:Bounds x="340" y="340" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="early_end_di" bpmnElement="early_end"><dc:Bounds x="510" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="refused_end_di" bpmnElement="refused_end"><dc:Bounds x="340" y="562" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1220" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="boss_ok_ok_yes_di" bpmnElement="boss_ok_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="owner_ok_ok_yes_di" bpmnElement="owner_ok_ok_yes"><di:waypoint x="805" y="160"/><di:waypoint x="880" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="730" y="160"/><di:waypoint x="755" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="1000" y="160"/><di:waypoint x="1050" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="460" y="380"/><di:waypoint x="510" y="380"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1170" y="160"/><di:waypoint x="1220" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="boss_ok_ok_no_di" bpmnElement="boss_ok_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="638"/><di:waypoint x="358" y="638"/><di:waypoint x="358" y="598"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="owner_ok_ok_no_di" bpmnElement="owner_ok_ok_no"><di:waypoint x="780" y="185"/><di:waypoint x="780" y="638"/><di:waypoint x="358" y="638"/><di:waypoint x="358" y="598"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

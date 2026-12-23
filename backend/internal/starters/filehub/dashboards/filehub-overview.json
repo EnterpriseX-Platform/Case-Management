@@ -1,0 +1,150 @@
+{
+ "name": "ภาพรวมทะเบียนเอกสาร",
+ "days": 365,
+ "roles": [
+  "filehub-registrar",
+  "filehub-head"
+ ],
+ "widgets": [
+  {
+   "type": "chart",
+   "title": "เอกสารในทะเบียน ตามประเภท",
+   "w": 6,
+   "chart": "bars",
+   "process": "filehub-document",
+   "dateField": "any",
+   "groupBy": "data.doc_type",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "in-use"
+    }
+   ],
+   "measures": [
+    {
+     "label": "เอกสาร",
+     "agg": "count"
+    }
+   ],
+   "id": "p1"
+  },
+  {
+   "type": "chart",
+   "title": "เอกสารลับในทะเบียน ตามชั้น",
+   "w": 6,
+   "chart": "table",
+   "process": "filehub-restricted",
+   "dateField": "any",
+   "groupBy": "data.secret_class",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "in-use"
+    }
+   ],
+   "measures": [
+    {
+     "label": "เอกสาร",
+     "agg": "count"
+    }
+   ],
+   "id": "p2"
+  },
+  {
+   "type": "chart",
+   "title": "งานที่รอ ตามขั้นตอนและกำหนดเวลา",
+   "w": 6,
+   "chart": "stacked",
+   "source": "work",
+   "dateField": "open",
+   "groupBy": "step",
+   "splitBy": "sla",
+   "where": [
+    {
+     "field": "processKey",
+     "op": "in",
+     "value": "filehub-document,filehub-restricted,filehub-change,filehub-borrow"
+    }
+   ],
+   "measures": [
+    {
+     "label": "งาน",
+     "agg": "count"
+    }
+   ],
+   "id": "p3"
+  },
+  {
+   "type": "chart",
+   "title": "คำขอแก้ไขและถอน ตามผล",
+   "w": 6,
+   "chart": "table",
+   "process": "filehub-change",
+   "groupBy": "data.change_kind",
+   "splitBy": "stage",
+   "measures": [
+    {
+     "label": "คำขอ",
+     "agg": "count"
+    }
+   ],
+   "id": "p4"
+  },
+  {
+   "type": "cases",
+   "title": "เอกสารที่ถึงกำหนดทบทวน",
+   "w": 12,
+   "process": "filehub-document",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "in-use"
+    },
+    {
+     "field": "data.next_review",
+     "op": "lte",
+     "value": "today"
+    }
+   ],
+   "columns": [
+    "number",
+    "title",
+    "data.register_no",
+    "data.doc_type",
+    "data.next_review",
+    "data.keep_until"
+   ],
+   "sort": "data.next_review",
+   "limit": 20,
+   "id": "p5"
+  },
+  {
+   "type": "cases",
+   "title": "เอกสารลับที่ยังไม่คืน",
+   "w": 12,
+   "process": "filehub-borrow",
+   "dateField": "any",
+   "where": [
+    {
+     "field": "stage",
+     "op": "eq",
+     "value": "out"
+    }
+   ],
+   "columns": [
+    "number",
+    "data.borrowed_no",
+    "createdBy",
+    "data.handed_date",
+    "data.granted_until"
+   ],
+   "sort": "data.granted_until",
+   "limit": 20,
+   "id": "p6"
+  }
+ ]
+}

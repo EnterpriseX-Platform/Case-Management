@@ -311,7 +311,7 @@ ul { margin: 0; padding-left: 20px; }
 
 @media (max-width: 672px) {
   .main { margin-left: 0; padding: 16px; }
-  .row2, .row3, .builder, .new-app { grid-template-columns: 1fr; }
+  .row2, .row3, .builder { grid-template-columns: 1fr; }
   .login-grid { grid-template-columns: 1fr; }
 }
 .mono { font-family: var(--mono); }
@@ -359,6 +359,7 @@ ul { margin: 0; padding-left: 20px; }
 
 /* ---------- studio ---------- */
 .new-app { display: grid; grid-template-columns: minmax(240px, 2fr) minmax(200px, 1.5fr) minmax(140px, 1fr); gap: 16px 32px; }
+@media (max-width: 900px) { .new-app { grid-template-columns: minmax(0, 1fr); } }
 .tbl-wrap { overflow-x: auto; }
 .tbl-apps td, .tbl-apps th { white-space: nowrap; }
 .tbl-apps td:first-child { white-space: normal; min-width: 200px; }

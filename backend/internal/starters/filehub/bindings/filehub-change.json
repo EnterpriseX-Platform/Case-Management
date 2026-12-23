@@ -1,0 +1,33 @@
+[
+ {
+  "formKey": "filehub-change-ask",
+  "nodeId": "ask",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-change-check",
+  "nodeId": "examine",
+  "role": "filehub-registrar",
+  "sla": "P3D",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-change-approve",
+  "nodeId": "allow",
+  "role": "filehub-head",
+  "route": {
+   "notSame": [
+    "requester"
+   ]
+  },
+  "sla": "P3D",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-change-done",
+  "nodeId": "record",
+  "role": "filehub-registrar",
+  "sla": "P2D",
+  "ui": "form"
+ }
+]

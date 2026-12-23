@@ -1,0 +1,58 @@
+{
+ "name": "ทะเบียนเอกสาร",
+ "version": "1.0.0",
+ "app": "app.json",
+ "processes": [
+  {
+   "key": "filehub-document",
+   "name": "ขึ้นทะเบียนเอกสาร",
+   "category": "ทะเบียนเอกสาร",
+   "numberPrefix": "DOC",
+   "bpmn": "flows/filehub-document.bpmn",
+   "bindings": "bindings/filehub-document.json",
+   "model": "models/filehub-document.json"
+  },
+  {
+   "key": "filehub-restricted",
+   "name": "ขึ้นทะเบียนเอกสารลับ",
+   "category": "ทะเบียนเอกสาร",
+   "numberPrefix": "DOCS",
+   "bpmn": "flows/filehub-restricted.bpmn",
+   "bindings": "bindings/filehub-restricted.json",
+   "model": "models/filehub-restricted.json"
+  },
+  {
+   "key": "filehub-change",
+   "name": "ขอแก้ไขหรือถอนเอกสาร",
+   "category": "ทะเบียนเอกสาร",
+   "numberPrefix": "DCR",
+   "bpmn": "flows/filehub-change.bpmn",
+   "bindings": "bindings/filehub-change.json",
+   "model": "models/filehub-change.json"
+  },
+  {
+   "key": "filehub-borrow",
+   "name": "ขอยืมหรือขออ่านเอกสารลับ",
+   "category": "ทะเบียนเอกสาร",
+   "numberPrefix": "DBR",
+   "bpmn": "flows/filehub-borrow.bpmn",
+   "bindings": "bindings/filehub-borrow.json",
+   "model": "models/filehub-borrow.json"
+  }
+ ],
+ "forms": [
+  "forms/*.json"
+ ],
+ "screens": [
+  "screens/*.json"
+ ],
+ "dashboards": [
+  "dashboards/*.json"
+ ],
+ "lists": [
+  "lists/*.json"
+ ],
+ "reports": [
+  "reports/*.json"
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "key": "sign-home",
+ "name": "หน้าแรกลงนามเอกสาร",
+ "kind": "portal",
+ "layout": {
+  "rows": [
+   {
+    "cols": [
+     {
+      "widget": "heading",
+      "width": 12,
+      "title": "ลงนามเอกสาร",
+      "titleEn": "Signing documents",
+      "text": "ส่งเอกสารให้คนในหน่วยงานอ่านและลงนาม ตามลำดับหรือพร้อมกัน",
+      "textEn": "Send a document to people of the organisation to read and sign, one after the other or at once."
+     }
+    ]
+   },
+   {
+    "cols": [
+     {
+      "widget": "button",
+      "width": 6,
+      "title": "ส่งเอกสารให้ลงนาม",
+      "titleEn": "Send a document",
+      "url": "/cases/new?type=sign-document",
+      "text": "เตรียมไฟล์ PDF และรายชื่อผู้ลงนาม",
+      "textEn": "Have the PDF and the names of those who sign ready."
+     },
+     {
+      "widget": "markdown",
+      "width": 6,
+      "text": "ลายมือชื่ออิเล็กทรอนิกส์ภายในระบบ ยืนยันตัวผู้ลงนามด้วยรหัสผ่านหรือรหัสยืนยันอีกครั้ง และเก็บหลักฐานในบันทึกการใช้งาน **ไม่ใช่ลายมือชื่อดิจิทัลที่ใช้ใบรับรอง (PKI)** และไม่ได้ฝังลายเซ็นลงในไฟล์ PDF",
+      "textEn": "An electronic signature inside this system: the person proves again who they are, and the audit log keeps it. **It is not a certificate-based digital signature (PKI)**, and nothing is written into the PDF."
+     }
+    ]
+   },
+   {
+    "cols": [
+     {
+      "widget": "worklist",
+      "width": 6
+     },
+     {
+      "widget": "list",
+      "width": 6,
+      "ref": "sign-mine"
+     }
+    ]
+   }
+  ]
+ }
+}

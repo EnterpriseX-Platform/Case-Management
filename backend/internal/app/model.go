@@ -105,13 +105,8 @@ func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 		if !keyPattern.MatchString(c.Key) {
 			return invalid("connector #%d: key %q must be lowercase", i+1, c.Key)
 		}
-		if !strings.HasPrefix(c.URL, "http://") && !strings.HasPrefix(c.URL, "https://") && !strings.HasPrefix(c.URL, "${") {
-			return invalid("connector %s: URL must start with http:// or https://", c.Key)
-		}
-		for _, v := range c.Headers {
-			if strings.Contains(strings.ToLower(v), "bearer ") && !strings.Contains(v, "${secret:") {
-				return invalid("connector %s: put credentials in a secret (${secret:NAME}), not in the model", c.Key)
-			}
+		if err := checkConnector(&c); err != nil {
+			return err
 		}
 	}
 	for _, n := range p.Nodes {

@@ -1,0 +1,51 @@
+{
+ "key": "portal-complaint-work",
+ "name": "ตรวจสอบและร่างคำตอบ",
+ "schema": {
+  "fields": [
+   {
+    "key": "findings",
+    "label": "ผลการตรวจสอบ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "help": "ใช้ภายในหน่วยงาน ไม่แสดงต่อผู้ยื่น",
+    "maxLen": 4000
+   },
+   {
+    "key": "outcome",
+    "label": "ข้อสรุป",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "fixed",
+      "label": "แก้ไขหรือดำเนินการแล้ว"
+     },
+     {
+      "value": "plan",
+      "label": "จะดำเนินการตามกำหนด"
+     },
+     {
+      "value": "none",
+      "label": "ไม่พบเหตุตามที่ร้องเรียน"
+     },
+     {
+      "value": "thanks",
+      "label": "รับไว้เป็นข้อมูล"
+     }
+    ]
+   },
+   {
+    "key": "answer",
+    "label": "คำตอบถึงผู้ยื่น",
+    "type": "textarea",
+    "required": true,
+    "minLen": 20,
+    "help": "ข้อความนี้อยู่ในหนังสือตอบ",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

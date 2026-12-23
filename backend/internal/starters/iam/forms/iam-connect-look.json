@@ -1,0 +1,34 @@
+{
+ "key": "iam-connect-look",
+ "name": "ทบทวนการเชื่อมต่อประจำปี",
+ "schema": {
+  "fields": [
+   {
+    "key": "stillUsed",
+    "label": "ยังใช้อยู่หรือไม่",
+    "type": "radio",
+    "options": [
+     {
+      "value": "yes",
+      "label": "ยังใช้ ข้อมูลเดิม"
+     },
+     {
+      "value": "change",
+      "label": "ยังใช้ แต่ข้อมูลเปลี่ยน"
+     },
+     {
+      "value": "no",
+      "label": "ไม่ใช้แล้ว"
+     }
+    ],
+    "required": true,
+    "help": "ถ้าไม่ใช้แล้ว ส่งแบบนี้ก่อน แล้วเปิดเรื่องและกดเลิกเชื่อมแอปพลิเคชัน"
+   },
+   {
+    "key": "lookNote",
+    "label": "หมายเหตุ",
+    "type": "textarea"
+   }
+  ]
+ }
+}

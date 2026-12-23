@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_portal_info_request" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="portal_info_request" name="ขอข้อมูลข่าวสารของราชการ" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="send" name="กรอกคำขอ" cm:assignee="${initiator}" cm:form="portal-info-form"></userTask>
+    <userTask id="receive" name="ตรวจคำขอ" cm:role="portal-officer" cm:sla="P1D" cm:form="portal-info-take" cm:sendBack="send"></userTask>
+    <exclusiveGateway id="receive_ok" name="ตรวจคำขอ?" default="receive_ok_no"></exclusiveGateway>
+    <userTask id="find" name="ค้นข้อมูลและเสนอผล" cm:role="portal-officer" cm:sla="P7D" cm:form="portal-info-decide"></userTask>
+    <exclusiveGateway id="approve_give_when" name="" default="approve_give_when_skip"></exclusiveGateway>
+    <userTask id="approve_give" name="อนุมัติให้เปิดเผย" cm:role="portal-head" cm:sla="P3D" cm:form="portal-info-approve" cm:sendBack="find"></userTask>
+    <exclusiveGateway id="approve_give_ok" name="อนุมัติให้เปิดเผย?" default="approve_give_ok_no"></exclusiveGateway>
+    <exclusiveGateway id="approve_give_join" name=""></exclusiveGateway>
+    <exclusiveGateway id="approve_refuse_when" name="" default="approve_refuse_when_skip"></exclusiveGateway>
+    <userTask id="approve_refuse" name="อนุมัติคำสั่งไม่เปิดเผย" cm:role="portal-head" cm:sla="P3D" cm:form="portal-info-approve" cm:sendBack="find"></userTask>
+    <exclusiveGateway id="approve_refuse_ok" name="อนุมัติคำสั่งไม่เปิดเผย?" default="approve_refuse_ok_no"></exclusiveGateway>
+    <exclusiveGateway id="approve_refuse_join" name=""></exclusiveGateway>
+    <exclusiveGateway id="give_when" name="" default="give_when_skip"></exclusiveGateway>
+    <userTask id="give" name="มอบข้อมูลและบันทึก" cm:role="portal-officer" cm:sla="P5D" cm:form="portal-info-give"></userTask>
+    <exclusiveGateway id="give_join" name=""></exclusiveGateway>
+    <endEvent id="not_taken_end" name="ไม่รับคำขอ"></endEvent>
+    <endEvent id="end" name="เสร็จสิ้น"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="send"/>
+    <sequenceFlow id="f2" sourceRef="send" targetRef="receive"/>
+    <sequenceFlow id="receive_ok_yes" sourceRef="receive_ok" targetRef="find"><conditionExpression>${taken_up == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="receive" targetRef="receive_ok"/>
+    <sequenceFlow id="f4" sourceRef="find" targetRef="approve_give_when"/>
+    <sequenceFlow id="approve_give_when_do" sourceRef="approve_give_when" targetRef="approve_give"><conditionExpression>${info_result != &quot;refuse&quot;}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="approve_give_ok_yes" sourceRef="approve_give_ok" targetRef="approve_give_join"><conditionExpression>${give_ok == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f5" sourceRef="approve_give" targetRef="approve_give_ok"/>
+    <sequenceFlow id="approve_give_when_skip" sourceRef="approve_give_when" targetRef="approve_give_join"/>
+    <sequenceFlow id="f6" sourceRef="approve_give_join" targetRef="approve_refuse_when"/>
+    <sequenceFlow id="approve_refuse_when_do" sourceRef="approve_refuse_when" targetRef="approve_refuse"><conditionExpression>${info_result == &quot;refuse&quot;}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="approve_refuse_ok_yes" sourceRef="approve_refuse_ok" targetRef="approve_refuse_join"><conditionExpression>${refuse_ok == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f7" sourceRef="approve_refuse" targetRef="approve_refuse_ok"/>
+    <sequenceFlow id="approve_refuse_when_skip" sourceRef="approve_refuse_when" targetRef="approve_refuse_join"/>
+    <sequenceFlow id="f8" sourceRef="approve_refuse_join" targetRef="give_when"/>
+    <sequenceFlow id="give_when_do" sourceRef="give_when" targetRef="give"><conditionExpression>${info_result != &quot;refuse&quot;}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f9" sourceRef="give" targetRef="give_join"/>
+    <sequenceFlow id="give_when_skip" sourceRef="give_when" targetRef="give_join"/>
+    <sequenceFlow id="f10" sourceRef="give_join" targetRef="end"/>
+    <sequenceFlow id="receive_ok_no" sourceRef="receive_ok" targetRef="not_taken_end"/>
+    <sequenceFlow id="approve_give_ok_no" sourceRef="approve_give_ok" targetRef="find"/>
+    <sequenceFlow id="approve_refuse_ok_no" sourceRef="approve_refuse_ok" targetRef="find"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="portal_info_request">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="send_di" bpmnElement="send"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="receive_di" bpmnElement="receive"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="receive_ok_di" bpmnElement="receive_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="find_di" bpmnElement="find"><dc:Bounds x="610" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_give_when_di" bpmnElement="approve_give_when" isMarkerVisible="true"><dc:Bounds x="780" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_give_di" bpmnElement="approve_give"><dc:Bounds x="870" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_give_ok_di" bpmnElement="approve_give_ok" isMarkerVisible="true"><dc:Bounds x="1030" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_give_join_di" bpmnElement="approve_give_join" isMarkerVisible="true"><dc:Bounds x="1120" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_refuse_when_di" bpmnElement="approve_refuse_when" isMarkerVisible="true"><dc:Bounds x="1210" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_refuse_di" bpmnElement="approve_refuse"><dc:Bounds x="1300" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_refuse_ok_di" bpmnElement="approve_refuse_ok" isMarkerVisible="true"><dc:Bounds x="1460" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="approve_refuse_join_di" bpmnElement="approve_refuse_join" isMarkerVisible="true"><dc:Bounds x="1550" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="give_when_di" bpmnElement="give_when" isMarkerVisible="true"><dc:Bounds x="1640" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="give_di" bpmnElement="give"><dc:Bounds x="1730" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="give_join_di" bpmnElement="give_join" isMarkerVisible="true"><dc:Bounds x="1890" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="not_taken_end_di" bpmnElement="not_taken_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1980" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="receive_ok_yes_di" bpmnElement="receive_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="730" y="160"/><di:waypoint x="780" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_give_when_do_di" bpmnElement="approve_give_when_do"><di:waypoint x="830" y="160"/><di:waypoint x="870" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_give_ok_yes_di" bpmnElement="approve_give_ok_yes"><di:waypoint x="1080" y="160"/><di:waypoint x="1120" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="990" y="160"/><di:waypoint x="1030" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_give_when_skip_di" bpmnElement="approve_give_when_skip"><di:waypoint x="830" y="160"/><di:waypoint x="1120" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="1170" y="160"/><di:waypoint x="1210" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_refuse_when_do_di" bpmnElement="approve_refuse_when_do"><di:waypoint x="1260" y="160"/><di:waypoint x="1300" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_refuse_ok_yes_di" bpmnElement="approve_refuse_ok_yes"><di:waypoint x="1510" y="160"/><di:waypoint x="1550" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1420" y="160"/><di:waypoint x="1460" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_refuse_when_skip_di" bpmnElement="approve_refuse_when_skip"><di:waypoint x="1260" y="160"/><di:waypoint x="1550" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f8_di" bpmnElement="f8"><di:waypoint x="1600" y="160"/><di:waypoint x="1640" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="give_when_do_di" bpmnElement="give_when_do"><di:waypoint x="1690" y="160"/><di:waypoint x="1730" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f9_di" bpmnElement="f9"><di:waypoint x="1850" y="160"/><di:waypoint x="1890" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="give_when_skip_di" bpmnElement="give_when_skip"><di:waypoint x="1690" y="160"/><di:waypoint x="1890" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f10_di" bpmnElement="f10"><di:waypoint x="1940" y="160"/><di:waypoint x="1980" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="receive_ok_no_di" bpmnElement="receive_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_give_ok_no_di" bpmnElement="approve_give_ok_no"><di:waypoint x="1055" y="185"/><di:waypoint x="1055" y="240"/><di:waypoint x="670" y="240"/><di:waypoint x="670" y="200"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="approve_refuse_ok_no_di" bpmnElement="approve_refuse_ok_no"><di:waypoint x="1485" y="185"/><di:waypoint x="1485" y="240"/><di:waypoint x="670" y="240"/><di:waypoint x="670" y="200"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

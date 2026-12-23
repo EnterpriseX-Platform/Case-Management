@@ -1,0 +1,259 @@
+{
+ "actions": [
+  {
+   "formKey": "filehub-borrow-extend",
+   "key": "extend",
+   "kind": "update",
+   "label": "เปลี่ยนวันคืน",
+   "roles": [
+    "filehub-head"
+   ],
+   "stages": [
+    "out"
+   ]
+  }
+ ],
+ "data": [
+  {
+   "form": "filehub-borrow-ask",
+   "key": "wanted_title",
+   "label": "เอกสารที่ต้องการ",
+   "summary": true,
+   "type": "text"
+  },
+  {
+   "form": "filehub-borrow-approve",
+   "key": "granted_until",
+   "label": "ให้ถึงวันที่",
+   "summary": true,
+   "type": "date"
+  },
+  {
+   "form": "filehub-borrow-ask",
+   "key": "borrower_phone",
+   "label": "เบอร์โทรที่ติดต่อได้",
+   "personal": "personal",
+   "type": "text"
+  }
+ ],
+ "letters": [
+  {
+   "body": "## ใบยืมเอกสาร\n\n{{org.name}}\n\nเลขที่คำขอ {{case.number}} วันที่ {{letter.date}}\n\n- เลขทะเบียนเอกสาร {{borrowed_no}} ชั้น {{borrowed_class}}\n- ใช้เพื่อ {{purpose}}\n- มอบเมื่อ {{handed_date}} จำนวน {{handed_pages}} หน้า\n- กำหนดคืน {{granted_until}}\n\nผู้รับต้องรักษาเอกสาร ไม่ทำสำเนา และไม่ให้ผู้อื่นอ่าน\n\nผู้มอบ {{letter.by}}",
+   "key": "filehub-receipt",
+   "name": "ใบยืมเอกสาร",
+   "roles": [
+    "filehub-registrar"
+   ],
+   "stages": [
+    "out",
+    "returned"
+   ]
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "color": "1",
+    "key": "ask",
+    "kind": "primary",
+    "name": "ยื่นคำขอ",
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "filehub-borrow-ask",
+      "key": "ask",
+      "kind": "task",
+      "name": "กรอกคำขอ"
+     }
+    ]
+   },
+   {
+    "color": "2",
+    "key": "consider",
+    "kind": "primary",
+    "name": "พิจารณา",
+    "steps": [
+     {
+      "decisionField": "examined",
+      "form": "filehub-borrow-check",
+      "key": "examine",
+      "kind": "approval",
+      "name": "ตรวจเอกสารและสิทธิ์",
+      "onReject": "refused",
+      "role": "filehub-registrar",
+      "sendBack": "ask",
+      "sla": "P1D"
+     },
+     {
+      "decisionField": "allowed",
+      "form": "filehub-borrow-approve",
+      "key": "allow",
+      "kind": "approval",
+      "name": "อนุมัติให้ยืมหรืออ่าน",
+      "notSame": [
+       "requester",
+       "previous"
+      ],
+      "onReject": "refused",
+      "role": "filehub-head",
+      "sendBack": "examine",
+      "sla": "P2D"
+     }
+    ]
+   },
+   {
+    "color": "3",
+    "key": "out",
+    "kind": "primary",
+    "name": "อยู่กับผู้ยืม",
+    "steps": [
+     {
+      "form": "filehub-borrow-hand",
+      "key": "hand-over",
+      "kind": "task",
+      "name": "มอบเอกสาร",
+      "role": "filehub-registrar",
+      "sla": "P2D"
+     },
+     {
+      "form": "filehub-borrow-back",
+      "key": "give-back",
+      "kind": "task",
+      "name": "รับคืนเอกสาร",
+      "role": "filehub-registrar",
+      "sla": "P15D"
+     }
+    ]
+   },
+   {
+    "key": "refused",
+    "kind": "alternate",
+    "name": "ไม่อนุมัติ",
+    "steps": []
+   },
+   {
+    "color": "5",
+    "key": "returned",
+    "kind": "resolution",
+    "name": "คืนแล้ว",
+    "steps": []
+   }
+  ]
+ },
+ "notices": [
+  {
+   "body": {
+    "en": "Go to the registry to read or collect the document. It is yours until {{granted_until}}.",
+    "th": "ติดต่องานทะเบียนเพื่อรับหรืออ่านเอกสาร ใช้ได้ถึง {{granted_until}}"
+   },
+   "key": "allowed",
+   "step": "allow",
+   "subject": {
+    "en": "{{case.number}} was approved",
+    "th": "{{case.number}} อนุมัติแล้ว"
+   },
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "when": "yes"
+  }
+ ],
+ "reasons": [
+  "ไม่พบเอกสารตามที่ระบุ",
+  "เหตุผลความจำเป็นไม่ชัดเจน"
+ ],
+ "rules": [
+  {
+   "check": "trim(string(borrow_refuse ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่รับคำขอ",
+   "when": "examined == false"
+  },
+  {
+   "check": "trim(string(borrow_note ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่อนุมัติ",
+   "when": "allowed == false"
+  },
+  {
+   "check": "trim(string(borrowed_doc ?? \"\")) != \"\"",
+   "message": "เลือกเอกสารในทะเบียนก่อนรับคำขอ",
+   "when": "examined == true"
+  },
+  {
+   "check": "trim(string(granted_until ?? \"\")) != \"\"",
+   "message": "กรอกวันที่ให้ถึงก่อนอนุมัติ",
+   "when": "allowed == true"
+  },
+  {
+   "check": "identity_seen == true",
+   "message": "ตรวจบัตรเจ้าหน้าที่ของผู้รับก่อนมอบเอกสาร",
+   "when": "identity_seen != nil"
+  },
+  {
+   "check": "daysBetween(from_date, until_date) \u003c= 15",
+   "message": "ขอได้ไม่เกิน 15 วัน",
+   "when": "from_date != nil \u0026\u0026 until_date != nil"
+  },
+  {
+   "check": "granted_until \u003c= until_date",
+   "message": "วันที่ให้ถึงต้องไม่เกินวันที่ขอ",
+   "when": "granted_until != nil \u0026\u0026 until_date != nil \u0026\u0026 extend_reason == nil"
+  }
+ ],
+ "stages": [
+  {
+   "key": "ask",
+   "name": "ยื่นคำขอ",
+   "kind": "primary",
+   "steps": [
+    "ask"
+   ],
+   "entry": "ask",
+   "color": "1"
+  },
+  {
+   "key": "consider",
+   "name": "พิจารณา",
+   "kind": "primary",
+   "steps": [
+    "examine",
+    "examine_ok",
+    "allow",
+    "allow_ok"
+   ],
+   "entry": "examine",
+   "color": "2"
+  },
+  {
+   "key": "out",
+   "name": "อยู่กับผู้ยืม",
+   "kind": "primary",
+   "steps": [
+    "hand_over",
+    "give_back"
+   ],
+   "entry": "hand_over",
+   "color": "3"
+  },
+  {
+   "key": "refused",
+   "name": "ไม่อนุมัติ",
+   "kind": "alternate",
+   "steps": [
+    "refused_end"
+   ],
+   "entry": "refused_end"
+  },
+  {
+   "key": "returned",
+   "name": "คืนแล้ว",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "5"
+  }
+ ],
+ "titleFrom": "wanted_title"
+}

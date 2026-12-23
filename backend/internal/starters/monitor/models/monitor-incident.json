@@ -1,0 +1,316 @@
+{
+ "actions": [
+  {
+   "formKey": "monitor-urgency",
+   "key": "change-urgency",
+   "kind": "stage",
+   "label": "เปลี่ยนความเร่งด่วน",
+   "roles": [
+    "monitor-duty",
+    "monitor-head"
+   ],
+   "stages": [
+    "fix"
+   ],
+   "target": "fix"
+  }
+ ],
+ "data": [
+  {
+   "calc": "usable == \"stopped\" \u0026\u0026 (effect == \"all\" || effect == \"unit\") ? \"วิกฤต\" : usable == \"stopped\" || usable == \"partly\" \u0026\u0026 effect == \"all\" ? \"ด่วน\" : usable == nil ? nil : \"ปกติ\"",
+   "key": "suggested_urgency",
+   "label": "ความเร่งด่วนที่ระบบเสนอ",
+   "type": "text"
+  },
+  {
+   "form": "monitor-report",
+   "key": "incident_title",
+   "label": "เรื่องที่แจ้ง",
+   "searchable": true,
+   "summary": true,
+   "type": "text"
+  },
+  {
+   "form": "monitor-report",
+   "from": {
+    "fill": {
+     "owner": "service_owner"
+    },
+    "list": "monitor_services"
+   },
+   "key": "service",
+   "label": "ระบบหรือบริการที่มีปัญหา",
+   "searchable": true,
+   "summary": true,
+   "type": "enum"
+  },
+  {
+   "form": "monitor-triage",
+   "key": "urgency",
+   "label": "ความเร่งด่วน",
+   "options": [
+    {
+     "label": "วิกฤต แก้ภายใน 4 ชั่วโมง",
+     "value": "critical"
+    },
+    {
+     "label": "ด่วน แก้ภายใน 1 วัน",
+     "value": "high"
+    },
+    {
+     "label": "ปกติ แก้ภายใน 3 วัน",
+     "value": "normal"
+    }
+   ],
+   "summary": true,
+   "type": "enum"
+  },
+  {
+   "form": "monitor-report",
+   "key": "reporter_phone",
+   "label": "เบอร์โทรที่ติดต่อได้",
+   "personal": "personal",
+   "type": "text"
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "color": "1",
+    "key": "report",
+    "kind": "primary",
+    "name": "แจ้งเหตุ",
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "monitor-report",
+      "key": "report",
+      "kind": "task",
+      "name": "แจ้งเหตุขัดข้อง"
+     }
+    ]
+   },
+   {
+    "color": "2",
+    "key": "sort",
+    "kind": "primary",
+    "name": "คัดแยก",
+    "steps": [
+     {
+      "decisionField": "accepted",
+      "form": "monitor-triage",
+      "key": "triage",
+      "kind": "approval",
+      "name": "รับเรื่องและกำหนดความเร่งด่วน",
+      "onReject": "not-taken",
+      "role": "monitor-duty",
+      "sendBack": "report",
+      "sla": "PT1H"
+     }
+    ]
+   },
+   {
+    "color": "3",
+    "key": "fix",
+    "kind": "primary",
+    "name": "แก้ไข",
+    "steps": [
+     {
+      "form": "monitor-fix",
+      "key": "fix-critical",
+      "kind": "task",
+      "name": "แก้ไขเหตุวิกฤต",
+      "role": "monitor-team",
+      "sendBack": "triage",
+      "sla": "PT4H",
+      "when": "urgency == \"critical\""
+     },
+     {
+      "form": "monitor-fix",
+      "key": "fix-high",
+      "kind": "task",
+      "name": "แก้ไขเหตุด่วน",
+      "role": "monitor-team",
+      "sendBack": "triage",
+      "sla": "P1D",
+      "when": "urgency == \"high\""
+     },
+     {
+      "form": "monitor-fix",
+      "key": "fix-normal",
+      "kind": "task",
+      "name": "แก้ไขเหตุปกติ",
+      "role": "monitor-team",
+      "sendBack": "triage",
+      "sla": "P3D",
+      "when": "urgency == \"normal\""
+     }
+    ]
+   },
+   {
+    "color": "4",
+    "key": "confirm",
+    "kind": "primary",
+    "name": "ผู้แจ้งตรวจผล",
+    "steps": [
+     {
+      "decisionField": "solved",
+      "doer": "requester",
+      "form": "monitor-check",
+      "key": "check",
+      "kind": "approval",
+      "name": "ตรวจว่าใช้งานได้แล้ว",
+      "onReject": "fix",
+      "sla": "P2D"
+     }
+    ]
+   },
+   {
+    "key": "not-taken",
+    "kind": "alternate",
+    "name": "ไม่รับเป็นเหตุขัดข้อง",
+    "steps": []
+   },
+   {
+    "color": "5",
+    "key": "closed",
+    "kind": "resolution",
+    "name": "ปิดเรื่อง",
+    "steps": []
+   }
+  ]
+ },
+ "notices": [
+  {
+   "body": {
+    "en": "The team is working on {{incident_title}}",
+    "th": "ทีมงานกำลังแก้ไขเรื่อง {{incident_title}}"
+   },
+   "key": "taken",
+   "step": "triage",
+   "subject": {
+    "en": "{{case.number}} was taken up",
+    "th": "รับเรื่อง {{case.number}} แล้ว"
+   },
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "when": "yes"
+  },
+  {
+   "body": {
+    "en": "The team says it is solved: {{fix_detail}} Please check and confirm within 2 days.",
+    "th": "ทีมงานแจ้งว่าแก้ไขแล้ว: {{fix_detail}} โปรดตรวจและยืนยันภายใน 2 วัน"
+   },
+   "key": "to-check",
+   "mail": true,
+   "stage": "confirm",
+   "subject": {
+    "en": "Please check {{case.number}}",
+    "th": "โปรดตรวจผลการแก้ไข {{case.number}}"
+   },
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "when": "stage"
+  }
+ ],
+ "reasons": [
+  "รายละเอียดไม่พอ",
+  "ไม่ทราบว่าเป็นระบบใด",
+  "ขอภาพหน้าจอเพิ่ม",
+  "ความเร่งด่วนไม่ตรงกับเหตุ"
+ ],
+ "rules": [
+  {
+   "check": "trim(string(refuse_reason ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่รับเรื่อง เพื่อให้ผู้แจ้งทราบ",
+   "when": "accepted == false"
+  },
+  {
+   "check": "trim(string(urgency ?? \"\")) != \"\"",
+   "message": "เลือกความเร่งด่วนก่อนรับเรื่อง",
+   "when": "accepted == true"
+  },
+  {
+   "check": "trim(string(still_wrong ?? \"\")) != \"\"",
+   "message": "บอกว่ายังมีปัญหาอะไร เพื่อให้ทีมแก้ไขต่อได้",
+   "when": "solved == false"
+  }
+ ],
+ "stages": [
+  {
+   "key": "report",
+   "name": "แจ้งเหตุ",
+   "kind": "primary",
+   "steps": [
+    "report"
+   ],
+   "entry": "report",
+   "color": "1"
+  },
+  {
+   "key": "sort",
+   "name": "คัดแยก",
+   "kind": "primary",
+   "steps": [
+    "triage",
+    "triage_ok"
+   ],
+   "entry": "triage",
+   "color": "2"
+  },
+  {
+   "key": "fix",
+   "name": "แก้ไข",
+   "kind": "primary",
+   "steps": [
+    "fix_critical_when",
+    "fix_critical",
+    "fix_critical_join",
+    "fix_high_when",
+    "fix_high",
+    "fix_high_join",
+    "fix_normal_when",
+    "fix_normal",
+    "fix_normal_join"
+   ],
+   "entry": "fix_critical_when",
+   "color": "3"
+  },
+  {
+   "key": "confirm",
+   "name": "ผู้แจ้งตรวจผล",
+   "kind": "primary",
+   "steps": [
+    "check",
+    "check_ok"
+   ],
+   "entry": "check",
+   "color": "4"
+  },
+  {
+   "key": "not-taken",
+   "name": "ไม่รับเป็นเหตุขัดข้อง",
+   "kind": "alternate",
+   "steps": [
+    "not_taken_end"
+   ],
+   "entry": "not_taken_end"
+  },
+  {
+   "key": "closed",
+   "name": "ปิดเรื่อง",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "5"
+  }
+ ],
+ "titleFrom": "incident_title"
+}

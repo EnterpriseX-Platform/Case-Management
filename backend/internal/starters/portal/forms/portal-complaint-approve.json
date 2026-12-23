@@ -1,0 +1,24 @@
+{
+ "key": "portal-complaint-approve",
+ "name": "อนุมัติคำตอบ",
+ "schema": {
+  "fields": [
+   {
+    "key": "answer",
+    "label": "คำตอบถึงผู้ยื่น",
+    "type": "textarea",
+    "required": true,
+    "minLen": 20,
+    "maxLen": 4000
+   },
+   {
+    "key": "answer_note",
+    "label": "ความเห็นถึงผู้ร่าง",
+    "type": "textarea",
+    "help": "กรอกเมื่อให้แก้ไขคำตอบ",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

@@ -1,0 +1,119 @@
+{
+ "key": "filehub-submit",
+ "name": "ส่งเอกสารขึ้นทะเบียน",
+ "schema": {
+  "fields": [
+   {
+    "key": "s_doc",
+    "label": "เอกสาร",
+    "type": "section"
+   },
+   {
+    "key": "doc_title",
+    "label": "ชื่อเอกสาร",
+    "type": "text",
+    "required": true,
+    "minLen": 3,
+    "maxLen": 250
+   },
+   {
+    "key": "doc_type",
+    "label": "ประเภทเอกสาร",
+    "type": "select",
+    "required": true,
+    "from": {
+     "list": "filehub_types",
+     "fill": {
+      "keep_years": "keep_years"
+     }
+    },
+    "width": 6
+   },
+   {
+    "key": "keep_years",
+    "label": "อายุการเก็บตามประเภท (ปี)",
+    "type": "number",
+    "readOnly": true,
+    "width": 6
+   },
+   {
+    "key": "doc_no",
+    "label": "เลขที่เอกสาร",
+    "type": "text",
+    "width": 6,
+    "maxLen": 60,
+    "help": "เช่น คำสั่งที่ 12/2569 เว้นว่างได้"
+   },
+   {
+    "key": "doc_date",
+    "label": "วันที่ของเอกสาร",
+    "type": "date",
+    "required": true,
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "owner_org",
+    "label": "หน่วยงานเจ้าของ",
+    "type": "org",
+    "required": true,
+    "first": "org.code",
+    "width": 6
+   },
+   {
+    "key": "owner_name",
+    "label": "ผู้รับผิดชอบเอกสาร",
+    "type": "text",
+    "required": true,
+    "first": "person.name",
+    "width": 6,
+    "maxLen": 120
+   },
+   {
+    "key": "doc_summary",
+    "label": "เนื้อหาโดยย่อ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 1000,
+    "help": "ใช้ค้นหาในทะเบียน"
+   },
+   {
+    "key": "s_class",
+    "label": "ชั้นของเอกสารและไฟล์",
+    "type": "section"
+   },
+   {
+    "key": "open_class",
+    "label": "ใครอ่านได้",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "inside",
+      "label": "ใช้ภายในหน่วยงาน"
+     },
+     {
+      "value": "public",
+      "label": "เผยแพร่ต่อประชาชนได้"
+     }
+    ],
+    "help": "เอกสารลับให้ใช้แบบขึ้นทะเบียนเอกสารลับ"
+   },
+   {
+    "key": "doc_file",
+    "label": "ไฟล์เอกสาร",
+    "type": "file",
+    "required": true,
+    "accept": [
+     "image",
+     "pdf",
+     "word",
+     "sheet"
+    ],
+    "maxMB": 20
+   }
+  ],
+  "layout": "sections"
+ }
+}

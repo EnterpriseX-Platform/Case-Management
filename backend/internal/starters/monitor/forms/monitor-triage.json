@@ -1,0 +1,48 @@
+{
+ "key": "monitor-triage",
+ "name": "คัดแยกเหตุขัดข้อง",
+ "schema": {
+  "fields": [
+   {
+    "key": "suggested_urgency",
+    "label": "ความเร่งด่วนที่ระบบเสนอ",
+    "type": "display",
+    "help": "คิดจากผู้ได้รับผลกระทบและการใช้งานที่เหลืออยู่ แก้สูตรได้ที่ข้อมูลของประเภทเรื่อง"
+   },
+   {
+    "key": "urgency",
+    "label": "ความเร่งด่วน",
+    "type": "radio",
+    "options": [
+     {
+      "value": "critical",
+      "label": "วิกฤต แก้ภายใน 4 ชั่วโมง"
+     },
+     {
+      "value": "high",
+      "label": "ด่วน แก้ภายใน 1 วัน"
+     },
+     {
+      "value": "normal",
+      "label": "ปกติ แก้ภายใน 3 วัน"
+     }
+    ],
+    "help": "เลือกเมื่อรับเรื่อง เวลาแก้ไขเริ่มนับทันที"
+   },
+   {
+    "key": "triage_note",
+    "label": "คำแนะนำถึงทีมแก้ไข",
+    "type": "textarea",
+    "maxLen": 4000
+   },
+   {
+    "key": "refuse_reason",
+    "label": "เหตุผลที่ไม่รับ",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่รับเป็นเหตุขัดข้อง ผู้แจ้งจะเห็นข้อความนี้",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

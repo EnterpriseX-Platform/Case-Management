@@ -1,0 +1,125 @@
+[
+ {
+  "nodeId": "describe",
+  "ui": "form",
+  "formKey": "iam-connect-request",
+  "sla": "P10D"
+ },
+ {
+  "nodeId": "security",
+  "ui": "form",
+  "formKey": "iam-connect-check",
+  "role": "iam-security",
+  "sla": "P5D",
+  "route": {
+   "notSame": [
+    "requester"
+   ]
+  },
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-security",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-security",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ },
+ {
+  "nodeId": "setup",
+  "ui": "form",
+  "formKey": "iam-connect-register",
+  "role": "iam-admin",
+  "sla": "P3D",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ },
+ {
+  "nodeId": "trial",
+  "ui": "form",
+  "formKey": "iam-connect-trial",
+  "sla": "P5D",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ },
+ {
+  "nodeId": "look",
+  "ui": "form",
+  "formKey": "iam-connect-look",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ },
+ {
+  "nodeId": "remove",
+  "ui": "form",
+  "formKey": "iam-connect-stopped",
+  "role": "iam-admin",
+  "sla": "P2D",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "wait": "P1D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:iam-admin",
+    "every": "P2D",
+    "times": 3
+   }
+  ]
+ }
+]

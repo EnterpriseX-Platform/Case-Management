@@ -1,0 +1,70 @@
+[
+ {
+  "formKey": "portal-info-form",
+  "nodeId": "send",
+  "ui": "form"
+ },
+ {
+  "formKey": "portal-info-take",
+  "nodeId": "receive",
+  "role": "portal-officer",
+  "sla": "P1D",
+  "ui": "form"
+ },
+ {
+  "escalate": [
+   {
+    "at": "goal",
+    "do": "notify",
+    "target": "assignee"
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:portal-head"
+   },
+   {
+    "amount": 30,
+    "at": "deadline",
+    "do": "urgency"
+   }
+  ],
+  "formKey": "portal-info-decide",
+  "goal": "P5D",
+  "nodeId": "find",
+  "role": "portal-officer",
+  "sla": "P7D",
+  "ui": "form"
+ },
+ {
+  "formKey": "portal-info-approve",
+  "nodeId": "approve_give",
+  "role": "portal-head",
+  "route": {
+   "notSame": [
+    "previous"
+   ]
+  },
+  "sla": "P3D",
+  "ui": "form"
+ },
+ {
+  "formKey": "portal-info-approve",
+  "nodeId": "approve_refuse",
+  "role": "portal-head",
+  "route": {
+   "notSame": [
+    "previous"
+   ]
+  },
+  "sla": "P3D",
+  "ui": "form"
+ },
+ {
+  "formKey": "portal-info-give",
+  "nodeId": "give",
+  "role": "portal-officer",
+  "sla": "P5D",
+  "ui": "form"
+ }
+]

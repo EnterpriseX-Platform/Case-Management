@@ -1,0 +1,21 @@
+{
+ "key": "portal",
+ "order": 60,
+ "title": {
+  "th": "เว็บไซต์บริการประชาชน",
+  "en": "Public service site"
+ },
+ "about": {
+  "th": "ประชาชนยื่นเรื่องร้องเรียนหรือข้อเสนอแนะ ขอข้อมูลข่าวสารของราชการ และนัดหมายได้จากเว็บไซต์โดยไม่ต้องมีบัญชี ได้รหัสไว้ติดตาม และอ่านหนังสือตอบในหน้าเดียวกัน เจ้าหน้าที่รับเรื่อง ร่างคำตอบ และเสนอหัวหน้าอนุมัติ",
+  "en": "People send complaints and suggestions, ask for official information and book a visit on the site without an account. They get a code to follow their case and read the answer there. Officers take the case up, draft the answer and the head approves it."
+ },
+ "builtIn": {
+  "th": "แพลตฟอร์มมีตัวสร้างหน้าเว็บ การยื่นเรื่องโดยไม่มีบัญชี รหัสติดตาม หนังสือตอบ ข่าว และข้อมูลเปิดให้ทุกแอปอยู่แล้ว โมดูลนี้เป็นเว็บไซต์ตั้งต้นที่ประกอบจากสิ่งเหล่านั้น",
+  "en": "Every app can already have a site with pages of blocks, cases sent in without an account, tracking codes, letters, news and open data. This module is a first site put together from them."
+ },
+ "notes": {
+  "th": "เปิดให้ประชาชนเห็นเมื่อเผยแพร่แอปพร้อมเว็บไซต์ ก่อนนั้นต้องแทนข้อความในวงเล็บเหลี่ยม และใส่ชื่อ ที่อยู่ เบอร์โทร และประกาศความเป็นส่วนตัวของหน่วยงาน ซึ่งในโมดูลเป็นเพียงร่าง ฝ่ายกฎหมายควรตรวจข้อความในหนังสือตอบ ระบบนัดหมายไม่กันคิวซ้ำ เจ้าหน้าที่เป็นผู้ยืนยันเวลา ประชาชนรับข้อมูลที่ขอที่สำนักงานหรือทางช่องทางที่เลือก ไม่ได้ดาวน์โหลดจากหน้าติดตาม",
+  "en": "The public sees it once the app is published with its site. Before that, replace the words in square brackets and put in the name, address and telephone of the organisation and its privacy notice, which is only a draft here, and let your lawyers read the letters. Booking does not keep two people from asking for the same time: an officer confirms it. Information people asked for is handed over at the office or in the way they chose, not downloaded from the tracking page."
+ },
+ "version": "1.0.0"
+}

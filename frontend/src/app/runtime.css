@@ -1,0 +1,51 @@
+/* The cluster the system runs in (/platform/runtime): tables, and the lines
+   of a log. Tokens only, so light and dark follow the look of the system. */
+.ru-nav { display: flex; height: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ru-nav a { display: flex; align-items: center; padding: 0 12px; color: inherit; white-space: nowrap; }
+.ru-nav a:hover { background: var(--cds-shell-hover); text-decoration: none; }
+.ru-nav a[aria-current] { font-weight: 600; text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
+.platform-head > b { white-space: nowrap; }
+.platform-main.ru-main { max-width: 1320px; }
+.ru-main h2 { margin: 0 0 8px; } .ru-main p { line-height: 1.6; } .ru-sec { margin-top: 32px !important; }
+
+/* a state: a word, and a dot that helps to find it */
+.ru-s::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; background: var(--k, var(--cds-border-strong)); }
+.ru-ok { --k: var(--cds-support-success); } .ru-busy { --k: var(--cds-interactive); } .ru-warn { --k: var(--cds-support-warning); } .ru-bad { --k: var(--cds-support-error); } .ru-off { --k: var(--cds-border-strong); }
+.ru-tech, .ru-why { display: block; font-weight: 400; overflow-wrap: anywhere; } .ru-why { max-width: 36ch; } .ru-full { color: var(--cds-support-error); font-weight: 600; }
+
+/* how things stand */
+.ru-now { margin-bottom: 20px; } .ru-now h2 { font-size: 20px; line-height: 1.5; font-weight: 600; max-width: 72ch; text-wrap: pretty; } .ru-now h2::before { width: 12px; height: 12px; margin-right: 10px; }
+.ru-now ul { list-style: none; margin: 0 0 8px; padding: 0; } .ru-now li .link { height: auto; min-height: 32px; padding: 4px 0; text-align: left; } .ru-now p { margin: 0; }
+.ru-say { font-size: 16px; margin: 0 0 8px; max-width: 80ch; } .ru-back { padding: 0; } .ru-alert { margin-top: 24px !important; } .ru-intro { max-width: 80ch; margin: 0 0 12px; }
+.ru-stale { padding: 10px 16px; margin: 0 0 16px; background: color-mix(in srgb, var(--cds-support-warning) 14%, var(--cds-layer-01)); }
+.ru-act { margin-bottom: 24px; padding: 16px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-radius, 0); } .ru-act .tbl { margin-bottom: 8px; }
+
+/* tables */
+.ru-t td { vertical-align: top; } .ru-t td > .link { height: auto; padding: 0; text-align: left; } .ru-t .num { font-variant-numeric: tabular-nums; } .ru-t .btn-s { padding: 0 8px; }
+.ru-t :is(th, td) { padding-left: 12px; padding-right: 12px; } .ru-go { cursor: pointer; } .ru-v { overflow-wrap: anywhere; } .ru-do { text-align: right; } .ru-do .btn-s { height: 28px; }
+.ru-main .page > .tbl-fit { margin-bottom: 12px; }
+@media (max-width: 860px) { /* each row a short block: the name, then its facts with what they are */
+  .ru-t, .ru-t tbody { display: block; } .ru-t thead { display: none; } .ru-t tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--cds-border-subtle); } .ru-t tr:last-child { border-bottom: 0; }
+  .ru-t.ru-t td { display: block; height: auto; border: 0; padding: 3px 12px; text-align: left; } .ru-t td:empty { display: none; } .ru-t td:first-child { font-weight: 600; }
+  .ru-t td[data-l] { display: grid; grid-template-columns: minmax(96px, 34%) minmax(0, 1fr); column-gap: 12px; } .ru-t td[data-l] > * { grid-column: 2; }
+  .ru-t td[data-l]::before { content: attr(data-l); grid-column: 1; grid-row: 1; color: var(--cds-text-secondary); } .ru-do { text-align: left; } .ru-do .btn-s { height: 36px; padding: 0 12px 0 0; }
+  .ru-main .page-head { flex-wrap: wrap; }
+}
+
+/* dialogs */
+.ru-ck { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; line-height: 20px; cursor: pointer; } .ru-h { margin: 20px 0 4px; } .ru-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; line-height: 1.6; }
+.ru-more { margin: 12px 0; } .ru-more > summary { cursor: pointer; color: var(--cds-link); padding: 6px 0; } .ru-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+/* what whoever runs the cluster types */
+.ru-steps { max-width: 960px; padding-left: 20px; } .ru-steps li { margin-bottom: 16px; } .ru-steps p { margin: 0 0 4px; }
+.ru-cmd { display: flex; align-items: flex-start; gap: 8px; max-width: 960px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-radius, 0); } .ru-cmd pre { flex: 1; min-width: 0; margin: 0; padding: 8px 12px; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } .ru-cmd .btn-s { flex: none; }
+
+/* the log */
+.ru-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; } .ru-tools > .dd { flex: 0 1 200px; min-width: 150px; } .ru-tools > input { flex: 1 1 220px; width: auto; min-width: 0; background: var(--cds-field); }
+.ru-tools2 { gap: 4px 20px; } .ru-tools2 .ru-ck { margin: 0; } .ru-tools2 .btn-s { padding: 0 8px; } .ru-sp { flex: 1; }
+.ru-lines { height: max(320px, calc(var(--vh100) - 372px)); overflow-y: auto; overflow-x: hidden; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-radius, 0); padding: 6px 0; font: 13px/1.55 var(--mono); }
+.ru-piece { content-visibility: auto; contain-intrinsic-size: auto 2000px; }
+.ru-l { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; } .ru-l:has(.ru-pod) { grid-template-columns: auto auto minmax(0, 1fr); } .ru-l:hover { background: var(--cds-layer-hover); }
+.ru-l time, .ru-pod { color: var(--cds-text-secondary); } .ru-l-bad { background: color-mix(in srgb, var(--cds-support-error) 10%, var(--cds-layer-01)); } .ru-l mark { background: color-mix(in srgb, var(--status-warn) 45%, transparent); color: inherit; }
+.ru-first { margin: 0; padding: 6px 12px; font-family: var(--font); } .ru-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 36px; } .ru-keys { margin-left: auto; }
+@media (max-width: 760px) { .ru-l, .ru-l:has(.ru-pod) { grid-template-columns: auto minmax(0, 1fr); padding: 2px 8px; } .ru-l > span:last-child { grid-column: 1 / -1; } .ru-tools > .dd { flex: 1 1 140px; } .ru-keys, .ru-sp { display: none; } .ru-lines { height: max(320px, 60vh); } }

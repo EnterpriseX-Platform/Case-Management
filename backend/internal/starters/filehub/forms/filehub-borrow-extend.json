@@ -1,0 +1,24 @@
+{
+ "key": "filehub-borrow-extend",
+ "name": "เปลี่ยนวันคืน",
+ "schema": {
+  "fields": [
+   {
+    "key": "granted_until",
+    "label": "ให้ถึงวันที่",
+    "type": "date",
+    "required": true,
+    "notBefore": "today",
+    "width": 6
+   },
+   {
+    "key": "extend_reason",
+    "label": "เหตุผล",
+    "type": "textarea",
+    "required": true,
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

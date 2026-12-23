@@ -1,0 +1,69 @@
+{
+ "key": "portal-info-decide",
+ "name": "เสนอผลการพิจารณา",
+ "schema": {
+  "fields": [
+   {
+    "key": "info_result",
+    "label": "เสนอให้",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "full",
+      "label": "เปิดเผยทั้งหมด"
+     },
+     {
+      "value": "part",
+      "label": "เปิดเผยบางส่วน"
+     },
+     {
+      "value": "refuse",
+      "label": "ไม่เปิดเผย"
+     }
+    ]
+   },
+   {
+    "key": "info_ground",
+    "label": "เหตุที่ไม่เปิดเผยส่วนใดหรือทั้งหมด",
+    "type": "select",
+    "from": {
+     "list": "portal_grounds"
+    },
+    "help": "กรอกเมื่อเปิดเผยบางส่วนหรือไม่เปิดเผย"
+   },
+   {
+    "key": "info_reason",
+    "label": "คำอธิบายถึงผู้ขอ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "help": "ข้อความนี้อยู่ในหนังสือตอบ บอกว่ารับข้อมูลได้อย่างไร หรือเหตุใดจึงไม่เปิดเผย",
+    "maxLen": 4000
+   },
+   {
+    "key": "info_fee",
+    "label": "ค่าธรรมเนียม (บาท)",
+    "type": "number",
+    "min": 0,
+    "max": 1000000,
+    "help": "ตามอัตราที่หน่วยงานประกาศ เว้นว่างหากไม่มี",
+    "width": 6
+   },
+   {
+    "key": "info_file",
+    "label": "ข้อมูลที่จะมอบ",
+    "type": "file",
+    "help": "เก็บไว้ในเรื่องนี้ ผู้ขอไม่เห็นไฟล์จากหน้าติดตาม",
+    "accept": [
+     "image",
+     "pdf",
+     "word",
+     "sheet"
+    ],
+    "maxMB": 20
+   }
+  ],
+  "layout": "sections"
+ }
+}

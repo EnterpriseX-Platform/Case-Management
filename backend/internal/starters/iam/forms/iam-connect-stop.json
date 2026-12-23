@@ -1,0 +1,14 @@
+{
+ "key": "iam-connect-stop",
+ "name": "เลิกเชื่อมแอปพลิเคชัน",
+ "schema": {
+  "fields": [
+   {
+    "key": "stopWhy",
+    "label": "เหตุผล",
+    "type": "textarea",
+    "required": true
+   }
+  ]
+ }
+}

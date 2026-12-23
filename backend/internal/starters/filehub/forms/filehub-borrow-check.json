@@ -1,0 +1,82 @@
+{
+ "key": "filehub-borrow-check",
+ "name": "ตรวจเอกสารและสิทธิ์",
+ "schema": {
+  "fields": [
+   {
+    "key": "borrowed_doc",
+    "label": "เอกสารในทะเบียนเอกสารลับ",
+    "type": "case",
+    "process": "filehub-restricted",
+    "help": "เลือกเมื่อรับคำขอ",
+    "copy": {
+     "register_no": "borrowed_no",
+     "secret_class": "borrowed_class"
+    }
+   },
+   {
+    "key": "borrowed_no",
+    "label": "เลขทะเบียน",
+    "type": "text",
+    "readOnly": true,
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "borrowed_class",
+    "label": "ชั้นความลับ",
+    "type": "select",
+    "readOnly": true,
+    "width": 6,
+    "options": [
+     {
+      "value": "secret",
+      "label": "ลับ"
+     },
+     {
+      "value": "very",
+      "label": "ลับมาก"
+     },
+     {
+      "value": "top",
+      "label": "ลับที่สุด"
+     }
+    ]
+   },
+   {
+    "key": "need_to_know",
+    "label": "ผู้ขอจำเป็นต้องทราบเพื่องานในหน้าที่หรือไม่",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "yes",
+      "label": "จำเป็น"
+     },
+     {
+      "value": "no",
+      "label": "ไม่จำเป็น"
+     },
+     {
+      "value": "unsure",
+      "label": "ให้ผู้อนุมัติพิจารณา"
+     }
+    ]
+   },
+   {
+    "key": "borrow_opinion",
+    "label": "ความเห็นของนายทะเบียน",
+    "type": "textarea",
+    "maxLen": 4000
+   },
+   {
+    "key": "borrow_refuse",
+    "label": "เหตุผลที่ไม่รับคำขอ",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่รับ",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

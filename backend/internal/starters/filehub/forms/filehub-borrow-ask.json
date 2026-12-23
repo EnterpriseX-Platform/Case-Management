@@ -1,0 +1,70 @@
+{
+ "key": "filehub-borrow-ask",
+ "name": "ขอยืมหรือขออ่านเอกสารลับ",
+ "schema": {
+  "fields": [
+   {
+    "key": "wanted_title",
+    "label": "เอกสารที่ต้องการ",
+    "type": "text",
+    "required": true,
+    "minLen": 3,
+    "help": "ชื่อหรือเลขที่เท่าที่ทราบ นายทะเบียนจะค้นให้",
+    "maxLen": 250
+   },
+   {
+    "key": "purpose",
+    "label": "ใช้เพื่อ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 4000
+   },
+   {
+    "key": "borrow_how",
+    "label": "ต้องการ",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "read",
+      "label": "อ่านที่งานทะเบียน"
+     },
+     {
+      "value": "take",
+      "label": "ยืมต้นฉบับ"
+     }
+    ]
+   },
+   {
+    "key": "from_date",
+    "label": "ตั้งแต่วันที่",
+    "type": "date",
+    "required": true,
+    "notBefore": "today",
+    "width": 6
+   },
+   {
+    "key": "until_date",
+    "label": "ถึงวันที่",
+    "type": "date",
+    "required": true,
+    "notBefore": "=from_date",
+    "help": "ไม่เกิน 15 วัน",
+    "width": 6
+   },
+   {
+    "key": "borrower_phone",
+    "label": "เบอร์โทรที่ติดต่อได้",
+    "type": "text",
+    "required": true,
+    "first": "person.phone",
+    "width": 6,
+    "pattern": "^[0-9+() -]{4,20}$",
+    "message": "กรอกเป็นตัวเลข เช่น 02 123 4567 หรือเบอร์ภายใน 4 หลัก",
+    "maxLen": 250
+   }
+  ],
+  "layout": "sections"
+ }
+}

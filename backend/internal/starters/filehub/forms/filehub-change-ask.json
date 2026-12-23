@@ -1,0 +1,94 @@
+{
+ "key": "filehub-change-ask",
+ "name": "ขอแก้ไขหรือถอนเอกสาร",
+ "schema": {
+  "fields": [
+   {
+    "key": "register_doc",
+    "label": "เอกสารในทะเบียน",
+    "type": "case",
+    "required": true,
+    "process": "filehub-document",
+    "copy": {
+     "doc_title": "changed_title",
+     "register_no": "changed_no"
+    }
+   },
+   {
+    "key": "changed_title",
+    "label": "ชื่อเอกสาร",
+    "type": "text",
+    "readOnly": true,
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "changed_no",
+    "label": "เลขทะเบียน",
+    "type": "text",
+    "readOnly": true,
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "change_kind",
+    "label": "ต้องการ",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "edit",
+      "label": "แก้ไขข้อมูลในทะเบียน"
+     },
+     {
+      "value": "new",
+      "label": "ใช้ไฟล์ฉบับใหม่แทน"
+     },
+     {
+      "value": "withdraw",
+      "label": "ถอนออกจากทะเบียน"
+     }
+    ]
+   },
+   {
+    "key": "change_reason",
+    "label": "เหตุผลและสิ่งที่ต้องการแก้ไข",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "maxLen": 4000
+   },
+   {
+    "key": "new_file",
+    "label": "ไฟล์ฉบับใหม่",
+    "type": "file",
+    "required": true,
+    "accept": [
+     "image",
+     "pdf",
+     "word",
+     "sheet"
+    ],
+    "maxMB": 20,
+    "show": {
+     "rules": [
+      {
+       "field": "change_kind",
+       "op": "eq",
+       "value": "new"
+      }
+     ]
+    },
+    "visibleIf": "change_kind == \"new\""
+   },
+   {
+    "key": "wanted_date",
+    "label": "ต้องการให้มีผลภายในวันที่",
+    "type": "date",
+    "notBefore": "today",
+    "width": 6
+   }
+  ],
+  "layout": "sections"
+ }
+}

@@ -1,0 +1,44 @@
+{
+ "key": "iam-takeback",
+ "name": "บันทึกเมื่อครบกำหนดสิทธิ์",
+ "schema": {
+  "fields": [
+   {
+    "key": "backHow",
+    "label": "",
+    "type": "note",
+    "text": "สิทธิ์นี้ใกล้ครบกำหนดหรือครบแล้ว ถอนสิทธิ์จริงที่หน้า [สิทธิ์การใช้งาน](/admin/access) หรือที่ระบบนั้นก่อน แล้วจึงบันทึก ถ้ายังต้องใช้ต่อ ให้ผู้ใช้ส่งคำขอใหม่"
+   },
+   {
+    "key": "backResult",
+    "label": "ผล",
+    "type": "radio",
+    "options": [
+     {
+      "value": "taken",
+      "label": "ถอนสิทธิ์แล้ว"
+     },
+     {
+      "value": "renewed",
+      "label": "มีคำขอใหม่ที่อนุญาตแล้ว"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "backOn",
+    "label": "วันที่ดำเนินการ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "backNote",
+    "label": "หมายเหตุ",
+    "type": "textarea"
+   }
+  ]
+ }
+}

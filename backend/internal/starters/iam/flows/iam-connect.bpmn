@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_iam_connect" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="iam_connect" name="ขอเชื่อมแอปพลิเคชันกับการลงชื่อเข้าใช้" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="describe" name="เขียนคำขอเชื่อมแอปพลิเคชัน" cm:assignee="${initiator}" cm:sla="P10D" cm:form="iam-connect-request"></userTask>
+    <userTask id="security" name="ตรวจความปลอดภัย" cm:role="iam-security" cm:sla="P5D" cm:form="iam-connect-check" cm:sendBack="describe"></userTask>
+    <exclusiveGateway id="security_ok" name="ตรวจความปลอดภัย?" default="security_ok_no"></exclusiveGateway>
+    <userTask id="setup" name="ลงทะเบียนแอปพลิเคชันและบันทึกผล" cm:role="iam-admin" cm:sla="P3D" cm:form="iam-connect-register"></userTask>
+    <userTask id="trial" name="ทดลองลงชื่อเข้าใช้" cm:assignee="${initiator}" cm:sla="P5D" cm:form="iam-connect-trial"></userTask>
+    <exclusiveGateway id="trial_ok" name="ทดลองลงชื่อเข้าใช้?" default="trial_ok_no"></exclusiveGateway>
+    <userTask id="look" name="ทบทวนการเชื่อมต่อประจำปี" cm:assignee="${initiator}" cm:repeat="{&quot;every&quot;:12,&quot;unit&quot;:&quot;month&quot;,&quot;times&quot;:10,&quot;first&quot;:&quot;later&quot;,&quot;within&quot;:30}" cm:form="iam-connect-look"><multiInstanceLoopCharacteristics cm:collection="look_rounds" cm:elementVariable="item"/></userTask>
+    <userTask id="remove" name="นำแอปพลิเคชันออก" cm:role="iam-admin" cm:sla="P2D" cm:form="iam-connect-stopped"></userTask>
+    <endEvent id="stopped_end" name="เลิกเชื่อม"></endEvent>
+    <endEvent id="refused_end" name="ไม่อนุญาต"></endEvent>
+    <endEvent id="end" name="ปิดเรื่อง"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="describe"/>
+    <sequenceFlow id="f2" sourceRef="describe" targetRef="security"/>
+    <sequenceFlow id="security_ok_yes" sourceRef="security_ok" targetRef="setup"><conditionExpression>${security_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="security" targetRef="security_ok"/>
+    <sequenceFlow id="f4" sourceRef="setup" targetRef="trial"/>
+    <sequenceFlow id="trial_ok_yes" sourceRef="trial_ok" targetRef="look"><conditionExpression>${trial_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f5" sourceRef="trial" targetRef="trial_ok"/>
+    <sequenceFlow id="f6" sourceRef="remove" targetRef="stopped_end"/>
+    <sequenceFlow id="f7" sourceRef="look" targetRef="end"/>
+    <sequenceFlow id="security_ok_no" sourceRef="security_ok" targetRef="refused_end"/>
+    <sequenceFlow id="trial_ok_no" sourceRef="trial_ok" targetRef="setup"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="iam_connect">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="describe_di" bpmnElement="describe"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="security_di" bpmnElement="security"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="security_ok_di" bpmnElement="security_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="setup_di" bpmnElement="setup"><dc:Bounds x="610" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="trial_di" bpmnElement="trial"><dc:Bounds x="780" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="trial_ok_di" bpmnElement="trial_ok" isMarkerVisible="true"><dc:Bounds x="925" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="look_di" bpmnElement="look"><dc:Bounds x="1050" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="remove_di" bpmnElement="remove"><dc:Bounds x="340" y="340" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="stopped_end_di" bpmnElement="stopped_end"><dc:Bounds x="510" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="refused_end_di" bpmnElement="refused_end"><dc:Bounds x="340" y="562" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1220" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="security_ok_yes_di" bpmnElement="security_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="730" y="160"/><di:waypoint x="780" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="trial_ok_yes_di" bpmnElement="trial_ok_yes"><di:waypoint x="975" y="160"/><di:waypoint x="1050" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="900" y="160"/><di:waypoint x="925" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="460" y="380"/><di:waypoint x="510" y="380"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1170" y="160"/><di:waypoint x="1220" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="security_ok_no_di" bpmnElement="security_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="638"/><di:waypoint x="358" y="638"/><di:waypoint x="358" y="598"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="trial_ok_no_di" bpmnElement="trial_ok_no"><di:waypoint x="950" y="185"/><di:waypoint x="950" y="240"/><di:waypoint x="670" y="240"/><di:waypoint x="670" y="200"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

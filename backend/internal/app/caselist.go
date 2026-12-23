@@ -1050,7 +1050,7 @@ func (s *Service) ExportList(ctx context.Context, by Actor, in ListAsk, format s
 		"filters": slices.Concat(a.View.Filters, in.More), "q": a.View.Q, "rows": len(a.Rows)}); err != nil {
 		return nil, err
 	}
-	return tableFile(t, format, s.Now(), note, fmt.Sprintf("%d %s", a.Total, firstNonEmpty(p.Words["cases"], "cases")))
+	return tableFile(t, map[bool]string{true: "th", false: "en"}[p.Thai], format, s.Now(), note, fmt.Sprintf("%d %s", a.Total, firstNonEmpty(p.Words["cases"], "cases")))
 }
 
 // table is the list for print; a group has a line of its own above its cases.

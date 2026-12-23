@@ -1,0 +1,51 @@
+{
+ "key": "create-license",
+ "name": "ขึ้นทะเบียนใบอนุญาตใหม่",
+ "method": "POST",
+ "url": "https://gateway.registry.example.go.th/api/v2/licenses",
+ "body": {
+  "applicant.citizenId": "citizenId",
+  "applicant.name": "fullName",
+  "branches": "branches",
+  "capital": "capital",
+  "kind": "kind",
+  "startsOn": "startsOn"
+ },
+ "bodyRows": {
+  "branches": {
+   "code": "code",
+   "staff": "people"
+  }
+ },
+ "nest": true,
+ "response": {
+  "branches": "data.branches",
+  "expiresOn": "data.expiresOn",
+  "licenseNo": "data.licenseNo"
+ },
+ "rows": {
+  "branches": {
+   "code": "code",
+   "people": "staff"
+  }
+ },
+ "auth": {
+  "kind": "oauth2",
+  "user": "workflow",
+  "secret": "registry_key",
+  "tokenUrl": "https://login.registry.example.go.th/oauth/token",
+  "scope": "license.write"
+ },
+ "refused": {
+  "field": "agreed",
+  "answer": {
+   "why": "detail"
+  }
+ },
+ "source": {
+  "title": "ระบบทะเบียนผู้ประกอบการ (ตัวอย่าง)",
+  "version": "2.4.0",
+  "operation": "createLicense",
+  "checksum": "54d02eddc0773c04566797de89157f989cdcf2cfc4837188cfd27b2ef5070861"
+ }
+}

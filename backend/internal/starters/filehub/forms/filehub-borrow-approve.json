@@ -1,0 +1,24 @@
+{
+ "key": "filehub-borrow-approve",
+ "name": "อนุมัติให้ยืมหรืออ่าน",
+ "schema": {
+  "fields": [
+   {
+    "key": "granted_until",
+    "label": "ให้ถึงวันที่",
+    "type": "date",
+    "notBefore": "=from_date",
+    "help": "กรอกเมื่ออนุมัติ ไม่เกินวันที่ขอ",
+    "width": 6
+   },
+   {
+    "key": "borrow_note",
+    "label": "เงื่อนไขหรือเหตุผล",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่อนุมัติ หรือมีเงื่อนไข",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

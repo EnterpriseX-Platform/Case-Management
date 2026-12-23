@@ -1,6 +1,7 @@
 "use client";
 import { tx, roleText } from "@/lib/app";
 import type { Access } from "@/lib/appdraft";
+import { roleOptions } from "@/lib/rolenames";
 import { t } from "@/lib/i18n";
 import { date, toLocal } from "@lowcode/core/format";
 import Dropdown from "@lowcode/ui/Dropdown";
@@ -31,7 +32,7 @@ export function AccessTab({ d, c, users, orgRoles, save, access: a, team, review
       <h3>{t("Who may open the app")}</h3>
       <label className="chk"><input type="checkbox" disabled={no} checked={!!a.everyone} onChange={(x) => access({ everyone: x.target.checked })} /> {t("Everyone who can sign in")}</label>
       {!a.everyone && <div className="fld"><span className="fld-l">{t("Everyone with one of these roles of the organisation")}</span>
-        <Dropdown multiple allowCustom disabled={no} placeholder="Choose roles" value={a.roles ?? []} options={orgRoles.map((x) => ({ value: x, label: x }))} onChange={(v) => access({ roles: v })} />
+        <Dropdown multiple allowCustom disabled={no} placeholder="Choose roles" value={a.roles ?? []} options={roleOptions([...orgRoles, ...(a.roles ?? [])])} onChange={(v) => access({ roles: v })} />
         {!no && missing.length > 0 && <button className="link" onClick={() => access({ roles: [...(a.roles ?? []), ...missing] })}>+ {t("Let in the roles used in the app")}: {missing.map(roleText).join(", ")}</button>}</div>}
       {!a.everyone && !a.roles?.length && !members.length && <p className="ro-0">{t("Nobody can open the app yet, only those who look after it.")}</p>}
       <h4 className="pw-h">{t("People by name")}</h4>

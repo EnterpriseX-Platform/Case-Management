@@ -1,0 +1,16 @@
+{
+ "key": "monitor-plan-approve",
+ "name": "พิจารณาแผน",
+ "schema": {
+  "fields": [
+   {
+    "key": "plan_note",
+    "label": "ความเห็นของหัวหน้างาน",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่อนุมัติ หรือมีเงื่อนไข",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

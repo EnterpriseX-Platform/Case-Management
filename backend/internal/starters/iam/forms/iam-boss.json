@@ -1,0 +1,14 @@
+{
+ "key": "iam-boss",
+ "name": "ความเห็นของผู้บังคับบัญชา",
+ "schema": {
+  "fields": [
+   {
+    "key": "bossNote",
+    "label": "ความเห็น",
+    "type": "textarea",
+    "help": "ต้องเขียนเมื่อไม่เห็นชอบ"
+   }
+  ]
+ }
+}

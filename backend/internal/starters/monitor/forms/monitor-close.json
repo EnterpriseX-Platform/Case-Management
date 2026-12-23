@@ -1,0 +1,16 @@
+{
+ "key": "monitor-close",
+ "name": "ตรวจผลและปิดงาน",
+ "schema": {
+  "fields": [
+   {
+    "key": "close_note",
+    "label": "ความเห็นของหัวหน้างาน",
+    "type": "textarea",
+    "help": "กรอกเมื่อให้วางแผนทำใหม่",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

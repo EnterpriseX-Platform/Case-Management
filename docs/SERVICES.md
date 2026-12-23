@@ -112,6 +112,111 @@ API: `POST /api/logs/query`, `POST /api/logs/parse`, `GET /api/logs/labels`,
 `POST /api/alerts/preview`, `PUT /api/alerts-contacts`, `PUT /api/alerts-silences`,
 `POST /api/dashboards/{id}/report`.
 
+## The cluster on the platform page
+
+The platform administrators (`PLATFORM_ADMINS`) can see where the system runs
+(`/platform/runtime`, linked from `/platform`):
+deployments with their version and copies, pods with restarts and how they ended,
+events, servers, processor and memory, logs, and the versions that ran before; and,
+turned on separately, go back to one of them, restart and scale. It is **off** and
+needs nothing until somebody who runs the cluster turns it on. The program talks
+to the Kubernetes API itself; k3s and Kubernetes are the same to it.
+
+```bash
+NS=case-management
+# 1. an account that may look (list and read, no secrets, no exec)
+sed "s|__NAMESPACE__|$NS|g" deploy/k8s/runtime-access.yaml | kubectl -n $NS apply -l case-management.io/access=read -f -
+# 2. only for an installation made before the manifests had the label (restarts nothing)
+kubectl -n $NS label deployment cm-api cm-identity cm-web cm-postgres app.kubernetes.io/part-of=case-management
+kubectl -n $NS label deployment cm-postgres case-management.io/actions=off
+# 3. the API works with this account and looks (this restarts cm-api)
+kubectl -n $NS patch deployment cm-api -p '{"spec":{"template":{"spec":{"serviceAccountName":"cm-runtime"}}}}'
+kubectl -n $NS set env deployment/cm-api KUBE_WATCH=on
+# 4. optional: the servers (as an administrator of the cluster)
+sed "s|__NAMESPACE__|$NS|g" deploy/k8s/runtime-access.yaml | kubectl apply -l case-management.io/access=nodes -f -
+# 5. optional: going back, restarting, scaling
+sed "s|__NAMESPACE__|$NS|g" deploy/k8s/runtime-access.yaml | kubectl -n $NS apply -l case-management.io/access=act -f -
+kubectl -n $NS set env deployment/cm-api KUBE_ACTIONS=on
+```
+
+A later `kubectl apply` of the manifests keeps these settings. To turn it off:
+`kubectl -n $NS set env deployment/cm-api KUBE_WATCH- KUBE_ACTIONS-`.
+
+**k3s** brings the metrics server. On other **Kubernetes** clusters install it, or
+the page says that processor and memory are not measured. With a network policy
+that limits what pods may call, allow `cm-api` to reach the API of the cluster.
+
+| Setting | What it does |
+|---|---|
+| `KUBE_WATCH=on` | Look at the cluster |
+| `KUBE_ACTIONS=on` | Also change it (needs `KUBE_WATCH`) |
+| `KUBE_SELECTOR` | Which workloads belong to the system (default `app.kubernetes.io/part-of=case-management`) |
+| `KUBE_MAX_REPLICAS` | The most copies that can be chosen (default 10) |
+| `KUBE_NAMESPACE` | Another namespace than that of the pod |
+| `KUBE_API`, `KUBE_TOKEN_FILE`, `KUBE_CA_FILE` | Outside a cluster only: https address, file with the token, certificate of the cluster |
+
+What keeps it within bounds: one namespace; only workloads with the label (the
+label `case-management.io/actions=off` leaves one to looking); values of
+variables are read by the server with the pods and never sent on, Secrets are
+never asked for; an image cannot be named, only what ran here can be put back.
+The cluster cannot limit an account by label: it may list and read the logs of
+all pods of the namespace, so give the system one of its own. The right to
+change deployments is strong: whoever took over the API process could use it.
+Every act asks for a reason and a fresh proof of who it is, and is written to
+the audit trail before and after it is done, also when it fails
+(`runtime.rollback`, `.restart`, `.scale`, each with `.done` or `.failed`). The
+name and the reason also stand in the change cause of the deployment, for
+whoever reads the cluster.
+
+Logs hold personal data: opening one is in the audit trail (`runtime.log`). The
+secrets the API was started with, what looks like a password, cookie, private key
+or token, numbers of identity cards and most of an e-mail address are blotted out;
+names, telephone numbers, one-time codes and other text are not, nor the secrets of
+other containers when nothing says that they are one. A page shows at most 2,000
+lines and says when older ones were left out; following ends after 5 minutes or
+5,000 lines, and when the reader takes nothing for 15 seconds. The cluster itself keeps only the newest part of a log and events for
+an hour: for longer, collect them (Loki can be read under Data sources).
+
+**Going back and the database.** A new version brings the database up to date
+when it starts, and nothing takes that back. An older version does not notice: it
+starts on the newer database, adds nothing, and may then fail or write what the
+newer one does not expect. So each version notes at its start in a cluster how
+many migrations it brings (documents of kind `runtimestart`, the last 200). Going
+back to one with fewer than the database has, or to one that left no note
+(everything before this function came), is refused until the administrator
+accepts it; make a backup first. `cm-api`, `cm-identity` and the workers run the
+same image and can go back together: the others first, the one that gives the
+answer last, because its own pod is replaced. The state is always read from the
+cluster, so watching goes on with the new pod. A version from before this function,
+or from before it was turned on, does not have the page: then only a deployment or
+`kubectl rollout undo` leads forward again; the plan says so. Ten versions are kept
+(`revisionHistoryLimit`). The next deployment puts a newer version back. When the
+pipeline applies the manifests, the image is `…:placeholder` for a moment; such a
+version is not listed, but counts among the ten.
+
+**Alerts.** While the cluster is watched, everything wrong writes a line each
+minute into the event log of the home organisation: `runtime.not_ready`,
+`runtime.stuck`, `runtime.restarting` (3 restarts, the last within 15 minutes),
+`runtime.memory` (90 % of the limit). Its administrators and supervisors can read
+these lines. The platform page adds four ready alert rules for them; choose whom
+they tell under Alerts. The all-clear comes within five minutes.
+
+Releases of apps are data of an organisation, not programs: they go back on the
+page of the app. The platform page lists which release each one uses.
+
+People who look at the same time share one reading of the cluster (2 seconds), and a
+cluster that does not answer costs only this page its time (25 seconds at most).
+
+**Trying it without a cluster.** `go run ./internal/kube/kubetest/run -dir <folder>
+-rights ../deploy/k8s/runtime-access.yaml` (in `backend`) is a small Kubernetes API that moves: it rolls out, runs out of
+memory, fails to pull, writes logs, and allows only what
+`deploy/k8s/runtime-access.yaml` allows. Start the API with `KUBE_WATCH=on
+KUBE_ACTIONS=on KUBE_NAMESPACE=cm KUBE_API=https://127.0.0.1:16443
+KUBE_TOKEN_FILE=<folder>/token KUBE_CA_FILE=<folder>/ca.crt`; the head of its
+`main.go` tells how to make things go wrong.
+
+API: `/api/platform/runtime/…`, see `openapi.yaml`.
+
 ## Reports and exports (PDF, Excel)
 
 Everything is generated in the API service in pure Go, so the distroless
@@ -407,6 +512,55 @@ API: `GET /api/organizations?q=`, `PUT|DELETE /api/organizations/{code}`,
 `POST /api/organizations/import` (`{csv, dryRun}`),
 `GET|PUT /api/organization-settings`, `GET /api/org/users`,
 `PUT /api/org/users/{id}`.
+
+### Base modules
+
+An organisation can begin with apps that are already there. A module is a
+folder in `backend/internal/starters/<key>/` in the format of a solution pack
+(`manifest.json`, `app.json`, `forms/`, `flows/` …) plus `starter.json`:
+
+```json
+{ "key": "example", "order": 10, "version": "1.0.0",
+  "title":   { "th": "…", "en": "…" },
+  "about":   { "th": "what people do with it", "en": "…" },
+  "builtIn": { "th": "what the platform has without it", "en": "…" },
+  "notes":   { "th": "its limits", "en": "…" } }
+```
+
+The folders are built into the server. No code names a module: a new folder is
+a new module, and what it brings are ordinary case types, forms, pages,
+dashboards, reports, lists and an app, changed on the builder's screens. Keys
+inside begin with `<key>-`. The folder as a zip also goes through
+Admin → Import.
+
+**When an organisation is created** (`/platform`, or
+`POST /api/platform/tenants` with `"modules": ["…"]`): each module is imported
+in the name of the first administrator and published as release 1, all in the
+transaction that creates the organisation. If one module fails, nothing is
+created and the answer names the module and the reason.
+
+- Publishing takes two people and a new organisation has one. Only here the
+  approval comes from `system:new-organisation`. The trail of the organisation
+  has `module.begin` with the version and who chose it, that of the home
+  organisation `tenant.create` with the list. The way exists only inside the
+  creation, and refuses an organisation that has a case type or an app.
+- The roles the app names become roles of the organisation; nobody has them
+  yet. These roles may open the app, or everyone when the app lets everyone
+  open cases.
+- What the public would see (a site, services without an account) is not in
+  release 1. It waits in the draft: the organisation puts in its own names and
+  privacy notice and publishes it with its own approval.
+
+**Later** (Studio → Apps → "Begin from a base module"; `GET /api/starters`,
+`POST /api/starters/{key}`): for designers and administrators. The module comes
+as drafts and is published the usual way. Roles that do not exist in the
+organisation are left empty and have to be chosen. If parts of the module are
+there already the answer is 409 and names them; with `{"again": true}` they get
+new draft versions as with any import (the draft of the app is replaced;
+forms, pages, dashboards and reports keep their earlier versions).
+
+A newer version of a module does not reach organisations that have it by
+itself: they bring it in once more when they want it.
 
 ### Self-registration
 

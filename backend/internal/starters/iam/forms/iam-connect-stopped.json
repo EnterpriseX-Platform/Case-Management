@@ -1,0 +1,28 @@
+{
+ "key": "iam-connect-stopped",
+ "name": "บันทึกการนำแอปพลิเคชันออก",
+ "schema": {
+  "fields": [
+   {
+    "key": "stopHow",
+    "label": "",
+    "type": "note",
+    "text": "ผู้ดูแลเครื่องแม่ข่ายนำแอปพลิเคชันออกจากค่าตั้ง IDP_CLIENTS แล้วเริ่มบริการใหม่ก่อน แล้วจึงบันทึก"
+   },
+   {
+    "key": "stoppedOn",
+    "label": "นำออกเมื่อ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "stopNote",
+    "label": "หมายเหตุ",
+    "type": "textarea"
+   }
+  ]
+ }
+}

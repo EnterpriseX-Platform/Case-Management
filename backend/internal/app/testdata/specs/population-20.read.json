@@ -1,0 +1,112 @@
+{
+ "title": "Population check (sample)",
+ "version": "v1",
+ "format": "Swagger 2.0",
+ "checksum": "33dc800bc15b0e3d6f1e81a375119799548ff2d02f405b1e7355fdbab1e427ed",
+ "operations": [
+  {
+   "id": "check",
+   "name": "Check a person",
+   "method": "POST",
+   "path": "/offices/{office}/check",
+   "server": "https://pop.example.go.th:8443/svc",
+   "params": [
+    {
+     "path": "office",
+     "in": "path",
+     "label": "Office code",
+     "type": "string",
+     "required": true
+    }
+   ],
+   "form": true,
+   "body": [
+    {
+     "path": "pid",
+     "label": "Citizen number",
+     "type": "string",
+     "required": true
+    },
+    {
+     "path": "birthYear",
+     "type": "integer"
+    }
+   ],
+   "answer": [
+    {
+     "path": "found",
+     "type": "boolean"
+    },
+    {
+     "path": "fullName",
+     "type": "string"
+    }
+   ],
+   "errorCodes": [
+    400
+   ],
+   "errors": [
+    {
+     "path": "code",
+     "type": "string"
+    },
+    {
+     "path": "reason",
+     "type": "string"
+    }
+   ],
+   "auth": [
+    {
+     "kind": "oauth2",
+     "tokenUrl": "https://pop.example.go.th/token",
+     "scopes": [
+      "check"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "report",
+   "name": "Send a report",
+   "method": "POST",
+   "path": "/offices/{office}/reports",
+   "server": "https://pop.example.go.th:8443/svc",
+   "params": [
+    {
+     "path": "office",
+     "in": "path",
+     "label": "Office code",
+     "type": "string",
+     "required": true
+    },
+    {
+     "path": "years",
+     "in": "query",
+     "type": "list",
+     "joined": true
+    }
+   ],
+   "body": [
+    {
+     "path": "note",
+     "type": "string"
+    },
+    {
+     "path": "total",
+     "type": "number"
+    }
+   ],
+   "answer": [],
+   "auth": [
+    {
+     "kind": "key",
+     "in": "query",
+     "name": "api_key"
+    },
+    {
+     "kind": "basic"
+    }
+   ]
+  }
+ ]
+}

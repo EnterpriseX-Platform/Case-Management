@@ -1,0 +1,68 @@
+# OPTIONAL. Lets the platform page show the workloads of this system in the
+# cluster, their logs and versions, and (separately) go back to an earlier
+# version, restart and scale. The system runs without any of this.
+# How to turn it on, step by step: docs/SERVICES.md, "The cluster on the platform page".
+#
+# Three parts, each applied by its label:
+#   NS=case-management
+#   sed "s|__NAMESPACE__|$NS|g" deploy/k8s/runtime-access.yaml | kubectl -n $NS apply -l case-management.io/access=read -f -
+#   ... access=act     going back, restarting, scaling
+#   ... access=nodes   the servers of the cluster (needs a cluster administrator)
+#
+# There is no right on secrets, configmaps, exec or port-forward, and no
+# wildcard. Roles cannot tell labels apart: the account may list everything of
+# these kinds in the namespace, and the program keeps to what carries the label
+# app.kubernetes.io/part-of. Give the system a namespace of its own.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: cm-runtime, labels: { case-management.io/access: read } }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: cm-runtime-read, labels: { case-management.io/access: read } }
+rules:
+  - { apiGroups: [apps], resources: [deployments, statefulsets], verbs: [list] }
+  - { apiGroups: [apps], resources: [replicasets], verbs: [get, list] }
+  - { apiGroups: [""], resources: [pods], verbs: [get, list] }
+  - { apiGroups: [""], resources: [pods/log], verbs: [get] }
+  - { apiGroups: [""], resources: [events], verbs: [list] }
+  - { apiGroups: [autoscaling], resources: [horizontalpodautoscalers], verbs: [list] }
+  - { apiGroups: [metrics.k8s.io], resources: [pods], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: cm-runtime-read, labels: { case-management.io/access: read } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: cm-runtime-read }
+subjects: [{ kind: ServiceAccount, name: cm-runtime, namespace: __NAMESPACE__ }]
+---
+# Acting. A strong right: whoever took over the API process could put any
+# program into these deployments, with their secrets. The database is left out.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: cm-runtime-act, labels: { case-management.io/access: act } }
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [cm-api, cm-identity, cm-web, cm-engine, cm-integration, cm-scheduler, cm-notify]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: cm-runtime-act, labels: { case-management.io/access: act } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: cm-runtime-act }
+subjects: [{ kind: ServiceAccount, name: cm-runtime, namespace: __NAMESPACE__ }]
+---
+# The servers belong to the whole cluster, so this part is a ClusterRole.
+# Without it the page says that it may not look at them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: cm-runtime-nodes, labels: { case-management.io/access: nodes } }
+rules:
+  - { apiGroups: [""], resources: [nodes], verbs: [list] }
+  - { apiGroups: [metrics.k8s.io], resources: [nodes], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: cm-runtime-nodes-__NAMESPACE__, labels: { case-management.io/access: nodes } }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cm-runtime-nodes }
+subjects: [{ kind: ServiceAccount, name: cm-runtime, namespace: __NAMESPACE__ }]

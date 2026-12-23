@@ -1,0 +1,38 @@
+{
+ "key": "filehub-home",
+ "name": "หน้าแรก ทะเบียนเอกสาร",
+ "kind": "portal",
+ "layout": {
+  "rows": [
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "greeting",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "newCase",
+      "width": 12
+     }
+    ]
+   },
+   {
+    "ground": "plain",
+    "cols": [
+     {
+      "widget": "list",
+      "width": 12,
+      "ref": "filehub_public",
+      "title": "เอกสารในทะเบียน"
+     }
+    ]
+   }
+  ]
+ }
+}

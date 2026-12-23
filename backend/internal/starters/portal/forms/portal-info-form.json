@@ -1,0 +1,104 @@
+{
+ "key": "portal-info-form",
+ "name": "ขอข้อมูลข่าวสารของราชการ",
+ "schema": {
+  "fields": [
+   {
+    "key": "s_what",
+    "label": "ข้อมูลที่ต้องการ",
+    "type": "section"
+   },
+   {
+    "key": "info_title",
+    "label": "ชื่อข้อมูลหรือเอกสาร",
+    "type": "text",
+    "required": true,
+    "minLen": 5,
+    "maxLen": 200
+   },
+   {
+    "key": "info_detail",
+    "label": "รายละเอียดที่ช่วยให้ค้นพบ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "help": "เช่น ปีที่จัดทำ หน่วยงานที่จัดทำ หรือช่วงเวลาของข้อมูล ไม่ต้องบอกเหตุผลที่ขอ",
+    "maxLen": 4000
+   },
+   {
+    "key": "info_form",
+    "label": "ต้องการรับแบบใด",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "read",
+      "label": "ดูที่สำนักงาน"
+     },
+     {
+      "value": "copy",
+      "label": "สำเนากระดาษ"
+     },
+     {
+      "value": "certified",
+      "label": "สำเนาที่มีคำรับรองถูกต้อง"
+     },
+     {
+      "value": "mail",
+      "label": "ไฟล์ทางอีเมล"
+     }
+    ]
+   },
+   {
+    "key": "s_who",
+    "label": "ผู้ยื่นคำขอ",
+    "type": "section"
+   },
+   {
+    "key": "person_name",
+    "label": "ชื่อและนามสกุล",
+    "type": "text",
+    "required": true,
+    "maxLen": 120
+   },
+   {
+    "key": "person_phone",
+    "label": "เบอร์โทร",
+    "type": "text",
+    "required": true,
+    "width": 6,
+    "pattern": "^[0-9+() -]{9,20}$",
+    "message": "กรอกเบอร์โทร เช่น 081 234 5678",
+    "maxLen": 250
+   },
+   {
+    "key": "person_email",
+    "label": "อีเมล",
+    "type": "text",
+    "help": "ใช้แจ้งความคืบหน้า และส่งไฟล์หากเลือกรับทางอีเมล",
+    "width": 6,
+    "maxLen": 120,
+    "pattern": "^[^@ ]+@[^@ ]+[.][^@ ]+$",
+    "message": "กรอกอีเมลให้ครบ เช่น name@example.com"
+   },
+   {
+    "key": "person_address",
+    "label": "ที่อยู่สำหรับส่งเอกสาร",
+    "type": "textarea",
+    "maxLen": 500,
+    "help": "กรอกหากต้องการให้ส่งทางไปรษณีย์",
+    "show": {
+     "rules": [
+      {
+       "field": "info_form",
+       "op": "eq",
+       "value": "copy"
+      }
+     ]
+    },
+    "visibleIf": "info_form == \"copy\""
+   }
+  ],
+  "layout": "sections"
+ }
+}

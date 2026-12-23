@@ -1,0 +1,122 @@
+{
+ "name": "รายงานทะเบียนเอกสารประจำปี",
+ "description": "จำนวนเอกสารที่รับเข้า อยู่ในทะเบียน ถอนออก และการยืมเอกสารลับ",
+ "kind": "document",
+ "roles": [
+  "filehub-registrar",
+  "filehub-head"
+ ],
+ "head": {
+  "unit": "งานทะเบียนเอกสาร"
+ },
+ "from": "now-365d",
+ "values": [
+  {
+   "id": "vin",
+   "measure": {
+    "label": "รับเข้า",
+    "agg": "count",
+    "process": "filehub-document"
+   }
+  },
+  {
+   "id": "vsec",
+   "measure": {
+    "label": "ลับ",
+    "agg": "count",
+    "process": "filehub-restricted"
+   }
+  },
+  {
+   "id": "vout",
+   "measure": {
+    "label": "ถอน",
+    "agg": "count",
+    "process": "filehub-document",
+    "where": [
+     {
+      "field": "stage",
+      "op": "eq",
+      "value": "withdrawn"
+     }
+    ]
+   }
+  },
+  {
+   "id": "vbor",
+   "measure": {
+    "label": "ยืม",
+    "agg": "count",
+    "process": "filehub-borrow"
+   }
+  }
+ ],
+ "blocks": [
+  {
+   "id": "h1",
+   "type": "heading",
+   "text": "รายงานทะเบียนเอกสาร"
+  },
+  {
+   "id": "t1",
+   "type": "text",
+   "text": "ในช่วง {{period}} รับเอกสารทั่วไป {{vin}} รายการ เอกสารลับ {{vsec}} รายการ ถอนออกจากทะเบียน {{vout}} รายการ และมีคำขอยืมหรืออ่านเอกสารลับ {{vbor}} ครั้ง"
+  },
+  {
+   "id": "h2",
+   "type": "heading",
+   "text": "เอกสารทั่วไปตามประเภทและสถานะ"
+  },
+  {
+   "id": "d1",
+   "type": "data",
+   "data": {
+    "type": "pivot",
+    "title": "จำนวนเอกสาร",
+    "process": "filehub-document",
+    "groupBy": "data.doc_type",
+    "splitBy": "stage",
+    "measures": [
+     {
+      "label": "เอกสาร",
+      "agg": "count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3",
+   "type": "heading",
+   "text": "การยืมและการอ่านเอกสารลับ"
+  },
+  {
+   "id": "d2",
+   "type": "data",
+   "data": {
+    "type": "chart",
+    "title": "คำขอตามผล",
+    "chart": "table",
+    "process": "filehub-borrow",
+    "groupBy": "stage",
+    "measures": [
+     {
+      "label": "คำขอ",
+      "agg": "count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "sg",
+   "type": "sign",
+   "sign": [
+    {
+     "role": "นายทะเบียน"
+    },
+    {
+     "role": "ผู้อนุมัติ"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "name": "ทะเบียนกิจกรรมที่ใช้ข้อมูลส่วนบุคคล",
+ "description": "รายการที่ตรวจแล้วและใช้งานอยู่ ใช้ประกอบบันทึกรายการตามมาตรา 39",
+ "process": "pdpa-activity",
+ "where": [
+  {
+   "field": "stage",
+   "op": "eq",
+   "value": "inuse"
+  }
+ ],
+ "from": "now-3650d",
+ "dateField": "created",
+ "columns": [
+  "number",
+  "title",
+  "data.unit",
+  "data.purpose",
+  "data.basis",
+  "data.subjects",
+  "data.dataKinds",
+  "data.sensitive",
+  "data.recipients",
+  "data.abroad",
+  "data.keepYears",
+  "data.security",
+  "data.reviewedOn"
+ ],
+ "groupBy": "data.unit"
+}

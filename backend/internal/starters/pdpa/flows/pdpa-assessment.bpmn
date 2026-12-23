@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_pdpa_assessment" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="pdpa_assessment" name="ประเมินผลกระทบด้านข้อมูลส่วนบุคคล" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="assess" name="ทำแบบประเมินผลกระทบ" cm:assignee="${initiator}" cm:sla="P14D" cm:form="pdpa-assess"></userTask>
+    <userTask id="advise" name="ให้ความเห็นต่อการประเมิน" cm:role="pdpa-dpo" cm:sla="P7D" cm:form="pdpa-opinion" cm:sendBack="assess"></userTask>
+    <userTask id="decide" name="ตัดสินใจว่าจะทำหรือไม่" cm:role="pdpa-head" cm:sla="P7D" cm:form="pdpa-decide" cm:sendBack="advise"></userTask>
+    <exclusiveGateway id="decide_ok" name="ตัดสินใจว่าจะทำหรือไม่?" default="decide_ok_no"></exclusiveGateway>
+    <exclusiveGateway id="carry_when" name="" default="carry_when_skip"></exclusiveGateway>
+    <userTask id="carry" name="ทำตามมาตรการและรายงานผล" cm:assignee="${initiator}" cm:sla="P90D" cm:form="pdpa-carry"></userTask>
+    <exclusiveGateway id="carry_join" name=""></exclusiveGateway>
+    <exclusiveGateway id="verify_when" name="" default="verify_when_skip"></exclusiveGateway>
+    <userTask id="verify" name="ตรวจผลการทำตามมาตรการ" cm:role="pdpa-dpo" cm:sla="P7D" cm:form="pdpa-verify"></userTask>
+    <exclusiveGateway id="verify_ok" name="ตรวจผลการทำตามมาตรการ?" default="verify_ok_no"></exclusiveGateway>
+    <exclusiveGateway id="verify_join" name=""></exclusiveGateway>
+    <endEvent id="refused_end" name="ไม่อนุมัติ"></endEvent>
+    <endEvent id="end" name="เสร็จสิ้น"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="assess"/>
+    <sequenceFlow id="f2" sourceRef="assess" targetRef="advise"/>
+    <sequenceFlow id="f3" sourceRef="advise" targetRef="decide"/>
+    <sequenceFlow id="decide_ok_yes" sourceRef="decide_ok" targetRef="carry_when"><conditionExpression>${decide_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f4" sourceRef="decide" targetRef="decide_ok"/>
+    <sequenceFlow id="carry_when_do" sourceRef="carry_when" targetRef="carry"><conditionExpression>${len(measures ?? []) &gt; 0}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f5" sourceRef="carry" targetRef="carry_join"/>
+    <sequenceFlow id="carry_when_skip" sourceRef="carry_when" targetRef="carry_join"/>
+    <sequenceFlow id="f6" sourceRef="carry_join" targetRef="verify_when"/>
+    <sequenceFlow id="verify_when_do" sourceRef="verify_when" targetRef="verify"><conditionExpression>${len(measures ?? []) &gt; 0}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="verify_ok_yes" sourceRef="verify_ok" targetRef="verify_join"><conditionExpression>${verify_approved == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f7" sourceRef="verify" targetRef="verify_ok"/>
+    <sequenceFlow id="verify_when_skip" sourceRef="verify_when" targetRef="verify_join"/>
+    <sequenceFlow id="f8" sourceRef="verify_join" targetRef="end"/>
+    <sequenceFlow id="decide_ok_no" sourceRef="decide_ok" targetRef="refused_end"/>
+    <sequenceFlow id="verify_ok_no" sourceRef="verify_ok" targetRef="carry"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="pdpa_assessment">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="assess_di" bpmnElement="assess"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="advise_di" bpmnElement="advise"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="decide_di" bpmnElement="decide"><dc:Bounds x="510" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="decide_ok_di" bpmnElement="decide_ok" isMarkerVisible="true"><dc:Bounds x="655" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="carry_when_di" bpmnElement="carry_when" isMarkerVisible="true"><dc:Bounds x="780" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="carry_di" bpmnElement="carry"><dc:Bounds x="870" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="carry_join_di" bpmnElement="carry_join" isMarkerVisible="true"><dc:Bounds x="1030" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="verify_when_di" bpmnElement="verify_when" isMarkerVisible="true"><dc:Bounds x="1120" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="verify_di" bpmnElement="verify"><dc:Bounds x="1210" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="verify_ok_di" bpmnElement="verify_ok" isMarkerVisible="true"><dc:Bounds x="1370" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="verify_join_di" bpmnElement="verify_join" isMarkerVisible="true"><dc:Bounds x="1460" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="refused_end_di" bpmnElement="refused_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1550" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="510" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="decide_ok_yes_di" bpmnElement="decide_ok_yes"><di:waypoint x="705" y="160"/><di:waypoint x="780" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="630" y="160"/><di:waypoint x="655" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="carry_when_do_di" bpmnElement="carry_when_do"><di:waypoint x="830" y="160"/><di:waypoint x="870" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="990" y="160"/><di:waypoint x="1030" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="carry_when_skip_di" bpmnElement="carry_when_skip"><di:waypoint x="830" y="160"/><di:waypoint x="1030" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f6_di" bpmnElement="f6"><di:waypoint x="1080" y="160"/><di:waypoint x="1120" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="verify_when_do_di" bpmnElement="verify_when_do"><di:waypoint x="1170" y="160"/><di:waypoint x="1210" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="verify_ok_yes_di" bpmnElement="verify_ok_yes"><di:waypoint x="1420" y="160"/><di:waypoint x="1460" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f7_di" bpmnElement="f7"><di:waypoint x="1330" y="160"/><di:waypoint x="1370" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="verify_when_skip_di" bpmnElement="verify_when_skip"><di:waypoint x="1170" y="160"/><di:waypoint x="1460" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f8_di" bpmnElement="f8"><di:waypoint x="1510" y="160"/><di:waypoint x="1550" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="decide_ok_no_di" bpmnElement="decide_ok_no"><di:waypoint x="680" y="185"/><di:waypoint x="680" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="verify_ok_no_di" bpmnElement="verify_ok_no"><di:waypoint x="1395" y="185"/><di:waypoint x="1395" y="240"/><di:waypoint x="930" y="240"/><di:waypoint x="930" y="200"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

@@ -1,0 +1,43 @@
+{
+ "key": "pdpa-end",
+ "name": "เลิกกิจกรรม",
+ "schema": {
+  "fields": [
+   {
+    "key": "endedOn",
+    "label": "เลิกเมื่อ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today"
+   },
+   {
+    "key": "endedData",
+    "label": "ข้อมูลที่เก็บไว้",
+    "type": "radio",
+    "options": [
+     {
+      "value": "destroyed",
+      "label": "ทำลายแล้ว"
+     },
+     {
+      "value": "kept",
+      "label": "เก็บต่อจนครบกำหนด"
+     },
+     {
+      "value": "moved",
+      "label": "ย้ายไปอยู่กับกิจกรรมอื่น"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "endedNote",
+    "label": "รายละเอียด",
+    "type": "textarea",
+    "required": true,
+    "help": "วิธีทำลาย วันครบกำหนด หรือชื่อกิจกรรมที่รับข้อมูลไป"
+   }
+  ]
+ }
+}

@@ -1,0 +1,28 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Payment order service (sample)", "version": "1.0.7" },
+  "servers": [{ "url": "/payment/v1" }],
+  "components": {
+    "securitySchemes": {
+      "gatewayKey": { "type": "apiKey", "in": "header", "name": "X-Gateway-Key" },
+      "bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "person": { "type": "oauth2", "flows": { "authorizationCode": { "authorizationUrl": "https://x.example/a", "tokenUrl": "https://x.example/t", "scopes": {} } } }
+    },
+    "schemas": {
+      "Order": { "type": "object", "required": ["orderNo", "amount"], "properties": {
+        "orderNo": { "type": "string", "title": "Order number" }, "amount": { "type": "number", "format": "double" }, "budgetYear": { "type": "integer" },
+        "payee": { "nullable": true, "oneOf": [ { "$ref": "#/components/schemas/Bank" }, { "type": "object", "properties": { "chequeName": { "type": "string" } } } ] } } },
+      "Bank": { "type": "object", "properties": { "bankCode": { "type": "string" }, "accountNo": { "type": "string" } } }
+    }
+  },
+  "paths": {
+    "/orders": {
+      "post": { "summary": "Create a payment order", "tags": ["orders"], "security": [{ "person": [] }, { "bearer": [], "gatewayKey": [] }],
+        "requestBody": { "content": { "application/json;charset=UTF-8": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+        "responses": { "200": { "description": "ok", "content": { "*/*": { "schema": { "type": "object", "properties": { "ref": { "type": "string" }, "accepted": { "type": "boolean" } } } } } }, "default": { "description": "error", "content": { "application/json": { "schema": { "type": "object", "properties": { "message": { "type": "string" } } } } } } } },
+      "get": { "operationId": "listOrders", "summary": "List payment orders", "security": [{}],
+        "parameters": [ { "name": "year", "in": "query", "required": true, "schema": { "type": "integer" } }, { "name": "state", "in": "query", "schema": { "type": "array", "items": { "type": "string" } } }, { "name": "sid", "in": "cookie", "schema": { "type": "string" } } ],
+        "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } } } } } } }
+    }
+  }
+}

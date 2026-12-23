@@ -1,0 +1,149 @@
+{
+ "key": "monitor-report",
+ "name": "แจ้งเหตุขัดข้อง",
+ "schema": {
+  "fields": [
+   {
+    "key": "s_what",
+    "label": "เกิดอะไรขึ้น",
+    "type": "section"
+   },
+   {
+    "key": "incident_title",
+    "label": "เรื่องที่แจ้ง",
+    "type": "text",
+    "required": true,
+    "minLen": 5,
+    "maxLen": 150,
+    "help": "สรุปสั้น ๆ เช่น เข้าระบบสารบรรณไม่ได้"
+   },
+   {
+    "key": "service",
+    "label": "ระบบหรือบริการที่มีปัญหา",
+    "type": "select",
+    "required": true,
+    "from": {
+     "list": "monitor_services",
+     "fill": {
+      "owner": "service_owner"
+     }
+    },
+    "width": 6
+   },
+   {
+    "key": "service_owner",
+    "label": "หน่วยงานที่ดูแล",
+    "type": "text",
+    "readOnly": true,
+    "width": 6,
+    "maxLen": 250
+   },
+   {
+    "key": "detail",
+    "label": "รายละเอียด",
+    "type": "textarea",
+    "required": true,
+    "minLen": 10,
+    "help": "ทำอะไรอยู่ เห็นข้อความใดบนหน้าจอ ลองแก้ไขอย่างไรแล้วบ้าง",
+    "maxLen": 4000
+   },
+   {
+    "key": "found_date",
+    "label": "วันที่พบ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "found_time",
+    "label": "เวลาที่พบ (ชั่วโมง:นาที)",
+    "type": "text",
+    "width": 6,
+    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+    "message": "กรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30",
+    "maxLen": 250
+   },
+   {
+    "key": "s_effect",
+    "label": "ผลกระทบ",
+    "type": "section"
+   },
+   {
+    "key": "effect",
+    "label": "ใครได้รับผลกระทบ",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "all",
+      "label": "ทั้งหน่วยงานหรือประชาชนผู้ใช้บริการ"
+     },
+     {
+      "value": "unit",
+      "label": "ทั้งกองหรือสำนัก"
+     },
+     {
+      "value": "few",
+      "label": "บางคน"
+     },
+     {
+      "value": "one",
+      "label": "คนเดียว"
+     }
+    ]
+   },
+   {
+    "key": "usable",
+    "label": "ยังใช้งานได้หรือไม่",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "stopped",
+      "label": "ใช้งานไม่ได้เลย"
+     },
+     {
+      "value": "partly",
+      "label": "ใช้ได้บางส่วน หรือช้ามาก"
+     },
+     {
+      "value": "works",
+      "label": "ยังใช้งานได้ แต่ผิดปกติ"
+     }
+    ]
+   },
+   {
+    "key": "s_more",
+    "label": "หลักฐานและการติดต่อกลับ",
+    "type": "section"
+   },
+   {
+    "key": "evidence",
+    "label": "ภาพหน้าจอหรือไฟล์ประกอบ",
+    "type": "file",
+    "help": "ปิดบังรหัสผ่านและข้อมูลส่วนบุคคลของผู้อื่นก่อนแนบ",
+    "accept": [
+     "image",
+     "pdf",
+     "word",
+     "sheet"
+    ],
+    "maxMB": 20
+   },
+   {
+    "key": "reporter_phone",
+    "label": "เบอร์โทรที่ติดต่อได้",
+    "type": "text",
+    "required": true,
+    "first": "person.phone",
+    "width": 6,
+    "pattern": "^[0-9+() -]{4,20}$",
+    "message": "กรอกเป็นตัวเลข เช่น 02 123 4567 หรือเบอร์ภายใน 4 หลัก",
+    "maxLen": 250
+   }
+  ],
+  "layout": "sections"
+ }
+}

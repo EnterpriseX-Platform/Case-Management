@@ -103,7 +103,7 @@ export async function middleware(req: NextRequest) {
   if (pathname.startsWith("/api/")) return NextResponse.next({ request: { headers: withClientIP(req) } });
   const [, first = "", ...rest] = pathname.split("/");
   if (first === "admin" || first === "platform") { // the platform page
-    const u = req.nextUrl.clone(); u.pathname = "/platform"; return page(req, u);
+    const u = req.nextUrl.clone(); u.pathname = rest[0] === "runtime" ? "/platform/runtime" : "/platform"; return page(req, u);
   }
   if (first === "" || first === "welcome") { // the product page
     const u = req.nextUrl.clone(); u.pathname = "/welcome"; return page(req, u);
@@ -129,6 +129,9 @@ export async function middleware(req: NextRequest) {
       return NextResponse.redirect(u);
     }
     rest.splice(0, 2);
+  }
+  if (rest[0] === "platform") { // belongs to no organisation: its own address, its own bar
+    u.pathname = rest[1] === "runtime" ? "/platform/runtime" : "/platform"; return NextResponse.redirect(u);
   }
   if (rest[0] === "site" && !rest[1]) { u.pathname = `/${first}/public`; return NextResponse.redirect(u); } // the site of which app?
   u.pathname = "/" + (rest.join("/") || "home");

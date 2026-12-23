@@ -1,0 +1,66 @@
+[
+ {
+  "nodeId": "fill",
+  "ui": "form",
+  "formKey": "pdpa-activity",
+  "sla": "P14D",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P3D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P7D",
+    "times": 4
+   }
+  ]
+ },
+ {
+  "nodeId": "check",
+  "ui": "form",
+  "formKey": "pdpa-review",
+  "role": "pdpa-dpo",
+  "sla": "P7D",
+  "route": {
+   "notSame": [
+    "requester"
+   ]
+  },
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "role:pdpa-dpo",
+    "wait": "P1D",
+    "before": true
+   }
+  ]
+ },
+ {
+  "nodeId": "look_again",
+  "ui": "form",
+  "formKey": "pdpa-look",
+  "escalate": [
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "wait": "P3D",
+    "before": true
+   },
+   {
+    "at": "deadline",
+    "do": "notify",
+    "target": "assignee",
+    "every": "P7D",
+    "times": 4
+   }
+  ]
+ }
+]

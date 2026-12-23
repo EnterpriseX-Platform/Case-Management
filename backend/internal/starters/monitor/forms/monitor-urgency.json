@@ -1,0 +1,37 @@
+{
+ "key": "monitor-urgency",
+ "name": "เปลี่ยนความเร่งด่วน",
+ "schema": {
+  "fields": [
+   {
+    "key": "urgency",
+    "label": "ความเร่งด่วน",
+    "type": "radio",
+    "required": true,
+    "options": [
+     {
+      "value": "critical",
+      "label": "วิกฤต แก้ภายใน 4 ชั่วโมง"
+     },
+     {
+      "value": "high",
+      "label": "ด่วน แก้ภายใน 1 วัน"
+     },
+     {
+      "value": "normal",
+      "label": "ปกติ แก้ภายใน 3 วัน"
+     }
+    ],
+    "help": "ทีมจะได้งานใหม่ และเวลาแก้ไขเริ่มนับใหม่"
+   },
+   {
+    "key": "urgency_reason",
+    "label": "เหตุผลที่เปลี่ยน",
+    "type": "textarea",
+    "required": true,
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

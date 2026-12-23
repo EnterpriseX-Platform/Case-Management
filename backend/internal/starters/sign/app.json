@@ -1,0 +1,178 @@
+{
+ "key": "sign",
+ "content": {
+  "name": {
+   "th": "ลงนามเอกสาร",
+   "en": "Signing documents"
+  },
+  "description": "ส่งเอกสารให้ลงนามภายในระบบ พร้อมบันทึกการลงนาม",
+  "parts": [
+   {
+    "process": "sign-document",
+    "prefix": "SIGN",
+    "rules": [
+     {
+      "role": "*",
+      "create": true
+     },
+     {
+      "role": "sign-registry",
+      "see": "all",
+      "manage": true
+     }
+    ]
+   }
+  ],
+  "roles": [
+   {
+    "key": "sign-registry",
+    "name": {
+     "th": "เจ้าหน้าที่สารบรรณ (ลงนามเอกสาร)",
+     "en": "Registry of signed documents"
+    },
+    "roles": [
+     "sign-registry"
+    ]
+   }
+  ],
+  "menu": [
+   {
+    "key": "home",
+    "label": {
+     "th": "หน้าแรก",
+     "en": "Home"
+    },
+    "kind": "home"
+   },
+   {
+    "key": "work",
+    "label": {
+     "th": "รอฉันลงนาม",
+     "en": "Waiting for me"
+    },
+    "kind": "work"
+   },
+   {
+    "key": "mine",
+    "label": {
+     "th": "เอกสารที่ฉันส่ง",
+     "en": "Documents I sent"
+    },
+    "kind": "list",
+    "ref": "sign-mine"
+   },
+   {
+    "key": "all",
+    "label": {
+     "th": "เอกสารทั้งหมด",
+     "en": "All documents"
+    },
+    "kind": "list",
+    "ref": "sign-all",
+    "roles": [
+     "sign-registry"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "overview",
+    "label": {
+     "th": "ภาพรวม",
+     "en": "Overview"
+    },
+    "kind": "dashboard",
+    "ref": "sign-overview",
+    "roles": [
+     "sign-registry"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   },
+   {
+    "key": "report",
+    "label": {
+     "th": "พิมพ์ทะเบียนเอกสารลงนาม",
+     "en": "Print the register"
+    },
+    "kind": "report",
+    "ref": "sign-register",
+    "roles": [
+     "sign-registry"
+    ],
+    "group": {
+     "th": "ดูแลทั้งองค์กร",
+     "en": "The whole organisation"
+    }
+   }
+  ],
+  "homes": [
+   {
+    "kind": "page",
+    "ref": "sign-home"
+   }
+  ],
+  "lists": [
+   {
+    "id": "sign-mine",
+    "name": "เอกสารที่ฉันส่ง",
+    "nameEn": "Documents I sent",
+    "columns": [
+     "title",
+     "stage",
+     "step",
+     "data.due",
+     "updatedAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "sign-document"
+     }
+    ],
+    "scope": "mine",
+    "sortBy": "updatedAt",
+    "sortDesc": true
+   },
+   {
+    "id": "sign-all",
+    "name": "เอกสารทั้งหมด",
+    "nameEn": "All documents",
+    "columns": [
+     "number",
+     "title",
+     "data.kind",
+     "data.refNo",
+     "createdBy",
+     "stage",
+     "data.due",
+     "updatedAt"
+    ],
+    "filters": [
+     {
+      "field": "processKey",
+      "op": "eq",
+      "value": "sign-document"
+     }
+    ],
+    "sortBy": "updatedAt",
+    "sortDesc": true
+   }
+  ],
+  "notice": {
+   "title": {
+    "th": "ประกาศความเป็นส่วนตัวของการลงนามเอกสาร",
+    "en": "Privacy notice"
+   },
+   "body": {
+    "th": "ร่างตั้งต้น ให้หน่วยงานตรวจและเติมส่วนใน [ ] ก่อนใช้จริง\n\nแอปนี้เก็บชื่อผู้ส่ง ผู้ลงนาม เวลาที่ลงนาม และวิธียืนยันตัวตน เพื่อเป็นหลักฐานการลงนาม ผู้ที่เห็นคือผู้ส่ง ผู้ลงนาม และเจ้าหน้าที่สารบรรณ\n\nระยะเวลาเก็บ: [ระบุ]\n\nติดต่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล: [ระบุ]",
+    "en": "A first draft: check it and fill in what is in [ ] before use.\n\nThis app keeps who sent a document, who signed it, when, and how they proved who they are, as evidence of the signing. The sender, those who sign and the registry see them.\n\nKept for: [fill in]\n\nData protection officer: [fill in]"
+   }
+  }
+ }
+}

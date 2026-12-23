@@ -1,0 +1,238 @@
+{
+ "stages": [
+  {
+   "key": "describe",
+   "name": "บันทึกรายละเอียด",
+   "kind": "primary",
+   "steps": [
+    "fill"
+   ],
+   "entry": "fill",
+   "color": "7"
+  },
+  {
+   "key": "review",
+   "name": "ตรวจสอบ",
+   "kind": "primary",
+   "steps": [
+    "check",
+    "check_ok"
+   ],
+   "entry": "check",
+   "color": "4"
+  },
+  {
+   "key": "inuse",
+   "name": "ใช้งานอยู่",
+   "kind": "primary",
+   "steps": [
+    "look_again"
+   ],
+   "entry": "look_again",
+   "color": "3"
+  },
+  {
+   "key": "refused",
+   "name": "ไม่เห็นชอบ",
+   "kind": "alternate",
+   "steps": [
+    "refused_end"
+   ],
+   "entry": "refused_end",
+   "color": "5"
+  },
+  {
+   "key": "ended",
+   "name": "เลิกกิจกรรมแล้ว",
+   "kind": "alternate",
+   "steps": [
+    "ended_end"
+   ],
+   "entry": "ended_end",
+   "color": "8"
+  },
+  {
+   "key": "done",
+   "name": "ครบรอบทบทวน",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "8"
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "key": "describe",
+    "name": "บันทึกรายละเอียด",
+    "kind": "primary",
+    "color": "7",
+    "steps": [
+     {
+      "key": "fill",
+      "name": "บันทึกรายละเอียดกิจกรรม",
+      "kind": "task",
+      "doer": "requester",
+      "form": "pdpa-activity",
+      "sla": "P14D"
+     }
+    ]
+   },
+   {
+    "key": "review",
+    "name": "ตรวจสอบ",
+    "kind": "primary",
+    "color": "4",
+    "steps": [
+     {
+      "key": "check",
+      "name": "ตรวจรายการกิจกรรม",
+      "kind": "approval",
+      "role": "pdpa-dpo",
+      "form": "pdpa-review",
+      "sla": "P7D",
+      "sendBack": "fill",
+      "onReject": "refused",
+      "notSame": [
+       "requester"
+      ]
+     }
+    ]
+   },
+   {
+    "key": "inuse",
+    "name": "ใช้งานอยู่",
+    "kind": "primary",
+    "color": "3",
+    "steps": [
+     {
+      "key": "look-again",
+      "name": "ทบทวนกิจกรรมประจำปี",
+      "kind": "task",
+      "doer": "requester",
+      "form": "pdpa-look",
+      "repeat": {
+       "every": 12,
+       "unit": "month",
+       "times": 10,
+       "first": "later",
+       "within": 30
+      }
+     }
+    ]
+   },
+   {
+    "key": "done",
+    "name": "ครบรอบทบทวน",
+    "kind": "resolution",
+    "color": "8",
+    "steps": []
+   },
+   {
+    "key": "refused",
+    "name": "ไม่เห็นชอบ",
+    "kind": "alternate",
+    "color": "5",
+    "steps": []
+   },
+   {
+    "key": "ended",
+    "name": "เลิกกิจกรรมแล้ว",
+    "kind": "alternate",
+    "color": "8",
+    "steps": []
+   }
+  ]
+ },
+ "titleFrom": "activityName",
+ "data": [
+  {
+   "key": "activityName",
+   "form": "pdpa-activity",
+   "searchable": true
+  },
+  {
+   "key": "unit",
+   "form": "pdpa-activity",
+   "summary": true
+  },
+  {
+   "key": "basis",
+   "form": "pdpa-activity",
+   "summary": true
+  },
+  {
+   "key": "sensitive",
+   "form": "pdpa-activity",
+   "summary": true
+  },
+  {
+   "key": "reviewedOn",
+   "form": "pdpa-review",
+   "summary": true
+  }
+ ],
+ "rules": [
+  {
+   "when": "check_approved == false",
+   "check": "trim(reviewNote ?? \"\") != \"\"",
+   "message": "เขียนเหตุผลที่ไม่เห็นชอบ"
+  },
+  {
+   "when": "basis == \"legitimate\"",
+   "check": "len(trim(basisNote ?? \"\")) >= 20",
+   "message": "ฐานประโยชน์โดยชอบด้วยกฎหมายต้องเขียนเหตุผลที่ชั่งน้ำหนักกับสิทธิของเจ้าของข้อมูล"
+  }
+ ],
+ "actions": [
+  {
+   "key": "change",
+   "label": "แก้ไขรายการ",
+   "kind": "stage",
+   "target": "describe",
+   "formKey": "pdpa-change",
+   "stages": [
+    "inuse"
+   ],
+   "confirm": true
+  },
+  {
+   "key": "end",
+   "label": "เลิกกิจกรรม",
+   "kind": "stage",
+   "target": "ended",
+   "formKey": "pdpa-end",
+   "stages": [
+    "inuse"
+   ],
+   "confirm": true
+  }
+ ],
+ "reasons": [
+  "วัตถุประสงค์ยังไม่ชัดเจน",
+  "ฐานทางกฎหมายไม่ตรงกับกิจกรรม",
+  "ระบุข้อมูลไม่ครบ",
+  "ระยะเวลาเก็บยังไม่มีเหตุผลรองรับ"
+ ],
+ "notices": [
+  {
+   "key": "dpia",
+   "when": "yes",
+   "step": "check",
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "subject": {
+    "th": "ผลตรวจรายการกิจกรรม {{activityName}}",
+    "en": "Result of the check: {{activityName}}"
+   },
+   "body": {
+    "th": "เจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคลเห็นชอบรายการนี้แล้ว เปิดเรื่องเพื่อดูความเห็นและดูว่าต้องประเมินผลกระทบด้วยหรือไม่",
+    "en": "The data protection officer agreed. Open the case to read the advice and whether an impact assessment is needed."
+   }
+  }
+ ]
+}

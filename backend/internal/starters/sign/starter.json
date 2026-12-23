@@ -1,0 +1,21 @@
+{
+ "key": "sign",
+ "order": 30,
+ "title": {
+  "th": "ลงนามเอกสาร",
+  "en": "Signing documents"
+ },
+ "version": "1.0.0",
+ "about": {
+  "th": "ส่งไฟล์ PDF ให้ผู้ลงนามอ่าน ลงนาม หรือไม่ลงนามพร้อมเหตุผลเพื่อให้แก้หรือยุติ ได้ถึง 3 ลำดับ เมื่อครบแล้วระบบออกบันทึกการลงนามที่มีรหัสตรวจสอบ เป็นลายมือชื่ออิเล็กทรอนิกส์ภายในระบบ ไม่ใช่แบบใช้ใบรับรอง",
+  "en": "Send a PDF to those who sign: they read it and sign, or say why not so that it is corrected or ended, in up to 3 turns. At the end there is a record of signing with a check code. An electronic signature inside the system, not a certificate-based one."
+ },
+ "builtIn": {
+  "th": "มีในระบบอยู่แล้วและใช้ได้กับทุกแอป ได้แก่ ขั้นตอนที่ให้ยืนยันตัวตนอีกครั้งก่อนส่ง หนังสือที่มีเลขที่และรหัสตรวจสอบ บันทึกการใช้งานที่แก้ย้อนหลังไม่ได้โดยไม่ถูกพบ และค่าตรวจสอบ SHA-256 ของทุกไฟล์",
+  "en": "Already in the platform for every app: steps that ask again who you are, letters with a number and a check code, an audit log in which a later change is found, and the SHA-256 of every file."
+ },
+ "notes": {
+  "th": "ยังไม่มีลายมือชื่อดิจิทัลที่ใช้ใบรับรอง (PKI, PAdES) และไม่ได้ฝังลายเซ็นลงใน PDF ผู้ลงนามต้องมีบัญชีในระบบ มีได้ 3 ลำดับ แต่ละลำดับมีกี่คนก็ได้ ถ้ามีผู้ไม่ลงนาม เรื่องกลับไปที่ผู้ส่ง และเมื่อส่งใหม่ทุกคนต้องลงนามอีกครั้ง ค่าตรวจสอบของไฟล์อยู่ในเรื่องและบันทึกการใช้งาน ยังไม่พิมพ์ลงในบันทึกการลงนาม ใช้แทนลายมือชื่อตามกฎหมายได้เพียงใดให้ฝ่ายกฎหมายของหน่วยงานพิจารณา",
+  "en": "No certificate-based signature (PKI, PAdES) yet, and nothing is written into the PDF. Those who sign need an account. Three turns, each with any number of people. When somebody does not sign, it goes back to the sender, and after a change everybody signs again. The checksum of the file is in the case and the audit log, not yet printed on the record of signing. How far it can stand for a signature by law is for the legal unit to say."
+ }
+}

@@ -1,0 +1,40 @@
+{
+ "name": "สิทธิ์และการลงชื่อเข้าใช้ (IAM / IdP)",
+ "version": "1.0.0",
+ "app": "app.json",
+ "processes": [
+  {
+   "key": "iam-access",
+   "name": "ขอสิทธิ์เข้าใช้ระบบ",
+   "category": "สิทธิ์และการลงชื่อเข้าใช้",
+   "numberPrefix": "ACC",
+   "bpmn": "flows/iam-access.bpmn",
+   "bindings": "bindings/iam-access.json",
+   "model": "models/iam-access.json"
+  },
+  {
+   "key": "iam-connect",
+   "name": "ขอเชื่อมแอปพลิเคชันกับการลงชื่อเข้าใช้",
+   "category": "สิทธิ์และการลงชื่อเข้าใช้",
+   "numberPrefix": "SSO",
+   "bpmn": "flows/iam-connect.bpmn",
+   "bindings": "bindings/iam-connect.json",
+   "model": "models/iam-connect.json"
+  }
+ ],
+ "forms": [
+  "forms/*.json"
+ ],
+ "screens": [
+  "screens/*.json"
+ ],
+ "dashboards": [
+  "dashboards/*.json"
+ ],
+ "lists": [
+  "lists/*.json"
+ ],
+ "reports": [
+  "reports/*.json"
+ ]
+}

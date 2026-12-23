@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_portal_booking" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="portal_booking" name="นัดหมาย" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="send" name="กรอกคำขอนัด" cm:assignee="${initiator}" cm:form="portal-booking-form"></userTask>
+    <userTask id="confirm" name="ยืนยันวันและเวลา" cm:role="portal-officer" cm:sla="P1D" cm:form="portal-booking-confirm" cm:sendBack="send"></userTask>
+    <exclusiveGateway id="confirm_ok" name="ยืนยันวันและเวลา?" default="confirm_ok_no"></exclusiveGateway>
+    <userTask id="meet" name="พบตามนัดและบันทึกผล" cm:role="portal-officer" cm:form="portal-booking-result"></userTask>
+    <endEvent id="no_visit_end" name="ไม่รับนัด"></endEvent>
+    <endEvent id="end" name="เสร็จสิ้น"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="send"/>
+    <sequenceFlow id="f2" sourceRef="send" targetRef="confirm"/>
+    <sequenceFlow id="confirm_ok_yes" sourceRef="confirm_ok" targetRef="meet"><conditionExpression>${booked == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="confirm" targetRef="confirm_ok"/>
+    <sequenceFlow id="f4" sourceRef="meet" targetRef="end"/>
+    <sequenceFlow id="confirm_ok_no" sourceRef="confirm_ok" targetRef="no_visit_end"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="portal_booking">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="send_di" bpmnElement="send"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="confirm_di" bpmnElement="confirm"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="confirm_ok_di" bpmnElement="confirm_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="meet_di" bpmnElement="meet"><dc:Bounds x="610" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="no_visit_end_di" bpmnElement="no_visit_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="780" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="confirm_ok_yes_di" bpmnElement="confirm_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="730" y="160"/><di:waypoint x="780" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="confirm_ok_no_di" bpmnElement="confirm_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

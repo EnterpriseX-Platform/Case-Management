@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:cm="http://enterprisex.io/schema/cm/1.0" id="defs_filehub_change" targetNamespace="http://enterprisex.io/cm/generated">
+  <process id="filehub_change" name="ขอแก้ไขหรือถอนเอกสาร" isExecutable="true">
+    <startEvent id="start" name="Start"></startEvent>
+    <userTask id="ask" name="กรอกคำขอ" cm:assignee="${initiator}" cm:form="filehub-change-ask"></userTask>
+    <userTask id="examine" name="ตรวจคำขอ" cm:role="filehub-registrar" cm:sla="P3D" cm:form="filehub-change-check" cm:sendBack="ask"></userTask>
+    <exclusiveGateway id="examine_ok" name="ตรวจคำขอ?" default="examine_ok_no"></exclusiveGateway>
+    <userTask id="allow" name="อนุมัติการแก้ไข" cm:role="filehub-head" cm:sla="P3D" cm:form="filehub-change-approve" cm:sendBack="examine"></userTask>
+    <exclusiveGateway id="allow_ok" name="อนุมัติการแก้ไข?" default="allow_ok_no"></exclusiveGateway>
+    <userTask id="record" name="แก้ไขหรือถอนในทะเบียน" cm:role="filehub-registrar" cm:sla="P2D" cm:form="filehub-change-done"></userTask>
+    <endEvent id="refused_end" name="ไม่อนุมัติ"></endEvent>
+    <endEvent id="end" name="ดำเนินการแล้ว"></endEvent>
+    <sequenceFlow id="f1" sourceRef="start" targetRef="ask"/>
+    <sequenceFlow id="f2" sourceRef="ask" targetRef="examine"/>
+    <sequenceFlow id="examine_ok_yes" sourceRef="examine_ok" targetRef="allow"><conditionExpression>${examined == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="examine" targetRef="examine_ok"/>
+    <sequenceFlow id="allow_ok_yes" sourceRef="allow_ok" targetRef="record"><conditionExpression>${allowed == true}</conditionExpression></sequenceFlow>
+    <sequenceFlow id="f4" sourceRef="allow" targetRef="allow_ok"/>
+    <sequenceFlow id="f5" sourceRef="record" targetRef="end"/>
+    <sequenceFlow id="examine_ok_no" sourceRef="examine_ok" targetRef="refused_end"/>
+    <sequenceFlow id="allow_ok_no" sourceRef="allow_ok" targetRef="refused_end"/>
+  </process>
+  <bpmndi:BPMNDiagram id="dia"><bpmndi:BPMNPlane id="plane" bpmnElement="filehub_change">
+    <bpmndi:BPMNShape id="start_di" bpmnElement="start"><dc:Bounds x="60" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="ask_di" bpmnElement="ask"><dc:Bounds x="170" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="examine_di" bpmnElement="examine"><dc:Bounds x="340" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="examine_ok_di" bpmnElement="examine_ok" isMarkerVisible="true"><dc:Bounds x="485" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="allow_di" bpmnElement="allow"><dc:Bounds x="610" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="allow_ok_di" bpmnElement="allow_ok" isMarkerVisible="true"><dc:Bounds x="755" y="135" width="50" height="50"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="record_di" bpmnElement="record"><dc:Bounds x="880" y="120" width="120" height="80"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="refused_end_di" bpmnElement="refused_end"><dc:Bounds x="340" y="362" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="1050" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+    <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="96" y="160"/><di:waypoint x="170" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="290" y="160"/><di:waypoint x="340" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="examine_ok_yes_di" bpmnElement="examine_ok_yes"><di:waypoint x="535" y="160"/><di:waypoint x="610" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f3_di" bpmnElement="f3"><di:waypoint x="460" y="160"/><di:waypoint x="485" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="allow_ok_yes_di" bpmnElement="allow_ok_yes"><di:waypoint x="805" y="160"/><di:waypoint x="880" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f4_di" bpmnElement="f4"><di:waypoint x="730" y="160"/><di:waypoint x="755" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="f5_di" bpmnElement="f5"><di:waypoint x="1000" y="160"/><di:waypoint x="1050" y="160"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="examine_ok_no_di" bpmnElement="examine_ok_no"><di:waypoint x="510" y="185"/><di:waypoint x="510" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+    <bpmndi:BPMNEdge id="allow_ok_no_di" bpmnElement="allow_ok_no"><di:waypoint x="780" y="185"/><di:waypoint x="780" y="438"/><di:waypoint x="358" y="438"/><di:waypoint x="358" y="398"/></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

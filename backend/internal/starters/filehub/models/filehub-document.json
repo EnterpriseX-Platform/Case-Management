@@ -1,0 +1,351 @@
+{
+ "actions": [
+  {
+   "formKey": "filehub-correct",
+   "key": "correct",
+   "kind": "update",
+   "label": "แก้ไขรายการในทะเบียน",
+   "roles": [
+    "filehub-registrar"
+   ],
+   "stages": [
+    "in-use"
+   ]
+  },
+  {
+   "formKey": "filehub-replace",
+   "key": "replace-file",
+   "kind": "update",
+   "label": "เปลี่ยนไฟล์เป็นฉบับใหม่",
+   "roles": [
+    "filehub-registrar"
+   ],
+   "stages": [
+    "in-use"
+   ]
+  },
+  {
+   "confirm": true,
+   "formKey": "filehub-withdraw",
+   "key": "withdraw",
+   "kind": "stage",
+   "label": "ถอนออกจากทะเบียน",
+   "roles": [
+    "filehub-registrar"
+   ],
+   "stages": [
+    "in-use"
+   ],
+   "target": "withdrawn"
+  }
+ ],
+ "data": [
+  {
+   "form": "filehub-submit",
+   "key": "doc_title",
+   "label": "ชื่อเอกสาร",
+   "searchable": true,
+   "summary": true,
+   "type": "text"
+  },
+  {
+   "form": "filehub-submit",
+   "from": {
+    "fill": {
+     "keep_years": "keep_years"
+    },
+    "list": "filehub_types"
+   },
+   "key": "doc_type",
+   "label": "ประเภทเอกสาร",
+   "summary": true,
+   "type": "enum"
+  },
+  {
+   "form": "filehub-submit",
+   "key": "doc_no",
+   "label": "เลขที่เอกสาร",
+   "searchable": true,
+   "type": "text"
+  },
+  {
+   "form": "filehub-check",
+   "key": "register_no",
+   "label": "เลขทะเบียน",
+   "searchable": true,
+   "summary": true,
+   "type": "text"
+  },
+  {
+   "form": "filehub-submit",
+   "key": "open_class",
+   "label": "ใครอ่านได้",
+   "options": [
+    {
+     "label": "ใช้ภายในหน่วยงาน",
+     "value": "inside"
+    },
+    {
+     "label": "เผยแพร่ต่อประชาชนได้",
+     "value": "public"
+    }
+   ],
+   "summary": true,
+   "type": "enum"
+  },
+  {
+   "form": "filehub-submit",
+   "key": "owner_name",
+   "label": "ผู้รับผิดชอบเอกสาร",
+   "personal": "personal",
+   "type": "text"
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "color": "1",
+    "key": "submit",
+    "kind": "primary",
+    "name": "ส่งเอกสาร",
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "filehub-submit",
+      "key": "submit",
+      "kind": "task",
+      "name": "กรอกข้อมูลเอกสาร"
+     }
+    ]
+   },
+   {
+    "color": "2",
+    "key": "check",
+    "kind": "primary",
+    "name": "ตรวจ",
+    "steps": [
+     {
+      "decisionField": "checked",
+      "form": "filehub-check",
+      "key": "check",
+      "kind": "approval",
+      "name": "ตรวจและลงทะเบียน",
+      "onReject": "not-registered",
+      "role": "filehub-registrar",
+      "sendBack": "submit",
+      "sla": "P3D"
+     }
+    ]
+   },
+   {
+    "color": "3",
+    "key": "approve",
+    "kind": "primary",
+    "name": "อนุมัติ",
+    "steps": [
+     {
+      "decisionField": "approved",
+      "form": "filehub-approve",
+      "key": "approve",
+      "kind": "approval",
+      "name": "อนุมัติขึ้นทะเบียน",
+      "notSame": [
+       "requester"
+      ],
+      "onReject": "not-registered",
+      "role": "filehub-head",
+      "sendBack": "check",
+      "sla": "P3D"
+     }
+    ]
+   },
+   {
+    "color": "5",
+    "key": "in-use",
+    "kind": "primary",
+    "name": "อยู่ในทะเบียน",
+    "steps": [
+     {
+      "form": "filehub-review",
+      "key": "review",
+      "kind": "task",
+      "name": "ทบทวนเอกสารตามรอบ",
+      "repeat": {
+       "every": 12,
+       "from": "next_review",
+       "times": 10,
+       "unit": "month",
+       "within": 30
+      },
+      "role": "filehub-registrar"
+     }
+    ]
+   },
+   {
+    "color": "6",
+    "key": "end-of-life",
+    "kind": "primary",
+    "name": "สิ้นอายุการเก็บ",
+    "steps": [
+     {
+      "form": "filehub-end",
+      "key": "finish",
+      "kind": "task",
+      "name": "ดำเนินการเมื่อสิ้นอายุการเก็บ",
+      "role": "filehub-registrar",
+      "sla": "P60D"
+     }
+    ]
+   },
+   {
+    "key": "not-registered",
+    "kind": "alternate",
+    "name": "ไม่รับขึ้นทะเบียน",
+    "steps": []
+   },
+   {
+    "key": "withdrawn",
+    "kind": "alternate",
+    "name": "ถอนออกจากทะเบียนแล้ว",
+    "steps": []
+   },
+   {
+    "color": "8",
+    "key": "ended",
+    "kind": "resolution",
+    "name": "สิ้นสุดในทะเบียน",
+    "steps": []
+   }
+  ]
+ },
+ "notices": [
+  {
+   "body": {
+    "en": "Register number {{register_no}}, kept until {{keep_until}}",
+    "th": "เลขทะเบียน {{register_no}} เก็บถึง {{keep_until}}"
+   },
+   "key": "registered",
+   "stage": "in-use",
+   "subject": {
+    "en": "{{case.number}} is in the register",
+    "th": "{{case.number}} ขึ้นทะเบียนแล้ว"
+   },
+   "to": [
+    {
+     "kind": "requester"
+    }
+   ],
+   "when": "stage"
+  }
+ ],
+ "reasons": [
+  "ไฟล์อ่านไม่ได้หรือไม่ครบหน้า",
+  "ประเภทเอกสารไม่ถูกต้อง",
+  "ชั้นของเอกสารไม่ถูกต้อง",
+  "ไม่ระบุผู้รับผิดชอบ"
+ ],
+ "rules": [
+  {
+   "check": "trim(string(refuse_reason ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่รับขึ้นทะเบียน",
+   "when": "checked == false"
+  },
+  {
+   "check": "trim(string(register_no ?? \"\")) != \"\" \u0026\u0026 trim(string(register_date ?? \"\")) != \"\" \u0026\u0026 trim(string(keep_until ?? \"\")) != \"\" \u0026\u0026 trim(string(next_review ?? \"\")) != \"\"",
+   "message": "ก่อนรับขึ้นทะเบียน กรอกเลขทะเบียน วันที่ลงทะเบียน วันที่เก็บถึง และวันที่ทบทวนครั้งแรกให้ครบ",
+   "when": "checked == true"
+  },
+  {
+   "check": "trim(string(approve_note ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่อนุมัติ",
+   "when": "approved == false"
+  },
+  {
+   "check": "next_review \u003c= keep_until",
+   "message": "วันทบทวนต้องไม่เกินวันสิ้นอายุการเก็บ",
+   "when": "next_review != nil \u0026\u0026 keep_until != nil"
+  }
+ ],
+ "stages": [
+  {
+   "key": "submit",
+   "name": "ส่งเอกสาร",
+   "kind": "primary",
+   "steps": [
+    "submit"
+   ],
+   "entry": "submit",
+   "color": "1"
+  },
+  {
+   "key": "check",
+   "name": "ตรวจ",
+   "kind": "primary",
+   "steps": [
+    "check",
+    "check_ok"
+   ],
+   "entry": "check",
+   "color": "2"
+  },
+  {
+   "key": "approve",
+   "name": "อนุมัติ",
+   "kind": "primary",
+   "steps": [
+    "approve",
+    "approve_ok"
+   ],
+   "entry": "approve",
+   "color": "3"
+  },
+  {
+   "key": "in-use",
+   "name": "อยู่ในทะเบียน",
+   "kind": "primary",
+   "steps": [
+    "review"
+   ],
+   "entry": "review",
+   "color": "5"
+  },
+  {
+   "key": "end-of-life",
+   "name": "สิ้นอายุการเก็บ",
+   "kind": "primary",
+   "steps": [
+    "finish"
+   ],
+   "entry": "finish",
+   "color": "6"
+  },
+  {
+   "key": "not-registered",
+   "name": "ไม่รับขึ้นทะเบียน",
+   "kind": "alternate",
+   "steps": [
+    "not_registered_end"
+   ],
+   "entry": "not_registered_end"
+  },
+  {
+   "key": "withdrawn",
+   "name": "ถอนออกจากทะเบียนแล้ว",
+   "kind": "alternate",
+   "steps": [
+    "withdrawn_end"
+   ],
+   "entry": "withdrawn_end"
+  },
+  {
+   "key": "ended",
+   "name": "สิ้นสุดในทะเบียน",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "8"
+  }
+ ],
+ "titleFrom": "doc_title"
+}

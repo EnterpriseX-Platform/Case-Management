@@ -1,0 +1,14 @@
+{
+ "key": "pdpa-verify",
+ "name": "ตรวจผลการทำตามมาตรการ",
+ "schema": {
+  "fields": [
+   {
+    "key": "verifyNote",
+    "label": "ความเห็น",
+    "type": "textarea",
+    "help": "ต้องเขียนเมื่อส่งกลับไปทำต่อ"
+   }
+  ]
+ }
+}

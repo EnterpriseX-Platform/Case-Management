@@ -1,0 +1,48 @@
+{
+ "key": "portal-booking-confirm",
+ "name": "ยืนยันนัด",
+ "schema": {
+  "fields": [
+   {
+    "key": "meet_date",
+    "label": "วันนัด",
+    "type": "date",
+    "width": 6,
+    "notBefore": "today",
+    "help": "กรอกเมื่อยืนยันนัด"
+   },
+   {
+    "key": "meet_time",
+    "label": "เวลานัด",
+    "type": "text",
+    "width": 6,
+    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+    "message": "กรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30",
+    "maxLen": 250
+   },
+   {
+    "key": "meet_place",
+    "label": "สถานที่",
+    "type": "text",
+    "help": "เช่น อาคาร 1 ชั้น 2 ห้องรับรอง",
+    "maxLen": 250
+   },
+   {
+    "key": "meet_bring",
+    "label": "สิ่งที่ต้องนำมา",
+    "type": "text",
+    "default": "บัตรประจำตัวประชาชน",
+    "help": "หากไม่มี ให้เขียนว่าไม่มี",
+    "maxLen": 250
+   },
+   {
+    "key": "no_reason",
+    "label": "เหตุผลที่ไม่รับนัด",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่รับนัด บอกช่องทางอื่นหรือวันที่ว่าง",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

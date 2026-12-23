@@ -1,0 +1,24 @@
+{
+ "key": "portal-info-take",
+ "name": "รับคำขอข้อมูล",
+ "schema": {
+  "fields": [
+   {
+    "key": "info_place",
+    "label": "หน่วยงานที่ถือข้อมูล",
+    "type": "text",
+    "width": 6,
+    "help": "กรอกเมื่อรับคำขอ",
+    "maxLen": 250
+   },
+   {
+    "key": "not_taken_reason",
+    "label": "เหตุผลที่ไม่รับคำขอ",
+    "type": "textarea",
+    "help": "กรอกเมื่อไม่รับ เช่น เป็นข้อมูลของหน่วยงานอื่น พร้อมบอกว่าขอได้ที่ใด",
+    "maxLen": 4000
+   }
+  ],
+  "layout": "sections"
+ }
+}

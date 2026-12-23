@@ -112,3 +112,6 @@
 .ds-a code { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; padding: 6px 10px; background: var(--cds-layer-02); }
 .ds-f { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0 0 16px; }
 .ds-f dt { color: var(--cds-text-secondary); } .ds-f dd { margin: 0; }
+/* how another system calls an app */
+.api-ex { display: grid; justify-items: start; gap: 8px; margin: 8px 0 16px; } .api-ex pre { max-width: 100%; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tbl .mono.wrap { white-space: normal; overflow-wrap: anywhere; }

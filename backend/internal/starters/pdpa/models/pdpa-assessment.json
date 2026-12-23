@@ -1,0 +1,314 @@
+{
+ "stages": [
+  {
+   "key": "prepare",
+   "name": "ประเมิน",
+   "kind": "primary",
+   "steps": [
+    "assess"
+   ],
+   "entry": "assess",
+   "color": "7"
+  },
+  {
+   "key": "opinion",
+   "name": "ขอความเห็น",
+   "kind": "primary",
+   "steps": [
+    "advise"
+   ],
+   "entry": "advise",
+   "color": "4"
+  },
+  {
+   "key": "decision",
+   "name": "ตัดสินใจ",
+   "kind": "primary",
+   "steps": [
+    "decide",
+    "decide_ok"
+   ],
+   "entry": "decide",
+   "color": "6"
+  },
+  {
+   "key": "measures",
+   "name": "ทำตามมาตรการ",
+   "kind": "primary",
+   "steps": [
+    "carry_when",
+    "carry",
+    "carry_join",
+    "verify_ok",
+    "verify_when",
+    "verify",
+    "verify_join"
+   ],
+   "entry": "carry_when",
+   "color": "2"
+  },
+  {
+   "key": "refused",
+   "name": "ไม่อนุมัติ",
+   "kind": "alternate",
+   "steps": [
+    "refused_end"
+   ],
+   "entry": "refused_end",
+   "color": "5"
+  },
+  {
+   "key": "done",
+   "name": "เสร็จสิ้น",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "3"
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "key": "prepare",
+    "name": "ประเมิน",
+    "kind": "primary",
+    "color": "7",
+    "steps": [
+     {
+      "key": "assess",
+      "name": "ทำแบบประเมินผลกระทบ",
+      "kind": "task",
+      "doer": "requester",
+      "form": "pdpa-assess",
+      "sla": "P14D"
+     }
+    ]
+   },
+   {
+    "key": "opinion",
+    "name": "ขอความเห็น",
+    "kind": "primary",
+    "color": "4",
+    "steps": [
+     {
+      "key": "advise",
+      "name": "ให้ความเห็นต่อการประเมิน",
+      "kind": "task",
+      "role": "pdpa-dpo",
+      "form": "pdpa-opinion",
+      "sla": "P7D",
+      "sendBack": "assess",
+      "notSame": [
+       "requester"
+      ]
+     }
+    ]
+   },
+   {
+    "key": "decision",
+    "name": "ตัดสินใจ",
+    "kind": "primary",
+    "color": "6",
+    "steps": [
+     {
+      "key": "decide",
+      "name": "ตัดสินใจว่าจะทำหรือไม่",
+      "kind": "approval",
+      "role": "pdpa-head",
+      "form": "pdpa-decide",
+      "sla": "P7D",
+      "sendBack": "advise",
+      "onReject": "refused",
+      "notSame": [
+       "requester"
+      ]
+     }
+    ]
+   },
+   {
+    "key": "measures",
+    "name": "ทำตามมาตรการ",
+    "kind": "primary",
+    "color": "2",
+    "steps": [
+     {
+      "key": "carry",
+      "name": "ทำตามมาตรการและรายงานผล",
+      "kind": "task",
+      "doer": "requester",
+      "form": "pdpa-carry",
+      "sla": "P90D",
+      "when": "len(measures ?? []) > 0"
+     },
+     {
+      "key": "verify",
+      "name": "ตรวจผลการทำตามมาตรการ",
+      "kind": "approval",
+      "role": "pdpa-dpo",
+      "form": "pdpa-verify",
+      "sla": "P7D",
+      "when": "len(measures ?? []) > 0",
+      "onReject": "carry",
+      "notSame": [
+       "requester"
+      ]
+     }
+    ]
+   },
+   {
+    "key": "done",
+    "name": "เสร็จสิ้น",
+    "kind": "resolution",
+    "color": "3",
+    "steps": []
+   },
+   {
+    "key": "refused",
+    "name": "ไม่อนุมัติ",
+    "kind": "alternate",
+    "color": "5",
+    "steps": []
+   }
+  ]
+ },
+ "titleFrom": "subject",
+ "data": [
+  {
+   "key": "subject",
+   "form": "pdpa-assess",
+   "searchable": true
+  },
+  {
+   "key": "unit",
+   "form": "pdpa-assess",
+   "summary": true
+  },
+  {
+   "key": "riskLevel",
+   "label": "ระดับความเสี่ยง",
+   "type": "enum",
+   "summary": true,
+   "options": [
+    {
+     "value": "low",
+     "label": "ต่ำ",
+     "color": "3"
+    },
+    {
+     "value": "medium",
+     "label": "ปานกลาง",
+     "color": "4"
+    },
+    {
+     "value": "high",
+     "label": "สูง",
+     "color": "5"
+    }
+   ],
+   "calc": "risk_score == nil ? nil : risk_score >= 13 ? \"high\" : risk_score >= 8 ? \"medium\" : \"low\""
+  },
+  {
+   "key": "resultText",
+   "label": "ผลการตัดสินใจ",
+   "type": "text",
+   "calc": "decide_approved == nil ? nil : decide_approved ? \"อนุมัติให้ดำเนินการ\" : \"ไม่อนุมัติ\""
+  },
+  {
+   "key": "measureText",
+   "label": "มาตรการที่ต้องทำ",
+   "type": "longtext",
+   "calc": "len(measures ?? []) == 0 ? \"ไม่มีมาตรการเพิ่มเติม\" : join(map(measures, {\"- \" + string(.measure) + \" (ภายใน \" + string(int(split(.due, \"-\")[2])) + \"/\" + split(.due, \"-\")[1] + \"/\" + string(int(split(.due, \"-\")[0]) + 543) + \")\"}), \"\\n\")"
+  },
+  {
+   "key": "decideText",
+   "label": "เหตุผลหรือเงื่อนไข (ในหนังสือ)",
+   "type": "longtext",
+   "calc": "trim(decideNote ?? \"\") == \"\" ? \"ไม่มี\" : decideNote"
+  }
+ ],
+ "rules": [
+  {
+   "when": "riskLevel in [\"medium\", \"high\"]",
+   "check": "len(measures ?? []) > 0",
+   "message": "ความเสี่ยงปานกลางขึ้นไปต้องมีอย่างน้อยหนึ่งมาตรการ"
+  },
+  {
+   "when": "decide_approved == false",
+   "check": "trim(decideNote ?? \"\") != \"\"",
+   "message": "เขียนเหตุผลที่ไม่อนุมัติ"
+  },
+  {
+   "when": "verify_approved == false",
+   "check": "trim(verifyNote ?? \"\") != \"\"",
+   "message": "เขียนว่ายังขาดอะไร"
+  },
+  {
+   "when": "any(measures ?? [], {.done == \"yes\"})",
+   "check": "all(filter(measures ?? [], {.done == \"yes\"}), {(.doneOn ?? \"\") != \"\"})",
+   "message": "ใส่วันที่เสร็จของมาตรการที่เสร็จแล้ว"
+  }
+ ],
+ "actions": [
+  {
+   "key": "again",
+   "label": "ส่งกลับให้ประเมินใหม่",
+   "kind": "stage",
+   "target": "prepare",
+   "formKey": "pdpa-again",
+   "stages": [
+    "decision"
+   ],
+   "roles": [
+    "pdpa-head"
+   ],
+   "confirm": true
+  },
+  {
+   "key": "progress",
+   "label": "บันทึกความคืบหน้าของมาตรการ",
+   "kind": "update",
+   "formKey": "pdpa-carry",
+   "stages": [
+    "measures"
+   ]
+  }
+ ],
+ "reasons": [
+  "อธิบายการใช้ข้อมูลยังไม่ครบ",
+  "คะแนนความเสี่ยงไม่ตรงกับที่อธิบาย",
+  "มาตรการยังไม่พอ"
+ ],
+ "letters": [
+  {
+   "key": "result",
+   "name": "ผลการประเมินผลกระทบด้านข้อมูลส่วนบุคคล",
+   "stages": [
+    "decision",
+    "measures",
+    "done",
+    "refused"
+   ],
+   "shows": [
+    "resultText"
+   ],
+   "auto": [
+    {
+     "step": "decide",
+     "when": "yes",
+     "signer": {
+      "kind": "doer"
+     }
+    },
+    {
+     "step": "decide",
+     "when": "no",
+     "signer": {
+      "kind": "doer"
+     }
+    }
+   ],
+   "body": "## ผลการประเมินผลกระทบด้านข้อมูลส่วนบุคคล\n\nเลขที่ {{letter.no}}\n\nวันที่ {{letter.date}}\n\n**เรื่องที่ประเมิน** {{subject}}\n\n**หน่วยงานเจ้าของเรื่อง** {{unit}}\n\n**ระดับความเสี่ยง** {{riskLevel}} ({{risk_score}} จาก 18 คะแนน)\n\n**ความเห็นของเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล** {{opinion}}\n\n{{opinionNote}}\n\n**ผลการตัดสินใจ** {{resultText}}\n\n**เหตุผลหรือเงื่อนไข** {{decideText}}\n\n**มาตรการที่ต้องทำ**\n\n{{measureText}}\n\nลงชื่อ {{letter.by}}\n\nเลขที่เรื่อง {{case.number}}"
+  }
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "key": "sign-end",
+ "name": "ยุติการส่งเอกสาร",
+ "schema": {
+  "fields": [
+   {
+    "key": "endWhy",
+    "label": "ยุติเพราะ",
+    "type": "radio",
+    "options": [
+     {
+      "value": "refused",
+      "label": "มีผู้ปฏิเสธลงนาม"
+     },
+     {
+      "value": "mistake",
+      "label": "ส่งผิดฉบับ"
+     },
+     {
+      "value": "unneeded",
+      "label": "ไม่ต้องใช้แล้ว"
+     }
+    ],
+    "required": true
+   },
+   {
+    "key": "endNote",
+    "label": "รายละเอียด",
+    "type": "textarea"
+   }
+  ]
+ }
+}

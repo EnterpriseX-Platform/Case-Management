@@ -4,17 +4,11 @@ package app
 // Studio are executed by the job runner (no external rule engine needed).
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
@@ -101,95 +95,13 @@ func (s *Service) expand(ctx context.Context, x string, vars map[string]any) str
 		k := strings.TrimSpace(m[2 : len(m)-1])
 		if strings.HasPrefix(k, "secret:") {
 			// secrets never live in the model: see secrets.go
-			return s.SecretValue(ctx, strings.TrimPrefix(k, "secret:"))
+			return s.secretFor(ctx, strings.TrimPrefix(k, "secret:"))
 		}
 		if v, err := engine.EvalAny(k, vars); err == nil && v != nil {
-			return fmt.Sprint(v)
+			return spelled(v)
 		}
 		return ""
 	})
-}
-
-// ConnectorResult is returned by a connector test call.
-type ConnectorResult struct {
-	Status   int            `json:"status"`
-	Request  map[string]any `json:"request"`
-	Response any            `json:"response"`
-	Output   map[string]any `json:"output"`
-	Millis   int64          `json:"millis"`
-	Error    string         `json:"error,omitempty"`
-}
-
-// CallConnector executes a studio connector with case data.
-func (s *Service) CallConnector(ctx context.Context, c *store.Connector, vars map[string]any, idemKey string) (*ConnectorResult, error) {
-	res := &ConnectorResult{Request: map[string]any{}, Output: map[string]any{}}
-	url := s.expand(ctx, c.URL, vars)
-	method := strings.ToUpper(firstNonEmpty(c.Method, "POST"))
-	var body io.Reader
-	reqBody := map[string]any{}
-	for k, ex := range c.Body {
-		v, err := engine.EvalAny(ex, vars)
-		if err != nil {
-			v = s.expand(ctx, ex, vars)
-		}
-		reqBody[k] = v
-	}
-	if method != http.MethodGet && method != http.MethodDelete {
-		b, _ := json.Marshal(reqBody)
-		body = bytes.NewReader(b)
-	}
-	res.Request = map[string]any{"method": method, "url": url, "body": reqBody}
-	timeout := time.Duration(c.Timeout) * time.Second
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	cctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, method, url, body)
-	if err == nil {
-		propagate(ctx, req)
-	}
-	if err != nil {
-		return res, err
-	}
-	if allow := os.Getenv("CM_CONNECTOR_ALLOW"); allow != "" && !hostAllowed(req.URL.Hostname(), allow) {
-		return res, fmt.Errorf("connector %s: host %s is not in CM_CONNECTOR_ALLOW", c.Name, req.URL.Hostname())
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if idemKey != "" {
-		req.Header.Set("Idempotency-Key", idemKey)
-	}
-	for k, v := range c.Headers {
-		req.Header.Set(k, s.expand(ctx, v, vars))
-	}
-	start := time.Now()
-	resp, err := http.DefaultClient.Do(req)
-	res.Millis = time.Since(start).Milliseconds()
-	if err != nil {
-		return res, fmt.Errorf("connector %s: %w", c.Name, err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
-	res.Status = resp.StatusCode
-	var parsed any
-	if json.Unmarshal(raw, &parsed) != nil {
-		parsed = string(raw)
-	}
-	res.Response = parsed
-	if m, ok := parsed.(map[string]any); ok {
-		if code, ok := m["bpmnError"].(string); ok && code != "" {
-			return res, &engine.BPMNError{Code: code, Message: fmt.Sprint(m["message"])}
-		}
-	}
-	if resp.StatusCode >= 300 {
-		return res, fmt.Errorf("connector %s: HTTP %d", c.Name, resp.StatusCode)
-	}
-	for field, path := range c.Response {
-		if v, ok := jsonPath(parsed, path); ok {
-			res.Output[field] = v
-		}
-	}
-	return res, nil
 }
 
 func jsonPath(v any, path string) (any, bool) {
@@ -247,7 +159,7 @@ func (s *Service) studioJob(ctx context.Context, versionID string, n *bpmn.Node,
 			if err != nil {
 				return nil, true, err
 			}
-			return r.Output, true, nil
+			return fitCase(v.Model.Data, r.Output), true, nil
 		}
 	}
 	return nil, true, fmt.Errorf("connector %q not found", k)
@@ -278,14 +190,22 @@ func (s *Service) TestDecision(ctx context.Context, by Actor, vid, key string, v
 	return nil, store.ErrNotFound
 }
 
-func (s *Service) TestConnector(ctx context.Context, by Actor, c *store.Connector, vars map[string]any) (*ConnectorResult, error) {
+// A connector is tried as it stands on the screen; what is told of the call
+// has no secrets in it. The version says how the case would keep the answer.
+func (s *Service) TestConnector(ctx context.Context, by Actor, vid string, c *store.Connector, vars map[string]any) (*ConnectorResult, error) {
 	if !by.Has(RoleDesigner) {
 		return nil, ErrForbidden
 	}
+	ctx, seen := withSecrets(ctx)
 	r, err := s.CallConnector(ctx, c, vars, "studio-test")
 	if err != nil {
 		r.Error = err.Error()
 	}
+	if v, err := s.S.GetVersion(ctx, vid); vid != "" && err == nil && v.Model != nil {
+		r.Output = fitCase(v.Model.Data, r.Output)
+	}
+	r.Request, r.Response, r.Output = seen.hidden(r.Request).(map[string]any), seen.hidden(r.Response), seen.hidden(r.Output).(map[string]any)
+	r.Missing = seen.missing
 	return r, nil
 }
 

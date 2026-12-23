@@ -1,0 +1,123 @@
+{
+ "title": "Payment order service (sample)",
+ "version": "1.0.7",
+ "format": "OpenAPI 3.0.3",
+ "checksum": "d27b79e9d682ab47eac75634c9363b9c87631f7b43eec45831e284d0cdf8504d",
+ "operations": [
+  {
+   "id": "listOrders",
+   "name": "List payment orders",
+   "method": "GET",
+   "path": "/orders",
+   "server": "",
+   "params": [
+    {
+     "path": "year",
+     "in": "query",
+     "type": "integer",
+     "required": true
+    },
+    {
+     "path": "state",
+     "in": "query",
+     "type": "list"
+    }
+   ],
+   "body": [],
+   "answer": [
+    {
+     "path": "$",
+     "type": "list",
+     "items": [
+      {
+       "path": "amount",
+       "type": "number",
+       "format": "double",
+       "required": true
+      },
+      {
+       "path": "budgetYear",
+       "type": "integer"
+      },
+      {
+       "path": "orderNo",
+       "label": "Order number",
+       "type": "string",
+       "required": true
+      },
+      {
+       "path": "payee.accountNo",
+       "type": "string"
+      },
+      {
+       "path": "payee.bankCode",
+       "type": "string"
+      }
+     ]
+    }
+   ],
+   "auth": []
+  },
+  {
+   "id": "POST /orders",
+   "name": "Create a payment order",
+   "group": "orders",
+   "method": "POST",
+   "path": "/orders",
+   "server": "",
+   "params": [],
+   "body": [
+    {
+     "path": "amount",
+     "type": "number",
+     "format": "double",
+     "required": true
+    },
+    {
+     "path": "budgetYear",
+     "type": "integer"
+    },
+    {
+     "path": "orderNo",
+     "label": "Order number",
+     "type": "string",
+     "required": true
+    },
+    {
+     "path": "payee.accountNo",
+     "type": "string"
+    },
+    {
+     "path": "payee.bankCode",
+     "type": "string"
+    }
+   ],
+   "answer": [
+    {
+     "path": "accepted",
+     "type": "boolean"
+    },
+    {
+     "path": "ref",
+     "type": "string"
+    }
+   ],
+   "errors": [
+    {
+     "path": "message",
+     "type": "string"
+    }
+   ],
+   "auth": [
+    {
+     "kind": "bearer"
+    },
+    {
+     "kind": "key",
+     "in": "header",
+     "name": "X-Gateway-Key"
+    }
+   ]
+  }
+ ]
+}

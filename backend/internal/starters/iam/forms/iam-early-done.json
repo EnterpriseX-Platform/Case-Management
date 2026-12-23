@@ -1,0 +1,28 @@
+{
+ "key": "iam-early-done",
+ "name": "บันทึกการถอนสิทธิ์ก่อนกำหนด",
+ "schema": {
+  "fields": [
+   {
+    "key": "earlyHow",
+    "label": "",
+    "type": "note",
+    "text": "ถอนสิทธิ์จริงที่หน้า [สิทธิ์การใช้งาน](/admin/access) หรือที่ระบบนั้นก่อน แล้วจึงบันทึก การส่งแบบนี้ไม่ได้ถอนสิทธิ์เอง"
+   },
+   {
+    "key": "earlyOn",
+    "label": "ถอนสิทธิ์เมื่อ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   },
+   {
+    "key": "earlyDoneNote",
+    "label": "หมายเหตุ",
+    "type": "textarea"
+   }
+  ]
+ }
+}

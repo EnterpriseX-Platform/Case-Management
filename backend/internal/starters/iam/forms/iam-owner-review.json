@@ -1,0 +1,47 @@
+{
+ "key": "iam-owner-review",
+ "name": "ความเห็นของเจ้าของระบบ",
+ "schema": {
+  "fields": [
+   {
+    "key": "conflict",
+    "label": "สิทธินี้ขัดกับหน้าที่อื่นของผู้ใช้หรือไม่",
+    "type": "radio",
+    "options": [
+     {
+      "value": "no",
+      "label": "ไม่ขัด"
+     },
+     {
+      "value": "yes",
+      "label": "ขัด แต่มีวิธีควบคุม"
+     }
+    ],
+    "required": true,
+    "help": "เช่น คนเดียวกันบันทึกและอนุมัติรายการเดียวกัน"
+   },
+   {
+    "key": "conflictHow",
+    "label": "ควบคุมอย่างไร",
+    "type": "textarea",
+    "required": true,
+    "show": {
+     "rules": [
+      {
+       "field": "conflict",
+       "op": "eq",
+       "value": "yes"
+      }
+     ]
+    },
+    "visibleIf": "conflict == \"yes\""
+   },
+   {
+    "key": "ownerNote",
+    "label": "ความเห็นหรือเงื่อนไข",
+    "type": "textarea",
+    "help": "ต้องเขียนเมื่อไม่อนุญาต"
+   }
+  ]
+ }
+}

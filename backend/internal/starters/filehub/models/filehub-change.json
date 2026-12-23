@@ -1,0 +1,191 @@
+{
+ "actions": [],
+ "data": [
+  {
+   "form": "filehub-change-ask",
+   "key": "changed_title",
+   "label": "ชื่อเอกสาร",
+   "searchable": true,
+   "summary": true,
+   "type": "text"
+  },
+  {
+   "form": "filehub-change-ask",
+   "key": "change_kind",
+   "label": "ต้องการ",
+   "options": [
+    {
+     "label": "แก้ไขข้อมูลในทะเบียน",
+     "value": "edit"
+    },
+    {
+     "label": "ใช้ไฟล์ฉบับใหม่แทน",
+     "value": "new"
+    },
+    {
+     "label": "ถอนออกจากทะเบียน",
+     "value": "withdraw"
+    }
+   ],
+   "summary": true,
+   "type": "enum"
+  }
+ ],
+ "lifecycle": {
+  "stages": [
+   {
+    "color": "1",
+    "key": "ask",
+    "kind": "primary",
+    "name": "ยื่นคำขอ",
+    "steps": [
+     {
+      "doer": "requester",
+      "form": "filehub-change-ask",
+      "key": "ask",
+      "kind": "task",
+      "name": "กรอกคำขอ"
+     }
+    ]
+   },
+   {
+    "color": "2",
+    "key": "consider",
+    "kind": "primary",
+    "name": "พิจารณา",
+    "steps": [
+     {
+      "decisionField": "examined",
+      "form": "filehub-change-check",
+      "key": "examine",
+      "kind": "approval",
+      "name": "ตรวจคำขอ",
+      "onReject": "refused",
+      "role": "filehub-registrar",
+      "sendBack": "ask",
+      "sla": "P3D"
+     },
+     {
+      "decisionField": "allowed",
+      "form": "filehub-change-approve",
+      "key": "allow",
+      "kind": "approval",
+      "name": "อนุมัติการแก้ไข",
+      "notSame": [
+       "requester"
+      ],
+      "onReject": "refused",
+      "role": "filehub-head",
+      "sendBack": "examine",
+      "sla": "P3D"
+     }
+    ]
+   },
+   {
+    "color": "3",
+    "key": "carry-out",
+    "kind": "primary",
+    "name": "แก้ในทะเบียน",
+    "steps": [
+     {
+      "form": "filehub-change-done",
+      "key": "record",
+      "kind": "task",
+      "name": "แก้ไขหรือถอนในทะเบียน",
+      "role": "filehub-registrar",
+      "sla": "P2D"
+     }
+    ]
+   },
+   {
+    "key": "refused",
+    "kind": "alternate",
+    "name": "ไม่อนุมัติ",
+    "steps": []
+   },
+   {
+    "color": "5",
+    "key": "done",
+    "kind": "resolution",
+    "name": "ดำเนินการแล้ว",
+    "steps": []
+   }
+  ]
+ },
+ "reasons": [
+  "เหตุผลไม่ชัดเจน",
+  "เลือกเอกสารไม่ถูกต้อง",
+  "ไฟล์ฉบับใหม่ไม่ครบ"
+ ],
+ "rules": [
+  {
+   "check": "trim(string(change_refuse ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่รับคำขอ",
+   "when": "examined == false"
+  },
+  {
+   "check": "trim(string(change_note ?? \"\")) != \"\"",
+   "message": "กรอกเหตุผลที่ไม่อนุมัติ",
+   "when": "allowed == false"
+  },
+  {
+   "check": "changed_done == true",
+   "message": "แก้ไขหรือถอนในทะเบียนก่อน แล้วทำเครื่องหมายว่าทำแล้ว",
+   "when": "changed_done != nil"
+  }
+ ],
+ "stages": [
+  {
+   "key": "ask",
+   "name": "ยื่นคำขอ",
+   "kind": "primary",
+   "steps": [
+    "ask"
+   ],
+   "entry": "ask",
+   "color": "1"
+  },
+  {
+   "key": "consider",
+   "name": "พิจารณา",
+   "kind": "primary",
+   "steps": [
+    "examine",
+    "examine_ok",
+    "allow",
+    "allow_ok"
+   ],
+   "entry": "examine",
+   "color": "2"
+  },
+  {
+   "key": "carry-out",
+   "name": "แก้ในทะเบียน",
+   "kind": "primary",
+   "steps": [
+    "record"
+   ],
+   "entry": "record",
+   "color": "3"
+  },
+  {
+   "key": "refused",
+   "name": "ไม่อนุมัติ",
+   "kind": "alternate",
+   "steps": [
+    "refused_end"
+   ],
+   "entry": "refused_end"
+  },
+  {
+   "key": "done",
+   "name": "ดำเนินการแล้ว",
+   "kind": "resolution",
+   "steps": [
+    "end"
+   ],
+   "color": "5"
+  }
+ ],
+ "titleFrom": "changed_title"
+}

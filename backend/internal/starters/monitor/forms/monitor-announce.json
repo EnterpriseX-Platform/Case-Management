@@ -1,0 +1,55 @@
+{
+ "key": "monitor-announce",
+ "name": "ประกาศให้ผู้ใช้ทราบ",
+ "schema": {
+  "fields": [
+   {
+    "key": "announce_text",
+    "label": "ข้อความประกาศ",
+    "type": "textarea",
+    "required": true,
+    "minLen": 20,
+    "help": "บอกว่าระบบใดหยุด เมื่อใด และติดต่อใครหากมีเรื่องด่วน",
+    "maxLen": 4000
+   },
+   {
+    "key": "announce_by",
+    "label": "ช่องทางที่ประกาศแล้ว",
+    "type": "multiselect",
+    "required": true,
+    "options": [
+     {
+      "value": "web",
+      "label": "เว็บไซต์"
+     },
+     {
+      "value": "mail",
+      "label": "อีเมล"
+     },
+     {
+      "value": "news",
+      "label": "ข่าวในระบบนี้"
+     },
+     {
+      "value": "board",
+      "label": "หนังสือเวียนหรือป้ายประกาศ"
+     },
+     {
+      "value": "chat",
+      "label": "กลุ่มสนทนาของหน่วยงาน"
+     }
+    ]
+   },
+   {
+    "key": "announce_date",
+    "label": "วันที่ประกาศ",
+    "type": "date",
+    "required": true,
+    "default": "today",
+    "notAfter": "today",
+    "width": 6
+   }
+  ],
+  "layout": "sections"
+ }
+}

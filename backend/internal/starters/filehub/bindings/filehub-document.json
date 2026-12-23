@@ -1,0 +1,40 @@
+[
+ {
+  "formKey": "filehub-submit",
+  "nodeId": "submit",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-check",
+  "goal": "P1D",
+  "nodeId": "check",
+  "role": "filehub-registrar",
+  "sla": "P3D",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-approve",
+  "nodeId": "approve",
+  "role": "filehub-head",
+  "route": {
+   "notSame": [
+    "requester"
+   ]
+  },
+  "sla": "P3D",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-review",
+  "nodeId": "review",
+  "role": "filehub-registrar",
+  "ui": "form"
+ },
+ {
+  "formKey": "filehub-end",
+  "nodeId": "finish",
+  "role": "filehub-registrar",
+  "sla": "P60D",
+  "ui": "form"
+ }
+]
