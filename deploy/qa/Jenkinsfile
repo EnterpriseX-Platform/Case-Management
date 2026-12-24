@@ -16,6 +16,7 @@ pipeline {
     }
     parameters {
         choice(name: 'COMPONENT', choices: ['both', 'api', 'web'], description: 'What to build and deploy')
+        string(name: 'REF', defaultValue: '', description: 'Optional: another branch than the one of this job, e.g. to test it before it is merged (with DEPLOY off)')
         booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy after the images are pushed')
         string(name: 'PUBLIC_HOST', defaultValue: '', description: 'Site host name, e.g. case.example.com')
         string(name: 'IMAGE_REPO', defaultValue: '', description: 'Image namespace; images become <repo>/case-<part>:<tag>')
@@ -35,6 +36,10 @@ pipeline {
                     if (!params.PUBLIC_HOST?.trim() || !params.IMAGE_REPO?.trim() || !params.KUBECONFIG_CREDENTIAL_ID?.trim() || !params.STORAGE_CLASS?.trim()) {
                         error 'Set PUBLIC_HOST, IMAGE_REPO, STORAGE_CLASS and KUBECONFIG_CREDENTIAL_ID'
                     }
+                    if (params.REF?.trim()) {
+                        if (!(params.REF ==~ /[A-Za-z0-9][A-Za-z0-9._\/-]*/)) { error 'REF is the name of a branch' }
+                        sh 'git fetch --no-tags origin "refs/heads/$REF" && git checkout -f --detach FETCH_HEAD'
+                    }
                     def sha = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
                     def ts = new Date().format('yyyyMMdd.HHmm', TimeZone.getTimeZone('Asia/Bangkok'))
                     env.TAG = "v1.${ts}-${sha}"
@@ -44,9 +49,40 @@ pipeline {
             }
         }
         stage('Test') {
-            when { expression { env.PARTS.contains('api') } }
-            steps {
-                sh 'docker run --rm -v "$PWD":/src -w /src/backend golang:1.26-alpine sh -c "go vet ./... && go test ./... -count=1"'
+            parallel {
+                stage('Server') {
+                    steps {
+                        sh 'docker run --rm -v "$PWD":/src:ro -v cm-ci-gomod:/go/pkg/mod -v cm-ci-gocache:/root/.cache/go-build -w /src/backend golang:1.26-alpine sh -c "go vet ./... && go test ./... -count=1"'
+                    }
+                }
+                // the same tests over a database of their own, gone afterwards
+                stage('Database') {
+                    steps {
+                        sh '''
+                        set -e
+                        N=cm-ci-$BUILD_NUMBER
+                        docker rm -f $N >/dev/null 2>&1 || true
+                        docker network rm $N >/dev/null 2>&1 || true
+                        docker network create $N >/dev/null
+                        docker run -d --name $N --network $N --network-alias db --tmpfs /var/lib/postgresql/data -e POSTGRES_DB=cm -e POSTGRES_USER=cm -e POSTGRES_PASSWORD=ci postgres:16-alpine -c fsync=off -c max_connections=300 >/dev/null
+                        for i in $(seq 1 60); do docker exec $N pg_isready -q -h 127.0.0.1 -U cm && break; sleep 1; done
+                        docker run --rm --network $N -e CM_TEST_DATABASE_URL="postgres://cm:ci@db:5432/cm?sslmode=disable" \
+                          -v "$PWD":/src:ro -v cm-ci-gomod:/go/pkg/mod -v cm-ci-gocache:/root/.cache/go-build -w /src/backend \
+                          golang:1.26-alpine go test -p 1 ./internal/... -count=1 -timeout 25m
+                        '''
+                    }
+                    post { always { sh 'docker rm -f cm-ci-$BUILD_NUMBER >/dev/null 2>&1; docker network rm cm-ci-$BUILD_NUMBER >/dev/null 2>&1; true' } }
+                }
+                // on a copy: nothing of npm stays in the workspace
+                stage('Web') {
+                    steps {
+                        sh '''
+                        docker run --rm -v "$PWD":/src:ro -v cm-ci-npm:/root/.npm node:22-alpine sh -c '
+                          cp -r /src /w && cd /w/frontend && npm ci --no-audit --no-fund --prefer-offline || exit 1
+                          npm test > /tmp/out 2>&1; r=$?; grep -v "^✔" /tmp/out; exit $r'
+                        '''
+                    }
+                }
             }
         }
         stage('Build & push') {
