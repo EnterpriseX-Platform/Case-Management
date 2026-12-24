@@ -90,6 +90,12 @@ func problemText(p Problem) string {
 		return fmt.Sprintf("nobody has the role %q", p.Args["role"])
 	case "letter-signer":
 		return fmt.Sprintf("the letter %q is signed by the role %q, which %s people have: nobody would be chosen", p.Args["letter"], p.Args["role"], p.Args["people"])
+	case "extra-form-none":
+		return fmt.Sprintf("the form of the task %q does not exist", p.Args["task"])
+	case "extra-form-kind":
+		return fmt.Sprintf("the form of the task %q asks for consent, a signature or points, which only a step can", p.Args["task"])
+	case "extra-nobody":
+		return "tasks may be added, but none is offered"
 	case "each-not-list":
 		return fmt.Sprintf("%q is not a table, so nothing can be done once per row of it", p.Args["field"])
 	case "start-event":
@@ -191,6 +197,9 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 	}
 	if err := ValidateModel(v.Model, p); err != nil {
 		say("error", "flow", "", "why", why(err))
+	}
+	if err := s.checkExtras(ctx, v, say); err != nil {
+		return nil, err
 	}
 	if err := s.checkHeadFields(ctx, v); err != nil {
 		say("error", "flow", "", "why", why(err))
@@ -399,13 +408,18 @@ func (s *Service) checkPeople(ctx context.Context, v *store.Version, p *bpmn.Pro
 		}
 	}
 	for _, r := range roles {
-		// a role of an app is given to people when the app is put together
-		if r == "" || strings.HasPrefix(r, appRolePrefix) || poolRole(r) || s.rolesOfApps(ctx, v.ProcessKey, r) {
-			continue
-		}
-		if m, err := s.members(ctx, r, nil); err == nil && len(m) == 0 {
-			say("warning", "role-empty", n.ID, "role", s.roleName(ctx, r))
-		}
+		s.checkRole(ctx, v, n.ID, r, say)
+	}
+}
+
+// checkRole says when nobody has a role that work is given to.
+func (s *Service) checkRole(ctx context.Context, v *store.Version, node, r string, say func(level, code, node string, args ...string)) {
+	// a role of an app is given to people when the app is put together
+	if r == "" || strings.HasPrefix(r, appRolePrefix) || poolRole(r) || s.rolesOfApps(ctx, v.ProcessKey, r) {
+		return
+	}
+	if m, err := s.members(ctx, r, nil); err == nil && len(m) == 0 {
+		say("warning", "role-empty", node, "role", s.roleName(ctx, r))
 	}
 }
 

@@ -464,6 +464,7 @@ func specHooks(types []any) specObj {
 		props := so("event", so("const", e, "type", "string"), "at", specTime(), "id", so("type", "string"), "case", c)
 		if strings.HasPrefix(e, "work.") {
 			props.set("work", so("type", "object", "properties", so("id", so("type", "string"), "step", so("type", "string"), "name", so("type", "string"))))
+			props.set("extra", so("type", "boolean", "description", "True for a task somebody added to the case: it is no step of the flow, and `step` is empty"))
 		}
 		props.set("data", so("description", "The data of the case, when the administrator switched it on for this webhook", "allOf", []any{specRef("CaseData")}))
 		out.set(e, so("post", so("tags", []string{"Cases"}, "operationId", "on_"+specID(e), "summary", about[e],

@@ -71,6 +71,9 @@ func (s *Service) keepForms(ctx context.Context, v *store.Version, p *bpmn.Proce
 			keys[a.FormKey] = true
 		}
 	}
+	for _, k := range extraForms(v.Model) {
+		keys[k] = true
+	}
 	delete(keys, "")
 	v.FormRevs = map[string]int{}
 	for k := range keys {

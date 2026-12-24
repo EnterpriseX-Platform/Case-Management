@@ -19,7 +19,7 @@ import (
 
 // Said is one change.
 type Said struct {
-	Area string `json:"area"`          // Forms | People | Time limits | Rules | Letters | Messages | Stages | Case data | Steps
+	Area string `json:"area"`          // Forms | People | Time limits | Rules | Letters | Messages | Stages | Case data | Steps | Extra tasks
 	On   string `json:"on,omitempty"`  // what it is about, as it is called now
 	What string `json:"what"`          // a text of the pages
 	Was  string `json:"was,omitempty"` // empty on both sides: too long or too technical to show
@@ -446,6 +446,19 @@ func (x *sayer) model(a, b *store.CaseModel) {
 	each(x, a.Decisions, b.Decisions, func(d store.DecisionTable) string { return d.Key }, func(d store.DecisionTable) string { return d.Name }, "Decision table", func(on string, o, n store.DecisionTable) { x.other(on, "Lines of the decision table", o, n) })
 	each(x, a.Actions, b.Actions, func(d store.CaseAction) string { return d.Key }, func(d store.CaseAction) string { return d.Label }, "Action", func(on string, o, n store.CaseAction) { x.other(on, "Settings of the action", o, n) })
 	each(x, a.Connectors, b.Connectors, func(d store.Connector) string { return d.Key }, func(d store.Connector) string { return d.Name }, "Connection", func(on string, o, n store.Connector) { x.other(on, "Settings of the connection", o, n) })
+	x.area = "Extra tasks"
+	extra := func(m *store.CaseModel) (ts []store.ExtraTemplate, rest any) {
+		if m.Extra == nil {
+			return nil, nil
+		}
+		e := *m.Extra
+		ts, e.Templates = e.Templates, nil
+		return ts, e
+	}
+	was, may := extra(a)
+	now, mayNow := extra(b)
+	each(x, was, now, func(t store.ExtraTemplate) string { return t.Key }, func(t store.ExtraTemplate) string { return t.Title }, "Task", func(on string, o, n store.ExtraTemplate) { x.other(on, "Settings of the task", o, n) })
+	x.other("", "Who may add tasks, and which", may, mayNow)
 	x.area = "Letters"
 	each(x, a.Letters, b.Letters, func(l store.Letter) string { return l.Key }, func(l store.Letter) string { return l.Name }, "Letter", func(on string, o, n store.Letter) {
 		x.differ(on, "Name", o.Name, n.Name, "")

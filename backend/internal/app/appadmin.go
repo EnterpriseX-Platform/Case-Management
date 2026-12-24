@@ -592,6 +592,14 @@ func (s *Service) Needs(ctx context.Context, versionID string) (*PartNeeds, erro
 				add(kids, a.Target)
 			}
 		}
+		if x := v.Model.Extra; x != nil {
+			add(roles, x.Roles...)
+			for _, t := range x.Templates {
+				if t.Who.Kind == "role" {
+					add(roles, t.Who.Value)
+				}
+			}
+		}
 	}
 	return &PartNeeds{Roles: keysOf(roles), Children: keysOf(kids), Screens: keysOf(screens)}, nil
 }

@@ -142,6 +142,63 @@ func checkExtra(m *CaseModel, p *bpmn.Process) error {
 	return nil
 }
 
+// extraForms are the forms added tasks can be answered with. Their questions are
+// no case data: they stand in none of the lists of what a case holds.
+func extraForms(m *CaseModel) []string {
+	if m == nil || m.Extra == nil {
+		return nil
+	}
+	out := slices.Clone(m.Extra.Forms)
+	for _, t := range m.Extra.Templates {
+		if t.FormKey != "" && !contains(out, t.FormKey) {
+			out = append(out, t.FormKey)
+		}
+	}
+	return out
+}
+
+// checkExtras says what is wrong with the tasks a case type prepares.
+func (s *Service) checkExtras(ctx context.Context, v *store.Version, say func(level, code, node string, args ...string)) error {
+	if v.Model == nil || v.Model.Extra == nil {
+		return nil
+	}
+	x := v.Model.Extra
+	if len(x.Templates) == 0 && !x.Free {
+		say("warning", "extra-nobody", "")
+	}
+	form := func(task, key string) error {
+		f, err := s.FormOf(ctx, v.ID, key)
+		if errors.Is(err, store.ErrNotFound) {
+			say("error", "extra-form-none", "", "task", task, "form", key)
+			return nil
+		} else if err != nil {
+			return err
+		}
+		for _, fd := range fields(f) {
+			if contains([]string{"consent", "signature", "score"}, strOf(fd["type"])) { // they are kept with a step
+				say("error", "extra-form-kind", "", "task", task, "form", key)
+			}
+		}
+		return nil
+	}
+	for _, k := range x.Forms {
+		if err := form(k, k); err != nil {
+			return err
+		}
+	}
+	for _, t := range x.Templates {
+		if t.FormKey != "" {
+			if err := form(t.Title, t.FormKey); err != nil {
+				return err
+			}
+		}
+		if t.Who.Kind == "role" {
+			s.checkRole(ctx, v, "", t.Who.Value, say)
+		}
+	}
+	return nil
+}
+
 // extraSet is what the version of a case says about added tasks, nil: nothing.
 func (s *Service) extraSet(ctx context.Context, c *store.Case) *store.ExtraRules {
 	v, err := s.S.GetVersion(ctx, c.VersionID)
