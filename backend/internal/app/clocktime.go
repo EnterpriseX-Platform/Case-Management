@@ -19,8 +19,8 @@ type clockDay struct {
 
 func (m clockDay) name() string { return m.day.Format(time.DateOnly) }
 
-// dayOf is the date of a time on the clock of its zone.
-func dayOf(t time.Time) time.Time {
+// dateOn is the date of a time on the clock of its zone.
+func dateOn(t time.Time) time.Time {
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
@@ -90,7 +90,7 @@ func wallTime(day time.Time, minute int, loc *time.Location) time.Time {
 		a, b = b, a
 	}
 	for _, t := range []time.Time{a, b} {
-		if dayOf(t).Equal(day) && t.Hour()*60+t.Minute() == minute {
+		if dateOn(t).Equal(day) && t.Hour()*60+t.Minute() == minute {
 			return t
 		}
 	}
@@ -125,7 +125,7 @@ func (r *ClockRule) next(cal businessCal, after string, now time.Time, n int) []
 // all are the moments of a rule whose day comes after one and whose time after
 // another. A day can be moved into the time: so it begins well before.
 func (r *ClockRule) all(cal businessCal, after string, since time.Time) iter.Seq[clockDay] {
-	from := dayOf(since.In(cal.loc)).AddDate(0, 0, -400)
+	from := dateOn(since.In(cal.loc)).AddDate(0, 0, -400)
 	if d, err := time.Parse(time.DateOnly, after); err == nil && !d.Before(from) {
 		from = d.AddDate(0, 0, 1)
 	}

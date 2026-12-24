@@ -422,7 +422,7 @@ func (r *ClockRule) over(now time.Time) bool {
 // checkClock looks whether a rule can open cases: on the day it comes next,
 // or as things are now.
 func (s *Service) checkClock(ctx context.Context, key string, r *ClockRule) error {
-	day := dayOf(s.today(ctx))
+	day := dateOn(s.today(ctx))
 	for _, m := range r.next(s.clockCal(ctx), "", s.Now(), 1) {
 		day = m.day
 	}
@@ -669,7 +669,7 @@ const clockShown = 20 // targets of a rule that is tried out
 
 func (s *Service) tryRule(ctx context.Context, by Actor, key string, in *ClockTry) (*ClockTried, error) {
 	out, r := &ClockTried{Moments: []time.Time{}, Targets: []ClockCase{}}, &in.Rule
-	day, at := dayOf(s.today(ctx)), s.Now()
+	day, at := dateOn(s.today(ctx)), s.Now()
 	for i, m := range r.next(s.clockCal(ctx), "", s.Now(), 5) {
 		if out.Moments = append(out.Moments, m.at.UTC()); i == 0 {
 			day, at = m.day, m.at
