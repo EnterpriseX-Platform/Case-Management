@@ -74,7 +74,8 @@ func (p *Postgres) SLADue(ctx context.Context, now time.Time, limit int) ([]*Wor
 		AND ((goal_at<=$2 AND NOT coalesce((data->>'goalDone')::boolean,false))
 		  OR (due_at<=$2 AND NOT coalesce((data->>'deadlineDone')::boolean,false))
 		  OR (data->>'remindAt')::timestamptz<=$2)
-		ORDER BY LEAST(goal_at, due_at) LIMIT $3`, p.tenant(ctx), now, limit)
+		AND NOT coalesce((data->>'lateRest')::timestamptz>$2,false)
+		ORDER BY LEAST(goal_at, due_at), id LIMIT $3`, p.tenant(ctx), now, limit)
 }
 func (p *Postgres) OpenCounts(ctx context.Context) (map[string]int, error) {
 	rows, err := p.q(ctx).Query(ctx, `SELECT assignee, count(*) FROM cm_work WHERE tenant_id=$1 AND assignee IS NOT NULL

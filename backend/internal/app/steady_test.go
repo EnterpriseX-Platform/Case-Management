@@ -1,8 +1,11 @@
 package app_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +184,129 @@ func TestReminderComesThreeTimes(t *testing.T) {
 	}
 	if ts, _ := r.s.S.ListTimers(r.ctx, c.ID); len(ts) != 0 {
 		t.Error("a timer is left", ts[0])
+	}
+}
+
+// broken is a store that cannot read some cases.
+type broken struct {
+	store.Store
+	cases map[string]bool
+}
+
+func (b *broken) GetCase(ctx context.Context, id string) (*store.Case, error) {
+	if b.cases[id] {
+		return nil, errors.New("cannot be read")
+	}
+	return b.Store.GetCase(ctx, id)
+}
+
+// The hundred oldest deadlines cannot be handled: they were found again each
+// time, and the deadline of everybody else never came.
+func TestDeadlinesThatFailDoNotHoldUpTheOthers(t *testing.T) {
+	w := wmSetup(t, store.Binding{SLA: "P1D", Route: &store.Routing{Mode: "user", User: "u1"}})
+	b := &broken{Store: w.s.S, cases: map[string]bool{}}
+	for range 100 {
+		b.cases[w.start(t).CaseID] = true
+	}
+	*w.now = w.now.Add(time.Hour)
+	x := w.start(t)
+	*w.now = w.now.Add(72 * time.Hour)
+	w.s.S = b
+	for range 2 {
+		if _, err := w.s.RunSLA(w.ctx); err != nil && !strings.Contains(err.Error(), "cannot be read") {
+			t.Fatal(err)
+		}
+	}
+	got, err := w.s.S.GetWork(w.ctx, x.ID)
+	if err != nil || !got.DeadlineDone {
+		t.Fatal("its deadline never came", err)
+	}
+	// they are tried again later, and then nothing of the trouble is left
+	for id := range b.cases {
+		delete(b.cases, id)
+	}
+	*w.now = w.now.Add(time.Hour)
+	must(t, second(w.s.RunSLA(w.ctx)))
+	late, err := w.s.S.ListWork(w.ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+	if err != nil || len(late) != 101 {
+		t.Fatal(len(late), err)
+	}
+	for _, x := range late {
+		if !x.DeadlineDone || x.LateTries != 0 || x.LateRest != nil {
+			t.Fatalf("not made up for: %+v", x)
+		}
+	}
+}
+
+// mailServer answers a mail program with these lines, one for each thing it
+// says, and then with nothing more. Without lines it says nothing at all.
+func mailServer(t *testing.T, says ...string) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				in, letter := bufio.NewReader(conn), false
+				for _, x := range says {
+					if _, err := io.WriteString(conn, x+"\r\n"); err != nil {
+						return
+					}
+					for {
+						line, err := in.ReadString('\n')
+						if err != nil {
+							return
+						}
+						if !letter || line == ".\r\n" {
+							letter = strings.HasPrefix(line, "DATA")
+							break
+						}
+					}
+				}
+				_, _ = io.Copy(io.Discard, in)
+			}()
+		}
+	}()
+	host, port, _ := net.SplitHostPort(l.Addr().String())
+	t.Setenv("SMTP_HOST", host)
+	t.Setenv("SMTP_PORT", port)
+	t.Setenv("SMTP_USER", "")
+}
+
+// A mail server takes the call and says nothing. The worker waited for ever,
+// and no other mail left.
+func TestMailServerThatSaysNothing(t *testing.T) {
+	defer app.SetMailPatience(300 * time.Millisecond)()
+	letter := app.Mail{ID: "m1", To: "ann@example.test", Subject: "Hello", Body: "There is work", HTML: "<p>There is work</p>"}
+	try := func() error {
+		done := make(chan error, 1)
+		go func() { done <- app.Mailer(letter) }()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(20 * time.Second):
+			t.Fatal("still waiting")
+			return nil
+		}
+	}
+	mailServer(t)
+	if try() == nil {
+		t.Error("it left, they say")
+	}
+	mailServer(t, "220 here", "250 hello", "250 from", "250 to", "354 go on")
+	if try() == nil {
+		t.Error("nobody said that they have it")
+	}
+	// it has the mail, and only does not say good-bye
+	mailServer(t, "220 here", "250 hello", "250 from", "250 to", "354 go on", "250 got it")
+	if err := try(); err != nil {
+		t.Error("it would be sent twice:", err)
 	}
 }

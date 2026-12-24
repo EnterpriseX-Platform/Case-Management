@@ -184,6 +184,8 @@ type Work struct {
 	DeadlineDone  bool           `json:"deadlineDone,omitempty"` // deadline escalations ran
 	RemindAt      *time.Time     `json:"remindAt,omitempty"`     // when the next reminder is due
 	Reminded      map[string]int `json:"reminded,omitempty"`     // how often each reminder ran
+	LateTries     int            `json:"lateTries,omitempty"`    // what its deadline leads to failed so often
+	LateRest      *time.Time     `json:"lateRest,omitempty"`     // it is not tried again before this
 	DelegatedFrom string         `json:"delegatedFrom,omitempty"`
 	AssignedBy    string         `json:"assignedBy,omitempty"` // distribution rule that routed this item
 	CaseID        string         `json:"caseId"`

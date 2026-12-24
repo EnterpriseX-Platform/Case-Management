@@ -2,12 +2,15 @@ package app
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"io"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
@@ -48,7 +51,63 @@ var Mailer = func(m Mail) error {
 	if err != nil {
 		return err
 	}
-	return smtp.SendMail(host+":"+port, auth, m.From.Address, []string{m.To}, msg)
+	return sendSMTP(host, port, auth, m.From.Address, m.To, msg)
+}
+
+// mailPatience is how long one e-mail may take from the first knock to the
+// last word: shorter than its lease, or another worker sends it as well.
+var mailPatience = 90 * time.Second
+
+// sendSMTP is smtp.SendMail for a server that may say nothing: that one waits
+// for ever, and no other mail left meanwhile.
+func sendSMTP(host, port string, auth smtp.Auth, from, to string, msg []byte) error {
+	until := time.Now().Add(mailPatience)
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), min(mailPatience, 15*time.Second))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(until); err != nil {
+		return err
+	}
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return err
+	}
+	if err := c.Hello("localhost"); err != nil {
+		return err
+	}
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: host}); err != nil {
+			return err
+		}
+	}
+	if auth != nil {
+		if ok, _ := c.Extension("AUTH"); !ok {
+			return errors.New("smtp: server doesn't support AUTH")
+		}
+		if err := c.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		return err
+	}
+	if err := c.Rcpt(to); err != nil {
+		return err
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(msg); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	_ = c.Quit() // it has the mail: sending it again because of a bad farewell would be worse
+	return nil
 }
 
 // oneLine keeps text that people typed (a case title) inside its header.

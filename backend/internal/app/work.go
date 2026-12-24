@@ -502,15 +502,37 @@ func (s *Service) RunSLA(ctx context.Context) (int, error) {
 			return n, ctx.Err()
 		}
 		if err != nil { // one that cannot be done never holds up the others
-			slog.ErrorContext(ctx, "deadline", "case", w.CaseID, "step", w.Node, "err", err)
+			slog.ErrorContext(ctx, "deadline", "case", w.CaseID, "step", w.Node, "tries", w.LateTries+1, "err", err)
 			if failed == nil {
 				failed = err
+			}
+			if err := s.lateLater(ctx, w.ID); err != nil {
+				failed = errors.Join(failed, err)
 			}
 		} else if changed {
 			n++
 		}
 	}
 	return n, failed
+}
+
+// lateLater puts work whose deadline could not be handled off for a while: a
+// hundred of them, the oldest, would be found again each time, and the deadlines
+// of all the others never came.
+func (s *Service) lateLater(ctx context.Context, id string) error {
+	return s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		w.LateTries++
+		rest := s.Now().Add(backoff(min(w.LateTries+3, 10)))
+		w.LateRest = &rest
+		return s.S.PutWork(ctx, w)
+	})
 }
 
 // escalate looks at the work again first: since it was found late somebody may
@@ -586,6 +608,7 @@ func (s *Service) escalateHeld(ctx context.Context, w *store.Work) (bool, error)
 	if !changed {
 		return false, nil
 	}
+	w.LateTries, w.LateRest = 0, nil
 	return true, s.passOn(ctx, &was, w, "")
 }
 

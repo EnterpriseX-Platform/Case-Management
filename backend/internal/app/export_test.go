@@ -8,6 +8,14 @@ import (
 // MailBytes shows tests what is sent.
 func MailBytes(m Mail) ([]byte, error) { return m.bytes(time.Now()) }
 
+// SetMailPatience makes a mail server that says nothing a matter of
+// milliseconds; call what comes back to undo it.
+func SetMailPatience(d time.Duration) func() {
+	was := mailPatience
+	mailPatience = d
+	return func() { mailPatience = was }
+}
+
 // CheckAppContent and PartLook are the checks of a draft and the look of a
 // page of one case type.
 var (
