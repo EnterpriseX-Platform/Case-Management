@@ -451,3 +451,26 @@ func TestCellsOfATableOnlyShown(t *testing.T) {
 		t.Errorf("what nobody changed became %s", js(v["code"]))
 	}
 }
+
+// A question that is locked by an answer and empty was "required" at a box
+// nobody can type in; spaces were an answer; and a result that was too large
+// before stopped whoever came next, though none of its parts was theirs.
+func TestOnlyWhatCanBeAnsweredIsAskedFor(t *testing.T) {
+	k := newKit(t, map[string][]string{"ann": {"clerk"}})
+	k.form("f", `[{"key":"n","label":"N","type":"number"},{"key":"why","label":"Why","type":"text","required":true,"lock":{"rules":[{"field":"n","op":"gt","value":"3"}]}},
+	 {"key":"rows","label":"Rows","type":"table","columns":[{"key":"what","label":"What","type":"text","required":true}]}]`)
+	k.form("sum", `[{"key":"note","label":"Note","type":"text"},{"key":"cost","label":"Cost","type":"money","readOnly":true},{"key":"total","label":"Total","type":"money","max":10,"calc":"(cost ?? 0) + (extra ?? 0)"},
+	 {"key":"extra","label":"Extra","type":"money"}]`)
+	k.publish("p", flow(`<userTask id="one" cm:role="clerk" cm:form="f"/>`, `<userTask id="two" cm:role="clerk" cm:form="sum"/>`), nil)
+	c := k.start(annClerk, "p", obj{"cost": 50.0, "total": 50.0})
+	for want, data := range map[string]obj{"Why: required": {"n": 1.0, "why": "  "}, "Rows, row 1, What: required": {"n": 1.0, "why": "so", "rows": []any{obj{"what": " "}}}} {
+		if err := k.do(annClerk, c.ID, "one", data); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	k.ok(k.do(annClerk, c.ID, "one", obj{"n": 5.0}))
+	if err := k.do(annClerk, c.ID, "two", obj{"note": "seen", "extra": 1.0}); err == nil || !strings.Contains(err.Error(), "Total: must be ≤ 10, worked out from Cost, Extra") {
+		t.Error("a new result outside the limits:", err)
+	}
+	k.ok(k.do(annClerk, c.ID, "two", obj{"note": "seen"}))
+}

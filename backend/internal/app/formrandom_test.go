@@ -249,7 +249,8 @@ func expect(fs []rndField, sent map[int]rndValue, held []rndValue) (kept []rndVa
 		kept[i] = v
 		bad := f.required && (!given || !v.there)
 		if given && v.there && shows {
-			bad = bad || f.least != nil && v.n < *f.least || len(v.text) > 3
+			stood := f.kind == "calc" && held[i].there && held[i].n == v.n // a result that was too small before is nobody's fault now
+			bad = bad || f.least != nil && v.n < *f.least && !stood || len(v.text) > 3
 		}
 		if bad && shows {
 			wrong = append(wrong, strings.ToUpper(f.key))

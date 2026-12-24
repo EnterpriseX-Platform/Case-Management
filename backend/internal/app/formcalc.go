@@ -206,10 +206,11 @@ func checkTable(fd map[string]any, label string, v any, depth int, answered bool
 			}
 			at := fmt.Sprintf("%s, row %d, %v", label, i+1, c["label"])
 			x := row[k]
+			if req, _ := c["required"].(bool); req && saysNothing(x) {
+				errs = append(errs, at+": required")
+				continue
+			}
 			if emptyValue(x) {
-				if req, _ := c["required"].(bool); req {
-					errs = append(errs, at+": required")
-				}
 				continue
 			}
 			switch t {
@@ -246,6 +247,15 @@ func emptyValue(v any) bool {
 		return len(x) == 0
 	}
 	return false
+}
+
+// saysNothing: nothing is filled in, or spaces only. That is no answer to a
+// question that must have one.
+func saysNothing(v any) bool {
+	if x, ok := v.(string); ok {
+		return strings.TrimSpace(x) == ""
+	}
+	return emptyValue(v)
 }
 
 func allowedOption(fd map[string]any, v any) bool {

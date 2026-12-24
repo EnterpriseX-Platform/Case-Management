@@ -21,7 +21,7 @@ import TableInput from "./TableInput";
 import { startRows } from "./rows";
 import { evalCond } from "@lowcode/core/cond";
 import { asksNothing, computeForm } from "./formcalc";
-import { fixedFirst, isShown, judged, lockedNow } from "./judged";
+import { empty, fixedFirst, isShown, judged, lockedNow, missing, stood } from "./judged";
 import { peopleOptions, usePeople } from "@lowcode/core/people";
 import { firstOf, follow, takesOther } from "@lowcode/core/choice";
 import { useFirst } from "./first";
@@ -208,7 +208,8 @@ const limits = (f: F, v: number) => (!f.calc && Math.abs(v) > Number.MAX_SAFE_IN
 
 /** What is wrong with one cell of a table, in words. */
 export function cellError(c: F, x: unknown, row: Record<string, any> = {}, beside: F[] = []): string | undefined {
-  if (x === undefined || x === null || x === "" || (Array.isArray(x) && !x.length)) return c.required ? t("Required") : undefined;
+  if (missing(c, x, row)) return t("Required");
+  if (empty(x)) return;
   if (c.type === "number" || c.type === "money") return typeof x !== "number" ? t("Must be a number") : limits(c, x);
   return c.type === "table" ? tableError(c, x, row, beside) : c.type === "date" ? dayError(c, x, row, beside) : typeof x === "string" ? textError(c, x) : undefined;
 }
@@ -234,18 +235,18 @@ export function validate(fields: F[], data: Record<string, any>, pages?: FormPag
   for (const f of fields) {
     if ((f.page && skipped.has(f.page)) || !isShown(f, all) || f.type === "display" || asksNothing(f)) continue;
     const v = data[f.key];
-    const empty = v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
+    const none = empty(v);
     const say = (def: string) => (f.message ? f.message : def);
-    if (f.type === "score" && (f.required || !empty)) { const x = scoreGaps(f, v)[0]; if (x) e[f.key] = `${x.q.label}: ${lackWords(x.what)}`; }
-    else if (f.required && empty) e[f.key] = t("Required");
+    if (f.type === "score" && (missing(f, v, all) || !none)) { const x = scoreGaps(f, v)[0]; if (x) e[f.key] = `${x.q.label}: ${lackWords(x.what)}`; }
+    else if (missing(f, v, all)) e[f.key] = t("Required");
     else if (f.type === "table") { const x = tableError(f, v, all, fields); if (x) e[f.key] = x; }
-    else if (!empty && (f.type === "number" || f.type === "money")) {
+    else if (!none && (f.type === "number" || f.type === "money")) {
       if (typeof v !== "number") e[f.key] = t("Must be a number");
-      else { const x = limits(f, v); if (x) e[f.key] = say(x); }
-    } else if (!empty && f.type === "date") {
+      else if (!stood(f, v, above)) { const x = limits(f, v); if (x) e[f.key] = say(x); }
+    } else if (!none && f.type === "date") {
       const x = !isLocked(f, all) && dayError(f, v, all, fields, above?.[f.key]);
       if (x) e[f.key] = say(x);
-    } else if (!empty && typeof v === "string") {
+    } else if (!none && typeof v === "string") {
       const x = textError(f, v);
       if (x) e[f.key] = say(x);
     }
