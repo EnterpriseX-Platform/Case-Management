@@ -48,7 +48,7 @@ html[data-lk-card] .cl.card { padding: 0; box-shadow: none; }
 /* ---------- a case: its facts beside its history ---------- */
 .cs-2 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; align-items: start; } .cs-2 > * { margin: 0; }
 .cs-facts { grid-column: 2; grid-row: 1; min-width: 0; } .cs-2 > :not(.cs-facts) { grid-column: 1; grid-row: 1; }
-.cs-facts dl { margin: 0; display: grid; } .cs-facts dl > div { padding: 10px 0; border-bottom: 1px solid var(--cds-border-subtle); min-width: 0; } .cs-facts dl > div:first-child { padding-top: 4px; }
+.cs-facts dl { margin: 0; display: grid; } .cs-facts dl > div { padding: 10px 0; border-bottom: 1px solid var(--cds-border-subtle); min-width: 0; } @media (min-width: 1057px) { .cs-facts dl > div:first-child { padding-top: 4px; } }
 .cs-facts dt { font-size: 13px; line-height: 1.6; color: var(--cds-text-secondary); } .cs-facts dd { margin: 0; font-size: 15px; line-height: 1.55; font-weight: 500; overflow-wrap: anywhere; } .cs-facts dd > .small { display: block; font-weight: 400; }
 .cs-facts .n dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; } .cs-facts dd .link { padding: 0; height: auto; min-height: 24px; }
 .cs-tools { margin-top: 24px; display: grid; justify-items: start; } .cs-tools h3 { margin: 0 0 4px; font-size: 14px; } .cs-tools .link { padding: 0; min-height: 36px; height: auto; text-align: left; }
