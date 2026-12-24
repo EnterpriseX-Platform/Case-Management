@@ -547,8 +547,18 @@ func (s *Service) SetVars(ctx context.Context, by Actor, caseID string, vars map
 	}, by)
 }
 
+// standsAt: the token still stands at the step somebody saw it at. It keeps its
+// id when it goes on, so a second click would reach the step after it.
+func standsAt(c *store.Case, tokenID string, seen []string) error {
+	if t := findToken(c.Instance, tokenID); len(seen) > 0 && seen[0] != "" && t != nil && t.Node != seen[0] {
+		return engine.ErrNotWaiting
+	}
+	return nil
+}
+
 // Skip completes the step a token waits on without doing it (supervisor).
-func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason string) (*store.Case, error) {
+// seen is the step the caller saw it at; without it the token alone counts.
+func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason string, seen ...string) (*store.Case, error) {
 	if err := s.mustManage(ctx, by, caseID); err != nil {
 		return nil, err
 	}
@@ -561,6 +571,9 @@ func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason st
 		}
 		if t == nil {
 			return nil, engine.ErrNotWaiting
+		}
+		if err := standsAt(c, tokenID, seen); err != nil {
+			return nil, err
 		}
 		if err := s.audit(ctx, by, "case.skip", "case", c.ID, map[string]any{"token": tokenID, "node": t.Node, "reason": reason}); err != nil {
 			return nil, err

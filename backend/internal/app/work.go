@@ -460,20 +460,16 @@ func intsToStr(v []int) []string {
 
 // RunSLA fires goal / deadline escalations of overdue work.
 func (s *Service) RunSLA(ctx context.Context) (int, error) {
-	n, err := s.remindRounds(ctx)
-	if err != nil {
-		return n, err
-	}
-	if m, err := s.mendLeftovers(ctx); err != nil {
-		return n, err
-	} else if n += m; m > 0 {
+	n, failed := s.remindRounds(ctx) // what fails here is no reason to forget the deadlines
+	m, err := s.mendLeftovers(ctx)
+	failed = errors.Join(failed, err)
+	if n += m; m > 0 {
 		slog.InfoContext(ctx, "work that went to the wrong person after a send-back was put right", "cases", m)
 	}
 	due, err := s.S.SLADue(ctx, s.Now(), 100)
 	if err != nil {
-		return n, err
+		return n, errors.Join(failed, err)
 	}
-	var failed error
 	for _, w := range due {
 		changed, err := s.escalate(ctx, w)
 		if ctx.Err() != nil {
@@ -481,7 +477,9 @@ func (s *Service) RunSLA(ctx context.Context) (int, error) {
 		}
 		if err != nil { // one that cannot be done never holds up the others
 			slog.ErrorContext(ctx, "deadline", "case", w.CaseID, "step", w.Node, "err", err)
-			failed = err
+			if failed == nil {
+				failed = err
+			}
 		} else if changed {
 			n++
 		}
@@ -855,56 +853,73 @@ const maxMailAttempts = 8
 // maxMailAttempts the message stays as failed for an operator to look at.
 // Without SMTP configured, messages are dropped (in-app notifications remain).
 func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
-	msgs, err := s.S.LeaseOutbox(ctx, s.Now(), 2*time.Minute, limit)
-	if err != nil {
-		return 0, err
-	}
-	for _, m := range msgs {
-		var err error
-		var went string
-		switch m.Kind {
-		case "webhook":
-			err = s.deliverWebhook(ctx, m)
-		case "event":
-			if s.Broker != nil {
-				err = s.Broker.Publish(ctx, m.To, []byte(m.Body))
-			}
-		default:
-			look := s.Theme(ctx)
-			to, subject, body := s.testMail(ctx, m)
-			went = to
-			err = Mailer(s.signed(ctx, Mail{ID: m.ID, To: to, Subject: subject, Body: body, HTML: mailPage(look, subject, body), Logo: look.Logo, Files: m.Attachments}))
+	began := time.Now()
+	for i := range limit {
+		if time.Since(began) > queueTurn {
+			return i, nil // others wait for their turn
 		}
-		switch {
-		case err == nil, errors.Is(err, errNoMailer):
-			Metrics.MailSent.Add(1)
-			if m.Kind == "webhook" {
-				s.logDelivery(ctx, m, nil, false)
-			}
-			if went != "" {
-				if err := s.logMail(ctx, m, went, err); err != nil {
-					slog.Error("the mail log cannot be written", "error", err) // the mail has left: it must not be sent again
-				}
-			}
-			if err := s.S.DeleteOutbox(ctx, m.ID); err != nil {
-				return 0, err
-			}
-		default:
-			m.Attempts++
-			m.LastError, m.LeaseUntil = err.Error(), nil
-			if m.Attempts >= maxMailAttempts {
-				m.Status = "failed"
-				Metrics.MailFailed.Add(1)
-			} else {
-				m.Status, m.NextRunAt = "pending", s.Now().Add(backoff(m.Attempts))
-			}
-			s.logDelivery(ctx, m, err, m.Status == "failed")
-			if err := s.S.PutOutbox(ctx, m); err != nil {
-				return 0, err
-			}
+		// one at a time, as calls are: the messages before it would use up its
+		// lease, and another worker would send it as well
+		ms, err := s.S.LeaseOutbox(ctx, s.Now(), 2*time.Minute, 1)
+		if err != nil {
+			return i, err
+		}
+		if len(ms) == 0 {
+			return i, nil
+		}
+		if err := s.sendOut(ctx, ms[0]); err != nil {
+			return i, err
 		}
 	}
-	return len(msgs), nil
+	return limit, nil
+}
+
+// sendOut delivers one message and takes it away, or keeps it for another time.
+func (s *Service) sendOut(ctx context.Context, m *store.OutboxMsg) error {
+	var err error
+	var went string
+	switch m.Kind {
+	case "webhook":
+		err = s.deliverWebhook(ctx, m)
+	case "event":
+		if s.Broker != nil {
+			err = s.Broker.Publish(ctx, m.To, []byte(m.Body))
+		}
+	default:
+		look := s.Theme(ctx)
+		to, subject, body := s.testMail(ctx, m)
+		went = to
+		err = Mailer(s.signed(ctx, Mail{ID: m.ID, To: to, Subject: subject, Body: body, HTML: mailPage(look, subject, body), Logo: look.Logo, Files: m.Attachments}))
+	}
+	switch {
+	case err == nil, errors.Is(err, errNoMailer):
+		Metrics.MailSent.Add(1)
+		if m.Kind == "webhook" {
+			s.logDelivery(ctx, m, nil, false)
+		}
+		if went != "" {
+			if err := s.logMail(ctx, m, went, err); err != nil {
+				slog.Error("the mail log cannot be written", "error", err) // the mail has left: it must not be sent again
+			}
+		}
+		if err := s.S.DeleteOutbox(ctx, m.ID); err != nil {
+			return err
+		}
+	default:
+		m.Attempts++
+		m.LastError, m.LeaseUntil = err.Error(), nil
+		if m.Attempts >= maxMailAttempts {
+			m.Status = "failed"
+			Metrics.MailFailed.Add(1)
+		} else {
+			m.Status, m.NextRunAt = "pending", s.Now().Add(backoff(m.Attempts))
+		}
+		s.logDelivery(ctx, m, err, m.Status == "failed")
+		if err := s.S.PutOutbox(ctx, m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Profile / settings helpers used by the API.

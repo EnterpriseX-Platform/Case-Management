@@ -33,7 +33,7 @@ function Reassign({ open, who, role, onDone, onClose }: Omit<P, "caseId" | "node
 function Move({ caseId, open, nodes, onDone, onClose }: Pick<P, "caseId" | "open" | "nodes" | "onDone"> & { onClose: () => void }) {
   const [tok, setTok] = useState(open[0].tokenId), [to, setTo] = useState(""), [why, setWhy] = useState(""), [e, setE] = useState<string>(), [busy, setBusy] = useState(false);
   const move = () => { setBusy(true); setE(undefined);
-    api.post(`/api/cases/${caseId}/move`, { token: tok, to, reason: why.trim() }).then(() => { workChanged(); onDone(t("The case was moved")); onClose(); }).catch((x) => { setE(said(x)); setBusy(false); }); };
+    api.post(`/api/cases/${caseId}/move`, { token: tok, node: open.find((w) => w.tokenId === tok)?.node, to, reason: why.trim() }).then(() => { workChanged(); onDone(t("The case was moved")); onClose(); }).catch((x) => { setE(said(x)); setBusy(false); }); };
   return <Modal title={t("Move to another step")} onClose={onClose} footer={<><button type="button" className="btn-s" onClick={onClose}>{t("Cancel")}</button><button type="button" className="btn" disabled={!to || busy} onClick={move}>{t("Move")}</button></>}>
     <Err e={e} />
     <p className="small muted">{t("Whoever has the step now loses it, and what they wrote and did not send is lost.")}</p>

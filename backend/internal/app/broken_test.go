@@ -135,3 +135,78 @@ func TestBrokenDeadlineIsKeptForLater(t *testing.T) {
 		t.Fatal("the deadline is gone", n, err)
 	}
 }
+
+// Skip clicked twice, or a case moved from a page that is no longer true: the
+// token keeps its id when it goes on, so the step it was seen at has to be the
+// one it stands at.
+func TestSecondSkipLeavesTheNextStepAlone(t *testing.T) {
+	r := newRobust(t)
+	publish(t, r.s, r.ctx, r.draft("m", twoTasks))
+	c := r.start("m")
+	tok := tokenAt(t, r.s, r.ctx, c.ID, "a").ID
+	must(t, second(r.s.Skip(r.ctx, admin, c.ID, tok, "not needed", "a")))
+	if err := second(r.s.Skip(r.ctx, admin, c.ID, tok, "not needed", "a")); !errors.Is(err, engine.ErrNotWaiting) {
+		t.Errorf("skipped again: %v", err)
+	}
+	if err := second(r.s.Move(r.ctx, admin, c.ID, tok, "a", "once more", "a")); !errors.Is(err, engine.ErrNotWaiting) {
+		t.Errorf("moved from where it does not stand: %v", err)
+	}
+	if tokenAt(t, r.s, r.ctx, c.ID, "b") == nil {
+		t.Fatal("the next step was left out too")
+	}
+	must(t, second(r.s.Move(r.ctx, admin, c.ID, tok, "a", "once more", "b")))
+}
+
+// noMark is a store that cannot say whether old work was looked through.
+type noMark struct{ store.Store }
+
+func (x noMark) GetDoc(ctx context.Context, kind, key string, out any) error {
+	if kind == "mended" {
+		return errors.New("cannot be read")
+	}
+	return x.Store.GetDoc(ctx, kind, key, out)
+}
+
+// What the round does before it comes to the deadlines may fail: they were
+// forgotten then, for every case of the organisation, round after round.
+func TestDeadlinesAreKeptWhenSomethingElseFails(t *testing.T) {
+	w := wmSetup(t, store.Binding{SLA: "P1D"})
+	x := w.start(t)
+	*w.now = w.now.Add(72 * time.Hour)
+	w.s.S = noMark{w.s.S}
+	if err := second(w.s.RunSLA(w.ctx)); err == nil {
+		t.Error("nobody hears of what failed")
+	}
+	if got, err := w.s.S.GetWork(w.ctx, x.ID); err != nil || !got.DeadlineDone {
+		t.Errorf("the deadline was forgotten: %+v, %v", got, err)
+	}
+}
+
+// A mail server that takes a minute for a message: those further down the pile
+// were taken along with the first, their time ran out while they waited, and
+// another worker sent them as well.
+func TestSlowMailIsSentOnce(t *testing.T) {
+	r := newRobust(t)
+	for _, k := range []string{"m1", "m2", "m3", "m4"} {
+		must(t, r.s.S.PutOutbox(r.ctx, &store.OutboxMsg{ID: k, Kind: "email", To: "a@example.test", Subject: k, Body: "b", Status: "pending", NextRunAt: r.now, CreatedAt: r.now}))
+	}
+	old := app.Mailer
+	defer func() { app.Mailer = old }()
+	sent, other := map[string]int{}, false
+	app.Mailer = func(m app.Mail) error {
+		sent[m.ID]++
+		r.now = r.now.Add(time.Minute)
+		if !other { // meanwhile another worker looks for one to send
+			other = true
+			must(t, second(r.s.RunOutbox(r.ctx, 1)))
+			other = false
+		}
+		return nil
+	}
+	must(t, second(r.s.RunOutbox(r.ctx, 10)))
+	for _, k := range []string{"m1", "m2", "m3", "m4"} {
+		if sent[k] != 1 {
+			t.Errorf("%s was sent %d times", k, sent[k])
+		}
+	}
+}

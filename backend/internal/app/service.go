@@ -1381,12 +1381,16 @@ func cancellable(c *store.Case) error {
 	return conflict("case %s is closed", c.Number)
 }
 
-// Move sends a case token to another step (send back / skip ahead).
-func (s *Service) Move(ctx context.Context, by Actor, caseID, tokenID, toNode, reason string) (*store.Case, error) {
+// Move sends a case token to another step (send back / skip ahead); seen is as
+// for Skip.
+func (s *Service) Move(ctx context.Context, by Actor, caseID, tokenID, toNode, reason string, seen ...string) (*store.Case, error) {
 	if err := s.mustManage(ctx, by, caseID); err != nil {
 		return nil, err
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+		if err := standsAt(c, tokenID, seen); err != nil {
+			return nil, err
+		}
 		if err := s.audit(ctx, by, "case.move", "case", c.ID, map[string]any{"token": tokenID, "to": toNode, "reason": reason}); err != nil {
 			return nil, err
 		}

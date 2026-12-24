@@ -58,8 +58,8 @@ export default function Inspector() {
   const done = (m: string) => { setMsg(m); setE(undefined); reload(); };
   const fail = (x: any) => setE(x.message);
   const reason = (title: string) => dlg.prompt(title, t("Reason (kept in the audit log)"), "", { ok: t("Confirm") });
-  const skip = async (tk: Token) => { const r = await reason(`${t("Skip")}, ${d.steps[tk.node]}`); if (r) api.post(`/api/cases/${id}/skip`, { token: tk.id, reason: r }).then(() => done(t("Step skipped"))).catch(fail); };
-  const move = async () => { const r = await reason(`${t("Move to")} ${d.steps[moveTo]}`); if (r) api.post(`/api/cases/${id}/move`, { token: moveTok, to: moveTo, reason: r }).then(() => { setMoveTok(undefined); done(t("Moved")); }).catch(fail); };
+  const skip = async (tk: Token) => { const r = await reason(`${t("Skip")}, ${d.steps[tk.node]}`); if (r) api.post(`/api/cases/${id}/skip`, { token: tk.id, node: tk.node, reason: r }).then(() => done(t("Step skipped"))).catch(fail); };
+  const move = async () => { const r = await reason(`${t("Move to")} ${d.steps[moveTo]}`); if (r) api.post(`/api/cases/${id}/move`, { token: moveTok, node: tokens.find((x) => x.id === moveTok)?.node, to: moveTo, reason: r }).then(() => { setMoveTok(undefined); done(t("Moved")); }).catch(fail); };
   const retry = (incId: string) => api.post(`/api/incidents/${incId}/retry`, {}).then(() => done(t("Retried"))).catch(fail);
   const cancel = async () => { const r = await dlg.prompt(t("Cancel case"), t("Reason for cancelling"), "", { ok: t("Cancel case"), danger: true }); if (r) api.post(`/api/cases/${id}/cancel`, { reason: r }).then(() => done(t("Cancelled"))).catch(fail); };
   const saveVar = async () => {
