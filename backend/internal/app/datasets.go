@@ -327,7 +327,7 @@ func (s *Service) baseValue(ctx context.Context, c *store.Case, field string, na
 	case "created":
 		return c.CreatedAt.UTC().Format(time.RFC3339)
 	case "closed":
-		if isClosed(c) {
+		if c.IsClosed() {
 			return c.UpdatedAt.UTC().Format(time.RFC3339)
 		}
 	case "fiscalYear":

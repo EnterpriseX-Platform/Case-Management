@@ -93,7 +93,7 @@ func (s *Service) CaseParts(ctx context.Context, by Actor, caseID, step string) 
 // questions of its form that they may answer.
 func (s *Service) ownDraft(ctx context.Context, by Actor, caseID, node string, f *store.Form, fv FieldView) (out map[string]any) {
 	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: caseID, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
-	for _, w := range ws {
+	for _, w := range steps(ws) {
 		if w.Node != node || w.Draft == nil || by.ID == "" || w.Assignee != by.ID {
 			continue
 		}

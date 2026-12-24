@@ -29,7 +29,7 @@ import (
 )
 
 // EventTypes lists the events a webhook can subscribe to.
-var EventTypes = []string{"case.started", "case.stage_changed", "case.completed", "case.cancelled",
+var EventTypes = []string{"case.started", "case.stage_changed", "case.completed", "case.cancelled", "case.reopened",
 	"work.created", "work.completed", "incident.raised"}
 
 // Broker publishes events to a message broker (NATS, Kafka ...). Optional.

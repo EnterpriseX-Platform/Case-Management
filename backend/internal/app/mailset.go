@@ -69,8 +69,13 @@ var mailKinds = []MailKind{
 	staffMail("queue", "In your queue", "มีงานใหม่ในคิวของคุณ", "New work in your queue", false),
 	staffMail("escalated", "Escalated", "งานใกล้หรือเลยกำหนด", "Work is due or late", false),
 	staffMail("taken", "A colleague took it over", "มีผู้รับงานนี้ต่อจากคุณแล้ว", "A colleague took this work over", false),
+	staffMail("extra.done", "A task you added is done", "งานที่คุณเพิ่มเสร็จแล้ว หรือขั้นตอนของคุณดำเนินการต่อได้", "A task you added is done, or your step can go on", false),
+	staffMail("extra.back", "A task was taken back", "งานที่เพิ่มถูกเรียกคืน", "A task you had was taken back", false),
+	staffMail("extra.nobody", "Nobody can do a task", "ขณะนี้ไม่มีผู้ที่ทำงานที่เพิ่มได้", "Nobody can do a task now", false),
 	staffMail("round", "A round is about to close", "รอบเปิดรับใกล้ปิดแล้ว", "A round is about to close", false),
 	staffMail("result", "How your request ended", "คำขอของคุณดำเนินการเสร็จแล้ว", "Your request is finished", false),
+	staffMail("reopened", "Your request is open again", "คำขอของคุณถูกเปิดดำเนินการอีกครั้ง", "Your request is open again", false),
+	staffMail("clock", "Cases were not opened in time", "มีเรื่องที่เปิดตามกำหนดเวลาไม่สำเร็จ", "Cases that should have been opened were not", false),
 	staffMail("news-review", "News waits for your approval", "มีข่าวรอคุณอนุมัติ", "News waits for your approval", false),
 	staffMail("news-returned", "News returned for changes", "ข่าวถูกส่งกลับให้แก้ไข", "News was returned for changes", false),
 	staffMail("privacy-request", "A question about personal data", "มีคำขอเรื่องข้อมูลส่วนบุคคล", "A request about personal data", false),
@@ -87,6 +92,7 @@ var mailKinds = []MailKind{
 	visitorMail("news", "News about the request", store.Text{Th: "มีความคืบหน้าในคำขอเลขที่ {{number}}", En: "There is news about your request {{number}}"}),
 	visitorMail("case.completed", "Request finished", store.Text{Th: "ดำเนินการเสร็จแล้ว คำขอเลขที่ {{number}}", En: "Your request is finished: {{number}}"}),
 	visitorMail("case.cancelled", "Request closed", store.Text{Th: "ยุติเรื่องแล้ว คำขอเลขที่ {{number}}", En: "Your request was closed: {{number}}"}),
+	visitorMail("case.reopened", "Request opened again", store.Text{Th: "เปิดดำเนินการอีกครั้ง คำขอเลขที่ {{number}}", En: "Your request was opened again: {{number}}"}),
 	visitorMail("privacy-answer", "Answer about your personal data", store.Text{Th: "มีคำตอบเรื่องข้อมูลส่วนบุคคลของคุณ คำขอเลขที่ {{number}}", En: "There is an answer about your personal data, request {{number}}"}),
 }
 

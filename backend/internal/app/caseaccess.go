@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -150,8 +151,9 @@ type CaseNow struct {
 	DueAt *time.Time `json:"dueAt,omitempty"`
 }
 
-// CaseRows adds the open steps to a page of cases with one question to the store.
-func (s *Service) CaseRows(ctx context.Context, cs []*store.Case) ([]CaseRow, error) {
+// CaseRows adds the open work somebody may know of to a page of cases with one
+// question to the store.
+func (s *Service) CaseRows(ctx context.Context, by Actor, cs []*store.Case) ([]CaseRow, error) {
 	out := make([]CaseRow, len(cs))
 	if len(cs) == 0 {
 		return out, nil
@@ -175,10 +177,13 @@ func (s *Service) CaseRows(ctx context.Context, cs []*store.Case) ([]CaseRow, er
 	}
 	people := map[string]string{}
 	for _, w := range ws {
+		r := &out[at[w.CaseID]]
+		if !mayKnow(by, r.Case, w) {
+			continue
+		}
 		if w.Assignee != "" && people[w.Assignee] == "" {
 			people[w.Assignee] = s.nameOf(ctx, w.Assignee)
 		}
-		r := &out[at[w.CaseID]]
 		r.Now = append(r.Now, CaseNow{Name: w.Name, Who: people[w.Assignee], Role: firstNonEmpty(s.roleName(ctx, w.Role), w.Queue), DueAt: w.DueAt})
 	}
 	// a case that waits for something other than a person
@@ -310,7 +315,7 @@ func (s *Service) CaseEvents(ctx context.Context, by Actor, caseID string) ([]*s
 		return nil, err
 	}
 	_, fv := s.RedactVars(ctx, by, c, nil, "")
-	es, err := s.EventsFor(ctx, caseID, fv)
+	es, err := s.EventsFor(ctx, by, c, fv)
 	if v, verr := s.S.GetVersion(ctx, c.VersionID); err == nil && verr == nil {
 		s.CaseWords(ctx, v, nil, es, nil)
 	}
@@ -318,8 +323,13 @@ func (s *Service) CaseEvents(ctx context.Context, by Actor, caseID string) ([]*s
 }
 
 // EventsFor is CaseEvents for a caller that has already checked the case.
-func (s *Service) EventsFor(ctx context.Context, caseID string, fv FieldView) ([]*store.EventRec, error) {
-	es, err := s.S.ListEvents(ctx, caseID, 5000)
+func (s *Service) EventsFor(ctx context.Context, by Actor, c *store.Case, fv FieldView) ([]*store.EventRec, error) {
+	no, err := s.Unknown(ctx, by, c)
+	if err != nil {
+		return nil, err
+	}
+	es, err := s.S.ListEvents(ctx, c.ID, 5000)
+	es = slices.DeleteFunc(es, func(e *store.EventRec) bool { return no[strOf(e.Data["work"])] })
 	if len(fv.Hidden)+len(fv.Masked) > 0 {
 		for _, e := range es {
 			if e.Data != nil {
@@ -340,9 +350,9 @@ func (s *Service) OpenWork(ctx context.Context, by Actor, workID string) (w *sto
 		return nil, nil, false, false, err
 	}
 	open := w.Status == store.WorkOpen || w.Status == store.WorkClaimed
-	can = open && s.canWork(ctx, by, w) && s.poolAllowed(ctx, by, w)
+	can = open && s.canWork(ctx, by, w) && s.poolAllowed(ctx, by, w) && mayKnow(by, c, w)
 	take = s.canTake(ctx, by, w)
-	if !can && !take && !s.Access(ctx, by, c).Can("view") {
+	if !can && !take && (!s.Access(ctx, by, c).Can("view") || !mayKnow(by, c, w)) {
 		return nil, nil, false, false, ErrForbidden
 	}
 	if !can && w.Draft != nil { // somebody else's unfinished answer
@@ -366,14 +376,17 @@ func (s *Service) hiddenAmong(ctx context.Context, by Actor, c *store.Case, all 
 	if c.Instance == nil || superuser(by) {
 		return out
 	}
+	who := by
 	by = s.inApp(ctx, by, c.App)
 	hidden := map[string]bool{}
 	for k, r := range s.fieldRules(ctx, c.VersionID, "") {
-		if anyOf(by, r.hidden) || (r.mask && !anyOf(by, r.unmask)) {
+		if r.away(by) {
 			hidden[k] = true
 		}
 	}
-	if len(hidden) == 0 && !onlyOpen(by, c) {
+	told, err := s.extraAnswers(ctx, c.ID)
+	asked := err != nil || len(told) > 0 || s.extraSet(ctx, c) != nil
+	if len(hidden) == 0 && !onlyOpen(by, c) && !asked {
 		return out
 	}
 	if fs, err := s.files(); err == nil && all == nil {
@@ -394,10 +407,26 @@ func (s *Service) hiddenAmong(ctx context.Context, by Actor, c *store.Case, all 
 			}
 		}
 	}
-	if len(hidden) > 0 && slices.ContainsFunc(all, func(f *store.FileMeta) bool { return !out[doc(f.ID)] && !seen[doc(f.ID)] }) {
+	in := map[string]bool{} // the files of the answers to added tasks
+	if asked {
+		if err == nil {
+			err = s.extraFiles(ctx, who, c, told, func(f string, away bool) {
+				in[doc(f)] = true
+				if away {
+					out[doc(f)] = true
+				}
+			})
+		}
+		for _, f := range all {
+			if err != nil { // no telling whose they are
+				out[doc(f.ID)] = true
+			}
+		}
+	}
+	if (len(hidden) > 0 || asked) && slices.ContainsFunc(all, func(f *store.FileMeta) bool { return !out[doc(f.ID)] && !seen[doc(f.ID)] }) {
 		was, _ := docs[filePlace](ctx, s, "fileplace", c.ID+"|")
 		for _, x := range was {
-			if hidden[x.Field] {
+			if hidden[x.Field] || strings.HasPrefix(x.Field, extraField) && !in[doc(x.File)] { // of an answer that was not sent, or taken out of it
 				out[doc(x.File)] = true
 			}
 		}

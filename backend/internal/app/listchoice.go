@@ -157,6 +157,9 @@ func (s *Service) asksFor(ctx context.Context, by Actor, key string) bool {
 	if err != nil {
 		return false
 	}
+	if slices.ContainsFunc(ws, func(w *store.Work) bool { return w.Extra != nil && w.Extra.Version != "" && uses(w.Extra.Version) }) {
+		return true
+	}
 	cs, err := s.casesOf(ctx, ws, nil)
 	for _, c := range cs {
 		if err == nil && uses(c.VersionID) {
@@ -610,6 +613,11 @@ func (s *Service) choicesIn(ctx context.Context, versionID string) *versionChoic
 		eachFed(defs, "", "", take)
 		if theirs[key] {
 			eachFed(defs, "", "", func(_, _ string, c store.ChoiceFrom) { x.open[c.List] = x.open[c.List].with(c) })
+		}
+	}
+	for _, key := range extraForms(v.Model) { // the answers are no case data, but the lists are asked
+		if f, err := s.FormOf(ctx, v.ID, key); err == nil {
+			eachFed(formFieldDefs(f), "", "", func(_, _ string, c store.ChoiceFrom) { x.uses[c.List] = true })
 		}
 	}
 	if v.Model != nil {

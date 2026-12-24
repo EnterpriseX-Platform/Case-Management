@@ -51,6 +51,7 @@
     ["/cases/new?type=leave-request", "/cases/new?type=e8tx28ky2fako4d7c5r2bxlu"],
     ["/cases/new?round=2&type=site%20visit#start", "/cases/new?round=2&type=e1ix4ynccik74bzuy0c4ug4p#start"],
     ["/admin/rounds?type=purchase", "/admin/rounds?type=sr5bhevdqn90qxg4kuvlkghk"],
+    ["/admin/clock?type=purchase", "/admin/clock?type=sr5bhevdqn90qxg4kuvlkghk"],
     ["/ops/cases?process=leave-request&status=running", "/ops/cases?process=e8tx28ky2fako4d7c5r2bxlu&status=running"],
     ["/ops/cases?status=running&process=purchase", "/ops/cases?status=running&process=sr5bhevdqn90qxg4kuvlkghk"],
     ["/admin/audit?app=grants&entity=case", "/admin/audit?app=kaomk6nldj17z69yua9m79dg&entity=case"]

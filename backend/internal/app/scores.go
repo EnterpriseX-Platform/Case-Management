@@ -126,7 +126,7 @@ func (s *Service) pointsFor(ctx context.Context, by Actor, c *store.Case) map[st
 		}
 		rows, _ := c.Instance.Vars[pn.Result].([]any)
 		mine := slices.ContainsFunc(rows, func(x any) bool { r, _ := x.(map[string]any); return by.ID != "" && r["by"] == by.ID })
-		applied := by.ID != "" && !c.Test && (requesterOf(c) == by.ID || c.CreatedBy == by.ID)
+		applied := by.ID != "" && !c.Test && (requesterOf(c) == by.ID || c.OpenedBy() == by.ID)
 		switch {
 		case superuser(by) || c.Test:
 			out[id] = pointsAll

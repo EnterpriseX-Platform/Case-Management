@@ -135,6 +135,10 @@ func (s *Service) flushApps(ctx context.Context) { s.apps.flush(s.tenantOf(ctx))
 // appRole is the address of a role in an app. Roles the app does not name are
 // roles of the organisation and stay as they are.
 func (s *Service) appRole(ctx context.Context, app, role string) string {
+	if x, ok := strings.CutPrefix(role, orgPrefix); ok {
+		code, r, _ := strings.Cut(x, "|")
+		return orgPool(code, s.appRole(ctx, app, r))
+	}
 	if app == "" || role == "" || strings.HasPrefix(role, appRolePrefix) || strings.HasPrefix(role, queuePrefix) {
 		return role
 	}
@@ -157,6 +161,10 @@ func plainRole(role string) string {
 // roleName is a role as people read it: the name the app gave it, or the
 // organisation; its key without one.
 func (s *Service) roleName(ctx context.Context, role string) string {
+	if strings.HasPrefix(role, orgPrefix) {
+		_, n := s.poolWords(ctx, role)
+		return n
+	}
 	key := plainRole(role)
 	if x, ok := strings.CutPrefix(role, appRolePrefix); ok {
 		app, _, _ := strings.Cut(x, ":")
@@ -222,8 +230,13 @@ func (s *Service) appRolesOf(ctx context.Context, user string, roles []string) [
 	return out
 }
 
-// holds reports whether a person has a role, of the organisation or of an app.
+// holds reports whether a person has a role, of the organisation or of an app,
+// or belongs to the unit the role stands for.
 func (s *Service) holds(ctx context.Context, u *store.UserProfile, role string) bool {
+	if x, ok := strings.CutPrefix(role, orgPrefix); ok {
+		code, r, _ := strings.Cut(x, "|")
+		return code != "" && strings.EqualFold(u.Organization, code) && (r == "" || s.holds(ctx, u, r))
+	}
 	if strings.HasPrefix(role, appRolePrefix) {
 		return contains(s.appRolesOf(ctx, u.ID, u.Roles), role)
 	}
@@ -296,13 +309,16 @@ func (s *Service) mayGetAs(ctx context.Context, u *store.UserProfile, w *store.W
 	if w.App == "" || w.Test {
 		return true
 	}
+	by := s.ExpandActor(ctx, Actor{ID: u.ID, Name: u.Name, Roles: u.Roles})
+	if forThem(w) {
+		return s.member(by, s.liveApps(ctx)[w.App])
+	}
 	if c == nil {
 		var err error
 		if c, err = s.S.GetCase(ctx, w.CaseID); err != nil {
 			return false
 		}
 	}
-	by := s.ExpandActor(ctx, Actor{ID: u.ID, Name: u.Name, Roles: u.Roles})
 	return superuser(by) || s.appPool(ctx, by, c)
 }
 
@@ -350,7 +366,7 @@ func (s *Service) appSees(ctx context.Context, by Actor, c *store.Case) string {
 	if by.duty(la.app, "auditor", "dpo") {
 		level = "view"
 	}
-	if c.CreatedBy == by.ID {
+	if c.OpenedBy() == by.ID {
 		level = "work"
 	}
 	org := ""

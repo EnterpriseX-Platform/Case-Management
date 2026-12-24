@@ -219,6 +219,9 @@ type StartInput struct {
 	Offer      string         `json:"offer,omitempty"`     // the kind of request chosen on the page
 	Loaded     bool           `json:"-"`                   // a row of an import: it was opened elsewhere, long ago
 	admitted   bool           // the rounds were looked at
+	org        string         // the clock opens it for this unit
+	opener     string         // and for this person: whom the case counts for
+	clock      map[string]any // the rule it opens it by, for the history
 }
 
 func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*store.Case, error) {
@@ -357,7 +360,7 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	now := s.Now()
 	c := &store.Case{ID: id.New(), Number: n, Unnumbered: in.unnumbered,
 		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID, App: app, Round: in.Round,
-		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now, Test: in.Test || in.testParent}
+		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, Opener: in.opener, CreatedAt: now, UpdatedAt: now, Test: in.Test || in.testParent}
 	if earlier != nil {
 		if err := s.link(ctx, c, earlier); err != nil {
 			return nil, err
@@ -365,6 +368,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	}
 	if !isSystem(by) {
 		c.Organization = s.orgOf(ctx, by.ID) // the requester's organisation, for organisation access
+	}
+	if in.org != "" {
+		c.Organization = in.org
 	}
 	if in.ParentID != "" && c.Organization == "" {
 		if p, err := s.S.GetCase(ctx, in.ParentID); err == nil {
@@ -417,6 +423,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	began := map[string]any{"version": v.No, "number": c.Number}
 	if earlier != nil {
 		began["continues"] = earlier.Number
+	}
+	if in.clock != nil {
+		began["clock"] = in.clock
 	}
 	if len(in.Vars) > 0 {
 		began["data"] = maps.Clone(in.Vars)
@@ -512,7 +521,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			gone[t] = true
 		}
 		for _, w := range open {
-			if gone[w.TokenID] && !tokenWaiting(in, w.TokenID) {
+			if w.TokenID != "" && gone[w.TokenID] && !tokenWaiting(in, w.TokenID) {
 				w.Status = store.WorkCancelled
 				if err := s.putWork(ctx, w); err != nil {
 					return nil, err
@@ -892,10 +901,10 @@ func (s *Service) canWork(ctx context.Context, by Actor, w *store.Work) bool {
 	if w.Assignee != "" {
 		return w.Assignee == by.ID
 	}
-	if strings.HasPrefix(w.Role, queuePrefix) {
-		return contains(s.effectiveRoles(ctx, by), w.Role)
+	if w.Role == "" {
+		return w.Extra == nil // a task for one person who is gone waits for nobody
 	}
-	return w.Role == "" || by.Has(w.Role)
+	return s.inPool(ctx, by, w.Role)
 }
 
 // Inbox is all the work a person can do now, the most urgent first; with all,
@@ -903,11 +912,7 @@ func (s *Service) canWork(ctx context.Context, by Actor, w *store.Work) bool {
 func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work, error) {
 	f := store.WorkFilter{App: engine.AppOf(ctx), Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}}
 	if !(all && by.Has(RoleSupervisor)) {
-		f.Assignee, f.Roles = by.ID, by.Roles
-	}
-	if f.Roles != nil {
-		f.Roles = s.effectiveRoles(ctx, by)
-		f.Assignee = by.ID
+		f.Assignee, f.Roles = by.ID, s.effectiveRoles(ctx, by)
 	}
 	ws, err := s.S.ListWork(ctx, f)
 	if err != nil {
@@ -1054,10 +1059,17 @@ func (s *Service) TakeOver(ctx context.Context, by Actor, workID string) (*store
 	return out, err
 }
 
-// Reassign (supervisor) gives a work item to a user or back to the role queue.
+// Reassign gives a work item to a user or back to the role queue: whoever
+// manages the case does, and who added a task.
 func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role string) (*store.Work, error) {
 	if w, err := s.S.GetWork(ctx, workID); err != nil {
 		return nil, err
+	} else if w.Extra != nil {
+		if c, err := s.viewCase(ctx, by, w.CaseID); err != nil {
+			return nil, err
+		} else if !s.mayBack(ctx, by, c, w) {
+			return nil, ErrForbidden
+		}
 	} else if err := s.mustManage(ctx, by, w.CaseID); err != nil {
 		return nil, err
 	}
@@ -1074,7 +1086,7 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 			if err := s.handTo(ctx, assignee, w); err != nil {
 				return err
 			}
-		} else if w.Fixed && w.Role == "" && role == "" {
+		} else if (w.Fixed || w.Extra != nil) && w.Role == "" && role == "" {
 			return invalid("this work belongs to one person; give it to somebody else by name")
 		}
 		was := *w
@@ -1088,6 +1100,9 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 		w.Status = store.WorkOpen
 		if assignee != "" {
 			w.Status = store.WorkClaimed
+		}
+		if w.Extra != nil {
+			w.Extra.Nobody = nil
 		}
 		out = w
 		if err := s.audit(ctx, by, "work.reassign", "case", w.CaseID, map[string]any{"work": w.ID, "to": assignee, "role": role}); err != nil {
@@ -1107,11 +1122,11 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 // from, theirs stays. A caller that does not say writes over it, as before.
 func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data map[string]any, from ...DraftFrom) (*store.Work, error) {
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
+	err := s.tx(ctx, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "draft "+workID); err != nil {
 			return err
 		}
-		w, err := s.S.GetWork(ctx, workID)
+		w, err := s.workNow(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1195,8 +1210,15 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if err != nil {
 			return err
 		}
+		if w.Extra != nil {
+			out, err = s.finishExtra(ctx, by, w, c, data)
+			return err
+		}
 		if s.barred(ctx, by.ID, w, c) {
 			return errBarred
+		}
+		if err := s.notHeld(ctx, by, w, c); err != nil {
+			return err
 		}
 		if err := s.inTime(ctx, by, w, c); err != nil {
 			return err

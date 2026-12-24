@@ -39,6 +39,47 @@ type CaseModel struct {
 
 	// Offers are the kinds of request the page that opens a case shows.
 	Offers []Offer `json:"offers,omitempty"`
+
+	Extra  *ExtraRules  `json:"extra,omitempty"`  // nil: no task can be added to a case
+	Reopen *ReopenRules `json:"reopen,omitempty"` // nil: a closed case stays closed
+}
+
+// ExtraRules say who may add a task to a running case beside the steps of its
+// flow, and which.
+type ExtraRules struct {
+	Roles     []string        `json:"roles,omitempty"` // empty: the staff working on the case
+	Free      bool            `json:"free,omitempty"`  // also tasks that are not prepared
+	Forms     []string        `json:"forms,omitempty"` // offered with those
+	Templates []ExtraTemplate `json:"templates,omitempty"`
+}
+
+// ExtraTemplate is a prepared task. It names no person and no unit: it travels
+// in packs.
+type ExtraTemplate struct {
+	Key     string   `json:"key"`
+	Title   string   `json:"title"`
+	Ask     string   `json:"ask,omitempty"`
+	Who     ExtraWho `json:"who"`
+	Due     string   `json:"due,omitempty"`     // ISO 8601, in working time
+	Remind  int      `json:"remind,omitempty"`  // days before it is due
+	FormKey string   `json:"formKey,omitempty"` // empty: answered in words or with files
+	Before  string   `json:"before,omitempty"`  // the step that waits for it
+	Open    bool     `json:"open,omitempty"`    // who opened the case may see it
+	Stages  []string `json:"stages,omitempty"`  // empty: in every stage
+}
+
+type ExtraWho struct {
+	Kind  string `json:"kind"`            // ask | role | queue | requester | step
+	Value string `json:"value,omitempty"` // role, queue, or the step whose doer it is
+}
+
+// ReopenRules say who may open a closed case again, for how long, and where it
+// goes on.
+type ReopenRules struct {
+	Roles     []string `json:"roles,omitempty"` // empty: who may manage the case
+	Days      int      `json:"days,omitempty"`  // after closing; 0 = without limit
+	Steps     []string `json:"steps"`
+	Cancelled bool     `json:"cancelled,omitempty"` // cancelled cases too
 }
 
 // CaseHead is the top of the page of a case. A field is named like a column of

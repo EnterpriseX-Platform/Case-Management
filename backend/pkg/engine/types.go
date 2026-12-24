@@ -69,7 +69,7 @@ type Token struct {
 type HistoryEntry struct {
 	At    time.Time `json:"at"`
 	Node  string    `json:"node"`
-	Event string    `json:"event"` // enter | leave | cancel | error | migrate
+	Event string    `json:"event"` // enter | leave | cancel | error | migrate | reopen
 	Token string    `json:"token"`
 	By    string    `json:"by,omitempty"`
 }

@@ -432,7 +432,7 @@ func (s *Service) scoreCount(ctx context.Context, by Actor, c *store.Case) (answ
 func (s *Service) membersAsked(ctx context.Context, c *store.Case, node string) int {
 	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
 	who := map[string]bool{}
-	for _, w := range ws {
+	for _, w := range steps(ws) {
 		if w.Node == node && w.Assignee != "" && !engine.Chairs(w.Input) {
 			who[firstNonEmpty(w.DelegatedFrom, w.Assignee)] = true
 		}

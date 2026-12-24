@@ -25,6 +25,35 @@ import (
 // queue get it as an effective role.
 const queuePrefix = "queue:"
 
+// Work for the people of a unit carries "org:<CODE>", or "org:<CODE>|<role>"
+// for those of them who have the role.
+const orgPrefix = "org:"
+
+// orgPool is the role that stands for a unit; role is one of appRole, or "".
+func orgPool(code, role string) string {
+	if role == "" {
+		return orgPrefix + strings.ToUpper(code)
+	}
+	return orgPrefix + strings.ToUpper(code) + "|" + role
+}
+
+// poolRole: the role names a queue or a unit and is none that a person has.
+func poolRole(role string) bool {
+	return strings.HasPrefix(role, queuePrefix) || strings.HasPrefix(role, orgPrefix)
+}
+
+// inPool reports whether somebody belongs to those a piece of work waits for.
+func (s *Service) inPool(ctx context.Context, by Actor, role string) bool {
+	return role != "" && (by.Has(role) || poolRole(role) && contains(s.effectiveRoles(ctx, by), role))
+}
+
+// forThem: the work was meant for the people of a unit, or for one person
+// beside the flow. What holds work back from people of other organisations
+// does not count for it.
+func forThem(w *store.Work) bool {
+	return strings.HasPrefix(w.Role, orgPrefix) || w.Extra != nil && w.Role == ""
+}
+
 const defaultUrgency = 10
 
 var seen sync.Map // tenant and user id -> last profile refresh
@@ -49,12 +78,20 @@ func (s *Service) TouchUser(ctx context.Context, a Actor) {
 	_ = s.S.PutUser(ctx, u)
 }
 
-// effectiveRoles = IAM roles + queue memberships.
+// effectiveRoles = IAM roles + queue memberships + the own organisation.
 func (s *Service) effectiveRoles(ctx context.Context, a Actor) []string {
 	roles := append([]string(nil), a.Roles...)
 	for _, q := range s.queuesOf(ctx) {
 		if s.inQueue(q, a.ID, a.Roles) {
 			roles = append(roles, queuePrefix+q.Key)
+		}
+	}
+	if code := s.orgOf(ctx, a.ID); code != "" {
+		roles = append(roles, orgPool(code, ""))
+		for _, r := range a.Roles {
+			if !strings.HasPrefix(r, "cm:") {
+				roles = append(roles, orgPool(code, r))
+			}
 		}
 	}
 	return roles
@@ -80,6 +117,9 @@ func (s *Service) candidates(ctx context.Context, w *store.Work, c *store.Case, 
 	if queue != "" {
 		q, _ = s.S.GetQueue(ctx, queue)
 	}
+	if w != nil && w.Extra != nil && c == nil {
+		c, _ = s.S.GetCase(ctx, w.CaseID) // once, for everybody
+	}
 	now := s.Now()
 	var out []*store.UserProfile
 	for _, u := range users {
@@ -94,6 +134,9 @@ func (s *Service) candidates(ctx context.Context, w *store.Work, c *store.Case, 
 			member = s.holds(ctx, u, role)
 		}
 		if !member || (skill != "" && !contains(u.Skills, skill)) || (w != nil && !s.mayGetAs(ctx, u, w, c)) {
+			continue
+		}
+		if w != nil && w.Extra != nil && s.barred(ctx, u.ID, w, c) { // who asked for the case is not told what the office asks
 			continue
 		}
 		out = append(out, u)
@@ -261,7 +304,7 @@ func (s *Service) relatedPerson(ctx context.Context, rel string, c *store.Case) 
 			return u
 		}
 	case strings.HasPrefix(rel, "requester."):
-		u, err := s.S.GetUser(ctx, c.CreatedBy)
+		u, err := s.S.GetUser(ctx, c.OpenedBy())
 		if err != nil || u == nil {
 			return ""
 		}
@@ -273,7 +316,7 @@ func (s *Service) relatedPerson(ctx context.Context, rel string, c *store.Case) 
 		ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
 		var last *store.Work
 		for _, w := range ws {
-			if w.Node == strings.TrimPrefix(rel, "step:") && w.CompletedBy != "" && (last == nil || w.CompletedAt.After(*last.CompletedAt)) {
+			if w.Extra == nil && w.Node == strings.TrimPrefix(rel, "step:") && w.CompletedBy != "" && (last == nil || w.CompletedAt.After(*last.CompletedAt)) {
 				last = w
 			}
 		}
@@ -294,10 +337,10 @@ func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store
 	for _, k := range r.NotSame {
 		switch k {
 		case "requester":
-			out[c.CreatedBy], out[requesterOf(c)] = true, true
+			out[c.OpenedBy()], out[requesterOf(c)] = true, true
 		case "previous":
 			for _, w := range s.workDone(ctx, c.ID) {
-				if w.CompletedBy != "" && w.Node != node {
+				if w.CompletedBy != "" && w.Node != node && w.Extra == nil {
 					out[w.CompletedBy] = true
 				}
 			}
@@ -511,11 +554,15 @@ func (s *Service) escalateHeld(ctx context.Context, w *store.Work) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	binds, _ := s.S.GetBindings(ctx, c.VersionID)
 	var rules []store.Escalation
-	for _, b := range binds {
-		if b.NodeID == w.Node {
-			rules = b.Escalate
+	if w.Extra != nil {
+		rules = extraRules(w)
+	} else {
+		binds, _ := s.S.GetBindings(ctx, c.VersionID)
+		for _, b := range binds {
+			if b.NodeID == w.Node {
+				rules = b.Escalate
+			}
 		}
 	}
 	run := func(at string) {
@@ -535,6 +582,7 @@ func (s *Service) escalateHeld(ctx context.Context, w *store.Work) (bool, error)
 				s.applyEscalation(ctx, w, store.Escalation{At: at, Do: "urgency", Amount: 30})
 				s.applyEscalation(ctx, w, store.Escalation{At: at, Do: "notify", Target: "assignee"})
 				s.applyEscalation(ctx, w, store.Escalation{At: at, Do: "notify", Target: "supervisors"})
+				s.lateExtra(ctx, w)
 			}
 		}
 		_ = s.S.AppendEvents(ctx, []store.EventRec{{CaseID: w.CaseID, At: now, Type: "sla." + at, Node: w.Node, Data: map[string]any{"work": w.ID}}})
@@ -561,6 +609,15 @@ func (s *Service) escalateHeld(ctx context.Context, w *store.Work) (bool, error)
 		return false, nil
 	}
 	return true, s.passOn(ctx, &was, w, "")
+}
+
+// lateExtra tells who added a task that it is late, unless they heard it as one
+// of the others.
+func (s *Service) lateExtra(ctx context.Context, w *store.Work) {
+	if w.Extra == nil || contains(s.escalationTargets(ctx, w, "assignee"), w.Extra.By) || contains(s.escalationTargets(ctx, w, "supervisors"), w.Extra.By) {
+		return
+	}
+	s.notify(ctx, w.Extra.By, "escalated", fmt.Sprintf("%s · %s — overdue", w.CaseNumber, w.Name), workLink(w))
 }
 
 func (s *Service) applyEscalation(ctx context.Context, w *store.Work, e store.Escalation) {
@@ -700,7 +757,7 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 			if err != nil || (w.Status != store.WorkOpen && w.Status != store.WorkClaimed) {
 				return err
 			}
-			if w.Fixed && w.Role == "" && (op == "transfer" || op == "release") {
+			if w.Role == "" && (w.Fixed && op == "transfer" || (w.Fixed || w.Extra != nil) && op == "release") {
 				return invalid("this work belongs to one person; give it to somebody else by name")
 			}
 			was := *w
@@ -734,6 +791,9 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 			}
 			if err := s.audit(ctx, by, "work.bulk."+op, "case", w.CaseID, map[string]any{"work": w.ID, "target": target}); err != nil {
 				return err
+			}
+			if w.Extra != nil && op != "urgency" {
+				w.Extra.Nobody = nil // looked at again
 			}
 			moved = true
 			return s.passOn(ctx, &was, w, by.ID)
@@ -1118,7 +1178,7 @@ func (s *Service) WorkableBy(ctx context.Context, by Actor, ws []*store.Work) []
 		if s.barred(ctx, by.ID, w, nil) {
 			continue
 		}
-		if w.Assignee == by.ID || (w.Assignee == "" && (w.Role == "" || contains(roles, w.Role))) {
+		if w.Assignee == by.ID || (w.Assignee == "" && (w.Role == "" && w.Extra == nil || contains(roles, w.Role))) {
 			out = append(out, w.ID)
 		}
 	}

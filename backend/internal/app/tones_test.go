@@ -38,7 +38,7 @@ func TestStageLooks(t *testing.T) {
 	k.ok(err)
 	publish(t, k.s, k.ctx, v.ID)
 	c := k.start(clerk, "tone", nil)
-	rows, err := k.s.CaseRows(k.ctx, []*store.Case{c})
+	rows, err := k.s.CaseRows(k.ctx, app.Actor{ID: "x"}, []*store.Case{c})
 	k.ok(err)
 	if rows[0].StageColor != "3" || rows[0].StageName != "Triage" {
 		t.Fatalf("%+v", rows[0])

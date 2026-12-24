@@ -20,6 +20,11 @@ type fieldRule struct {
 	mask, logView            bool
 }
 
+// away: the person sees nothing of the field, or only the end of it.
+func (r *fieldRule) away(by Actor) bool {
+	return anyOf(by, r.hidden) || r.mask && !anyOf(by, r.unmask)
+}
+
 // fieldRules merges the data model's rules with a form's (form may add).
 // Without a form (case page, lists, totals, search) the hiding and masking
 // rules of every form of the version count: what a form hides must not

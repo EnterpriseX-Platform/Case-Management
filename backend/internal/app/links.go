@@ -40,6 +40,7 @@ var linkPlaces = []struct {
 var linkQueries = []struct{ page, name, kind string }{
 	{"cases/new", "type", store.KindProcess},
 	{"admin/rounds", "type", store.KindProcess},
+	{"admin/clock", "type", store.KindProcess},
 	{"ops/cases", "process", store.KindProcess},
 	{"ops/cases", "assignee", store.KindUser}, // not in the web: it has no table of people
 	{"dashboards", "process", store.KindProcess},

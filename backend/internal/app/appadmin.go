@@ -325,8 +325,14 @@ func (s *Service) offerBack(ctx context.Context, by Actor, a *store.App) error {
 	stays := func(u *store.UserProfile) bool {
 		return mayOpen(a, u.ID, u.Roles, s.Now()) || superuser(s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}))
 	}
+	sortByID(ws)
 	for _, w := range ws {
-		if w.App != a.Key || w.Assignee == "" || w.Fixed || w.Role == "" || w.Test {
+		if w.Extra != nil {
+			if w, err = s.workNow(ctx, w.ID); err != nil {
+				return err
+			}
+		}
+		if w.App != a.Key || w.Over() || w.Assignee == "" || w.Fixed || w.Role == "" || w.Test {
 			continue
 		}
 		if u, err := s.S.GetUser(ctx, w.Assignee); err == nil && stays(u) {
@@ -599,6 +605,17 @@ func (s *Service) Needs(ctx context.Context, versionID string) (*PartNeeds, erro
 			add(roles, a.Roles...)
 			if a.Kind == "child" {
 				add(kids, a.Target)
+			}
+		}
+		if x := v.Model.Reopen; x != nil {
+			add(roles, x.Roles...)
+		}
+		if x := v.Model.Extra; x != nil {
+			add(roles, x.Roles...)
+			for _, t := range x.Templates {
+				if t.Who.Kind == "role" {
+					add(roles, t.Who.Value)
+				}
 			}
 		}
 	}

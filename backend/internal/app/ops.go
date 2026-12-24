@@ -123,6 +123,11 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 		in.History = nil
 	}
 	s.trackStage(ctx, c, p, ended)
+	if in.Status != engine.Running {
+		if err := s.endExtras(ctx, c); err != nil {
+			return err
+		}
+	}
 	if !c.Closed && (in.Status == engine.Completed || in.Status == engine.Cancelled) {
 		c.Closed, over = true, true
 		ev := "case.completed"

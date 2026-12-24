@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -164,7 +165,16 @@ func agrees(r *robust) []string {
 		tms, _ := r.s.S.ListTimers(r.ctx, c.ID)
 		work, job, kid, tim, sub := map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]bool{}
 		for _, w := range ws {
-			work[w.TokenID]++
+			if w.Extra == nil {
+				work[w.TokenID]++
+				continue
+			}
+			if w.TokenID != "" || w.Node != "" {
+				say("%s: the added task %s stands at %s %s", c.Number, w.ID, w.Node, w.TokenID)
+			}
+			if c.Instance.Status != engine.Running {
+				say("%s (%s) left over: the added task %s", c.Number, c.Instance.Status, w.ID)
+			}
 		}
 		for _, j := range jobs {
 			if j.CaseID == c.ID {
@@ -231,7 +241,8 @@ func agrees(r *robust) []string {
 }
 
 // Cases with sub-cases, calls, deadlines and signals, drawn at random, worked on
-// in any order, moved to new versions and cancelled in part: after every step
+// in any order, with tasks added to them that steps wait for, moved to new
+// versions, cancelled in part and opened again when they were over: after every step
 // the work, jobs, timers and incidents are those the cases stand at.
 // RANDOM_FAMILIES says how many to try.
 func TestRandomFamilies(t *testing.T) {
@@ -253,11 +264,32 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 	rnd := rand.New(rand.NewPCG(seed, 7))
 	r := newRobust(t)
 	r.s.E.H = &manyHands{rnd}
+	more, u1 := rand.New(rand.NewPCG(seed, 11)), app.Actor{ID: "u1", Roles: []string{"clerk"}} // the added tasks draw for themselves
+	must(t, r.s.S.PutUser(r.ctx, &store.UserProfile{ID: "u1", Name: "u1", Roles: u1.Roles, Active: true}))
+	adds := func(v string, off []string) {
+		p, _, err := r.s.Process(r.ctx, v)
+		must(t, err)
+		m := &app.CaseModel{Extra: &store.ExtraRules{Free: true}}
+		var at []string // the steps a closed case can go on from
+		for id := range p.Nodes {
+			if engine.ReopensAt(p, id) && engine.AloneFrom(p, id) && !slices.Contains(off, id) {
+				at = append(at, id)
+			}
+		}
+		if slices.Sort(at); len(at) > 0 {
+			m.Reopen = &store.ReopenRules{Steps: at, Cancelled: true}
+		}
+		_, err = r.s.PutModel(r.ctx, designer, v, m)
+		must(t, err)
+	}
 	var kids, flows []string
+	var offs [][]string
 	for i, d := range []int{0, 1, 1, 2} {
 		key := fmt.Sprintf("k%d", i)
 		f, off := randomFamilyFlow(rnd, d, kids, i > 0 && i < 3 && rnd.IntN(4) == 0)
 		v := r.draft(key, f)
+		adds(v, off)
+		offs = append(offs, off)
 		var bs []store.Binding
 		no := false
 		for _, x := range off {
@@ -271,7 +303,7 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 		publish(t, r.s, r.ctx, v)
 		kids, flows = append(kids, key), append(flows, f)
 	}
-	vers, moved := map[string]string{}, 0
+	vers, moved, again := map[string]string{}, 0, 0
 	for _, k := range kids {
 		vs, _ := r.s.S.ListVersions(r.ctx, k)
 		vers[k] = vs[0].ID
@@ -287,6 +319,9 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 			if errors.Is(err, app.ErrInvalid) && strings.Contains(err.Error(), "circle") {
 				return nil
 			}
+			if errors.Is(err, app.ErrConflict) && strings.Contains(err.Error(), "it has to be finished") { // a step waits for an added task
+				return agrees(r)
+			}
 			return []string{"error: " + err.Error()}
 		}
 		return agrees(r)
@@ -301,7 +336,56 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 	for i := range 120 {
 		c, _ := r.s.S.GetCase(r.ctx, root.ID)
 		if c.Instance.Status != engine.Running {
-			break
+			x, err := r.s.Reopening(r.ctx, admin, root.ID)
+			must(t, err)
+			if again == 2 || i > 80 || len(x.Steps) == 0 {
+				break
+			}
+			again++
+			to := x.Steps[more.IntN(len(x.Steps))].Node
+			_, err = r.s.Reopen(r.ctx, admin, root.ID, to, "x")
+			if why := step("open again at "+to, err); len(why) > 0 {
+				return fail(why)
+			}
+			continue
+		}
+		if m := more.IntN(6); m < 3 || i > 80 { // 0 and 1 add a task, 2 answers one
+			ws, _ := r.s.S.ListWork(r.ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+			steps, tasks := []*store.Work{}, []*store.Work{}
+			for _, w := range ws {
+				if w.Extra != nil {
+					tasks = append(tasks, w)
+				} else {
+					steps = append(steps, w)
+				}
+			}
+			if i > 80 { // every one, or a step waits for ever
+				for _, w := range tasks {
+					_, err := r.s.Complete(r.ctx, u1, w.ID, map[string]any{"_reply": "yes"})
+					if why := step("answer "+w.CaseNumber, err); len(why) > 0 {
+						return fail(why)
+					}
+				}
+			} else if m == 2 && len(tasks) > 0 {
+				w := tasks[more.IntN(len(tasks))]
+				_, err := r.s.Complete(r.ctx, u1, w.ID, map[string]any{"_reply": "yes"})
+				if why := step("answer "+w.CaseNumber, err); len(why) > 0 {
+					return fail(why)
+				}
+			} else if m < 2 && len(steps) > 0 {
+				w, in := steps[more.IntN(len(steps))], app.ExtraIn{Title: "Opinion", Who: app.ExtraTo{User: "u1"}}
+				if more.IntN(2) == 0 {
+					in.Who = app.ExtraTo{Role: "clerk"}
+				}
+				if m == 0 {
+					due := r.now.Add(48 * time.Hour)
+					in.Before, in.DueAt = w.Node, &due
+				}
+				_, err := r.s.AddExtra(r.ctx, admin, w.CaseID, in)
+				if why := step("add to "+w.CaseNumber+" before "+in.Before, err); len(why) > 0 {
+					return fail(why)
+				}
+			}
 		}
 		var why []string
 		k := rnd.IntN(12)
@@ -311,6 +395,7 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 		switch {
 		case k < 5:
 			ws, _ := r.s.S.ListWork(r.ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen}})
+			ws = slices.DeleteFunc(ws, func(w *store.Work) bool { return w.Extra != nil })
 			if len(ws) > 0 {
 				w := ws[rnd.IntN(len(ws))]
 				_, err := r.s.Complete(r.ctx, clerk, w.ID, nil)
@@ -348,6 +433,7 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 				}
 			}
 			v := r.draft(kids[x], f)
+			adds(v, offs[x])
 			if bs, _ := r.s.S.GetBindings(r.ctx, vers[kids[x]]); len(bs) > 0 {
 				if err := r.s.PutBindings(r.ctx, designer, v, bs); err != nil {
 					t.Fatal(err)

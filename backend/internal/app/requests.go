@@ -58,7 +58,7 @@ func (s *Service) AskPrivacy(ctx context.Context, by Actor, kind, text string, c
 	m := &PrivacyMatter{ID: id.New(), Kind: kind, App: engine.AppOf(ctx), User: by.ID, Text: text, At: s.Now(), State: "open", Steps: []MatterStep{}}
 	for _, x := range cases {
 		c, err := s.S.GetCase(ctx, x)
-		if err != nil || c.CreatedBy != by.ID && !(by.Outside && s.S.GetDoc(ctx, "sitecase", siteCaseKey(by.ID, x), &siteCase{}) == nil) {
+		if err != nil || c.OpenedBy() != by.ID && !(by.Outside && s.S.GetDoc(ctx, "sitecase", siteCaseKey(by.ID, x), &siteCase{}) == nil) {
 			return nil, invalid("one of the cases is not yours")
 		}
 		m.Cases = append(m.Cases, c.ID)

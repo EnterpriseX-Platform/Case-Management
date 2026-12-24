@@ -86,7 +86,7 @@ func (s *Service) ExpandActor(ctx context.Context, a Actor) Actor {
 		for _, sr := range SystemRights {
 			internal = internal || r == sr.Internal
 		}
-		internal = internal || strings.HasPrefix(r, appRolePrefix) || strings.HasPrefix(r, queuePrefix)
+		internal = internal || strings.HasPrefix(r, appRolePrefix) || poolRole(r)
 		if !internal { // internal keys come only from the mapping
 			out.Roles = append(out.Roles, r)
 		}
@@ -196,7 +196,7 @@ func (s *Service) RoleNames(ctx context.Context) ([]string, error) {
 	}
 	for _, u := range us {
 		for _, x := range u.Roles {
-			if !strings.HasPrefix(x, "cm:") && !strings.HasPrefix(x, queuePrefix) && !strings.HasPrefix(x, appRolePrefix) {
+			if !strings.HasPrefix(x, "cm:") && !poolRole(x) && !strings.HasPrefix(x, appRolePrefix) {
 				seen[x] = true
 			}
 		}

@@ -115,6 +115,9 @@ func (s *Service) ConfirmCode(ctx context.Context, by Actor, workID string) erro
 	if way != "email" {
 		return invalid("confirm with your password")
 	}
+	if err := s.isStep(ctx, workID); err != nil {
+		return err
+	}
 	if ok, _ := s.seen.first("confirm|"+s.tenantOf(ctx)+"|"+by.ID, s.Now(), 30*time.Second); !ok {
 		return conflict("a code was sent a moment ago")
 	}
@@ -140,6 +143,9 @@ func (s *Service) ConfirmCode(ctx context.Context, by Actor, workID string) erro
 func (s *Service) Confirm(ctx context.Context, by Actor, workID, password, code string, ci ClientInfo) (string, error) {
 	if by.system || by.web || by.External() || by.Preview {
 		return "", ErrForbidden
+	}
+	if err := s.isStep(ctx, workID); err != nil {
+		return "", err
 	}
 	way, u, cr, err := s.confirmWay(ctx, by)
 	if err != nil {

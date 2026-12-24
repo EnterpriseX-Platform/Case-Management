@@ -66,11 +66,11 @@ func TestPersonalValuesAreClosedInTheTrail(t *testing.T) {
 		return nil
 	}
 	// the case shows them, with what stood there before
-	d := find(s.CaseAudit(ctx, c, app.FieldView{}, 0), "work.complete")
+	d := find(s.CaseAudit(ctx, app.Actor{ID: "x"}, c, app.FieldView{}, 0), "work.complete")
 	if d["before"].(map[string]any)["idcard"] != "1111111111111" || d["data"].(map[string]any)["idcard"] != "2222222222222" || d["before"].(map[string]any)["topic"] != "road" {
 		t.Fatal(d)
 	}
-	d = find(s.CaseAudit(ctx, c, app.FieldView{Hidden: map[string]bool{"idcard": true}}, 0), "work.complete")
+	d = find(s.CaseAudit(ctx, app.Actor{ID: "x"}, c, app.FieldView{Hidden: map[string]bool{"idcard": true}}, 0), "work.complete")
 	if x, _ := json.Marshal(d); strings.Contains(string(x), "2222222222222") {
 		t.Fatal("a hidden field shows in the trail of the case")
 	}
@@ -87,7 +87,7 @@ func TestPersonalValuesAreClosedInTheTrail(t *testing.T) {
 	if err := s.S.DeleteDoc(ctx, "casekey", c.ID); err != nil {
 		t.Fatal(err)
 	}
-	d = find(s.CaseAudit(ctx, c, app.FieldView{}, 0), "work.complete")
+	d = find(s.CaseAudit(ctx, app.Actor{ID: "x"}, c, app.FieldView{}, 0), "work.complete")
 	if d["erased"] != true || d["data"].(map[string]any)["topic"] != "bridge" {
 		t.Fatal(d)
 	}

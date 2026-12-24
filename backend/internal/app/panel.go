@@ -85,7 +85,7 @@ type Answer struct {
 // WorkExtras is what the work page shows beside the form: where the work can
 // be sent back to and how far a group is.
 func (s *Service) WorkExtras(ctx context.Context, by Actor, w *store.Work, c *store.Case, hidden map[string]bool) (back []BackStep, group *GroupState) {
-	if c == nil || c.Instance == nil {
+	if c == nil || c.Instance == nil || w.Extra != nil {
 		return nil, nil
 	}
 	p, ver, err := s.Process(ctx, c.VersionID)
@@ -210,7 +210,7 @@ func (s *Service) levelAnswer(ctx context.Context, row map[string]any, hidden ma
 func (s *Service) lastDone(ctx context.Context, caseID string) []*store.Work {
 	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: caseID})
 	last := map[string]*store.Work{}
-	for _, w := range ws {
+	for _, w := range steps(ws) {
 		if w.CompletedBy == "" || w.CompletedAt == nil || SystemID(w.CompletedBy) {
 			continue
 		}
@@ -256,6 +256,9 @@ func (s *Service) SendBack(ctx context.Context, by Actor, workID, toNode, reason
 		}
 		if w.Status == store.WorkDone || w.Status == store.WorkCancelled {
 			return conflict("work item is %s", w.Status)
+		}
+		if w.Extra != nil {
+			return errAdded
 		}
 		if !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden

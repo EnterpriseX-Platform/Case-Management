@@ -143,7 +143,7 @@ func (s *Service) Access(ctx context.Context, by Actor, c *store.Case) CaseAcces
 		}
 		return s.ownCases(ctx, e, c, user) && scopeMatches(e, c, by, user)
 	})
-	if c.CreatedBy == by.ID && a.Level == "none" {
+	if c.OpenedBy() == by.ID && a.Level == "none" {
 		// whoever opened a case can always follow it
 		a.Level = "view"
 	}
@@ -159,9 +159,12 @@ func (s *Service) participant(ctx context.Context, by Actor, caseID string) bool
 	}
 	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: caseID})
 	for _, w := range ws {
+		if w.Extra != nil && w.Status == store.WorkCancelled {
+			continue // taken back: nobody had to see the case for it
+		}
 		open := w.Status == store.WorkOpen || w.Status == store.WorkClaimed
 		// people who worked on it, or who could pick up its open task now
-		if w.Assignee == by.ID || w.CompletedBy == by.ID || (open && w.Assignee == "" && w.Role != "" && by.Has(w.Role) && s.poolAllowed(ctx, by, w)) {
+		if w.Assignee == by.ID || w.CompletedBy == by.ID || (open && w.Assignee == "" && s.inPool(ctx, by, w.Role) && s.poolAllowed(ctx, by, w)) {
 			return true
 		}
 	}
@@ -197,7 +200,7 @@ func scopeMatches(e store.AccessEntry, c *store.Case, by Actor, u *store.UserPro
 		var ok bool
 		switch r.Field {
 		case "createdBy":
-			ok = testRule(store.ViewRule{Field: "data.__v", Op: r.Op, Value: r.Value}, ruleFacts{Data: map[string]any{"__v": c.CreatedBy}})
+			ok = testRule(store.ViewRule{Field: "data.__v", Op: r.Op, Value: r.Value}, ruleFacts{Data: map[string]any{"__v": c.OpenedBy()}})
 		case "status":
 			ok = testRule(store.ViewRule{Field: "data.__v", Op: r.Op, Value: r.Value}, ruleFacts{Data: map[string]any{"__v": c.Status}})
 		default:
@@ -355,7 +358,7 @@ func (s *Service) poolAllowed(ctx context.Context, by Actor, w *store.Work) bool
 	if !s.mayWorkIn(ctx, by, w.App) {
 		return false
 	}
-	if w.Assignee != "" {
+	if w.Assignee != "" || forThem(w) {
 		return true
 	}
 	c, err := s.glanced(ctx, w.CaseID)

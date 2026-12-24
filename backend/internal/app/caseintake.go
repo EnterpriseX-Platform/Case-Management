@@ -486,7 +486,7 @@ func (s *Service) checkCaseChange(ctx context.Context, by Actor, c *store.Case, 
 		r.Refuse("%s", "you may not correct this case")
 		return
 	}
-	if isClosed(c) {
+	if c.IsClosed() {
 		r.Refuse("%s: %s", "the case is closed", c.Number)
 		return
 	}
@@ -558,7 +558,7 @@ func (s *Service) saveCaseRows(ctx context.Context, by Actor, key string, j *Imp
 				if err != nil {
 					return err
 				}
-				for _, w := range ws {
+				for _, w := range steps(ws) {
 					if w.Assignee == by.ID && (w.Status == store.WorkOpen || w.Status == store.WorkClaimed) {
 						_, err = s.Complete(ctx, by, w.ID, maps.Clone(x.vars))
 						return err

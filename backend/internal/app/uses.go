@@ -318,7 +318,7 @@ func (s *Service) versionUses(ctx context.Context, kind, key string, add func(Us
 				return kind == "screen" && b.ScreenKey == key || kind == "form" && b.FormKey == key
 			})
 			if v.Model != nil && kind == "form" {
-				in = in || slices.ContainsFunc(v.Model.Actions, func(a store.CaseAction) bool { return a.FormKey == key })
+				in = in || slices.ContainsFunc(v.Model.Actions, func(a store.CaseAction) bool { return a.FormKey == key }) || contains(extraForms(v.Model), key)
 			}
 			if !in && kind == "form" { // of the chair of a group: only the drawing names it
 				if p, _, err := s.Process(ctx, v.ID); err == nil {

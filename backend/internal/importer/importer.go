@@ -35,6 +35,7 @@ type ProcessItem struct {
 	FiscalYear int                     `json:"fiscalYear,omitempty"`
 	Variant    string                  `json:"variant,omitempty"` // a further version of the type, for the rules of the app
 	Rounds     *app.RoundPlan          `json:"rounds,omitempty"`
+	Clock      *app.ClockPlan          `json:"clock,omitempty"`
 	Number     *store.CaseNumberFormat `json:"number,omitempty"`
 	BPMN       string                  `json:"-"`
 	Bindings   []store.Binding         `json:"bindings,omitempty"`
@@ -527,6 +528,11 @@ func Commit(ctx context.Context, s *app.Service, by app.Actor, b *Bundle, fileNa
 			if p.Rounds != nil {
 				if err := s.ImportRounds(ctx, by, p.Key, *p.Rounds); err != nil {
 					return fmt.Errorf("rounds of %s: %w", p.Key, err)
+				}
+			}
+			if p.Clock != nil {
+				if err := s.ImportClock(ctx, by, p.Key, *p.Clock); err != nil {
+					return fmt.Errorf("rules of the clock of %s: %w", p.Key, err)
 				}
 			}
 			v, _, err := s.CreateDraft(ctx, by, p.Key, p.BPMN, "imported from "+fileName, p.FiscalYear)

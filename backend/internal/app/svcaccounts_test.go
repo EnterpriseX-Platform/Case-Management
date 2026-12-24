@@ -93,7 +93,7 @@ func TestSystemsWorkInOneApp(t *testing.T) {
 		t.Fatalf("works after its last day: %v", err)
 	}
 	r.s.Now = now
-	if rows, err := r.s.CaseRows(r.ctx, []*store.Case{c}); err != nil || len(rows) != 1 || len(rows[0].Now) != 1 || rows[0].Now[0].Who != "ERP" {
+	if rows, err := r.s.CaseRows(r.ctx, app.Actor{ID: "x"}, []*store.Case{c}); err != nil || len(rows) != 1 || len(rows[0].Now) != 1 || rows[0].Now[0].Who != "ERP" {
 		t.Fatalf("in the list of cases: %+v %v", rows, err)
 	}
 	if err := r.s.RevokeServiceAccount(r.ctx, designer, "alpha", a.ID); err != nil {

@@ -74,7 +74,7 @@ func (s *Service) CaseRepeats(ctx context.Context, c *store.Case, fv FieldView) 
 			no, _ := toFloat(row[engine.RoundNo])
 			y := RoundSeen{No: int(no), Opens: strOf(row[engine.RoundOpens]), Due: strOf(row[engine.RoundDue]), At: strOf(row[engine.RoundAt])}
 			for _, w := range ws {
-				if n, ok := toFloat(w.Input[engine.RoundNo]); ok && w.Node == id && int(n) == y.No {
+				if n, ok := toFloat(w.Input[engine.RoundNo]); ok && w.Extra == nil && w.Node == id && int(n) == y.No {
 					y.Work, y.State = w.ID, "open"
 				}
 			}
@@ -148,6 +148,8 @@ func (s *Service) forRequester(ctx context.Context, w *store.Work, c *store.Case
 	}
 	if w.Assignee = ""; !SystemID(c.CreatedBy) {
 		w.Assignee = c.CreatedBy
+	} else if c.CreatedBy == clockActor && c.Organization != "" { // or the cases of all units would lie in one place
+		w.Role = orgPool(c.Organization, w.Role)
 	} else if w.Role == "" { // nobody would ever find it
 		w.Role = RoleSupervisor
 	}

@@ -72,7 +72,7 @@ func TestScoring(t *testing.T) {
 		x := k.get(c)
 		vars, fv := k.s.RedactVars(k.ctx, who(user, role), x, x.Instance.Vars, "")
 		_, g := k.s.WorkExtras(k.ctx, who(user, role), w, x, fv.Hidden)
-		raw, _ := json.Marshal([]any{g, vars, k.s.CaseAudit(k.ctx, x, fv, 100), k.s.CaseScores(k.ctx, who(user, role), x, fv)})
+		raw, _ := json.Marshal([]any{g, vars, k.s.CaseAudit(k.ctx, who(user, role), x, fv, 100), k.s.CaseScores(k.ctx, who(user, role), x, fv)})
 		return g, string(raw)
 	}
 	g, all := shown("b", "board", of(c, "b"))

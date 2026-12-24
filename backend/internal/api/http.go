@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -441,6 +442,8 @@ func (s *Server) Handler() http.Handler {
 	s.startRoutes(h)
 	s.caseListRoutes(h)
 	s.flowRoutes(h)
+	s.extraRoutes(h)
+	s.clockRoutes(h)
 	s.privacyRoutes(h)
 	s.publicRoutes(m, h)
 	s.siteRoutes(m, h)
@@ -762,7 +765,7 @@ func (s *Server) Handler() http.Handler {
 		if l.More { // never cut the list without saying so
 			w.Header().Set("X-More", "1")
 		}
-		return s.S.CaseRows(r.Context(), l.Cases)
+		return s.S.CaseRows(r.Context(), actor(r), l.Cases)
 	})
 	h("POST /api/cases", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in app.StartInput
@@ -791,6 +794,11 @@ func (s *Server) Handler() http.Handler {
 		c.Instance.Vars, fv = s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, "")
 		c.Instance.Vars, fv = s.S.PointsAway(ctx, actor(r), c, c.Instance.Vars, fv)
 		work, _ := s.S.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+		unknown, err := s.S.Unknown(ctx, actor(r), c)
+		if err != nil {
+			return nil, err
+		}
+		work = slices.DeleteFunc(work, func(w *store.Work) bool { return unknown[w.ID] })
 		for i, wk := range work { // an unfinished answer is only for who is writing it
 			if wk.Draft != nil && wk.Assignee != actor(r).ID {
 				x := *wk
@@ -798,7 +806,7 @@ func (s *Server) Handler() http.Handler {
 				work[i] = &x
 			}
 		}
-		audit := s.S.CaseAudit(ctx, c, fv, 200)
+		audit := s.S.CaseAudit(ctx, actor(r), c, fv, 200)
 		v, _ := s.S.S.GetVersion(ctx, c.VersionID)
 		if v != nil && v.Model != nil && len(fv.Hidden) > 0 { // hidden fields are not listed either
 			vc, mc := *v, *v.Model
@@ -815,15 +823,21 @@ func (s *Server) Handler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		ev, _ := s.S.EventsFor(ctx, c.ID, fv)
+		ev, _ := s.S.EventsFor(ctx, actor(r), c, fv)
 		for _, e := range ev {
 			c.Instance.History = append(c.Instance.History, engine.HistoryEntry{At: e.At, Node: e.Node, Event: e.Type, Token: e.Token, By: e.By})
 		}
 		inc, _ := s.S.S.ListIncidents(ctx, "", c.ID)
 		stages, actions, missing := s.S.CaseOverview(ctx, actor(r), c)
-		ids := []string{c.CreatedBy}
+		ids := []string{c.CreatedBy, c.Opener}
+		for _, x := range c.Reopened {
+			ids = append(ids, x.By)
+		}
 		for _, a := range audit {
 			ids = append(ids, a.Actor)
+			if to, ok := a.Data["to"].(string); ok && a.Action == "extra.add" { // whom the task was given to then
+				ids = append(ids, to)
+			}
 		}
 		for _, wk := range work {
 			ids = append(ids, wk.Assignee)
@@ -938,7 +952,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		var form *store.Form
 		if wk.FormKey != "" {
-			form, _ = s.S.FormOf(ctx, c.VersionID, wk.FormKey)
+			form, _ = s.S.FormOf(ctx, app.AskedOn(wk, c).VersionID, wk.FormKey)
 			out["form"] = form
 		}
 		if wk.ScreenKey != "" {
@@ -946,7 +960,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		var hidden map[string]bool
 		{
-			vars, fv := s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, wk.FormKey)
+			vars, fv := s.S.RedactVars(ctx, actor(r), app.AskedOn(wk, c), c.Instance.Vars, wk.FormKey)
 			vars, fv = s.S.PointsAway(ctx, actor(r), c, vars, fv)
 			out["vars"], hidden = vars, fv.Hidden
 			out["can"] = s.S.CanDo(ctx, actor(r), c)
@@ -968,6 +982,15 @@ func (s *Server) Handler() http.Handler {
 			if form != nil {
 				out["form"] = s.S.NamedForm(ctx, c, vars, app.RedactForm(form, fv))
 			}
+		}
+		if wk.Extra != nil { // no step of the flow: nothing of what follows is for it
+			out["extra"], err = s.S.ExtraOn(ctx, actor(r), wk, c)
+			return out, err
+		}
+		if held, err := s.S.HeldBy(ctx, actor(r), wk, c); err != nil {
+			return nil, err
+		} else if len(held) > 0 {
+			out["heldBy"] = held
 		}
 		if back, group := s.S.WorkExtras(ctx, actor(r), wk, c, hidden); can || group != nil {
 			out["group"] = group
@@ -1766,6 +1789,9 @@ func (s *Server) dashboard(ctx context.Context, r *http.Request) (any, error) {
 		sc := steps[k]
 		if sc == nil {
 			sc = &stepCount{Version: vid, No: vno[vid], Node: w.Node, Name: w.Name}
+			if w.Extra != nil { // all under one name: they are no step of the flow
+				sc.Name = "Extra tasks"
+			}
 			steps[k] = sc
 		}
 		sc.Open++

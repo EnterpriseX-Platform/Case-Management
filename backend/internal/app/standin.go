@@ -31,6 +31,9 @@ func (s *Service) barred(ctx context.Context, user string, w *store.Work, c *sto
 			return false
 		}
 	}
+	if w.Extra != nil { // what the office asks itself is not for who asked for the case, unless it is given to them by name
+		return user != w.Assignee && user != w.Extra.By && !w.Extra.Open && askedFor(c, user)
+	}
 	a := s.apartOf(ctx, c.VersionID, w.Node)
 	return a.requester && user == requesterOf(c) || a.route != nil && s.excludedPeople(ctx, a.route, c, w.Node)[user]
 }
@@ -57,6 +60,9 @@ func (s *Service) apartOf(ctx context.Context, versionID, node string) (a apart)
 	if err != nil {
 		return a
 	}
+	if p.Nodes[node] == nil { // a task somebody added
+		return a
+	}
 	if pn, err := engine.PanelOf(p.Nodes[node]); err != nil {
 		return a
 	} else if pn != nil {
@@ -76,7 +82,7 @@ func requesterOf(c *store.Case) string {
 			return x
 		}
 	}
-	return c.CreatedBy
+	return c.OpenedBy()
 }
 
 func (s *Service) bindingOf(ctx context.Context, versionID, node string) *store.Binding {
@@ -97,7 +103,7 @@ func (s *Service) handTo(ctx context.Context, user string, w *store.Work) error 
 	if !s.mayGet(ctx, user, w, nil) {
 		return s.outsideApp(ctx, user, w)
 	}
-	if s.barred(ctx, user, w, nil) {
+	if w.Extra == nil && s.barred(ctx, user, w, nil) {
 		return invalid("%s may not do this step: it is kept from who asked for it or worked on it before", s.nameOf(ctx, user))
 	}
 	if w.Fixed && s.votes(ctx, user, w) {
@@ -110,7 +116,7 @@ func (s *Service) handTo(ctx context.Context, user string, w *store.Work) error 
 func (s *Service) votes(ctx context.Context, user string, w *store.Work) bool {
 	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: w.CaseID})
 	return slices.ContainsFunc(ws, func(o *store.Work) bool {
-		return o.ID != w.ID && o.Node == w.Node && o.CreatedAt.Equal(w.CreatedAt) && o.Status != store.WorkCancelled && (o.Assignee == user || o.CompletedBy == user)
+		return o.ID != w.ID && o.Extra == nil && o.Node == w.Node && o.CreatedAt.Equal(w.CreatedAt) && o.Status != store.WorkCancelled && (o.Assignee == user || o.CompletedBy == user)
 	})
 }
 
@@ -162,7 +168,8 @@ func (s *Service) standIn(ctx context.Context, w *store.Work, c *store.Case) {
 }
 
 // RunStandIns moves the open work of people whose leave has begun to their
-// deputies. What somebody on leave takes after that stays with them.
+// deputies. What somebody on leave takes after that stays with them. Then it
+// looks for added tasks nobody can do any more.
 func (s *Service) RunStandIns(ctx context.Context) (int, error) {
 	users, err := s.S.ListUsers(ctx)
 	if err != nil {
@@ -178,7 +185,7 @@ func (s *Service) RunStandIns(ctx context.Context) (int, error) {
 		n += x
 		failed = errors.Join(failed, err)
 	}
-	return n, failed
+	return n, errors.Join(failed, s.leftAlone(ctx))
 }
 
 func (s *Service) handOver(ctx context.Context, user string) (int, error) {
@@ -197,6 +204,7 @@ func (s *Service) handOver(ctx context.Context, user string) (int, error) {
 		if err != nil {
 			return err
 		}
+		sortByID(ws)
 		for _, w := range ws {
 			if w, err = s.asListed(ctx, w); err != nil {
 				return err

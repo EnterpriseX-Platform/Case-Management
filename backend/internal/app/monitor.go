@@ -155,10 +155,13 @@ func (s *Service) MonitorOverview(ctx context.Context, by Actor, processKey stri
 				d.Started++
 			}
 		}
-		if c.Status == string(engine.Completed) && !c.UpdatedAt.Before(from) {
+		for _, x := range c.Closings() {
+			if x.Was != string(engine.Completed) || x.At.Before(from) {
+				continue
+			}
 			o.Completed++
-			cycles = append(cycles, c.UpdatedAt.Sub(c.CreatedAt).Hours())
-			if d := idx[c.UpdatedAt.In(now.Location()).Format("2006-01-02")]; d != nil {
+			cycles = append(cycles, x.Ran.Hours())
+			if d := idx[x.At.In(now.Location()).Format("2006-01-02")]; d != nil {
 				d.Completed++
 			}
 		}
@@ -312,7 +315,7 @@ func (s *Service) ProcessStatistics(ctx context.Context, by Actor, versionID str
 	for _, c := range cs {
 		inScope[c.ID] = true
 	}
-	for _, w := range open {
+	for _, w := range steps(open) {
 		if inScope[w.CaseID] && w.DueAt != nil && w.DueAt.Before(now) {
 			overdue[w.Node]++
 		}

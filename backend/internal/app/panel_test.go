@@ -366,12 +366,12 @@ func TestCaseRows(t *testing.T) {
 	b := startBuying(t, `{"kind":"vote","rule":"majority","role":"member","decision":"ok"}`, nil)
 	other := startBuying(t, `{"kind":"vote","rule":"majority","role":"member","decision":"ok"}`, nil)
 	_ = other
-	rows, err := b.s.CaseRows(b.ctx, []*store.Case{b.c0()})
+	rows, err := b.s.CaseRows(b.ctx, buyClerk, []*store.Case{b.c0()})
 	if err != nil || len(rows) != 1 || len(rows[0].Now) != 1 || rows[0].Now[0].Name != "Request" || rows[0].Now[0].Role != "clerk" {
 		t.Fatalf("%+v %v", rows, err)
 	}
 	b.toGroup()
-	rows, _ = b.s.CaseRows(b.ctx, []*store.Case{b.c0()})
+	rows, _ = b.s.CaseRows(b.ctx, buyClerk, []*store.Case{b.c0()})
 	if len(rows[0].Now) != 3 || rows[0].Now[0].Who == "" {
 		t.Fatalf("group: %+v", rows[0].Now)
 	}

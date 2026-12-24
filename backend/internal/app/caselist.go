@@ -429,9 +429,18 @@ func distinct(xs []string) string {
 	return strings.Join(out, ", ")
 }
 
+// heads is the open work of a case that the reader may know of.
+func (l *lister) heads(c *store.Case) []store.WorkHead {
+	no := func(w store.WorkHead) bool { return !knows(l.by, c, w) }
+	if ws := l.work[c.ID]; !slices.ContainsFunc(ws, no) {
+		return ws
+	}
+	return slices.DeleteFunc(slices.Clone(l.work[c.ID]), no)
+}
+
 func (l *lister) due(c *store.Case) *time.Time {
 	var d *time.Time
-	for _, w := range l.work[c.ID] {
+	for _, w := range l.heads(c) {
 		if w.DueAt != nil && (d == nil || w.DueAt.Before(*d)) {
 			d = w.DueAt
 		}
@@ -459,7 +468,7 @@ func (l *lister) value(ctx context.Context, c *store.Case, key string) any {
 		return l.view.orgFact(ctx, c, "code") // none where it comes from a field kept from the person
 	case "assignee":
 		var xs []string
-		for _, w := range l.work[c.ID] {
+		for _, w := range l.heads(c) {
 			if w.Assignee != "" {
 				xs = append(xs, l.person(ctx, w.Assignee))
 			}
@@ -467,7 +476,7 @@ func (l *lister) value(ctx context.Context, c *store.Case, key string) any {
 		return nilIfEmpty(distinct(xs))
 	case "step":
 		var xs []string
-		for _, w := range l.work[c.ID] {
+		for _, w := range l.heads(c) {
 			xs = append(xs, w.Name)
 		}
 		if len(xs) == 0 && c.Status == "running" && c.Instance != nil { // waits for something other than a person
@@ -546,7 +555,7 @@ func (l *lister) shown(ctx context.Context, c *store.Case, key string) any {
 			return v
 		}
 		var xs []string // nobody has it: who may take it
-		for _, w := range l.work[c.ID] {
+		for _, w := range l.heads(c) {
 			xs = append(xs, firstNonEmpty(l.s.roleName(ctx, w.Role), w.Queue))
 		}
 		return nilIfEmpty(distinct(xs))
@@ -1151,7 +1160,7 @@ func (l *lister) answered(ctx context.Context) (map[string][]string, error) {
 	ws, err := l.s.S.WorkOf(ctx, l.by.ID, nil)
 	out := map[string][]string{}
 	for _, w := range ws {
-		if w.CompletedBy == l.by.ID && w.Status == store.WorkDone {
+		if w.CompletedBy == l.by.ID && w.Status == store.WorkDone && !w.Extra {
 			out[w.CaseID] = append(out[w.CaseID], w.Node)
 		}
 	}
@@ -1196,7 +1205,7 @@ func (l *lister) workOfPage(ctx context.Context, cs []*store.Case) error {
 	ws, err := l.s.S.ListWork(ctx, store.WorkFilter{CaseIDs: ids, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
 	for _, w := range ws {
 		l.open[w.ID] = w
-		l.work[w.CaseID] = append(l.work[w.CaseID], store.WorkHead{ID: w.ID, CaseID: w.CaseID, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, Status: w.Status, DueAt: w.DueAt})
+		l.work[w.CaseID] = append(l.work[w.CaseID], store.HeadOf(w))
 	}
 	return err
 }
@@ -1259,8 +1268,12 @@ func (l *lister) more(ctx context.Context, c *store.Case) []textPart {
 		}
 	}
 	audit, _ := l.s.S.ListAudit(ctx, c.ID, 500)
+	audit = l.s.aboutKnown(ctx, l.by, c, audit)
 	var said []string
 	for _, a := range RedactAudit(audit, fv) {
+		if strings.HasPrefix(a.Action, "extra.") {
+			continue // what was asked and answered is closed there
+		}
 		for k, v := range a.Data {
 			if !skipAuditKeys[k] && k != "name" {
 				textOf(v, func(x string) { said = append(said, x) })

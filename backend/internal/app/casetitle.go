@@ -57,37 +57,48 @@ func (s *Service) guarded(ctx context.Context, v *store.Version, f store.DataFie
 	return f.Personal != "" || r != nil && (len(r.hidden) > 0 || r.mask || r.logView)
 }
 
-// titled gives the case the title its answers say. Protection may have come
-// after the choice was made, so it is looked at again.
-func (s *Service) titled(ctx context.Context, c *store.Case, v *store.Version, data map[string]any) error {
+// titleOf is the title the answers of a case give it; empty: they give none.
+// Protection may have come after the choice was made, so it is looked at again.
+func (s *Service) titleOf(ctx context.Context, c *store.Case, v *store.Version, data map[string]any) string {
 	if v == nil || v.Model == nil || v.Model.TitleFrom == "" || blank(data[v.Model.TitleFrom]) {
-		return nil
+		return ""
 	}
 	for _, f := range s.asked(ctx, v) {
-		if f.Key != v.Model.TitleFrom || s.guarded(ctx, v, f.DataField) {
-			continue
+		if f.Key == v.Model.TitleFrom && !s.guarded(ctx, v, f.DataField) {
+			d := s.NamedFields(ctx, c, data, []store.DataField{f.DataField})[0]
+			return shortTitle(s.letterText(ctx, d, data[f.Key], nil))
 		}
-		d := s.NamedFields(ctx, c, data, []store.DataField{f.DataField})[0]
-		t := strings.Join(strings.Fields(s.letterText(ctx, d, data[f.Key], nil)), " ")
-		if r := []rune(t); len(r) > maxTitle {
-			t = strings.TrimSpace(string(r[:maxTitle-1])) + "…"
-		}
-		if t == "" || t == c.Title {
-			return nil
-		}
-		c.Title = t
-		ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
-		if err != nil {
+	}
+	return ""
+}
+
+func shortTitle(t string) string {
+	t = strings.Join(strings.Fields(t), " ")
+	if r := []rune(t); len(r) > maxTitle {
+		t = strings.TrimSpace(string(r[:maxTitle-1])) + "…"
+	}
+	return t
+}
+
+// titled gives the case the title its answers say.
+func (s *Service) titled(ctx context.Context, c *store.Case, v *store.Version, data map[string]any) error {
+	t := s.titleOf(ctx, c, v, data)
+	if t == "" || t == c.Title {
+		return nil
+	}
+	c.Title = t
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+	if err != nil {
+		return err
+	}
+	sortByID(ws)
+	for _, w := range ws { // what others have open beside this step
+		if w, err = s.S.HoldWork(ctx, w.ID); err != nil { // somebody may have taken it since
 			return err
 		}
-		for _, w := range ws { // what others have open beside this step
-			if w, err = s.S.HoldWork(ctx, w.ID); err != nil { // somebody may have taken it since
-				return err
-			}
-			w.CaseTitle = t
-			if err := s.S.PutWork(ctx, w); err != nil {
-				return err
-			}
+		w.CaseTitle = t
+		if err := s.S.PutWork(ctx, w); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -369,7 +369,7 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 				_, err2 := svc.RunTrafficRetention(ctx)
 				_, err3 := svc.RunSignInRetention(ctx)
 				_, err4 := svc.RunSourceCallRetention(ctx)
-				return n, errors.Join(err, err2, err3, err4)
+				return n, errors.Join(err, err2, err3, err4, svc.RunClockRetention(ctx))
 			})
 			done <- struct{}{}
 		}()
@@ -409,7 +409,11 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 			loop(ctx, time.Minute, "reports", func(ctx context.Context) (int, error) { return svc.RunReports(ctx) })
 			done <- struct{}{}
 		}()
-		for i := 0; i < 14; i++ {
+		go func() { // on its own: many cases at once hold up nothing else
+			loop(ctx, 30*time.Second, "clock", func(ctx context.Context) (int, error) { return svc.RunClock(ctx) })
+			done <- struct{}{}
+		}()
+		for i := 0; i < 15; i++ {
 			<-done
 		}
 		if ctx.Err() != nil {

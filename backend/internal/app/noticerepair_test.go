@@ -46,7 +46,7 @@ func TestPointsStayAwayWithTheirTab(t *testing.T) {
 			t.Fatal("the reader is not one who reads everything by the step alone")
 		}
 		vars, fv = k.s.PointsAway(k.ctx, by, x, vars, fv)
-		return vars, js(k.s.CaseAudit(k.ctx, x, fv, 100)), len(k.s.CaseScores(k.ctx, by, x, fv))
+		return vars, js(k.s.CaseAudit(k.ctx, by, x, fv, 100)), len(k.s.CaseScores(k.ctx, by, x, fv))
 	}
 	leaks := func(where, said string) {
 		t.Helper()

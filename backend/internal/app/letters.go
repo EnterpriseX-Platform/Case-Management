@@ -189,13 +189,14 @@ func (s *Service) handles(ctx context.Context, by Actor, acc CaseAccess, c *stor
 	if c.Test {
 		return true
 	}
-	if by.ID == "" || by.External() || strings.HasPrefix(by.ID, webPrefix) || by.ID == c.CreatedBy || by.ID == requesterOf(c) {
+	if by.ID == "" || by.External() || strings.HasPrefix(by.ID, webPrefix) || by.ID == c.OpenedBy() || by.ID == requesterOf(c) {
 		return false
 	}
 	if acc.Can("manage") {
 		return true
 	}
 	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+	ws = steps(ws) // an answer to an added task gives no right to a letter
 	return err == nil && (slices.ContainsFunc(ws, func(w *store.Work) bool { return w.CompletedBy == by.ID }) || len(s.WorkableBy(ctx, by, ws)) > 0)
 }
 

@@ -132,6 +132,9 @@ func (s *Service) Decide(ctx context.Context, by Actor, in DecideIn) ([]Decided,
 		if err == nil && !s.canWork(ctx, by, w) {
 			err = ErrForbidden
 		}
+		if err == nil && w.Extra != nil {
+			err = errAdded
+		}
 		var c *store.Case
 		if err == nil {
 			c, err = s.S.GetCase(ctx, w.CaseID)

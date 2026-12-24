@@ -165,6 +165,9 @@ func (s *Service) numberAsk(ctx context.Context, by Actor, in StartInput, versio
 	if !isSystem(by) && !by.web {
 		ask.org = s.orgOf(ctx, by.ID)
 	}
+	if in.org != "" {
+		ask.org = in.org
+	}
 	if in.ParentID != "" && ask.org == "" {
 		if p, err := s.S.GetCase(ctx, in.ParentID); err == nil {
 			ask.org = p.Organization
@@ -364,6 +367,7 @@ func (s *Service) numbered(ctx context.Context, by Actor, c *store.Case, w *stor
 	if err != nil {
 		return err
 	}
+	sortByID(ws)
 	for _, x := range ws {
 		if x.ID != w.ID {
 			if x, err = s.S.HoldWork(ctx, x.ID); err != nil { // somebody may have taken it since

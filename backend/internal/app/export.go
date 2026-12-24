@@ -125,6 +125,9 @@ func (p *packer) process(ctx context.Context, key, vid string, variant ...string
 			}
 		}
 	}
+	for _, k := range extraForms(v.Model) {
+		forms[k] = true
+	}
 	// the forms as this version keeps them. Two versions in one pack can keep
 	// different revisions of a form: the second goes under a name of its own.
 	packed := map[string]*store.Form{}
@@ -156,6 +159,21 @@ func (p *packer) process(ctx context.Context, key, vid string, variant ...string
 						m.Actions[i].FormKey = f.Key
 					}
 				}
+				if m.Extra != nil {
+					e := *m.Extra
+					e.Forms, e.Templates = slices.Clone(e.Forms), slices.Clone(e.Templates)
+					for i := range e.Forms {
+						if e.Forms[i] == k {
+							e.Forms[i] = f.Key
+						}
+					}
+					for i := range e.Templates {
+						if e.Templates[i].FormKey == k {
+							e.Templates[i].FormKey = f.Key
+						}
+					}
+					m.Extra = &e
+				}
 				m.Data = slices.Clone(m.Data)
 				for i := range m.Data {
 					if m.Data[i].Form == k {
@@ -179,6 +197,14 @@ func (p *packer) process(ctx context.Context, key, vid string, variant ...string
 	}
 	if r := s.packedRounds(ctx, key); r != nil {
 		proc["rounds"] = r
+	}
+	if c := s.packedClock(ctx, key); c != nil {
+		proc["clock"] = c
+		for _, r := range c.Rules {
+			if err := p.addList(ctx, r.For.List); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	if err := p.put("flows/"+file+".bpmn", flow); err != nil {
 		return nil, nil, err

@@ -13,13 +13,14 @@ import (
 
 // handedIn reports whether a case is out of the hands of the person who opened it.
 func (s *Service) handedIn(ctx context.Context, by Actor, c *store.Case, acc CaseAccess) (bool, error) {
-	if c.CreatedBy != by.ID || acc.Can("manage") {
+	if c.OpenedBy() != by.ID || acc.Can("manage") {
 		return false, nil
 	}
 	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
 	if err != nil {
 		return false, err
 	}
+	ws = steps(ws)
 	return len(ws) > 0 && len(s.WorkableBy(ctx, by, ws)) == 0, nil
 }
 

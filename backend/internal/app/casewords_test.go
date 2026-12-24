@@ -33,7 +33,7 @@ func TestHistoryInWords(t *testing.T) {
 	for _, x := range a.Draft.Roles {
 		want += x.Name.String() + "|"
 	}
-	audit := s.CaseAudit(ctx, c, app.FieldView{Hidden: map[string]bool{"mail": true}}, 0)
+	audit := s.CaseAudit(ctx, app.Actor{ID: "x"}, c, app.FieldView{Hidden: map[string]bool{"mail": true}}, 0)
 	roles := s.CaseWords(ctx, v, audit, nil, work)
 	for k, n := range roles {
 		if n == "" || !strings.Contains(want, n+"|") || !strings.HasPrefix(k, "a:front:") {

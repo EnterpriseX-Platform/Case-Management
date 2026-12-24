@@ -173,24 +173,31 @@ func dateOf(v any) (time.Time, bool) {
 	return t, err == nil
 }
 
-func isClosed(c *store.Case) bool { return c.Status == "completed" || c.Status == "cancelled" }
+// lastOf is the end of a period. One such as "last month" ends where the next
+// one starts: midnight itself, and so a date of that day, is no longer in it.
+func lastOf(to time.Time) time.Time {
+	if to.Equal(startOfDay(to)) {
+		return to.Add(-time.Nanosecond)
+	}
+	return to
+}
+
+func spanOf(from, to time.Time) func(time.Time) bool {
+	until := lastOf(to)
+	return func(t time.Time) bool { return !t.Before(from) && !t.After(until) }
+}
 
 // inPeriod reports whether one date of a case lies in a period.
 func inPeriod(c *store.Case, get getter, date string, from, to time.Time) bool {
-	// a period such as "last month" ends where the next one starts: midnight
-	// itself, and so a date of that day, is no longer in it
-	until := to
-	if to.Equal(startOfDay(to)) {
-		until = to.Add(-time.Nanosecond)
-	}
-	in := func(t time.Time) bool { return !t.Before(from) && !t.After(until) }
+	until := lastOf(to)
+	in := spanOf(from, to)
 	switch date {
 	case "any":
 		return true
 	case "open": // at the end of the period
-		return !c.CreatedAt.After(to) && (c.Status == "running" || isClosed(c) && c.UpdatedAt.After(to))
+		return (c.Status == "running" || c.IsClosed()) && c.OpenAt(to)
 	case "closed":
-		return isClosed(c) && in(c.UpdatedAt)
+		return c.ClosedIn(in) != nil
 	case "created":
 		return in(c.CreatedAt)
 	}
@@ -269,28 +276,52 @@ func earlier(w store.Widget, from, to time.Time) (time.Time, time.Time, string) 
 
 // caseRow is a case with its fields as the person may see them.
 type caseRow struct {
-	c   *store.Case
-	get getter
+	c    *store.Case
+	get  getter
+	fits func(getter) bool // the filter, still to be asked; nil: it was
 }
 
 const inPeriodOf = "period:" // a field that says whether a date of the case is in the period
 
 // within keeps the cases with one of the dates in a period; each then answers
-// for every date whether it is.
+// for every date whether it is. A case that was opened again counts by its
+// closing as it was then, and beside that by its other dates as it is now.
 func within(rows []caseRow, dates []string, from, to time.Time) []getter {
 	var out []getter
-	for _, r := range rows {
-		if !slices.ContainsFunc(dates, func(d string) bool { return inPeriod(r.c, r.get, d, from, to) }) {
-			continue
+	add := func(r caseRow, dates []string) {
+		if !slices.ContainsFunc(dates, func(d string) bool { return inPeriod(r.c, r.get, d, from, to) }) || r.fits != nil && !r.fits(r.get) {
+			return
 		}
 		out = append(out, func(field string) any {
 			if d, ok := strings.CutPrefix(field, inPeriodOf); ok {
-				return inPeriod(r.c, r.get, d, from, to)
+				return contains(dates, d) && inPeriod(r.c, r.get, d, from, to)
 			}
 			return r.get(field)
 		})
 	}
+	rest := slices.DeleteFunc(slices.Clone(dates), func(d string) bool { return d == "closed" })
+	for _, r := range rows {
+		if r.fits == nil {
+			add(r, dates)
+			continue
+		}
+		if c := r.c.ClosedIn(spanOf(from, to)); c != nil {
+			add(caseRow{c: c, get: asClosed(c, r.get), fits: r.fits}, []string{"closed"})
+		}
+		add(r, rest)
+	}
 	return out
+}
+
+// asClosed reads what belongs to a closing from the case as it was then.
+func asClosed(c *store.Case, get getter) getter {
+	return func(field string) any {
+		d, unit := timeField(field)
+		if contains([]string{"status", "cycleHours", "cycleDays"}, field) || d == "closed" && unit != "" {
+			return caseField(c, field, c.UpdatedAt)
+		}
+		return get(field)
+	}
 }
 
 // pageFilter applies the filter of a page. A rule about a field that a case
