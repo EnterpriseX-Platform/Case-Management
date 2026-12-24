@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func TestInTx(t *testing.T) {
 }
 
 func TestSourceCalls(t *testing.T) {
-	s, ctx := store.NewMemory(), context.Background()
+	s, ctx := testStore(t, "t-"+id.New()), context.Background()
 	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	add := func(id, person string, ago time.Duration) *store.SourceCall {
 		t.Helper()
@@ -74,7 +75,7 @@ func TestSourceCalls(t *testing.T) {
 	if !move(b, "unknown", "asked") {
 		t.Fatal("not moved")
 	}
-	if x, err := s.GetSourceCall(ctx, "b"); err != nil || string(x.Proof) != `{"n":1}` || x.Same != "x" || x.LookAt == nil || !x.LookAt.Equal(due) {
+	if x, err := s.GetSourceCall(ctx, "b"); err != nil || strings.ReplaceAll(string(x.Proof), " ", "") != `{"n":1}` || x.Same != "x" || x.LookAt == nil || !x.LookAt.Equal(due) {
 		t.Fatalf("%+v %v", x, err)
 	}
 

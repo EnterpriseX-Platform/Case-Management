@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrExists: something with this id is there already.
@@ -165,24 +167,90 @@ func (m *Memory) DropSourceCalls(ctx context.Context, before time.Time) (int, er
 
 // ---- postgres
 
-var errSourceCalls = errors.New("source calls: not in the database yet")
+const sourceCallCols = `id, at, app, rel, op, does, source, person, same, state, code, proof, ref, ended_at, look_at, settled_by, settled_as`
 
-func (p *Postgres) AddSourceCall(ctx context.Context, c *SourceCall) error { return errSourceCalls }
+func readSourceCall(row pgx.CollectableRow) (*SourceCall, error) {
+	var c SourceCall
+	var proof []byte
+	err := row.Scan(&c.ID, &c.At, &c.App, &c.Rel, &c.Op, &c.Does, &c.Source, &c.Person, &c.Same, &c.State, &c.Code, &proof,
+		&c.Ref, &c.EndedAt, &c.LookAt, &c.SettledBy, &c.SettledAs)
+	c.Proof, c.At = proof, c.At.UTC()
+	for _, t := range []*time.Time{c.EndedAt, c.LookAt} {
+		if t != nil {
+			*t = t.UTC()
+		}
+	}
+	return &c, err
+}
+
+func (p *Postgres) sourceCalls(ctx context.Context, rest string, args ...any) ([]*SourceCall, error) {
+	rows, err := p.q(ctx).Query(ctx, `SELECT `+sourceCallCols+` FROM cm_source_call WHERE tenant_id=$1 AND `+rest, append([]any{p.tenant(ctx)}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, readSourceCall)
+}
+
+func (p *Postgres) sourceCall(ctx context.Context, rest string, args ...any) (*SourceCall, error) {
+	l, err := p.sourceCalls(ctx, rest+` LIMIT 1`, args...)
+	if err == nil && len(l) == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return l[0], nil
+}
+
+// proofArg is the proof for a jsonb column; none is NULL.
+func proofArg(p json.RawMessage) any {
+	if len(p) == 0 {
+		return nil
+	}
+	return string(p)
+}
+
+func (p *Postgres) AddSourceCall(ctx context.Context, c *SourceCall) error {
+	t, err := p.q(ctx).Exec(ctx, `INSERT INTO cm_source_call(tenant_id, `+sourceCallCols+`)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18) ON CONFLICT (tenant_id,id) DO NOTHING`,
+		p.tenant(ctx), c.ID, c.At, c.App, c.Rel, c.Op, c.Does, c.Source, c.Person, c.Same, c.State, c.Code, proofArg(c.Proof),
+		c.Ref, c.EndedAt, c.LookAt, c.SettledBy, c.SettledAs)
+	if err == nil && t.RowsAffected() == 0 {
+		return ErrExists
+	}
+	return err
+}
+
 func (p *Postgres) MoveSourceCall(ctx context.Context, c *SourceCall, from ...string) (bool, error) {
-	return false, errSourceCalls
+	t, err := p.q(ctx).Exec(ctx, `UPDATE cm_source_call SET at=$3, app=$4, rel=$5, op=$6, does=$7, source=$8, person=$9, same=$10, state=$11,
+		code=$12, proof=$13::jsonb, ref=$14, ended_at=$15, look_at=$16, settled_by=$17, settled_as=$18
+		WHERE tenant_id=$1 AND id=$2 AND state = ANY($19)`,
+		p.tenant(ctx), c.ID, c.At, c.App, c.Rel, c.Op, c.Does, c.Source, c.Person, c.Same, c.State, c.Code, proofArg(c.Proof),
+		c.Ref, c.EndedAt, c.LookAt, c.SettledBy, c.SettledAs, from)
+	return err == nil && t.RowsAffected() > 0, err
 }
+
 func (p *Postgres) GetSourceCall(ctx context.Context, id string) (*SourceCall, error) {
-	return nil, errSourceCalls
+	return p.sourceCall(ctx, `id=$2`, id)
 }
+
 func (p *Postgres) SameSourceCall(ctx context.Context, person, op, same string, since time.Time) (*SourceCall, error) {
-	return nil, errSourceCalls
+	return p.sourceCall(ctx, `person=$2 AND op=$3 AND same=$4 AND at >= $5 AND state IN ('asked','sent','done','unknown') AND settled_as <> 'not saved'
+		ORDER BY at DESC, id DESC`, person, op, same, since)
 }
+
 func (p *Postgres) OpenSourceCalls(ctx context.Context, source, person string, before time.Time, limit int) ([]*SourceCall, error) {
-	return nil, errSourceCalls
+	return p.sourceCalls(ctx, `state IN ('asked','sent','unknown') AND settled_as='' AND at < $2 AND ($3::text='' OR source=$3) AND ($4::text='' OR person=$4)
+		ORDER BY at DESC, id DESC LIMIT $5`, before, source, person, limit)
 }
+
 func (p *Postgres) DueSourceCalls(ctx context.Context, before, now time.Time, limit int) ([]*SourceCall, error) {
-	return nil, errSourceCalls
+	return p.sourceCalls(ctx, `state IN ('asked','sent','unknown') AND settled_as='' AND
+		(state IN ('asked','sent') AND at < $2 OR state='unknown' AND look_at <= $3) ORDER BY at, id LIMIT $4`, before, now, limit)
 }
+
 func (p *Postgres) DropSourceCalls(ctx context.Context, before time.Time) (int, error) {
-	return 0, errSourceCalls
+	t, err := p.q(ctx).Exec(ctx, `DELETE FROM cm_source_call WHERE tenant_id=$1 AND at < $2 AND NOT (state IN ('asked','sent','unknown') AND settled_as='')`,
+		p.tenant(ctx), before)
+	return int(t.RowsAffected()), err
 }

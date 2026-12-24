@@ -65,6 +65,12 @@ func TestTenantsAreSeparate(t *testing.T) {
 			"signin":   ids.AddSignIn(ctx, &store.SignInEvent{At: now, Email: mark, Result: "success"}),
 			"log":      ls.AddLogs(ctx, []*store.LogLine{{At: now, Labels: map[string]string{"k": "v"}, Line: mark}}),
 			"idp":      docs.PutIdP(ctx, "key", "signing", map[string]string{"k": mark}),
+			"call":     st.AddSourceCall(ctx, &store.SourceCall{ID: "sc", At: now, App: mark, Op: "t.add", Does: "add", Source: "s", Person: "u", Same: "x", State: "asked"}),
+			"source":   st.PutDoc(ctx, "source", "s", map[string]string{"k": mark}),
+			"srckey":   st.PutDoc(ctx, "sourcekey", "s", map[string]string{"k": mark}),
+			"srcshape": st.PutDoc(ctx, "sourceshape", "s/public.t", map[string]string{"k": mark}),
+			"srcof":    st.PutDoc(ctx, "sourceof", "app/need", map[string]string{"k": mark}),
+			"linkedok": st.PutDoc(ctx, "linkedok", "app/t.add", []map[string]string{{"k": mark}}),
 		} {
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
@@ -204,6 +210,18 @@ func TestTenantsAreSeparate(t *testing.T) {
 			all, e := st.Idents(ctx, kind)
 			add("Idents of "+kind, all, e)
 		}
+		c1, e := st.GetSourceCall(ctx, "sc")
+		add("GetSourceCall", c1, e)
+		c2, e := st.SameSourceCall(ctx, "u", "t.add", "x", now)
+		add("SameSourceCall", c2, e)
+		c3, e := st.OpenSourceCalls(ctx, "", "", now.Add(time.Hour), 9)
+		add("OpenSourceCalls", c3, e)
+		c4, e := st.DueSourceCalls(ctx, now.Add(time.Hour), now, 9)
+		add("DueSourceCalls", c4, e)
+		for _, kind := range []string{"source", "sourcekey", "sourceshape", "sourceof", "linkedok"} {
+			l, e := st.ListDocs(ctx, kind, "")
+			add("ListDocs of "+kind, l, e)
+		}
 		if sc, ok := st.(store.Scaler); ok {
 			_ = sc.RollupDaily(ctx, now)
 			m, e := sc.DailyMetrics(ctx, now.AddDate(0, 0, -1), now.AddDate(0, 0, 1), "")
@@ -267,6 +285,9 @@ func TestTenantsAreSeparate(t *testing.T) {
 	}
 	if n, _ := ls.PruneLogs(c, now.Add(time.Hour)); n != 0 {
 		t.Error("pruned another tenant's log")
+	}
+	if ok, err := st.MoveSourceCall(c, &store.SourceCall{ID: "sc", At: now, State: "done"}, "asked"); ok || err != nil {
+		t.Errorf("moved another tenant's write: %v %v", ok, err)
 	}
 	after := read(a)
 	for k := range kinds {
