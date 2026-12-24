@@ -132,17 +132,25 @@ func newIDKit(t *testing.T) *idKit {
 	}
 	des := app.Actor{ID: "d", Roles: []string{app.RoleDesigner}}
 	apr := app.Actor{ID: "a", Roles: []string{app.RoleApprover}}
+	made := map[string]string{} // version by case type
 	for _, key := range []string{"req", "other"} {
 		_, err := svc.CreateProcess(ctx, des, store.ProcessDef{Key: key, Name: "Request " + key})
 		must(err)
 		v, _, err := svc.CreateDraft(ctx, des, key, waitFlow, "", 2027)
 		must(err)
+		made[key] = v.ID
 		_, err = svc.Transition(ctx, des, v.ID, "submit")
 		must(err)
 		for _, x := range []string{"approve", "publish"} {
 			_, err = svc.Transition(ctx, apr, v.ID, x)
 			must(err)
 		}
+	}
+	for _, key := range []string{"alpha", "beta"} {
+		a, err := svc.S.GetApp(ctx, key)
+		must(err)
+		a.Draft.Parts = []store.AppPart{{Process: "req", VersionID: made["req"], VersionNo: 1}}
+		must(svc.S.PutApp(ctx, a))
 	}
 	_, err := svc.SaveList(ctx, app.SystemActor("seed", app.RoleAdmin, app.RoleDesigner), "colours", "", app.List{Name: "Colours"})
 	must(err)
