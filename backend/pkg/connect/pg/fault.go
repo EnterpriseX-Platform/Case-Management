@@ -33,7 +33,8 @@ func connectFault(ctx context.Context, err error) error {
 		return ctx.Err()
 	case ctx.Err() != nil:
 		return &connect.Fault{Kind: connect.Slow}
-	case !pgconn.Timeout(err) && strings.Contains(inside(err), "tls error"):
+	// pgx shakes hands only with the first message: a bad certificate comes up there
+	case !pgconn.Timeout(err) && (strings.Contains(inside(err), "tls error") || strings.Contains(inside(err), "tls: ")):
 		return &connect.Fault{Kind: connect.Down, Code: "tls"}
 	}
 	return &connect.Fault{Kind: connect.Down, Code: "connect"}

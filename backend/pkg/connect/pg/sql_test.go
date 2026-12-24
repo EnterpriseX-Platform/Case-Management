@@ -2,10 +2,15 @@ package pg
 
 import (
 	"context"
+	"crypto/tls"
+	"io"
+	"net"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +98,36 @@ func TestConfig(t *testing.T) {
 		if _, err := config(l); codeOf(err) != "closed allow" {
 			t.Errorf("host %q: %v", host, err)
 		}
+	}
+}
+
+// a certificate nobody trusts is told as one
+func TestCertificate(t *testing.T) {
+	s := httptest.NewTLSServer(nil)
+	defer s.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if _, err := io.ReadFull(c, make([]byte, 8)); err == nil { // the question for TLS
+				_, _ = c.Write([]byte("S"))
+				_ = tls.Server(c, s.TLS).Handshake()
+			}
+			c.Close()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	l := link(t, "127.0.0.1", port, "127.0.0.0/8:"+strconv.Itoa(port))
+	l.Place.TLS = ""
+	if r := New().Test(soon(t), l); r.OK || r.Step != "tls" || r.Code != "tls" {
+		t.Errorf("%+v", r)
 	}
 }
 
