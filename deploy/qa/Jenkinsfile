@@ -69,12 +69,13 @@ pipeline {
                         # one role serves every database of a server: made before the parts begin
                         docker exec $N psql -q -h 127.0.0.1 -U cm -d cm -c 'CREATE ROLE cm_app NOLOGIN'
                         for i in 0 1 2 3 4 5 6 7; do docker exec $N createdb -h 127.0.0.1 -U cm t$i; done
-                        docker run --rm --network $N -e PG=cm:ci@db:5432 -e SHARDS=6 \
+                        docker run --rm --name $N-go --network $N -e PG=cm:ci@db:5432 -e SHARDS=6 \
                           -v "$PWD":/src:ro -v cm-ci-gomod:/go/pkg/mod -v cm-ci-gocache:/root/.cache/go-build -w /src/backend \
                           golang:1.26-alpine sh /src/deploy/qa/dbtest.sh
                         '''
                     }
-                    post { always { sh 'docker rm -f cm-ci-$BUILD_NUMBER >/dev/null 2>&1; docker network rm cm-ci-$BUILD_NUMBER >/dev/null 2>&1; true' } }
+                    // a stopped job leaves the tests running: they go first
+                    post { always { sh 'docker rm -f cm-ci-$BUILD_NUMBER-go >/dev/null 2>&1; docker rm -f cm-ci-$BUILD_NUMBER >/dev/null 2>&1; docker network rm cm-ci-$BUILD_NUMBER >/dev/null 2>&1; true' } }
                 }
                 // on a copy: nothing of npm stays in the workspace
                 stage('Web') {
