@@ -39,6 +39,9 @@ func CheckExpr(src string) (uses []string, err error) {
 	if s == "" {
 		return nil, fmt.Errorf("nothing is written")
 	}
+	if len(s) > exprText {
+		return nil, fmt.Errorf("the expression is too long: at most %d letters", exprText)
+	}
 	tree, err := parser.Parse(s)
 	if err != nil {
 		return nil, shortErr(err)
@@ -65,6 +68,7 @@ var spoken sync.Map
 type spokenAs struct {
 	fields []expr.Option   // names of functions it uses as values
 	calls  map[string]bool // names it calls
+	loops  bool            // it goes through a list
 }
 
 // speaks lets a field have the name of a function of the language ("date",
@@ -78,7 +82,7 @@ func speaks(src string) spokenAs {
 	if tree, err := parser.Parse(src); err == nil {
 		w := &words{funcs: map[string]bool{}, all: map[string]bool{}}
 		ast.Walk(&tree.Node, w)
-		out.calls = w.funcs
+		out.calls, out.loops = w.funcs, w.loops
 		for k := range w.all {
 			if slices.Contains(builtin.Names, k) && !w.funcs[k] {
 				out.fields = append(out.fields, expr.DisableBuiltin(k))
@@ -89,7 +93,10 @@ func speaks(src string) spokenAs {
 	return out
 }
 
-type words struct{ funcs, all map[string]bool }
+type words struct {
+	funcs, all map[string]bool
+	loops      bool
+}
 
 func (w *words) Visit(x *ast.Node) {
 	switch y := (*x).(type) {
@@ -99,6 +106,8 @@ func (w *words) Visit(x *ast.Node) {
 		}
 	case *ast.BuiltinNode:
 		w.funcs[y.Name] = true
+	case *ast.PredicateNode:
+		w.loops = true
 	case *ast.IdentifierNode:
 		w.all[y.Value] = true
 	}
