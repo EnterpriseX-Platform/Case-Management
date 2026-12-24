@@ -15,8 +15,10 @@ import { Err, Page, Status } from "@/components/ui";
 
 type Incident = {
   id: string; caseId: string; caseNumber: string; processKey: string; tokenId: string; node: string; nodeName: string;
-  message: string; status: string; createdAt: string; resolvedAt?: string; resolvedBy?: string; resolution?: string;
+  message: string; status: string; createdAt: string; resolvedAt?: string; resolvedBy?: string; resolution?: string; letter?: string;
 };
+
+const HOW: Record<string, string> = { retried: "Tried again", skipped: "Skipped", moved: "Moved", cancelled: "Cancelled", cleared: "Resolved" };
 
 export default function Incidents() {
   const [st, setSt] = useState("open");
@@ -32,7 +34,7 @@ export default function Incidents() {
       let v: Record<string, unknown> | undefined;
       if (vars.trim()) v = JSON.parse(vars);
       await api.post(`/api/incidents/${i.id}/${action}`, { vars: v });
-      setMsg(`${i.caseNumber}: ${t(action === "retry" ? "tried again" : "Cancelled")}`);
+      setMsg(`${i.caseNumber}: ${t(HOW[{ retry: "retried", skip: "skipped" }[action] ?? "cancelled"])}`);
       setOpen(undefined); setVars("");
       reload();
     } catch (x: any) { setE(x.message); }
@@ -56,13 +58,14 @@ export default function Incidents() {
                   <td className="nw"><Link href={`/cases/${i.caseId}`}>{i.caseNumber}</Link></td>
                   <td>{i.nodeName}</td>
                   <td className="in-m">{why(i.message)}</td>
-                  <td>{i.status === "open" ? <Status s="failed" /> : <span className="small">{t(i.resolution === "retry" ? "tried again" : i.resolution === "cancel" ? "Cancelled" : i.resolution ?? "Resolved")}{i.resolvedBy ? "" : ` (${t("The system")})`}</span>}</td>
+                  <td>{i.status === "open" ? <Status s="failed" /> : <span className="small">{t(HOW[i.resolution ?? ""] ?? "Resolved")}{i.resolvedBy ? "" : ` (${t("The system")})`}</span>}</td>
                   <td className="nw">
                     {i.status === "open" && <>
                       <button className="btn-s" onClick={() => act(i, "retry")}>{t("Retry")}</button>
                       <Link className="link" href={`/ops/cases/${i.caseId}`}>{t("Look at the case and its data")}</Link>
                       <button className="link dev-only" onClick={() => setOpen(open === i.id ? undefined : i.id)}>{t("Fix data")}</button>
-                      <button className="link danger" onClick={async () => (await dlg.confirm(t("Cancel the whole case?"), { ok: t("Cancel case"), danger: true })) && act(i, "cancel")}>{t("Cancel case")}</button>
+                      {i.letter ? <button className="link" onClick={() => act(i, "skip")}>{t("Go on without the letter")}</button>
+                        : <button className="link danger" onClick={async () => (await dlg.confirm(t("Cancel the whole case?"), { ok: t("Cancel case"), danger: true })) && act(i, "cancel")}>{t("Cancel case")}</button>}
                     </>}
                   </td>
                 </tr>

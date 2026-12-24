@@ -458,6 +458,7 @@ export const REFUSALS: Record<string, string> = {
   "incident is already {}": "ข้อขัดข้องนี้จัดการไปแล้ว",
   "the case is closed or was moved by now": "เรื่องนี้ปิดหรือย้ายไปแล้ว",
   "step {} has no mapping": "ยังไม่ได้เลือกว่าขั้นตอน {} ย้ายไปที่ใด",
+  "the case goes round without anybody working on it": "เรื่องวนซ้ำเองไม่รู้จบโดยไม่มีใครต้องทำอะไร ให้แก้กระบวนงานก่อน",
   "case types open each other in a circle": "ประเภทเรื่องเปิดเรื่องย่อยวนกันไม่รู้จบ ให้แก้กระบวนงานก่อน",
   "{} {} goes round in a circle: every case it reaches sends it again": "สัญญาณหรือข้อความ {} {} วนไม่รู้จบ เพราะทุกเรื่องที่ได้รับส่งต่อกลับมาอีก",
   "sub-case {} was cancelled": "เรื่องย่อย {} ถูกยกเลิก",

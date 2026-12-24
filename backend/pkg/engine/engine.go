@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,9 @@ import (
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+
+	"github.com/expr-lang/expr/ast"
+	"github.com/expr-lang/expr/parser"
 )
 
 // BPMNError is returned by handlers to raise a catchable BPMN error.
@@ -79,7 +83,7 @@ type run struct {
 	by  string
 	q   []*Token // tokens ready to move
 
-	passes map[[2]string]bool // see always
+	found map[[3]string]bool // see known
 }
 
 var ErrNotWaiting = errors.New("engine: token is not waiting for this trigger")
@@ -246,25 +250,35 @@ func (r *run) releaseJoin() (bool, error) {
 	if !r.onlyJoins() {
 		return false, nil
 	}
-	// joins that wait for each other: the one goes on that the others lie
-	// behind, or nobody ever does
-	for _, sure := range []bool{true, false} {
-		for _, t := range r.in.Tokens {
-			if n := open(t); n != nil && !slices.ContainsFunc(r.in.Tokens, func(x *Token) bool {
-				return x.Scope == t.Scope && x.Node != t.Node && r.canReach(x.Node, t.Node) && !(r.canReach(t.Node, x.Node) && (!sure || r.mustPass(t.Node, x.Node)))
-			}) {
-				return true, r.goOn(t, n)
-			}
+	// joins that wait for each other round a loop: the first of them goes on
+	for _, t := range r.in.Tokens {
+		if n := open(t); n != nil && r.first(t) {
+			return true, r.goOn(t, n)
+		}
+	}
+	// or, in a loop with two ways in, the one that all the others lie behind for sure
+	for _, t := range r.in.Tokens {
+		if n := open(t); n != nil && !slices.ContainsFunc(r.in.Tokens, func(x *Token) bool {
+			return x.Scope == t.Scope && x.Node != t.Node && r.canReach(x.Node, t.Node) && !(r.canReach(t.Node, x.Node) && r.mustPass(t.Node, x.Node))
+		}) {
+			return true, r.goOn(t, n)
 		}
 	}
 	return false, nil
 }
 
+// first: of all that waits, nothing stands before t on the way ahead.
+func (r *run) first(t *Token) bool {
+	return !slices.ContainsFunc(r.in.Tokens, func(x *Token) bool {
+		return x.Scope == t.Scope && x.Node != t.Node && r.ahead(x.Node, t.Node)
+	})
+}
+
 // mustPass: from node there is no way to an end but through step.
 func (r *run) mustPass(node, step string) bool {
 	return !r.walk(node, func(fid string) bool {
-		to := r.p.Flows[fid].Target
-		return to != step && len(r.p.Nodes[to].Outgoing) == 0
+		to := r.p.Nodes[r.p.Flows[fid].Target]
+		return to.ID != step && len(to.Outgoing) == 0 && r.linked(to) == nil
 	}, step, nil)
 }
 
@@ -332,10 +346,8 @@ func (r *run) stuck() {
 		if t.Wait != WaitJoin {
 			continue
 		}
-		// the one that is really stuck is not reached from another one
-		first := !slices.ContainsFunc(r.in.Tokens, func(x *Token) bool {
-			return x.Scope == t.Scope && x.Node != t.Node && r.canReach(x.Node, t.Node)
-		})
+		// the one that is really stuck does not wait for another one
+		first := r.first(t)
 		if join == nil || first {
 			join = t
 		}
@@ -362,7 +374,7 @@ func (r *run) stuck() {
 			r.remove(x)
 		}
 	}
-	join.Came, join.Via = came, strings.Join(via, ",")
+	join.Came, join.Via = max(1, came), strings.Join(via, ",")
 	r.raiseIncident(join, errors.New("the case waits here for a way that ended somewhere else"))
 }
 
@@ -374,6 +386,10 @@ func (t *Token) ways() []string {
 	return strings.Split(t.Via, ",")
 }
 
+// WayGone is the way of a token whose line to the join is not drawn any more:
+// it goes on with the others and is none they wait for.
+const WayGone = "-"
+
 // arrived picks those of the tokens at a join that came by different flows,
 // and says how many ways that is: who comes twice by one way is for the next
 // time.
@@ -382,6 +398,12 @@ func arrived(at []*Token) ([]*Token, int) {
 	came, by := 0, map[string]bool{}
 	for _, stood := range []bool{true, false} {
 		for _, x := range at {
+			if x.Via == WayGone {
+				if stood {
+					one = append(one, x)
+				}
+				continue
+			}
 			if (x.Came > 0) != stood || slices.ContainsFunc(x.ways(), func(fid string) bool { return by[fid] }) {
 				continue
 			}
@@ -449,11 +471,11 @@ func (r *run) ways(t *Token, n *bpmn.Node) ([]string, error) {
 			continue
 		}
 		if c := r.p.Flows[fid].Condition; c != "" {
-			ok, err := evalBool(c, r.vars(t))
-			if err != nil && unfilled(c, r.vars(t)) { // not true, as long as there is another way
-				none = err
-			} else if err != nil {
+			ok, empty, err := holds(c, r.vars(t))
+			if err != nil {
 				bad = err
+			} else if empty != nil { // not true, as long as there is another way
+				none = empty
 			}
 			if !ok {
 				continue
@@ -690,11 +712,14 @@ func (r *run) complete(t *Token) {
 		}
 		c.MIOpen--
 		n := r.p.Nodes[c.Node]
-		if n.MultiInstance != nil && n.MultiInstance.Sequential && c.MINext < len(c.MIItems) {
+		if n.MultiInstance != nil && (n.MultiInstance.Sequential || c.MIOpen == 0) && c.MINext < len(c.MIItems) {
 			r.spawnInner(c, n)
+			for !n.MultiInstance.Sequential && c.MINext < len(c.MIItems) { // one after the other until this version
+				r.spawnInner(c, n)
+			}
 			return
 		}
-		if c.MIOpen == 0 && c.MINext >= len(c.MIItems) {
+		if c.MIOpen == 0 {
 			r.decide(c, n)
 			r.disarm(c) // the deadline of the whole step
 			r.remove(c)
@@ -935,34 +960,96 @@ func joins(n *bpmn.Node) bool {
 }
 
 // canReach: a token at from may come to the join at to, by the ways drawn, by
-// what hangs on the edge of a step (a deadline, an error) or by a link.
+// what hangs on the edge of a step (a deadline, an error) or by a link. A way
+// back is the next round, and does not count, for who has met on his way what
+// waits at the join: past a join that lies behind it. Whoever goes back alone
+// comes in this round.
 func (r *run) canReach(from, to string) bool {
-	return r.walk(from, func(fid string) bool { return r.p.Flows[fid].Target == to }, "", func(fid string) bool { return r.again(fid, to) })
+	type place struct {
+		node string
+		met  bool
+	}
+	met := func(id string) bool {
+		return id != to && r.p.Nodes[id] != nil && joins(r.p.Nodes[id]) && r.ahead(to, id)
+	}
+	seen := map[place]bool{}
+	stack := []place{{from, met(from)}}
+	for len(stack) > 0 {
+		at := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[at] {
+			continue
+		}
+		seen[at] = true
+		if r.p.Nodes[at.node] == nil { // not moved to this version yet: nobody can say
+			return true
+		}
+		for _, fid := range r.p.Nodes[at.node].Outgoing {
+			next := r.p.Flows[fid].Target
+			if at.met && r.back(fid) && r.always(next, to) {
+				continue
+			}
+			if next == to {
+				return true
+			}
+			stack = append(stack, place{next, at.met || met(next)})
+		}
+		for _, id := range r.aside(at.node) {
+			stack = append(stack, place{id, at.met})
+		}
+	}
+	return false
 }
 
-// again: fid leads back to a step everybody passes on the way to node, and to
-// where fid begins: who walks it comes to node in the next round, not in this.
-func (r *run) again(fid, node string) bool {
+// ahead: there is a way from one step to another that never goes back.
+func (r *run) ahead(from, to string) bool {
+	return r.known("ahead", from, to, func() bool {
+		return r.walk(from, func(fid string) bool { return !r.back(fid) && r.p.Flows[fid].Target == to }, "", r.back)
+	})
+}
+
+// back: the flow leads back to a step everybody passed on the way to where it begins.
+func (r *run) back(fid string) bool {
 	f := r.p.Flows[fid]
-	return r.always(f.Target, f.Source) && r.always(f.Target, node)
+	return f.Source == f.Target || r.always(f.Target, f.Source)
 }
 
-// always: nobody comes to node without passing step.
+// always: nobody comes to node without passing step. Cases begin at a start,
+// and at a step nothing leads to: a stage somebody puts a case in.
 func (r *run) always(step, node string) bool {
 	if step == node {
 		return false
 	}
-	key := [2]string{step, node}
-	if v, ok := r.passes[key]; ok {
-		return v
-	}
-	v := !slices.ContainsFunc(r.p.StartNodes(r.p.Nodes[node].Parent), func(s *bpmn.Node) bool {
-		return s.ID != step && r.walk(s.ID, func(fid string) bool { return r.p.Flows[fid].Target == node }, step, nil)
+	return r.known("always", step, node, func() bool {
+		if from := r.origins(node); from != nil {
+			return !slices.ContainsFunc(from, func(id string) bool { return id != step && !r.always(step, id) })
+		}
+		reached := false
+		for _, s := range r.p.Nodes {
+			if s.Parent != r.p.Nodes[node].Parent || len(s.Incoming) > 0 || s.Type == bpmn.BoundaryEvent || s.Type == bpmn.IntermediateCatchEvent && s.Event == bpmn.EvLink {
+				continue
+			}
+			to := func(fid string) bool { return r.p.Flows[fid].Target == node }
+			if s.ID == node || s.ID != step && r.walk(s.ID, to, step, nil) {
+				return false
+			}
+			reached = reached || s.ID == step || r.walk(s.ID, to, "", nil)
+		}
+		return reached
 	})
-	if r.passes == nil {
-		r.passes = map[[2]string]bool{}
+}
+
+// known keeps what was found out about the drawing while the case goes on.
+func (r *run) known(what, a, b string, find func() bool) bool {
+	key := [3]string{what, a, b}
+	v, ok := r.found[key]
+	if !ok {
+		v = find()
+		if r.found == nil {
+			r.found = map[[3]string]bool{}
+		}
+		r.found[key] = v
 	}
-	r.passes[key] = v
 	return v
 }
 
@@ -993,14 +1080,39 @@ func (r *run) walk(from string, found func(fid string) bool, not string, skip fu
 			}
 			stack = append(stack, r.p.Flows[fid].Target)
 		}
-		for _, b := range r.p.Boundaries(id) {
-			stack = append(stack, b.ID)
-		}
-		if c := r.linked(r.p.Nodes[id]); c != nil {
-			stack = append(stack, c.ID)
-		}
+		stack = append(stack, r.aside(id)...)
 	}
 	return false
+}
+
+// aside are the steps one comes to from another without a line: what hangs on
+// its edge, and where a link leads.
+func (r *run) aside(id string) []string {
+	var out []string
+	for _, b := range r.p.Boundaries(id) {
+		out = append(out, b.ID)
+	}
+	if c := r.linked(r.p.Nodes[id]); c != nil {
+		out = append(out, c.ID)
+	}
+	return out
+}
+
+// origins are the steps one comes to node from without a line.
+func (r *run) origins(node string) []string {
+	n := r.p.Nodes[node]
+	if n.Type == bpmn.BoundaryEvent {
+		return []string{n.AttachedTo}
+	}
+	var out []string
+	if n.Type == bpmn.IntermediateCatchEvent && n.Event == bpmn.EvLink {
+		for _, x := range r.p.Nodes {
+			if r.linked(x) == n {
+				out = append(out, x.ID)
+			}
+		}
+	}
+	return out
 }
 
 // linked is where a link leads.
@@ -1480,7 +1592,7 @@ func (r *run) tell(ev bpmn.EventKind, name string, vars map[string]any) int {
 			continue
 		}
 		if matched == 0 {
-			r.merge(vars)
+			r.merge(others(vars))
 		}
 		on()
 		if matched++; ev == bpmn.EvMessage {
@@ -1488,6 +1600,16 @@ func (r *run) tell(ev bpmn.EventKind, name string, vars map[string]any) int {
 		}
 	}
 	return matched
+}
+
+// others is what comes from another case: its number and who asked for it are
+// its own.
+func others(vars map[string]any) map[string]any {
+	vars = maps.Clone(vars)
+	for k := range SystemVars {
+		delete(vars, k)
+	}
+	return vars
 }
 
 // signal goes to the other cases, and to the parts of this one that wait for
@@ -1515,11 +1637,7 @@ func (e *Engine) ChildCompleted(ctx context.Context, p *bpmn.Process, in *Instan
 	if t == nil || t.Wait != WaitCall {
 		return nil, ErrNotWaiting
 	}
-	out = maps.Clone(out)
-	for k := range SystemVars { // the number and the requester of the sub-case are its own
-		delete(out, k)
-	}
-	r.keep(t, out)
+	r.keep(t, others(out))
 	r.complete(t)
 	return r.fx, r.drain()
 }
@@ -1615,7 +1733,8 @@ func (e *Engine) MoveToken(ctx context.Context, p *bpmn.Process, in *Instance, t
 
 // MoveTokens relocates several tokens before any of them goes on, so that no
 // join lets one through while others are still to be moved. was is the version
-// the case comes from: a step that only got another id is not begun anew.
+// the case comes from: a step that only got another id is not begun anew. Via
+// names lines of the new version by now.
 func (e *Engine) MoveTokens(ctx context.Context, was, p *bpmn.Process, in *Instance, to map[string]string, by string) (*Effects, error) {
 	r, err := e.load(ctx, p, in, by)
 	if err != nil {
@@ -1628,13 +1747,6 @@ func (e *Engine) MoveTokens(ctx context.Context, was, p *bpmn.Process, in *Insta
 	var steps []step
 	for _, t := range in.Tokens {
 		if to[t.ID] == "" {
-			continue
-		}
-		inside := false // of a part that moves as a whole: it goes with it
-		for c := r.findToken(t.Scope); c != nil; c = r.findToken(c.Scope) {
-			inside = inside || to[c.ID] != ""
-		}
-		if inside {
 			continue
 		}
 		at, err := r.level(t, to[t.ID])
@@ -1654,9 +1766,7 @@ func (e *Engine) MoveTokens(ctx context.Context, was, p *bpmn.Process, in *Insta
 			x.Done, x.Key = m.t.Done, m.t.Key
 			if b := p.Nodes[m.node]; joins(b) {
 				x.Came = m.t.Came
-				if !slices.ContainsFunc(m.t.ways(), func(fid string) bool { f := p.Flows[fid]; return f == nil || f.Target != b.ID }) {
-					x.Via = m.t.Via
-				}
+				x.Via = m.t.Via
 			}
 		}
 	}
@@ -1748,23 +1858,82 @@ func toInt(v any) (int, bool) {
 	return 0, false
 }
 
+// holds works a condition out. When it asks for an empty field, each half of an
+// "or" and an "and" speaks for itself: one half can be enough. Otherwise it is
+// not true, and empty says why nobody knows.
+func holds(src string, vars map[string]any) (ok bool, empty, err error) {
+	if ok, err = evalBool(src, vars); err == nil || !unfilled(src, vars) {
+		return ok, nil, err
+	}
+	empty = err
+	tree, err := parser.Parse(unwrap(src))
+	if err != nil {
+		return false, empty, nil
+	}
+	if n, is := tree.Node.(*ast.UnaryNode); is && (n.Operator == "not" || n.Operator == "!") {
+		x, unknown, err := holds(n.Node.String(), vars)
+		return err == nil && unknown == nil && !x, unknown, err
+	}
+	n, is := tree.Node.(*ast.BinaryNode)
+	if !is {
+		return false, empty, nil
+	}
+	or := n.Operator == "or" || n.Operator == "||"
+	if !or && n.Operator != "and" && n.Operator != "&&" {
+		return false, empty, nil
+	}
+	l, noL, errL := holds(n.Left.String(), vars)
+	r, noR, errR := holds(n.Right.String(), vars)
+	switch {
+	case errL != nil || errR != nil:
+		return false, nil, cmp.Or(errL, errR)
+	case noL == nil && l == or || noR == nil && r == or: // this half is enough
+		return or, nil, nil
+	case noL == nil && noR == nil:
+		return !or, nil, nil
+	}
+	return false, empty, nil
+}
+
 // unfilled: the condition cannot be worked out because it asks for a field
-// nobody filled in. A field with something wrong in it is another matter.
+// nobody filled in: with something in that field it could be. A field with
+// something wrong in it is another matter.
 func unfilled(src string, vars map[string]any) bool {
 	uses, err := CheckExpr(src)
 	if err != nil {
 		return false
 	}
 	vars = copyVars(vars)
+	var empty []string
 	for _, k := range uses {
-		if vars[k] == "" {
+		if vars[k] == nil || vars[k] == "" {
 			vars[k] = nil
+			empty = append(empty, k)
 		}
 	}
-	_, err = evalBool(src, vars)
-	if err == nil {
+	if len(empty) == 0 {
+		return false
+	}
+	if _, err = evalBool(src, vars); err == nil {
 		return true
 	}
-	what, _, _ := strings.Cut(err.Error(), "\n")
-	return strings.Contains(what, "<nil>")
+	if what, _, _ := strings.Cut(err.Error(), "\n"); strings.Contains(what, "<nil>") {
+		return true
+	}
+	return fits(src, vars, empty[:min(len(empty), 4)])
+}
+
+// fits: there are values for the empty fields the condition can be worked out with.
+func fits(src string, vars map[string]any, empty []string) bool {
+	if len(empty) == 0 {
+		_, err := evalBool(src, vars)
+		return err == nil
+	}
+	for _, v := range []any{false, 0, "", []any{}, "2000-01-01"} {
+		vars[empty[0]] = v
+		if fits(src, vars, empty[1:]) {
+			return true
+		}
+	}
+	return false
 }

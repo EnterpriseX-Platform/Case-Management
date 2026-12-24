@@ -4728,7 +4728,7 @@ export const TH: Record<string, string> = {
   "Half of the cases closed within": "ครึ่งหนึ่งของเรื่องปิดได้ภายใน",
   "9 in 10 cases closed within": "9 ใน 10 เรื่องปิดได้ภายใน",
   "Without a stage": "ไม่ระบุระยะ",
-  "tried again": "ลองใหม่แล้ว",
+  "Go on without the letter": "ดำเนินการต่อโดยไม่ออกหนังสือ",
   "Tried again": "ลองใหม่แล้ว",
   "Look at the case and its data": "ดูเรื่องและข้อมูล",
   "The system goes on with every case": "ทุกเรื่องดำเนินไปตามปกติ",

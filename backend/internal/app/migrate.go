@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -67,26 +68,7 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 	for _, c := range req.CaseIDs {
 		want[c] = true
 	}
-	target := func(node string) (string, bool) {
-		if t, ok := req.Mapping[node]; ok {
-			return t, dst.Nodes[t] != nil
-		}
-		if n := dst.Nodes[node]; n != nil && n.Type == src.Nodes[node].Type && samePart(src, dst, node, node, req.Mapping) {
-			return node, true
-		}
-		return "", false
-	}
-	plan := func(c *store.Case) (map[string]string, []string) {
-		moves, lost := map[string]string{}, []string{}
-		for _, t := range c.Instance.Tokens {
-			if to, ok := target(t.Node); ok {
-				moves[t.Node] = to
-			} else {
-				lost = append(lost, t.Node)
-			}
-		}
-		return moves, lost
-	}
+	m := &moving{src, dst, req.Mapping}
 	unm := map[string]bool{}
 	var todo []*store.Case
 	for _, c := range cases {
@@ -95,13 +77,13 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 		}
 		cm := CaseMigration{CaseID: c.ID, Number: c.Number}
 		var lost []string
-		cm.Moves, lost = plan(c)
+		cm.Moves, lost = m.plan(c.Instance)
 		for _, n := range lost {
 			unm[n] = true
 			cm.Error = fmt.Sprintf("step %s has no mapping", n)
 		}
 		for a, b := range cm.Moves {
-			if cm.Error == "" && !reachable(src, dst, a, b, req.Mapping) {
+			if cm.Error == "" && !m.reachable(a, b) {
 				cm.Error = (&engine.PartError{Step: nodeName(dst, b)}).Error()
 			}
 		}
@@ -124,6 +106,10 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 	}
 	res.JobID = id.New()
 	for i := range todo {
+		if res.Cases[i].Error != "" {
+			res.Failed++
+			continue
+		}
 		err := s.tx(ctx, func(ctx context.Context) error {
 			c, err := s.S.GetCase(ctx, todo[i].ID) // people go on working while the others are moved
 			if err != nil {
@@ -132,7 +118,7 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 			if c.Instance.Status != engine.Running || c.VersionID != req.From {
 				return conflict("the case is closed or was moved by now")
 			}
-			moves, lost := plan(c)
+			moves, lost := m.plan(c.Instance)
 			if len(lost) > 0 {
 				return invalid("step %s has no mapping", lost[0])
 			}
@@ -141,7 +127,7 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 			if err := s.auditCase(ctx, by, "case.migrate", c, map[string]any{"job": res.JobID, "fromVersion": req.From, "toVersion": req.To, "before": before.Vars, "tokens": before.Tokens}); err != nil {
 				return err
 			}
-			return s.migrateCase(ctx, by, c, src, dst, req.To, moves, req.Mapping)
+			return s.migrateCase(ctx, by, c, m, req.To, moves)
 		})
 		if err != nil {
 			res.Cases[i].Error = err.Error()
@@ -156,16 +142,19 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 	return res, nil
 }
 
-func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, src, dst *bpmn.Process, toVersion string, moves, mapping map[string]string) error {
-	in := c.Instance
+func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, m *moving, toVersion string, moves map[string]string) error {
+	in, src, dst := c.Instance, m.src, m.dst
 	in.VersionID, c.VersionID = toVersion, toVersion
-	to, was := map[string]string{}, map[string]string{}
+	to, was := m.leaving(in, moves), map[string]string{}
 	for _, t := range in.Tokens {
-		if sameCall(src, dst, t.Node, moves[t.Node], mapping) && (t.MIInner || t.Wait == engine.WaitCall || t.Wait == engine.WaitMulti) {
-			was[t.ID], t.Node = t.Node, moves[t.Node] // the sub-cases go on
-		} else if !sameStep(src, dst, t.Node, moves[t.Node], mapping) {
-			to[t.ID] = moves[t.Node]
+		if n := dst.Nodes[moves[t.Node]]; n != nil && t.Via != "" {
+			t.Via = m.ways(t.Via, src.Nodes[t.Node], n)
+		}
+		if to[t.ID] != "" || m.within(in, t, moves) != nil {
 			continue
+		}
+		if t.Node != moves[t.Node] {
+			was[t.ID], t.Node = t.Node, moves[t.Node] // drawn again: what is inside goes on
 		}
 		// same step exists: keep token and its open work item
 		in.History = append(in.History, engine.HistoryEntry{At: s.Now(), Node: t.Node, Event: "migrate", Token: t.ID, By: by.ID})
@@ -181,22 +170,162 @@ func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, src,
 	return s.apply(ctx, by, c, dst, fx)
 }
 
+// moving is what one version is to another: a step to a step by mapping, or by
+// the same id.
+type moving struct {
+	src, dst *bpmn.Process
+	mapping  map[string]string
+}
+
+func (m *moving) target(node string) (string, bool) {
+	if t, ok := m.mapping[node]; ok {
+		return t, m.dst.Nodes[t] != nil
+	}
+	x, n := m.src.Nodes[node], m.dst.Nodes[node]
+	if x != nil && n != nil && n.Type == x.Type && m.samePart(node, node) {
+		return node, true
+	}
+	return "", false
+}
+
+// plan says where the steps a case stands at go, and which go nowhere. What is
+// inside a part that is left goes with the part, unless it has a step of its
+// own outside.
+func (m *moving) plan(in *engine.Instance) (map[string]string, []string) {
+	moves, lost := map[string]string{}, []string{}
+	for _, t := range in.Tokens {
+		if to, ok := m.target(t.Node); ok {
+			moves[t.Node] = to
+		}
+	}
+	for _, t := range in.Tokens {
+		if part := m.within(in, t, moves); part != nil && !m.own(t, part) && (m.mapping[t.Node] == "" || m.inside(m.mapping[t.Node], moves[part.Node])) {
+			moves[t.Node] = moves[part.Node]
+		} else if moves[t.Node] == "" {
+			lost = append(lost, t.Node)
+		}
+	}
+	return moves, lost
+}
+
+// within is the part token t is in that the case leaves as a whole.
+func (m *moving) within(in *engine.Instance, t *engine.Token, moves map[string]string) *engine.Token {
+	var part *engine.Token
+	for c := findToken(in, t.Scope); c != nil; c = findToken(in, c.Scope) {
+		if moves[c.Node] != "" && !m.kept(c, moves[c.Node]) {
+			part = c
+		}
+	}
+	return part
+}
+
+// inside: step stands in part of the new version, or is it.
+func (m *moving) inside(step, part string) bool {
+	for n := m.dst.Nodes[step]; n != nil; n = m.dst.Nodes[n.Parent] {
+		if n.ID == part {
+			return true
+		}
+	}
+	return false
+}
+
+// own: somebody said where t goes, and that is not inside another part.
+func (m *moving) own(t, part *engine.Token) bool {
+	to := m.dst.Nodes[m.mapping[t.Node]]
+	return to != nil && !t.MIInner && t.Node != part.Node && t.Wait != engine.WaitScope && t.Wait != engine.WaitMulti && m.reachable(part.Node, to.ID)
+}
+
+// kept: t stays where it is, and what is open in it goes on.
+func (m *moving) kept(t *engine.Token, to string) bool {
+	return m.sameStep(t.Node, to) || m.drawnAgain(t.Node, to) && (t.MIInner || t.Wait == engine.WaitCall || t.Wait == engine.WaitMulti || t.Wait == engine.WaitScope)
+}
+
+// leaving are the tokens that begin a step anew. A part nobody goes with is
+// not among them: all that was in it went its own way.
+func (m *moving) leaving(in *engine.Instance, moves map[string]string) map[string]string {
+	to, with, alone := map[string]string{}, map[string]bool{}, map[string]bool{}
+	for _, t := range in.Tokens {
+		part := m.within(in, t, moves)
+		if part == nil {
+			if !m.kept(t, moves[t.Node]) {
+				to[t.ID] = moves[t.Node]
+			}
+			continue
+		}
+		if t.Wait == engine.WaitScope || t.Wait == engine.WaitMulti {
+			continue
+		}
+		if m.own(t, part) {
+			to[t.ID], alone[part.ID] = moves[t.Node], true
+		} else {
+			with[part.ID] = true
+		}
+	}
+	for id := range alone {
+		if !with[id] {
+			delete(to, id)
+		}
+	}
+	return to
+}
+
+// ways are the lines a token came to join was by, as they are called now that
+// the join is n: a line is known by the step it comes from, or by the way that
+// leads on from there. One nobody knows may be any of the lines that are new.
+func (m *moving) ways(via string, was, n *bpmn.Node) string {
+	now := func(step string) string { // the same step in the new version
+		if to := m.dst.Nodes[cmp.Or(m.mapping[step], step)]; to != nil {
+			return to.ID
+		}
+		for id := range m.dst.Nodes {
+			if engine.Renamed(m.src, m.dst, step, id) {
+				return id
+			}
+		}
+		return ""
+	}
+	known := map[string]bool{}
+	for _, fid := range was.Incoming {
+		known[now(m.src.Flows[fid].Source)] = true
+	}
+	fresh := slices.ContainsFunc(n.Incoming, func(x string) bool { return !known[m.dst.Flows[x].Source] })
+	var out []string
+	for _, fid := range strings.Split(via, ",") {
+		f := m.src.Flows[fid]
+		if f == nil {
+			return ""
+		}
+		from := now(f.Source)
+		is := func(x string) bool { return m.dst.Flows[x].Source == from && !slices.Contains(out, x) }
+		i := slices.IndexFunc(n.Incoming, func(x string) bool { return x == fid && is(x) })
+		if i < 0 {
+			i = slices.IndexFunc(n.Incoming, is)
+		}
+		if i >= 0 {
+			out = append(out, n.Incoming[i])
+		} else if fresh {
+			return ""
+		}
+	}
+	return cmp.Or(strings.Join(out, ","), engine.WayGone)
+}
+
 // samePart: step a of src stands in the same part of the flow as step b of
 // dst, and so does that part.
-func samePart(src, dst *bpmn.Process, a, b string, mapping map[string]string) bool {
-	x, y := src.Nodes[a], dst.Nodes[b]
+func (m *moving) samePart(a, b string) bool {
+	x, y := m.src.Nodes[a], m.dst.Nodes[b]
 	if x == nil || y == nil || x.Parent == "" || y.Parent == "" {
 		return x != nil && y != nil && x.Parent == y.Parent
 	}
-	return cmp.Or(mapping[x.Parent], x.Parent) == y.Parent && samePart(src, dst, x.Parent, y.Parent, mapping)
+	return cmp.Or(m.mapping[x.Parent], x.Parent) == y.Parent && m.samePart(x.Parent, y.Parent)
 }
 
 // reachable: a case at step a may be moved to b: b stands in no part of the
 // flow, or in one the case is in already.
-func reachable(src, dst *bpmn.Process, a, b string, mapping map[string]string) bool {
-	in := dst.Nodes[b].Parent
-	for x := src.Nodes[a]; in != "" && x != nil; x = src.Nodes[x.Parent] {
-		if x.Parent != "" && cmp.Or(mapping[x.Parent], x.Parent) == in && samePart(src, dst, x.Parent, in, mapping) {
+func (m *moving) reachable(a, b string) bool {
+	in := m.dst.Nodes[b].Parent
+	for x := m.src.Nodes[a]; in != "" && x != nil; x = m.src.Nodes[x.Parent] {
+		if x.Parent != "" && cmp.Or(m.mapping[x.Parent], x.Parent) == in && m.samePart(x.Parent, in) {
 			return true
 		}
 	}
@@ -205,9 +334,9 @@ func reachable(src, dst *bpmn.Process, a, b string, mapping map[string]string) b
 
 // sameStep: whoever is at a stays there in the new version. Another kind of
 // step under the same id begins anew, and so does a wait for something else.
-func sameStep(src, dst *bpmn.Process, a, b string, mapping map[string]string) bool {
-	x, y := src.Nodes[a], dst.Nodes[b]
-	return a == b && x != nil && y != nil && x.Type == y.Type && samePart(src, dst, a, b, mapping) && waitsFor(x) == waitsFor(y)
+func (m *moving) sameStep(a, b string) bool {
+	x, y := m.src.Nodes[a], m.dst.Nodes[b]
+	return a == b && x != nil && y != nil && x.Type == y.Type && m.samePart(a, b) && waitsFor(x) == waitsFor(y)
 }
 
 // waitsFor is the event a step stands for. A deadline that changed goes on
@@ -228,11 +357,13 @@ func waitsFor(n *bpmn.Node) [3]string {
 	return [3]string{string(n.Event), ref, n.ConditionExp}
 }
 
-// sameCall: the step that opens a sub-case was only drawn again.
-func sameCall(src, dst *bpmn.Process, a, b string, mapping map[string]string) bool {
-	x, y := src.Nodes[a], dst.Nodes[b]
-	return x != nil && y != nil && dst.Nodes[a] == nil && src.Nodes[b] == nil && x.Type == bpmn.CallActivity && y.Type == x.Type &&
-		x.CalledElem == y.CalledElem && reflect.DeepEqual(x.MultiInstance, y.MultiInstance) && samePart(src, dst, a, b, mapping)
+// drawnAgain: a step that opens a sub-case, or a part of the flow, that only
+// has another id now.
+func (m *moving) drawnAgain(a, b string) bool {
+	x, y := m.src.Nodes[a], m.dst.Nodes[b]
+	return x != nil && y != nil && m.dst.Nodes[a] == nil && m.src.Nodes[b] == nil && x.Type == y.Type &&
+		(x.Type == bpmn.CallActivity || x.Type == bpmn.SubProcess || x.Type == bpmn.AdHocSubProcess || x.Type == bpmn.Transaction) &&
+		x.CalledElem == y.CalledElem && reflect.DeepEqual(x.MultiInstance, y.MultiInstance) && m.samePart(a, b)
 }
 
 func nodeName(p *bpmn.Process, node string) string {

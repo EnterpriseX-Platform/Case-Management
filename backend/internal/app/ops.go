@@ -564,6 +564,9 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 			mark("moved")
 			return s.moveTo(ctx, p, c, inc.TokenID, toNode, by)
 		case "cancel":
+			if err := cancellable(c); err != nil {
+				return nil, err
+			}
 			mark("cancelled")
 			return s.E.Cancel(ctx, p, c.Instance, by.ID), nil
 		}
