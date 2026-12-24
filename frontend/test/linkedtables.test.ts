@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setLanguage } from "@lowcode/core/i18n";
 import { tx } from "@lowcode/core/text";
-import { asks, findOp, freePage, fromRules, isButton, isSave, moved, newOp, pagesFor, placeOf, rowRule, rowsOf, ruleFields, shortKey, stateOf, toRules, usualCall, withoutColumn, withSee, type Linked, type LinkedColumn, type RowTest, type Source, type SourceView } from "../src/lib/linked.ts";
+import { answered, asks, findOp, freePage, fromRules, isButton, isSave, moved, newOp, pagesFor, placeOf, rowRule, rowsOf, ruleFields, shortKey, stateOf, toRules, usualCall, withId, withoutColumn, withSee, type Linked, type LinkedColumn, type RowTest, type Source, type SourceView } from "../src/lib/linked.ts";
 
 setLanguage("en");
 const col = (key: string, type: LinkedColumn["type"], more: Partial<LinkedColumn> = {}): LinkedColumn => ({ key, at: [key], label: key, type, found: { type: "text" }, ...more });
@@ -41,10 +41,29 @@ test("an API: paths of its actions, and what a list in pages can be asked", () =
   const t: Linked = { ...bare, object: "/loans" };
   assert.deepEqual(usualCall("change", "/loans", ["id"]), { method: "PATCH", path: "/loans/{id}" });
   assert.equal(usualCall("add", "/loans", ["id"]).path, "/loans");
+  assert.equal(usualCall("open", "/loans/", ["id"]).path, "/loans/{id}");
   const list = newOp(t, "list", [], true);
   assert.ok(asks(t, list).filter.includes("status"));
   const paged = { ...list, rest: { ...list.rest!, paging: "page" as const, params: [{ name: "state", take: "is" as const, column: "status" }] } };
   assert.deepEqual(asks(t, paged), { find: [], filter: ["status"], sort: [] });
+});
+test("other columns tell one row from all others: no path and no form speaks of the old ones", () => {
+  let t: Linked = { ...bare, object: "/loans" };
+  for (const d of ["list", "open", "change"] as const) t = { ...t, ops: [...t.ops, newOp(t, d, ["clerk"], true)] };
+  t.ops[0].rest!.params = [{ name: "state", take: "is", column: "status" }, { name: "page", take: "page" }];
+  t.ops[2].rest!.path = "/loans/{id}/terms";
+  const x = withId(t, ["org", "no"]);
+  assert.deepEqual(x.ops.map((o) => o.rest?.path), ["/loans", "/loans/{org}/{no}", "/loans/{org}/{no}/terms"]);
+  assert.ok(!x.ops[2].inputs!.some((i) => i.column === "org" || i.column === "no"));
+  assert.equal(withId(withId(t, []), ["no"]).ops[1].rest?.path, "/loans/{no}");
+  assert.deepEqual(withoutColumn(t, "id").ops.map((o) => o.rest?.path), ["/loans", "/loans", "/loans/terms"]);
+  assert.deepEqual(withoutColumn(t, "status").ops[0].rest?.params, [{ name: "page", take: "page" }]);
+});
+test("a system that did not answer is said in words, also where a list was wanted", () => {
+  assert.deepEqual(answered("Core")([1]), [1]);
+  assert.equal(answered("Core")(null), null);
+  assert.throws(() => answered("Core")({ outcome: "unreachable" }), /^Error: Core does not answer\.$/);
+  assert.throws(() => answered("Core")({ outcome: "broken", code: "rights", reference: "7F3A21" }), /may not do this over there/);
 });
 test("a column that goes never opens more than before", () => {
   const t: Linked = { ...full(), rows: [{ roles: ["head"], all: true }, rowRule(["clerk"], "unit", "org", [{ column: "status", op: "eq", values: ["open"] }])] };
@@ -86,7 +105,7 @@ test("another address, account or password on the server is another place; a new
   assert.deepEqual(placeOf({ kind: "rest", base: "https://api.example.org", auth: "bearer", user: "left over", host: "left over" }), { kind: "rest", base: "https://api.example.org", auth: "bearer" });
 });
 test("how a system is doing: what has to be done first is said first", () => {
-  const s: SourceView = { id: "a", rev: 1, name: "Core", place: { kind: "postgres", host: "db.example.org" }, limits: LIM, key: { set: true }, allowed: true, health: { state: "works" } };
+  const s: SourceView = { id: "a", rev: 1, name: "Core", place: { kind: "postgres", host: "db.example.org" }, limits: LIM, key: { set: true }, allowed: true, health: { state: "works" }, writes: 0 };
   assert.equal(stateOf(s), "works");
   assert.equal(stateOf({ ...s, key: { set: false } }), "nokey");
   assert.equal(stateOf({ ...s, key: { set: false }, allowed: false }), "barred");

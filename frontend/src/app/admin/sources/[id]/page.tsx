@@ -23,7 +23,7 @@ import { OpenCalls, UsedBy } from "./Uses";
 const NONE = { readSeconds: 0, writeSeconds: 0, rows: 0, kb: 0, together: 0, pauseAfter: 0, pauseSeconds: 0 };
 const FRESH: Source = { id: "", rev: 0, name: "", place: { kind: "postgres", port: 5432 }, limits: NONE };
 /** Only what is stored: the rest of a view is told by the server. Lines without a table or a column are not finished and stay here. */
-export function bare(s: Source): Omit<Source, "moved" | "by" | "at"> {
+function bare(s: Source): Omit<Source, "moved" | "by" | "at"> {
   return {
     id: s.id, rev: s.rev, name: s.name, about: s.about?.trim() || undefined, place: placeOf(s.place), secret: s.secret?.trim() || undefined, party: s.party?.trim() || undefined, limits: { ...NONE, ...s.limits }, off: s.off || undefined,
     open: (Array.isArray(s.open) ? s.open : []).filter((g) => g.app && g.objects?.length), marks: (s.marks ?? []).filter((m) => m.object && m.at?.some(Boolean)),

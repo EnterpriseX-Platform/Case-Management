@@ -17,6 +17,7 @@ import { aboutHere, opOf } from "@lowcode/data/about";
 import { Grey, PreviewBand, Quiet, ReadTrouble } from "@lowcode/data/BlockState";
 import RecordAction from "@lowcode/data/RecordAction";
 import RecordForm from "@lowcode/data/RecordForm";
+import { statusOf } from "@lowcode/data/reading";
 import RecordTable, { type RowAct } from "@lowcode/data/RecordTable";
 import type { AboutAnswer, Op } from "@lowcode/data/types";
 import { heldBack, joined, readView, writeView, type View } from "@lowcode/data/view";
@@ -24,6 +25,9 @@ import { pick } from "../PortalWidgets";
 
 const Title = ({ w }: { w: Widget }) => (w.widget !== "action" && pick(w, "title") ? <h3>{pick(w, "title")}</h3> : null);
 const pageHref = (page: string, row?: string) => `/p/${encodeURIComponent(page)}${row ? `?row=${encodeURIComponent(row)}` : ""}`;
+
+/** Whoever has no part in the app has no table either. */
+const NOTHING: AboutAnswer = { release: 0, preview: false, tables: [], open: [] };
 
 export function LinkedBlockView({ w }: { w: Widget }) {
   const path = usePathname();
@@ -35,7 +39,7 @@ export function LinkedBlockView({ w }: { w: Widget }) {
 
 function Live({ w }: { w: Widget }) {
   const d: LinkedBlock = w.data ?? {}, as = draftOf()?.as ?? "", box = useRef<HTMLDivElement>(null), r = useRouter(), search = useSearchParams().toString();
-  const { data: about, error, reload } = useLoad(() => aboutHere(as), [as]);
+  const { data: about, error, reload } = useLoad(() => aboutHere(as).catch((x) => { if (statusOf(x) === 403) return NOTHING; throw x; }), [as]);
   const [place, setPlace] = useState(""), [held, setHeld] = useState<View>({}), [closed, setClosed] = useState(false);
   // the first block of the page is b1; the address says which list it speaks of
   useLayoutEffect(() => { setPlace(`b${[...document.querySelectorAll("[data-linked]")].indexOf(box.current!) + 1}`); }, []);

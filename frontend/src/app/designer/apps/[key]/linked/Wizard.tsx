@@ -6,7 +6,7 @@ import Dropdown from "@lowcode/ui/Dropdown";
 import { Err, Field } from "@/components/ui";
 import { api, type Screen } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { asks, lastOf, newOp, shortKey, usualCall, type Example, type Linked, type LinkedOp, type Need, type RestCall, type Shape, type Told } from "@/lib/linked";
+import { answered, asks, lastOf, newOp, shortKey, usualCall, withId, type Example, type Linked, type LinkedOp, type Need, type RestCall, type Shape, type Told } from "@/lib/linked";
 import { tx } from "@lowcode/core/text";
 import { Names } from "@/app/admin/sources/parts";
 import type { Shared } from "../page";
@@ -45,14 +45,14 @@ export default function Wizard({ s, told, close, done }: { s: Shared; told: Told
   const reset = () => { setShape(undefined); setTable(undefined); setExample(undefined); setE(undefined); };
   const choose = (object: string) => {
     setPath(object); reset(); if (!object) return;
-    setBusy(true); api.post<Shape>(`/api/apps/${app}/linked/shape`, { source, object }).then((x) => begin(x, object)).catch((x) => setE(x.message)).finally(() => setBusy(false));
+    setBusy(true); api.post<Shape>(`/api/apps/${app}/linked/shape`, { source, object }).then(answered(tx(system?.name))).then((x) => begin(x, object)).catch((x) => setE(x.message)).finally(() => setBusy(false));
   };
   const call = (at?: string[]) => {
     const sent = params.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), value: x.value }));
     setBusy(true); setE(undefined);
-    api.post<Example>(`/api/apps/${app}/linked/example`, { source, object: path.trim(), path: path.trim(), params: sent, ...(at ? { at } : {}) }).then((x) => {
+    api.post<Example>(`/api/apps/${app}/linked/example`, { source, object: path.trim(), path: path.trim(), params: sent, ...(at ? { at } : {}) }).then(answered(tx(system?.name))).then((x) => {
       setExample(x);
-      const way = at ?? longest(x);
+      const way = x.at ?? at ?? [];
       if (x.columns?.length) begin({ columns: x.columns, rows: x.rows }, path.trim(), { ...(way.length ? { rows: way } : {}), ...(sent.length ? { params: sent.map((y) => ({ name: y.name, take: "fixed" as const, value: y.value })) } : {}) });
     }).catch((x) => { setExample(undefined); setE(x.message); }).finally(() => setBusy(false));
   };
@@ -63,7 +63,6 @@ export default function Wizard({ s, told, close, done }: { s: Shared; told: Told
     if (!r) return { ...x, ops: x.ops.filter((o) => o.does !== does) };
     return { ...x, ops: old ? x.ops.map((o) => (o === old ? { ...o, rest: r } : o)) : [...x.ops, { ...newOp(x, does, [], true), rest: r }].sort((a, b) => ORDER.indexOf(a.does) - ORDER.indexOf(b.does)) };
   });
-  const setId = (id: string[]) => change((x) => { const n = { ...x, id }; return { ...n, ops: n.ops.map((o) => (o.rest && o.does !== "list" && o.does !== "add" ? { ...o, rest: { ...o.rest, path: usualCall(o.does, x.object, id).path }, ...(o.inputs ? { inputs: o.inputs.filter((i) => !id.includes(i.column)) } : {}) } : o)) }; });
 
   /** As it goes into the app: only the actions somebody may do, with the columns that were left. */
   const finished = (): Linked => {
@@ -89,7 +88,7 @@ export default function Wizard({ s, told, close, done }: { s: Shared; told: Told
     {step === 0 && <section className="card"><h3>{t("System and table")}</h3>
       {systems.length > 1 && <Field label={t("System")}><Dropdown required placeholder="Choose" options={systems.map((x) => ({ value: x.id, label: tx(x.name) }))} value={source} onChange={(v: string) => { setSource(v); setPath(""); setParams([]); reset(); }} /></Field>}
       {systems.length === 1 && <p><b>{tx(systems[0].name)}</b></p>}
-      {system && !rest && <Field label={t("Table")}><ObjectPick key={source} app={app} source={source} value={path} onChange={choose} /></Field>}
+      {system && !rest && <Field label={t("Table")}><ObjectPick key={source} app={app} source={source} name={tx(system.name)} value={path} onChange={choose} /></Field>}
       {system && rest && <>
         <Field label={t("Path of the list")}><input className="mono" spellCheck={false} autoComplete="off" value={path} placeholder={system.objects[0]?.replace(/\/\*$/, "") || "/"} onChange={(x) => { setPath(x.target.value); reset(); }} /></Field>
         {params.map((x, i) => <div key={i} className="ox-line"><input className="mono" aria-label={t("Parameter")} placeholder={t("Parameter")} value={x.name} onChange={(y) => setParams(params.map((z, j) => (j === i ? { ...z, name: y.target.value } : z)))} /><input className="mono" aria-label={`${t("Value")}: ${x.name}`} placeholder={t("Value")} value={x.value} onChange={(y) => setParams(params.map((z, j) => (j === i ? { ...z, value: y.target.value } : z)))} />
@@ -97,7 +96,7 @@ export default function Wizard({ s, told, close, done }: { s: Shared; told: Told
         <div className="ox-acts"><button type="button" className="btn-o" disabled={busy || !path.trim().startsWith("/")} onClick={() => call()}>{t("Call it")}</button><button type="button" className="link small" onClick={() => setParams([...params, { name: "", value: "" }])}>+ {t("Parameter")}</button></div>
         {example && <p className="small" role="status">{`HTTP ${example.status}, ${example.ms.toLocaleString()} ms`}</p>}
         {!!example?.lists?.length && <div className="ox-acts" role="group" aria-label={t("Lists in the answer")}>{example.lists.map((l) => { const way = l.at ?? [], on = JSON.stringify(table?.ops[0]?.rest?.rows ?? []) === JSON.stringify(way); return <button key={way.join(".")} type="button" aria-pressed={on} className={"ox-pick" + (on ? " on" : "")} disabled={busy} onClick={() => call(way)}>{way.join(".") || t("The answer itself")} ({l.count.toLocaleString()} {t("rows")})</button>; })}</div>}
-        {table && <><Field label={t("Tells one record from all others")}><ColumnsPick label={t("Tells one record from all others")} cols={table.columns} value={table.id} onChange={setId} /></Field>
+        {table && <><Field label={t("Tells one record from all others")}><ColumnsPick label={t("Tells one record from all others")} cols={table.columns} value={table.id} onChange={(id) => change((x) => withId(x, id))} /></Field>
           {ORDER.slice(1).map((does) => <CallLine key={does} does={does} r={calls.get(does)} usual={usualCall(does, table.object, table.id ?? [])} off={does !== "add" && !table.id?.length} set={(r) => setCall(does, r)} />)}</>}
       </>}
       {busy && <p className="small muted" role="status">{t("Reading…")}</p>}
@@ -112,8 +111,6 @@ export default function Wizard({ s, told, close, done }: { s: Shared; told: Told
     <div className="bar">{step > 0 && <button type="button" className="btn-o" disabled={busy} onClick={() => setStep(step - 1)}>{t("Back")}</button>}{step < STEPS.length - 1 && <button type="button" className="btn" disabled={!ready || busy} onClick={() => setStep(step + 1)}>{t("Next")}</button>}</div>
   </>;
 }
-/** The list the server took when nothing was chosen. */
-const longest = (x: Example) => [...(x.lists ?? [])].sort((a, b) => b.count - a.count)[0]?.at ?? [];
 
 function CallLine({ does, r, usual, off, set }: { does: Does; r?: RestCall; usual: RestCall; off: boolean; set: (r?: RestCall) => void }) {
   const ms = METHODS[does], label = t(DOES[does]);

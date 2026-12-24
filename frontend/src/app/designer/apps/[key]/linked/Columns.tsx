@@ -6,7 +6,7 @@ import Dropdown from "@lowcode/ui/Dropdown";
 import { Err, Field } from "@/components/ui";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { shortKey, withoutColumn, withSee, type Example, type Linked, type LinkedColumn, type LinkedType, type Shape } from "@/lib/linked";
+import { answered, shortKey, withId, withoutColumn, withSee, type Example, type Linked, type LinkedColumn, type LinkedType, type Shape } from "@/lib/linked";
 import { part, tx, withPart } from "@lowcode/core/text";
 import { useLoad } from "@lowcode/core/useLoad";
 import { ColumnPick, ColumnsPick, RolePick, Rows, type TableProps } from "./parts";
@@ -15,17 +15,17 @@ const TYPES: { value: LinkedType; label: string }[] = [
   { value: "text", label: "Text" }, { value: "number", label: "Number" }, { value: "money", label: "Money" }, { value: "date", label: "Date" }, { value: "time", label: "Date and time" }, { value: "yesno", label: "Yes or no" }, { value: "choice", label: "Choice" },
 ];
 /** What a column can be read as: the other side says what it is, a text can be a choice and a number an amount. */
-const fits = (c: LinkedColumn) => { const is = c.found.type.toLowerCase(), num = c.type === "number" || c.type === "money" || /^(number|numeric|int|bigint|smallint|real|double)/.test(is); return TYPES.filter((x) => x.value === c.type || (num ? ["number", "money", "choice"] : c.type === "text" || c.type === "choice" ? ["text", "choice", ...(is === "string" ? ["date", "time", "number", "money"] : [])] : []).includes(x.value)); };
+const fits = (c: LinkedColumn) => { const is = c.found.type.toLowerCase(), num = c.type === "number" || c.type === "money" || /^(number|numeric|int|bigint|smallint|real|double)/.test(is); return TYPES.filter((x) => x.value === c.type || (num ? ["number", "money"] : c.type === "text" || c.type === "choice" ? ["text", "choice", ...(is === "string" ? ["date", "time", "number", "money"] : [])] : []).includes(x.value)); };
 
 /** The table as it stands there now, with a few rows. */
-export function useShape(app: string, table: Pick<Linked, "object" | "ops">, source: string | undefined, rest: boolean) {
+export function useShape(app: string, table: Pick<Linked, "object" | "ops">, source: string | undefined, rest: boolean, /** what people call the system */ name: string) {
   const list = table.ops.find((o) => o.does === "list")?.rest, path = list?.path ?? table.object, params = JSON.stringify((list?.params ?? []).filter((p) => p.take === "fixed").map((p) => ({ name: p.name, value: p.value ?? "" }))), at = JSON.stringify(list?.rows ?? null);
   return useLoad<Shape | undefined>(async () => {
     if (!source || !table.object) return undefined;
-    if (!rest) return api.post<Shape>(`/api/apps/${app}/linked/shape`, { source, object: table.object });
-    const way = JSON.parse(at) as string[] | null, x = await api.post<Example>(`/api/apps/${app}/linked/example`, { source, object: table.object, path, params: JSON.parse(params) as object[], ...(way ? { at: way } : {}) });
+    if (!rest) return api.post<Shape>(`/api/apps/${app}/linked/shape`, { source, object: table.object }).then(answered(name));
+    const way = JSON.parse(at) as string[] | null, x = await api.post<Example>(`/api/apps/${app}/linked/example`, { source, object: table.object, path, params: JSON.parse(params) as object[], ...(way ? { at: way } : {}) }).then(answered(name));
     return { columns: x.columns ?? [], rows: x.rows };
-  }, [app, source, table.object, rest, path, params, at]);
+  }, [app, source, table.object, rest, path, params, at, name]);
 }
 
 export default function Columns({ c, table, set, off, rest, shape, error }: TableProps & { shape?: Shape; error?: string }) {
@@ -39,7 +39,7 @@ export default function Columns({ c, table, set, off, rest, shape, error }: Tabl
   };
   return <section className="card"><h3>{t("Columns")}</h3>
     <div className="row2"><Field label={t("Names a record")}><ColumnPick label={t("Names a record")} off={off} cols={free} value={table.title} onChange={(v) => set((x) => ({ ...x, title: v || undefined }))} /></Field>
-      <Field label={t("Tells one record from all others")}><ColumnsPick label={t("Tells one record from all others")} off={off || !rest} cols={cols} value={table.id} onChange={(id) => set((x) => ({ ...x, id }))} /></Field></div>
+      <Field label={t("Tells one record from all others")}><ColumnsPick label={t("Tells one record from all others")} off={off || !rest} cols={cols} value={table.id} onChange={(id) => set((x) => withId(x, id))} /></Field></div>
     <div className="cx-wrap"><table className="tbl cx"><thead><tr><th scope="col">{t("Heading")} (ไทย / English)</th><th scope="col">{t("Type")}</th><th scope="col">{t("In the list")}</th><th scope="col">{t("Seen by")}</th><th scope="col">{t("Personal")}</th><th /></tr></thead>
       <tbody>{cols.map((x) => { const name = tx(x.label) || x.key; return <tr key={x.key}>
         <td className="cx-main"><input aria-label={`${t("Heading")}: ${x.at.join(".")}`} disabled={off} value={part(x.label, "th")} onChange={(y) => put(x.key, { label: withPart(x.label, "th", y.target.value) })} /><input lang="en" placeholder="English" aria-label={`${t("English name")}: ${x.at.join(".")}`} disabled={off} value={part(x.label, "en")} onChange={(y) => put(x.key, { label: withPart(x.label, "en", y.target.value) })} /><span className="small muted mono">{x.at.join(".")}</span></td>

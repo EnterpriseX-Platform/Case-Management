@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { AppContent } from "@/lib/app";
 import { t } from "@/lib/i18n";
-import { drawn, type Cell, type Linked, type LinkedColumn, type ObjectInfo, type Told } from "@/lib/linked";
+import { answered, drawn, type Cell, type Linked, type LinkedColumn, type ObjectInfo, type Told } from "@/lib/linked";
 import { tx } from "@lowcode/core/text";
 import { cellText } from "@lowcode/data/values";
 import Dropdown, { type Option } from "@lowcode/ui/Dropdown";
@@ -42,14 +42,14 @@ export function Way({ value, onChange, label, off, hint, by = "." }: { by?: "." 
 }
 
 /** The tables of a database that this app may use, searched over there. */
-export function ObjectPick({ app, source, value, onChange }: { app: string; source: string; value: string; onChange: (v: string) => void }) {
+export function ObjectPick({ app, source, name, value, onChange }: { app: string; source: string; /** what people call the system */ name: string; value: string; onChange: (v: string) => void }) {
   const [q, setQ] = useState(""), [open, setOpen] = useState(false), [found, setFound] = useState<ObjectInfo[]>(), [note, setNote] = useState<string>();
   useEffect(() => {
     if (!open) return;
     let on = true;
-    const id = setTimeout(() => { api.post<ObjectInfo[] | null>(`/api/apps/${app}/linked/objects`, { source, q }).then((x) => { if (on) { setFound(x ?? []); setNote(undefined); } }).catch((x) => { if (on) { setFound([]); setNote(x.message); } }); }, q ? 250 : 0);
+    const id = setTimeout(() => { api.post<ObjectInfo[] | null>(`/api/apps/${app}/linked/objects`, { source, q }).then(answered(name)).then((x) => { if (on) { setFound(x ?? []); setNote(undefined); } }).catch((x) => { if (on) { setFound([]); setNote(x.message); } }); }, q ? 250 : 0);
     return () => { on = false; clearTimeout(id); };
-  }, [open, q, app, source]);
+  }, [open, q, app, source, name]);
   const search = useCallback((x: string) => setQ(x), []);
   return <Dropdown required placeholder="Choose" a={{ "aria-label": t("Table") }} server={{ search, open: setOpen, busy: open && !found, note }} value={value} onChange={onChange}
     options={[...(value && !found?.some((x) => x.object === value) ? [{ value, label: value }] : []), ...(found ?? []).filter((x) => x.read).map((x) => ({ value: x.object, label: x.object, hint: x.about || (x.kind === "view" ? t("view") : undefined) }))]} />;

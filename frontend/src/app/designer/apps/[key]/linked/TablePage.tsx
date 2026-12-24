@@ -19,7 +19,7 @@ import RowRules from "./RowRules";
 
 export default function TablePage({ s, table, told, back, more, added }: { s: Shared; table: Linked; told?: Told; back: () => void; /** pages made since this page of the browser was opened */ more: Screen[]; added: (x: Screen[]) => void }) {
   const { c, d, edit, readOnly: off } = s, need = c.needs?.find((n) => n.key === table.need), rest = need?.kind === "rest", { system, need: match } = systemOf(told, table), dlg = useDialog();
-  const { data: shape, error } = useShape(d.key, table, match?.state === "ok" ? match.source : undefined, rest);
+  const { data: shape, error } = useShape(d.key, table, match?.state === "ok" ? match.source : undefined, rest, tx(system?.name ?? need?.name));
   const set = (f: (t: Linked) => Linked) => edit((x) => ({ ...x, linked: (x.linked ?? []).map((y) => (y.key === table.key ? f(y) : y)) }));
   const [e, setE] = useState<string>(), [busy, setBusy] = useState(false), pages = pagesOf([...s.screens, ...more.filter((x) => !s.screens.some((y) => y.key === x.key))], c, table.key);
   const make = () => { setBusy(true); setE(undefined); makePages(d.key, table).then((x) => { edit(x.into); added(x.made); }).catch((x) => setE(x.message)).finally(() => setBusy(false)); };

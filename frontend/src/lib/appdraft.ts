@@ -3,6 +3,7 @@
 import type { AppContent, AppMenu, AppPart, AppRule } from "./app";
 import { part, tx, withPart } from "@lowcode/core/text";
 import { t } from "./i18n.ts";
+import { rolesIn } from "./linked.ts";
 
 export type Check = { level: "error" | "warning"; code: string; args?: Record<string, string>; tab?: string };
 export type Release = {
@@ -100,7 +101,7 @@ export function addPart(c: AppContent, p: AppPart, name: string, needs: Needs): 
 
 /** Takes a micro app out, with what only it needed. */
 export function removePart(c: AppContent, process: string, left: Needs[]): AppContent {
-  const needed = new Set(left.flatMap((n) => n.roles));
+  const needed = new Set([...left.flatMap((n) => n.roles), ...(c.linked ?? []).flatMap(rolesIn)]);
   const gone = new Set((c.roles ?? []).filter((r) => !needed.has(r.key) && !r.roles?.length).map((r) => r.key));
   const drop = (rs?: string[]) => rs?.filter((r) => !gone.has(r));
   return {

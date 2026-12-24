@@ -13,7 +13,7 @@ import type { Column, Op, OpenWrite, ReadAnswer, Table } from "./types";
 import Unknown, { OpenWrites } from "./Unknown";
 import { useRows } from "./useRows";
 import { useRun } from "./useRun";
-import { cellText, headingOf } from "./values";
+import { cellText, fromForm, headingOf } from "./values";
 import { narrowed, setTest, turned, type Test, type View } from "./view";
 import { fill, outcomeText } from "./words";
 
@@ -112,6 +112,7 @@ function Filter({ c, view, onView }: { c: Column; view: View; onView: (v: View) 
     const local = (v?: string) => { if (!v || !c.zone) return day(v); const d = new Date(v); return isNaN(d.getTime()) ? "" : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
     return <span className="ox-range" role="group" aria-label={head}><span className="small">{head}</span><DateInput label={`${head}: ${t("from")}`} value={local(at("gte")[0])} onChange={(v) => put("gte", [full(v, false)])} /><span aria-hidden>–</span><DateInput label={`${head}: ${t("up to")}`} value={local(at("lte")[0])} onChange={(v) => put("lte", [full(v, true)])} /></span>;
   }
-  if (NUMBER.has(c.type)) return <span className="ox-range" role="group" aria-label={head}><span className="small">{head}</span><Written number label="≥" value={at("gte")[0] ?? ""} onChange={(v) => put("gte", [v.replace(/[,\s]/g, "")])} /><Written number label="≤" value={at("lte")[0] ?? ""} onChange={(v) => put("lte", [v.replace(/[,\s]/g, "")])} /></span>;
+  const number = (v: string) => String(fromForm(c, v) ?? "");
+  if (NUMBER.has(c.type)) return <span className="ox-range" role="group" aria-label={head}><span className="small">{head}</span><Written number label="≥" value={at("gte")[0] ?? ""} onChange={(v) => put("gte", [number(v)])} /><Written number label="≤" value={at("lte")[0] ?? ""} onChange={(v) => put("lte", [number(v)])} /></span>;
   return <Written label={head} value={at("eq")[0] ?? ""} onChange={(v) => put("eq", [v])} />;
 }

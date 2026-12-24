@@ -71,6 +71,6 @@ export default function Connection({ s, set, was, busy, save, dlg, done }: { s: 
 function Told({ r, host }: { r: Report; host: string }) {
   const notes = (r.notes ?? []).map((n) => reasonText(n.code, { host, ...n.args })).filter(Boolean);
   return <><div className={r.ok ? "ok ox-said" : "err ox-said"} role={r.ok ? "status" : "alert"}><div>{r.ok ? `${fill(t("Connected in {ms} ms."), { ms: r.ms.toLocaleString() })}${r.reads || r.writes ? ` ${fill(t("This account can read {reads} tables and change {writes}."), { reads: r.reads.toLocaleString(), writes: r.writes.toLocaleString() })}` : ""}`
-    : reasonText(r.code, { host }) || t("It could not be reached.")}{r.version && <span className="small muted"> {r.version}</span>}</div></div>
+    : reasonText(r.code, { host, ...r.args }) || reasonText(r.step, { host }) || t("It could not be reached.")}{r.version && <span className="small muted"> {r.version}</span>}</div></div>
     {[...new Set(notes)].map((n) => <div key={n} className="warn ox-said"><div>{n}</div></div>)}</>;
 }

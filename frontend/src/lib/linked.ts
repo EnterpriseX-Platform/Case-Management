@@ -2,7 +2,8 @@
 // backend/internal/store/linked.go keeps them.
 import { latin, slugKey } from "@lowcode/core/keys";
 import type { Text } from "@lowcode/core/text";
-import type { Column } from "@lowcode/data/types";
+import type { Column, Outcome } from "@lowcode/data/types";
+import { outcomeText, reasonText } from "@lowcode/data/words";
 
 export type Need = { key: string; kind: "postgres" | "rest"; name: Text; about?: string };
 export type Linked = {
@@ -63,9 +64,9 @@ export type Source = {
 };
 export type KeyState = { set: boolean; by?: string; at?: string; from?: string };
 export type Health = { state: "works" | "paused" | "failing" | "untried" | "off"; code?: string; reference?: string; until?: string | null; at?: string; ok?: string };
-/** A system with how it is doing. Its writes without a certain end come from /api/source-calls: "open" names the apps it is open to. */
-export type SourceView = Source & { key: KeyState; /** the server may call it */ allowed: boolean; health: Health; used?: { app: string; name: Text; tables: string[]; approved: number }[] | null };
-export type Report = { ok: boolean; ms: number; step?: string; code?: string; version?: string; notes?: { code: string; args?: Record<string, string> }[] | null; reads: number; writes: number };
+/** A system with how it is doing. */
+export type SourceView = Source & { key: KeyState; /** the server may call it */ allowed: boolean; health: Health; used?: { app: string; id?: string; name: Text; tables: string[]; approved: number }[] | null; /** without a certain end */ writes: number };
+export type Report = { ok: boolean; ms: number; step?: string; code?: string; args?: Record<string, string>; version?: string; notes?: { code: string; args?: Record<string, string> }[] | null; reads: number; writes: number };
 export type ObjectInfo = { object: string; kind: "table" | "view"; about?: string; read: boolean; write: boolean };
 export type SourceCall = { id: string; at: string; app: string; op: string; does?: string; source: string; person: string; name?: string; state: string; /** the number under which it stands in the trail */ ref?: string };
 /** What a system is worth in words; the first that is true. */
@@ -98,11 +99,18 @@ export type Told = {
 export type ToApprove = {
   op: string; why: "writes" | "personal"; sum: string; state: "waits" | "approved"; by?: string; at?: string; where?: string; party?: string;
   call?: { object?: string; method?: string; path?: string; fixed?: { name: string; value: string }[] | null; whole?: boolean; good?: number[] | null; yes?: { at: string[]; is: string[] } | null; open?: { method: string; path: string } | null };
-  may: boolean; not?: "duty" | "hands" | "asked" | "moved" | ""; mayEnd?: boolean;
+  /** tables whose rows go along when one is removed */ along?: string[] | null; may: boolean; not?: "duty" | "hands" | "asked" | "moved" | ""; mayEnd?: boolean;
 };
 export type Shape = { columns: LinkedColumn[]; id?: string[] | null; title?: string; may?: string[] | null; left?: { name: string; type: string }[] | null; /** tables whose rows go along when one is removed */ along?: string[] | null; rows?: Cell[][] | null };
-export type Example = { status: number; ms: number; etag?: boolean; lists?: { at: string[] | null; count: number }[] | null; columns?: LinkedColumn[] | null; rows?: Cell[][] | null };
+export type Example = { status: number; ms: number; etag?: boolean; lists?: { at: string[] | null; count: number }[] | null; /** the list the rows are from */ at?: string[] | null; columns?: LinkedColumn[] | null; rows?: Cell[][] | null };
 export type Fits = { fits: boolean; lacks?: { table: string; column: string; code: string }[] | null };
+
+/** What was asked of a system for a page that sets it up. When the system did not answer there are only the words why, and they are thrown. */
+export const answered = (system: string) => <T>(x: T): T => {
+  const a = x as unknown as Outcome | null;
+  if (a?.outcome) throw new Error(reasonText(a.code, { host: system, ...a.args }) || outcomeText(a, system));
+  return x;
+};
 
 /** A column as the parts draw it. */
 export const drawn = (c: LinkedColumn): Column => ({ key: c.key, label: c.label, type: c.type, decimals: c.decimals, unit: c.unit, options: c.options, exact: c.found.exact, zone: c.found.zone, max: c.found.max, personal: c.personal });
@@ -172,7 +180,7 @@ export const lastOf = (object: string) => object.split(/[./]/).filter((x) => x &
 
 const method = { list: "GET", open: "GET", add: "POST", change: "PATCH", remove: "DELETE" } as const;
 /** How an operation of a path is usually called. */
-export const usualCall = (does: LinkedOp["does"], object: string, id: string[]): RestCall => ({ method: method[does], path: does === "list" || does === "add" ? object : [object, ...id.map((k) => `{${k}}`)].join("/") });
+export const usualCall = (does: LinkedOp["does"], object: string, id: string[]): RestCall => ({ method: method[does], path: does === "list" || does === "add" ? object : [object.replace(/\/+$/, ""), ...id.map((k) => `{${k}}`)].join("/") });
 
 /** What a list of all its rows can be asked for; one that comes in pages only by its parameters. */
 export function asks(t: Linked, o: LinkedOp): { find: string[]; filter: string[]; sort: string[] } {
@@ -196,14 +204,30 @@ export function newOp(t: Linked, does: LinkedOp["does"], roles: string[], rest: 
     .map((c) => ({ column: c.key, ...(c.found.needed ? { needed: true } : {}), help: "" })) };
 }
 
+/** Other columns tell one row from all others: they stand in the paths of an API, and nobody changes them. */
+export function withId(t: Linked, id: string[]): Linked {
+  const keys = id.map((k) => `/{${k}}`).join(""), there = /(\/\{[^}]*\})+/, free = <T extends { column: string }>(l?: T[]) => l?.filter((x) => !id.includes(x.column));
+  return {
+    ...t, id,
+    ops: t.ops.map((o) => (o.does === "list" || o.does === "add" ? o : {
+      ...o, ...(o.rest ? { rest: { ...o.rest, path: there.test(o.rest.path) ? o.rest.path.replace(there, keys) : usualCall(o.does, t.object, id).path } } : {}),
+      ...(o.does === "change" ? { inputs: free(o.inputs), set: free(o.set) } : {}),
+    })),
+  };
+}
+/** The roles a table names: they cannot be taken out of the app. */
+export const rolesIn = (t: Linked) => [...t.rows, ...t.ops].flatMap((x) => x.roles).concat(t.columns.flatMap((c) => c.see ?? []));
+
 /** A column is taken away with everything that names it. */
 export function withoutColumn(t: Linked, key: string): Linked {
-  const keep = (l?: string[]) => l?.filter((k) => k !== key), fit = <T extends { column: string }>(l?: T[]) => l?.filter((x) => x.column !== key);
+  const keep = (l?: string[]) => l?.filter((k) => k !== key), fit = <T extends { column?: string }>(l?: T[]) => l?.filter((x) => x.column !== key);
+  // no path names it any more either
+  const x = t.id?.includes(key) ? withId(t, t.id.filter((k) => k !== key)) : t;
   return {
-    ...t, columns: t.columns.filter((c) => c.key !== key), id: keep(t.id), title: t.title === key ? undefined : t.title,
+    ...x, columns: t.columns.filter((c) => c.key !== key), title: t.title === key ? undefined : t.title,
     // without one of its conditions a rule would give more rows, and an action would be there more often: the rule goes, and nobody has the action until somebody says who
     rows: t.rows.filter((r) => !r.where?.some((x) => x.column === key)),
-    ops: t.ops.map((o) => ({ ...o, ...(o.where?.some((x) => x.column === key) ? { roles: [], where: fit(o.where) } : {}), columns: keep(o.columns), inputs: fit(o.inputs), set: fit(o.set), find: keep(o.find), filter: keep(o.filter), sort: keep(o.sort), first: o.first?.column === key ? undefined : o.first })),
+    ops: x.ops.map((o) => ({ ...o, ...(o.where?.some((y) => y.column === key) ? { roles: [], where: fit(o.where) } : {}), ...(o.rest?.params ? { rest: { ...o.rest, params: fit(o.rest.params) } } : {}), columns: keep(o.columns), inputs: fit(o.inputs), set: fit(o.set), find: keep(o.find), filter: keep(o.filter), sort: keep(o.sort), first: o.first?.column === key ? undefined : o.first })),
   };
 }
 /** Only some roles see a column: then it is not searched, sorted, filtered or in a title, for that would tell its value. */
