@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
@@ -9,7 +10,9 @@ import (
 )
 
 // A stamp stays while nothing of its kinds is written, is another one after
-// every write and delete, and tells nothing of other kinds and tenants.
+// every write and delete, and tells nothing of other kinds and tenants. What
+// is written is new to it; a record taken away leaves the rows of before, and
+// in a database their stamp.
 func TestStampSaysWhatChanged(t *testing.T) {
 	s := testStore(t, "home-"+id.New())
 	ctx, other := store.WithTenant(context.Background(), "a-"+id.New()), store.WithTenant(context.Background(), "b-"+id.New())
@@ -53,7 +56,7 @@ func TestStampSaysWhatChanged(t *testing.T) {
 		{"its entries", store.KindListRows, func() error { return s.PutDoc(ctx, "listrows", "l", map[string]any{"rev": "1"}) }},
 		{"its entries gone", store.KindListRows, func() error { return s.DeleteDoc(ctx, "listrows", "l") }},
 	} {
-		of := stamp(ctx, x.kind)
+		before, of := stamp(ctx, all...), stamp(ctx, x.kind)
 		rest := []string{}
 		for _, k := range all {
 			if k != x.kind {
@@ -65,7 +68,7 @@ func TestStampSaysWhatChanged(t *testing.T) {
 			t.Fatalf("%s: %v", x.what, err)
 		}
 		now := stamp(ctx, all...)
-		if was, ok := seen[now]; ok {
+		if was, ok := seen[now]; now == before || ok && !strings.HasSuffix(x.what, " gone") {
 			t.Errorf("after %s the stamp is that of %s", x.what, was)
 		}
 		seen[now] = x.what

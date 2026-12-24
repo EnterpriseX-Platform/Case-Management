@@ -426,8 +426,14 @@ func TestDashboardComparisonsAndTablesTwice(t *testing.T) {
 			return (status == app.TotalKey || x.status == status) && (office == "Total" || x.office() == office)
 		}).sum()
 	}
-	if len(res.Rows) != 3 || len(res.Columns) < 4 {
-		t.Fatalf("two ways across: %v %v", res.Columns, res.Rows)
+	statuses, offices := map[string]bool{}, map[string]bool{}
+	for _, x := range fs {
+		if x.has("created", from, to) {
+			statuses[x.status], offices[x.office()] = true, true
+		}
+	}
+	if len(offices) < 2 || len(res.Rows) != len(statuses) || len(res.Columns) != len(offices)+2 { // the name before, the total after
+		t.Fatalf("two ways across: %v %v, want %v by %v", res.Columns, res.Rows, statuses, offices)
 	}
 	for _, row := range append(slices.Clone(res.Rows), res.Foot) {
 		for j, office := range res.Columns[1:] {

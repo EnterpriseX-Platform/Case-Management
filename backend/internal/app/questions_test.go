@@ -333,7 +333,7 @@ func TestMenuNumbersAskOnce(t *testing.T) {
 }
 
 // Every row on a page stands under the heading of its group, however many
-// groups there are, and so does every row of the file.
+// groups there are.
 func TestEveryGroupHasItsHeading(t *testing.T) {
 	r := dashSetup(t)
 	const cases = 520

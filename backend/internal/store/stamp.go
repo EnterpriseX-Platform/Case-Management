@@ -16,8 +16,10 @@ const (
 // StampStore says cheaply whether something changed, so that what was worked
 // out of many records can be kept for as long as they stay the same.
 type StampStore interface {
-	// Stamp is another word whenever a record of these kinds was written or
-	// deleted since, by whichever process. It knows the kinds of stampTables.
+	// Stamp is another word after a record of these kinds was written or
+	// deleted, by whichever process. It is the word of the records as they are:
+	// taking away what was just added may give the word from before again. It
+	// knows the kinds of stampTables.
 	Stamp(ctx context.Context, kinds ...string) (string, error)
 }
 
