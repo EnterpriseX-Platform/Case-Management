@@ -490,6 +490,9 @@ func intsToStr(v []int) []string {
 
 // RunSLA fires goal / deadline escalations of overdue work.
 func (s *Service) RunSLA(ctx context.Context) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	n, failed := s.remindRounds(ctx) // what fails here is no reason to forget the deadlines
 	m, err := s.mendLeftovers(ctx)
 	failed = errors.Join(failed, err)
@@ -906,6 +909,9 @@ const maxMailAttempts = 8
 // maxMailAttempts the message stays as failed for an operator to look at.
 // Without SMTP configured, messages are dropped (in-app notifications remain).
 func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	began := time.Now()
 	for i := range limit {
 		if time.Since(began) > queueTurn {

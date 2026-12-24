@@ -51,6 +51,10 @@
 //	TZ             time of the office, e.g. Asia/Bangkok: days, reports and deadlines follow it.
 //	               Without it a machine that runs in UTC, as containers do, counts as +07.
 //	CM_ARCHIVE_AFTER_DAYS  move cases closed this many days ago to the archive (0 = off)
+//
+// Commands: "check-restore" looks at a restored copy (docs/SERVICES.md); "hold <why>"
+// holds calls, mail, timers and deadlines of every server on DATABASE_URL, and
+// "release <why>" lets them run again.
 package main
 
 import (
@@ -96,6 +100,14 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "check-restore" {
 		if err := checkRestore(ctx); err != nil {
 			fmt.Fprintln(os.Stderr, "check-restore:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if len(os.Args) > 1 && (os.Args[1] == "hold" || os.Args[1] == "release") {
+		if err := setHold(ctx, os.Args[1] == "hold", strings.Join(os.Args[2:], " ")); err != nil {
+			fmt.Fprintln(os.Stderr, os.Args[1]+":", err)
 			os.Exit(1)
 		}
 		return
@@ -199,6 +211,11 @@ func main() {
 		go loop(ctx, 5*time.Second, "outbox", func(ctx context.Context) (int, error) { return svc.RunOutbox(ctx, 50) })
 	}
 	slog.Info("services", "mode", keys(roles), "worker", worker)
+	if h, err := svc.Held(ctx); err != nil {
+		slog.Error("whether calls and mail are held is not known", "err", err)
+	} else if h != nil {
+		slog.Warn("calls, mail, timers and deadlines are held until an administrator lets them run", "why", h.Why, "since", h.At)
+	}
 	if roles["identity"] {
 		serveIdentity(ctx, svc, st, []byte(secret))
 		return

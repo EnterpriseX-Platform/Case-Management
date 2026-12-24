@@ -124,6 +124,19 @@ func (s *Server) adminRoutes(m *http.ServeMux, h route) {
 	h("GET /api/system-state", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.SystemPage(r.Context(), actor(r))
 	})
+	h("PUT /api/system-hold", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct {
+			On  bool   `json:"on"`
+			Why string `json:"why"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if err := s.S.SetHold(r.Context(), actor(r), in.On, in.Why); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"on": in.On}, nil
+	})
 	h("GET /api/page-use", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		n, _ := strconv.Atoi(r.URL.Query().Get("days"))
 		return s.S.PageUse(r.Context(), actor(r), n)

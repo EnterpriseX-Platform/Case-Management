@@ -280,6 +280,9 @@ func (s *Service) RunJobs(ctx context.Context, worker string, limit int) (int, e
 // RunQueues is RunJobs limited to some job queues (engine, integration), so
 // each kind of worker can be deployed and scaled separately.
 func (s *Service) RunQueues(ctx context.Context, worker string, queues []string, limit int) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	var failed error
 	began := time.Now()
 	for i := range limit {

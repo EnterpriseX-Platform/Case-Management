@@ -428,3 +428,48 @@ func TestWhatIsNotRunAsDrawnIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Last night's backup was read back: deadlines that passed meanwhile, mail that
+// was waiting and calls all left at once. Now they wait until somebody looked.
+func TestNothingLeavesAfterARestore(t *testing.T) {
+	ready, old := app.MailReady, app.Mailer
+	defer func() { app.MailReady, app.Mailer = ready, old }()
+	sent := 0
+	app.MailReady, app.Mailer = func() bool { return true }, func(app.Mail) error { sent++; return nil }
+	r := newRobust(t)
+	publish(t, r.s, r.ctx, r.draft("m", robustHead+`<startEvent id="s"/><serviceTask id="ask" cm:url="http://erp.example"/><userTask id="a" cm:role="clerk"/><boundaryEvent id="late" attachedToRef="a"><timerEventDefinition><timeDuration>P1D</timeDuration></timerEventDefinition></boundaryEvent><userTask id="chase" cm:role="clerk"/><endEvent id="e"/>`+line("s", "ask", "a", "e")+line("late", "chase", "e")+flowEnd))
+	round := func() {
+		t.Helper()
+		_, err := r.s.RunJobs(r.ctx, "w", 10)
+		must(t, err)
+		must(t, second(r.s.RunTimers(r.ctx)))
+		must(t, second(r.s.RunSLA(r.ctx)))
+		must(t, second(r.s.RunOutbox(r.ctx, 10)))
+	}
+	late := r.start("m")
+	round() // it stands at a, its deadline runs
+	calling := r.start("m")
+	must(t, r.s.S.PutOutbox(r.ctx, &store.OutboxMsg{ID: "m1", Kind: "mail", To: "ann@example.test", Subject: "Hello", Body: "There is work", Status: "pending", NextRunAt: r.now}))
+	r.now = r.now.AddDate(0, 0, 2)
+	calls := r.call.calls
+
+	must(t, r.s.HoldAll(r.ctx, true, "restored the backup of last night"))
+	round()
+	if r.call.calls != calls || sent != 0 || tokenAt(t, r.s, r.ctx, late.ID, "a") == nil || tokenAt(t, r.s, r.ctx, calling.ID, "ask") == nil {
+		t.Fatal("something left:", r.call.calls-calls, "calls,", sent, "mails")
+	}
+	if p, err := r.s.SystemPage(r.ctx, admin); err != nil || p.Hold == nil || !p.Hold.Mine || p.Hold.Why == "" {
+		t.Fatalf("the administrator is not told: %+v %v", p, err)
+	}
+	if err := r.s.SetHold(r.ctx, clerk, false, "let me"); !errors.Is(err, app.ErrForbidden) {
+		t.Fatal("anybody lets it run:", err)
+	}
+	if err := r.s.SetHold(r.ctx, admin, false, " "); !errors.Is(err, app.ErrInvalid) {
+		t.Fatal("without a word:", err)
+	}
+	must(t, r.s.SetHold(r.ctx, admin, false, "nothing is lost"))
+	round()
+	if r.call.calls == calls || sent != 1 || tokenAt(t, r.s, r.ctx, late.ID, "chase") == nil || tokenAt(t, r.s, r.ctx, calling.ID, "a") == nil {
+		t.Fatal("it does not go on:", r.call.calls-calls, "calls,", sent, "mails")
+	}
+}

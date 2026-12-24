@@ -37,7 +37,7 @@ type Formula struct {
 type readFormula struct {
 	prog *vm.Program
 	err  error
-	run  *watch // nil when nothing in it goes through a list
+	run  *stopwatch // nil when nothing in it goes through a list
 }
 
 // Eval works the formula out with these values.
@@ -72,7 +72,7 @@ func (f *Formula) evalBy(until time.Time, layers ...map[string]any) (any, error)
 	if !ok {
 		opts := append(compileOptions(env), how.fields...)
 		if how.loops {
-			r.run = &watch{}
+			r.run = &stopwatch{}
 			opts = append(opts, r.run.options()...)
 		}
 		if r.prog, r.err = expr.Compile(src, opts...); r.err != nil {

@@ -115,6 +115,9 @@ func (s *Service) askFate(ctx context.Context, c *store.SourceCall) (moved, well
 // RunSourceCalls follows up writes to other systems whose end is not known. It
 // returns how many lines it moved to another state, not those it only asked about.
 func (s *Service) RunSourceCalls(ctx context.Context) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, sweepTime)
 	defer cancel()
 	now := s.Now().UTC()

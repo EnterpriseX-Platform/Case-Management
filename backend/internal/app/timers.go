@@ -30,6 +30,9 @@ const timerRest = time.Minute
 // by what they lead to are for the next round. Called periodically by the
 // scheduler.
 func (s *Service) RunTimers(ctx context.Context) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	due, err := s.S.DueTimers(ctx, s.Now(), 100)
 	if err != nil {
 		return 0, err

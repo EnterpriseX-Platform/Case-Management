@@ -1113,6 +1113,8 @@ paths:
     put: { tags: [Operations], x-access: [admin], summary: "Close an account, or open it again", requestBody: { content: { application/json: { schema: { type: object, properties: { active: { type: boolean } } } } } }, responses: { "200": { description: "Account" } } }
   /api/system-state:
     get: { tags: [Operations], x-access: [admin], summary: "State of the services, the database, mail and storage", responses: { "200": { description: "{parts, checked}" } } }
+  /api/system-hold:
+    put: { tags: [Operations], x-access: [admin], summary: "Hold everything the system does by itself towards the outside (calls, mail, timers, deadlines, reports), as after a restore, or let it run again: who looks after the whole installation", requestBody: { content: { application/json: { schema: { type: object, required: [on, why], properties: { on: { type: boolean }, why: { type: string } } } } } }, responses: { "200": { description: "{on}. GET /api/system-state says who holds it and why" } } }
   /api/system-roles:
     get: { tags: [Operations], x-access: [admin], summary: "Which roles of the organisation work as roles of the platform", responses: { "200": { description: "Roles by platform role" } } }
     put: { tags: [Operations], x-access: [admin], summary: "Save which roles work as roles of the platform", requestBody: { content: { application/json: { schema: { type: object } } } }, responses: { "200": { description: "Roles by platform role" } } }

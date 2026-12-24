@@ -20,6 +20,7 @@ type SystemPage struct {
 	Since time.Time `json:"since"` // this server works since
 	*store.SystemFacts
 	Mail MailState `json:"mail"`
+	Hold *Hold     `json:"hold,omitempty"` // calls, mail and deadlines wait
 	// Whole is about the whole installation: only for who looks after all of it.
 	Whole *WholeState `json:"whole,omitempty"`
 }
@@ -63,9 +64,15 @@ func (s *Service) SystemPage(ctx context.Context, by Actor) (*SystemPage, error)
 	if p.Mail.Ready {
 		p.Mail.Sender, p.Mail.OK = smtpFrom().Address, mailAnswers()
 	}
+	mine := s.overAll(ctx, by)
+	if h, err := s.Held(ctx); err != nil {
+		return nil, err
+	} else if h != nil {
+		p.Hold = &Hold{Why: h.Why, By: h.By, At: h.At, Mine: mine}
+	}
 	// an organisation that shares the installation with others is not told of them
 	keys := s.TenantKeys(ctx)
-	if !s.IsPlatformAdmin(ctx, by) && (len(keys) > 1 || s.tenantOf(ctx) != "") {
+	if !mine {
 		return p, nil
 	}
 	w := &WholeState{Tenants: len(keys)}

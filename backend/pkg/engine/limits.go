@@ -32,13 +32,13 @@ func (ticks) Visit(x *ast.Node) {
 	}
 }
 
-// watch is how long the expression that runs now may take.
-type watch struct {
+// stopwatch is how long the expression that runs now may take.
+type stopwatch struct {
 	until time.Time
 	n     int
 }
 
-func (w *watch) options() []expr.Option {
+func (w *stopwatch) options() []expr.Option {
 	return []expr.Option{expr.Function(tick, func(...any) (any, error) {
 		if w.n++; w.n%64 == 0 && time.Now().After(w.until) {
 			return nil, errTooSlow

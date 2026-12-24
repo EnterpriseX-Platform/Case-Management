@@ -107,6 +107,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	cache     map[string]*bpmn.Process // published versions only (immutable)
+	hold      holdSeen
 	hooks     tenantCache[[]*store.Webhook]
 	rules     tenantCache[[]*store.AssignRule]
 	access    tenantCache[[]*store.AccessPolicy]
