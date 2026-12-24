@@ -927,12 +927,12 @@ func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work,
 
 func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Work, error) {
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.workNow(ctx, workID)
 		if err != nil {
 			return err
 		}
-		if w.Status != store.WorkOpen && w.Assignee != by.ID {
+		if w.Status != store.WorkOpen && (w.Assignee != by.ID || w.Extra != nil && w.Over()) {
 			return conflict("work item already %s by %s", w.Status, w.Assignee)
 		}
 		if !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) {
@@ -962,8 +962,8 @@ func (s *Service) Release(ctx context.Context, by Actor, workID string) (*store.
 		}
 	}
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.workNow(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1019,8 +1019,8 @@ func (s *Service) Held(ctx context.Context, by Actor) ([]*store.Work, error) {
 // so far comes along, and the colleague is told.
 func (s *Service) TakeOver(ctx context.Context, by Actor, workID string) (*store.Work, error) {
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.workNow(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1046,24 +1046,34 @@ func (s *Service) TakeOver(ctx context.Context, by Actor, workID string) (*store
 	return out, err
 }
 
-// Reassign (supervisor) gives a work item to a user or back to the role queue.
+// Reassign gives a work item to a user or back to the role queue: whoever
+// manages the case does, and who added a task.
 func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role string) (*store.Work, error) {
 	if w, err := s.S.GetWork(ctx, workID); err != nil {
 		return nil, err
+	} else if w.Extra != nil {
+		if c, err := s.viewCase(ctx, by, w.CaseID); err != nil {
+			return nil, err
+		} else if !s.mayBack(ctx, by, c, w) {
+			return nil, ErrForbidden
+		}
 	} else if err := s.mustManage(ctx, by, w.CaseID); err != nil {
 		return nil, err
 	}
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.workNow(ctx, workID)
 		if err != nil {
 			return err
+		}
+		if w.Extra != nil && w.Over() {
+			return conflict("work item is %s", w.Status)
 		}
 		if assignee != "" {
 			if err := s.handTo(ctx, assignee, w); err != nil {
 				return err
 			}
-		} else if w.Fixed && w.Role == "" && role == "" {
+		} else if (w.Fixed || w.Extra != nil) && w.Role == "" && role == "" {
 			return invalid("this work belongs to one person; give it to somebody else by name")
 		}
 		was := *w
@@ -1077,6 +1087,9 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 		w.Status = store.WorkOpen
 		if assignee != "" {
 			w.Status = store.WorkClaimed
+		}
+		if w.Extra != nil {
+			w.Extra.Nobody = nil
 		}
 		out = w
 		if err := s.audit(ctx, by, "work.reassign", "case", w.CaseID, map[string]any{"work": w.ID, "to": assignee, "role": role}); err != nil {
@@ -1096,11 +1109,11 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 // from, theirs stays. A caller that does not say writes over it, as before.
 func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data map[string]any, from ...DraftFrom) (*store.Work, error) {
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
+	err := s.tx(ctx, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "draft "+workID); err != nil {
 			return err
 		}
-		w, err := s.S.GetWork(ctx, workID)
+		w, err := s.workNow(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1159,7 +1172,7 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 	}
 	var out *store.Case
 	err := s.tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+		w, err := s.workNow(ctx, workID)
 		if err != nil {
 			return err
 		}

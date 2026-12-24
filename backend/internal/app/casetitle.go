@@ -80,7 +80,13 @@ func (s *Service) titled(ctx context.Context, c *store.Case, v *store.Version, d
 		if err != nil {
 			return err
 		}
+		sortByID(ws)
 		for _, w := range ws { // what others have open beside this step
+			if w.Extra != nil {
+				if w, err = s.workNow(ctx, w.ID); err != nil {
+					return err
+				}
+			}
 			w.CaseTitle = t
 			if err := s.S.PutWork(ctx, w); err != nil {
 				return err

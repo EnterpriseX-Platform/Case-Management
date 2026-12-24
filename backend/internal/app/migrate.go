@@ -152,6 +152,9 @@ func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, m *m
 	if v.Model != nil {
 		recalc(v.Model, in.Vars) // figures the new version adds, or works out another way
 	}
+	if err := s.moveExtras(ctx, by, c, m, toVersion, moves); err != nil {
+		return err
+	}
 	to, was := m.leaving(in, moves), map[string]string{}
 	for _, t := range in.Tokens {
 		if n := dst.Nodes[moves[t.Node]]; n != nil && t.Via != "" {
@@ -202,6 +205,9 @@ func (s *Service) restage(ctx context.Context, c *store.Case, m *store.CaseModel
 	slices.SortFunc(ws, func(a, b *store.Work) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	began := since
 	for _, w := range ws { // back to the first of the steps in a row that lie in the stage
+		if w.Extra != nil {
+			continue
+		}
 		if stageOf(m, p, w.Node) != next {
 			break
 		}

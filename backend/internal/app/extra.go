@@ -9,6 +9,8 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -298,9 +300,45 @@ func (s *Service) extraWho(ctx context.Context, c *store.Case, t *store.ExtraTem
 	return ExtraTo{}
 }
 
-// openExtra are the added tasks of a case that nobody has finished yet.
+// openExtra are the added tasks of a case that nobody has finished yet, in the
+// order their locks are taken.
 func (s *Service) openExtra(ctx context.Context, caseID string) ([]*store.Work, error) {
-	return s.S.ListWork(ctx, store.WorkFilter{CaseID: caseID, Extra: true, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: caseID, Extra: true, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+	sortByID(ws)
+	return ws, err
+}
+
+func sortByID(ws []*store.Work) {
+	slices.SortFunc(ws, func(a, b *store.Work) int { return strings.Compare(a.ID, b.ID) })
+}
+
+// workNow reads work that is about to be written, inside the transaction of
+// that. A token guards a step; an added task has none: whoever writes it takes
+// its lock, reads it again and looks whether it is still open.
+func (s *Service) workNow(ctx context.Context, workID string) (*store.Work, error) {
+	w, err := s.S.GetWork(ctx, workID)
+	if err != nil || w.Extra == nil {
+		return w, err
+	}
+	if err := s.S.Lock(ctx, "work "+workID); err != nil {
+		return nil, err
+	}
+	return s.S.GetWork(ctx, workID)
+}
+
+// extraRules are the reminders of an added task: a step has them in its
+// settings.
+func extraRules(w *store.Work) []store.Escalation {
+	if w.Extra.Remind <= 0 {
+		return nil
+	}
+	return []store.Escalation{{At: "deadline", Do: "notify", Target: "assignee", Before: true, Wait: fmt.Sprintf("P%dD", min(w.Extra.Remind, 365))}}
+}
+
+func extraEvent(w *store.Work, more map[string]any) map[string]any {
+	x := map[string]any{"id": w.ID, "step": "", "name": w.Name}
+	maps.Copy(x, more)
+	return map[string]any{"work": x, "extra": true}
 }
 
 // newExtra is the work for a task, when it can be added. Nothing is written.
@@ -393,7 +431,36 @@ func (s *Service) AddExtra(ctx context.Context, by Actor, caseID string, in Extr
 		if out, err = s.newExtra(ctx, by, c, in); err != nil {
 			return err
 		}
-		return errUnbuilt // delegate and stand in, remind, write, note and tell
+		w, now := out, s.Now()
+		if err := s.delegate(ctx, w, c); err != nil {
+			return err
+		}
+		s.standIn(ctx, w, c)
+		w.RemindAt = nextReminder(extraRules(w), w, s.calendar(ctx), now)
+		if err := s.S.PutWork(ctx, w); err != nil {
+			return err
+		}
+		c.UpdatedAt = now // a step that is finished at the same moment starts again and sees the task
+		if err := s.S.PutCase(ctx, c); err != nil {
+			return err
+		}
+		x := map[string]any{"work": w.ID, "name": w.Name, "ask": w.Extra.Ask, "to": w.Assignee, "role": w.Role, "org": strings.ToUpper(in.Who.Org), "open": w.Extra.Open}
+		if w.DueAt != nil {
+			x["dueAt"] = w.DueAt.Format(time.RFC3339)
+		}
+		if w.Extra.Before != "" {
+			x["before"], x["beforeName"] = w.Extra.Before, w.Extra.BeforeName
+		}
+		if err := s.auditCase(ctx, by, "extra.add", c, x); err != nil {
+			return err
+		}
+		s.emit(ctx, c, "work.created", extraEvent(w, map[string]any{"role": w.Role, "queue": w.Queue, "assignee": w.Assignee}))
+		if w.Assignee != "" && !w.Test {
+			s.notify(ctx, w.Assignee, "assigned", w.CaseNumber+" · "+w.Name, workLink(w))
+		} else if !w.Test {
+			s.notifyQueue(ctx, w, c)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -410,10 +477,7 @@ func (s *Service) mayBack(ctx context.Context, by Actor, c *store.Case, w *store
 func (s *Service) BackExtra(ctx context.Context, by Actor, workID, reason string) (*store.Work, error) {
 	var out *store.Work
 	err := s.tx(ctx, func(ctx context.Context) error {
-		if err := s.S.Lock(ctx, "work "+workID); err != nil {
-			return err
-		}
-		w, err := s.S.GetWork(ctx, workID)
+		w, err := s.workNow(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -430,16 +494,177 @@ func (s *Service) BackExtra(ctx context.Context, by Actor, workID, reason string
 		if w.Over() {
 			return conflict("work item is %s", w.Status)
 		}
-		if strings.TrimSpace(reason) == "" {
+		if reason = strings.TrimSpace(reason); reason == "" {
 			return invalid("say why")
 		}
-		out = w
-		return errUnbuilt // cancel it, write the case, note and tell
+		if err := s.takeBack(ctx, by, w, c, reason); err != nil {
+			return err
+		}
+		out, c.UpdatedAt = w, s.Now()
+		return s.S.PutCase(ctx, c)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// takeBack ends an open task without an answer and tells who had it; without a
+// reason it ends with its case.
+func (s *Service) takeBack(ctx context.Context, by Actor, w *store.Work, c *store.Case, reason string) error {
+	now := s.Now()
+	w.Status = store.WorkCancelled
+	w.Extra.BackBy, w.Extra.BackAt, w.Extra.BackWhy = by.ID, &now, reason
+	w.DropDraft()
+	if err := s.putWork(ctx, w); err != nil {
+		return err
+	}
+	x := map[string]any{"work": w.ID, "name": w.Name}
+	if reason == "" {
+		x["ended"] = true
+	} else {
+		x["reason"] = reason
+	}
+	if err := s.auditCase(ctx, by, "extra.back", c, x); err != nil {
+		return err
+	}
+	if w.Assignee != "" && w.Assignee != by.ID && !w.Test {
+		s.notify(ctx, w.Assignee, "extra.back", w.CaseNumber+" · "+w.Name, workLink(w))
+	}
+	return nil
+}
+
+// endExtras ends the open tasks of a case that is over, before the case is
+// written.
+func (s *Service) endExtras(ctx context.Context, c *store.Case) error {
+	open, err := s.openExtra(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	for _, x := range open {
+		w, err := s.workNow(ctx, x.ID)
+		if err != nil {
+			return err
+		}
+		if w.Over() {
+			continue
+		}
+		if err := s.takeBack(ctx, SystemActor("close"), w, c, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveExtras names the steps that wait for a task as the new version of the
+// flow knows them. A step that is gone or cannot wait there does not.
+func (s *Service) moveExtras(ctx context.Context, by Actor, c *store.Case, m *moving, version string, moves map[string]string) error {
+	open, err := s.openExtra(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	for _, x := range open {
+		if x.Extra.Before == "" {
+			continue
+		}
+		w, err := s.workNow(ctx, x.ID)
+		if err != nil {
+			return err
+		}
+		if w.Over() {
+			continue
+		}
+		was := *w.Extra
+		to := moves[was.Before]
+		if to == "" {
+			to, _ = m.target(was.Before)
+		}
+		if n := m.dst.Nodes[to]; s.checkBefore(ctx, version, n) == nil {
+			w.Extra.Before, w.Extra.BeforeName = n.ID, firstNonEmpty(n.Name, n.ID)
+		} else {
+			w.Extra.Before, w.Extra.BeforeName = "", ""
+			if err := s.auditCase(ctx, by, "extra.free", c, map[string]any{"work": w.ID, "name": w.Name, "before": was.Before, "beforeName": was.BeforeName}); err != nil {
+				return err
+			}
+		}
+		if err := s.S.PutWork(ctx, w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// leftAlone marks the open tasks nobody can do any more - a unit was closed,
+// its last member left, somebody lost the app - and tells who added them and
+// the supervisors, once. Every pool is asked about once.
+func (s *Service) leftAlone(ctx context.Context) error {
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{Extra: true, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+	if err != nil {
+		return err
+	}
+	pools := map[string]bool{}
+	var failed error
+	for _, w := range ws {
+		if w.Test {
+			continue
+		}
+		k := w.App + " " + w.Role
+		var c *store.Case
+		if w.App != "" && !forThem(w) { // the app may show the case to some of its people only
+			if c, err = s.S.GetCase(ctx, w.CaseID); err != nil {
+				failed = errors.Join(failed, err)
+				continue
+			}
+			k += " " + c.ID
+		}
+		var can bool
+		if w.Assignee != "" {
+			u, err := s.S.GetUser(ctx, w.Assignee)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				failed = errors.Join(failed, err)
+				continue
+			}
+			can = err == nil && u.Works(s.Now()) && s.mayGetAs(ctx, u, w, c)
+		} else if w.Role != "" {
+			var known bool
+			if can, known = pools[k]; !known {
+				if can, err = s.somebody(ctx, w, c); err != nil {
+					failed = errors.Join(failed, err)
+					continue
+				}
+				pools[k] = can
+			}
+		}
+		if can != (w.Extra.Nobody != nil) {
+			continue // as it was
+		}
+		failed = errors.Join(failed, s.tx(ctx, func(ctx context.Context) error { return s.markAlone(ctx, w, can) }))
+	}
+	return failed
+}
+
+func (s *Service) markAlone(ctx context.Context, seen *store.Work, can bool) error {
+	w, err := s.workNow(ctx, seen.ID)
+	if err != nil || w.Over() || w.Assignee != seen.Assignee || w.Role != seen.Role || can != (w.Extra.Nobody != nil) {
+		return err
+	}
+	if can {
+		w.Extra.Nobody = nil
+		return s.S.PutWork(ctx, w)
+	}
+	now := s.Now()
+	w.Extra.Nobody = &now
+	if err := s.S.PutWork(ctx, w); err != nil {
+		return err
+	}
+	told := map[string]bool{}
+	for _, u := range append([]string{w.Extra.By}, s.escalationTargets(ctx, w, "supervisors")...) {
+		if !told[u] {
+			told[u] = true
+			s.notify(ctx, u, "extra.nobody", w.CaseNumber+" · "+w.Name, workLink(w))
+		}
+	}
+	return nil
 }
 
 // heldUp are the open tasks a step waits for.
@@ -474,20 +699,128 @@ func (s *Service) isStep(ctx context.Context, workID string) error {
 
 // finishExtra takes the answer to an added task: _reply and _files beside the
 // questions of its form. The data of the case stay as they are.
-func (s *Service) finishExtra(ctx context.Context, by Actor, w *store.Work, c *store.Case, data map[string]any) (*store.Case, error) {
+func (s *Service) finishExtra(ctx context.Context, by Actor, w *store.Work, c *store.Case, sent map[string]any) (*store.Case, error) {
 	if by.Preview || by.web {
 		return nil, ErrForbidden
 	}
 	if !goesOn(c) {
 		return nil, conflict("the case is closed: no task can be added or answered")
 	}
+	data := map[string]any{} // of its own: the whole may start again
+	maps.Copy(data, sent)
 	reply, _ := data["_reply"].(string)
 	files, _ := data["_files"].([]any)
+	delete(data, "_reply")
+	delete(data, "_files")
 	if reply = strings.TrimSpace(reply); len([]rune(reply)) > 4000 {
 		return nil, invalid("the text of the task is too long")
 	}
 	if w.FormKey == "" && reply == "" && len(files) == 0 {
 		return nil, invalid("write an answer or add a file")
 	}
-	return nil, errUnbuilt // check the form and the files, keep the answer, write the case, note and tell
+	now := s.Now()
+	a := ExtraAnswer{Work: w.ID, Reply: reply, By: by.ID, At: now}
+	for _, x := range files {
+		m, _ := x.(map[string]any)
+		if id, _ := m["id"].(string); id != "" && !contains(a.Files, id) {
+			a.Files = append(a.Files, id)
+		}
+	}
+	if w.FormKey != "" {
+		f, err := s.FormOf(ctx, w.Extra.Version, w.FormKey)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.taken(ctx, by, asAsked(c, w.Extra.Version), f, data, nil); err != nil {
+			return nil, err
+		}
+		a.Form, a.Version, a.Data = w.FormKey, w.Extra.Version, data
+	}
+	if err := s.answerFiles(ctx, by, c, append(slices.Clone(a.Files), fileRefs(data)...)); err != nil {
+		return nil, err
+	}
+
+	w.Status, w.CompletedBy, w.CompletedAt, w.Extra.Nobody = store.WorkDone, by.ID, &now, nil
+	w.DropDraft()
+	if err := s.putWork(ctx, w); err != nil {
+		return nil, err
+	}
+	if err := s.S.PutDoc(ctx, extraAnswerKind, extraAnswerKey(c.ID, w.ID), a); err != nil {
+		return nil, err
+	}
+	c.UpdatedAt = now
+	if err := s.S.PutCase(ctx, c); err != nil {
+		return nil, err
+	}
+	x := map[string]any{"work": w.ID, "name": w.Name, "reply": reply, "files": a.Files}
+	if a.Form != "" {
+		x["form"], x["version"], x["answers"] = a.Form, a.Version, asJSON(withoutFileNames(data))
+	}
+	if err := s.auditCase(ctx, by, "extra.done", c, x); err != nil {
+		return nil, err
+	}
+	e := extraEvent(w, nil)
+	e["by"] = by.ID
+	s.emit(ctx, c, "work.completed", e)
+	if w.Test {
+		return c, nil
+	}
+	if w.Extra.By != by.ID {
+		s.notify(ctx, w.Extra.By, "extra.done", w.CaseNumber+" · "+w.Name, workLink(w))
+	}
+	return c, s.freed(ctx, by, w)
+}
+
+// answerFiles looks at the files of an answer and brings those just uploaded
+// into the case: a file of another case, or one the person may not open, is no
+// answer of theirs.
+func (s *Service) answerFiles(ctx context.Context, by Actor, c *store.Case, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	fs, err := s.files()
+	if err != nil {
+		return err
+	}
+	hidden := s.hiddenFiles(ctx, by, c)
+	var fresh []*store.FileMeta
+	for _, id := range ids {
+		f, err := fs.GetFile(ctx, id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err != nil || f.Deleted || f.Owner != "" || f.UploadedBy != by.ID && (f.CaseID == "" || hidden[f.ID]) || f.CaseID != "" && f.CaseID != c.ID {
+			return invalid("a file of the answer does not belong to this case")
+		}
+		if f.CaseID == "" {
+			fresh = append(fresh, f)
+		}
+	}
+	for _, f := range fresh {
+		f.CaseID = c.ID
+		if err := fs.PutFile(ctx, f); err != nil {
+			return err
+		}
+	}
+	if len(fresh) > 0 {
+		s.markStale(ctx, c.ID)
+	}
+	return nil
+}
+
+// freed tells who holds a step that the last task it waited for is done.
+func (s *Service) freed(ctx context.Context, by Actor, w *store.Work) error {
+	if w.Extra.Before == "" {
+		return nil
+	}
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: w.CaseID, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+	if err != nil || slices.ContainsFunc(ws, func(o *store.Work) bool { return o.Extra != nil && o.Extra.Before == w.Extra.Before }) {
+		return err
+	}
+	for _, o := range ws {
+		if o.Node == w.Extra.Before && o.Assignee != "" && o.Assignee != by.ID && o.Assignee != w.Extra.By {
+			s.notify(ctx, o.Assignee, "extra.done", o.CaseNumber+" · "+o.Name, workLink(o)) // the step, not the task: they may not know of it
+		}
+	}
+	return nil
 }

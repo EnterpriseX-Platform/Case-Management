@@ -309,7 +309,7 @@ func (s *Service) relatedPerson(ctx context.Context, rel string, c *store.Case) 
 		ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
 		var last *store.Work
 		for _, w := range ws {
-			if w.Node == strings.TrimPrefix(rel, "step:") && w.CompletedBy != "" && (last == nil || w.CompletedAt.After(*last.CompletedAt)) {
+			if w.Extra == nil && w.Node == strings.TrimPrefix(rel, "step:") && w.CompletedBy != "" && (last == nil || w.CompletedAt.After(*last.CompletedAt)) {
 				last = w
 			}
 		}
@@ -333,7 +333,7 @@ func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store
 			out[c.CreatedBy], out[requesterOf(c)] = true, true
 		case "previous":
 			for _, w := range s.workDone(ctx, c.ID) {
-				if w.CompletedBy != "" && w.Node != node {
+				if w.CompletedBy != "" && w.Node != node && w.Extra == nil {
 					out[w.CompletedBy] = true
 				}
 			}
@@ -521,17 +521,36 @@ func (s *Service) RunSLA(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
+func (s *Service) escalate(ctx context.Context, w *store.Work) (changed bool, err error) {
+	if w.Extra == nil {
+		return s.escalateNow(ctx, w)
+	}
+	err = s.tx(ctx, func(ctx context.Context) error { // it may have been answered since it was read
+		changed = false
+		x, err := s.workNow(ctx, w.ID)
+		if err == nil && !x.Over() {
+			changed, err = s.escalateNow(ctx, x)
+		}
+		return err
+	})
+	return changed, err
+}
+
+func (s *Service) escalateNow(ctx context.Context, w *store.Work) (bool, error) {
 	now, was := s.Now(), *w
 	c, err := s.S.GetCase(ctx, w.CaseID)
 	if err != nil {
 		return false, err
 	}
-	binds, _ := s.S.GetBindings(ctx, c.VersionID)
 	var rules []store.Escalation
-	for _, b := range binds {
-		if b.NodeID == w.Node {
-			rules = b.Escalate
+	if w.Extra != nil {
+		rules = extraRules(w)
+	} else {
+		binds, _ := s.S.GetBindings(ctx, c.VersionID)
+		for _, b := range binds {
+			if b.NodeID == w.Node {
+				rules = b.Escalate
+			}
 		}
 	}
 	run := func(at string) {
@@ -551,6 +570,7 @@ func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
 				s.applyEscalation(ctx, w, store.Escalation{At: at, Do: "urgency", Amount: 30})
 				s.applyEscalation(ctx, w, store.Escalation{At: at, Do: "notify", Target: "assignee"})
 				s.applyEscalation(ctx, w, store.Escalation{At: at, Do: "notify", Target: "supervisors"})
+				s.lateExtra(ctx, w)
 			}
 		}
 		_ = s.S.AppendEvents(ctx, []store.EventRec{{CaseID: w.CaseID, At: now, Type: "sla." + at, Node: w.Node, Data: map[string]any{"work": w.ID}}})
@@ -577,6 +597,15 @@ func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
 		return false, nil
 	}
 	return true, s.passOn(ctx, &was, w, "")
+}
+
+// lateExtra tells who added a task that it is late, unless they heard it as one
+// of the others.
+func (s *Service) lateExtra(ctx context.Context, w *store.Work) {
+	if w.Extra == nil || contains(s.escalationTargets(ctx, w, "assignee"), w.Extra.By) || contains(s.escalationTargets(ctx, w, "supervisors"), w.Extra.By) {
+		return
+	}
+	s.notify(ctx, w.Extra.By, "escalated", fmt.Sprintf("%s · %s — overdue", w.CaseNumber, w.Name), workLink(w))
 }
 
 func (s *Service) applyEscalation(ctx context.Context, w *store.Work, e store.Escalation) {
@@ -709,12 +738,14 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 	}
 	n := 0
 	for _, wid := range ids {
-		err := s.S.Tx(ctx, func(ctx context.Context) error {
-			w, err := s.S.GetWork(ctx, wid)
+		did := false
+		err := s.tx(ctx, func(ctx context.Context) error {
+			did = false
+			w, err := s.workNow(ctx, wid)
 			if err != nil || (w.Status != store.WorkOpen && w.Status != store.WorkClaimed) {
 				return err
 			}
-			if w.Fixed && w.Role == "" && (op == "transfer" || op == "release") {
+			if w.Role == "" && (w.Fixed && op == "transfer" || (w.Fixed || w.Extra != nil) && op == "release") {
 				return invalid("this work belongs to one person; give it to somebody else by name")
 			}
 			was := *w
@@ -749,11 +780,17 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 			if err := s.audit(ctx, by, "work.bulk."+op, "case", w.CaseID, map[string]any{"work": w.ID, "target": target}); err != nil {
 				return err
 			}
-			n++
+			if w.Extra != nil && op != "urgency" {
+				w.Extra.Nobody = nil // looked at again
+			}
+			did = true
 			return s.passOn(ctx, &was, w, by.ID)
 		})
 		if err != nil {
 			return n, err
+		}
+		if did {
+			n++
 		}
 	}
 	return n, nil

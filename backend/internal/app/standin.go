@@ -113,7 +113,7 @@ func (s *Service) handTo(ctx context.Context, user string, w *store.Work) error 
 func (s *Service) votes(ctx context.Context, user string, w *store.Work) bool {
 	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: w.CaseID})
 	return slices.ContainsFunc(ws, func(o *store.Work) bool {
-		return o.ID != w.ID && o.Node == w.Node && o.CreatedAt.Equal(w.CreatedAt) && o.Status != store.WorkCancelled && (o.Assignee == user || o.CompletedBy == user)
+		return o.ID != w.ID && o.Extra == nil && o.Node == w.Node && o.CreatedAt.Equal(w.CreatedAt) && o.Status != store.WorkCancelled && (o.Assignee == user || o.CompletedBy == user)
 	})
 }
 
@@ -165,7 +165,8 @@ func (s *Service) standIn(ctx context.Context, w *store.Work, c *store.Case) {
 }
 
 // RunStandIns moves the open work of people whose leave has begun to their
-// deputies. What somebody on leave takes after that stays with them.
+// deputies. What somebody on leave takes after that stays with them. Then it
+// looks for added tasks nobody can do any more.
 func (s *Service) RunStandIns(ctx context.Context) (int, error) {
 	users, err := s.S.ListUsers(ctx)
 	if err != nil {
@@ -181,12 +182,12 @@ func (s *Service) RunStandIns(ctx context.Context) (int, error) {
 		n += x
 		failed = errors.Join(failed, err)
 	}
-	return n, failed
+	return n, errors.Join(failed, s.leftAlone(ctx))
 }
 
 func (s *Service) handOver(ctx context.Context, user string) (int, error) {
 	n := 0
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
+	err := s.tx(ctx, func(ctx context.Context) error {
 		n = 0
 		if err := s.S.Lock(ctx, "standin "+user); err != nil {
 			return err
@@ -200,7 +201,16 @@ func (s *Service) handOver(ctx context.Context, user string) (int, error) {
 		if err != nil {
 			return err
 		}
+		sortByID(ws)
 		for _, w := range ws {
+			if w.Extra != nil {
+				if w, err = s.workNow(ctx, w.ID); err != nil {
+					return err
+				}
+				if w.Over() {
+					continue
+				}
+			}
 			switch w.Assignee {
 			case u.ID:
 				d := s.deputy(ctx, u, w, nil)

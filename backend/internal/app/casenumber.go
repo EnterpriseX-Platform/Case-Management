@@ -364,8 +364,14 @@ func (s *Service) numbered(ctx context.Context, by Actor, c *store.Case, w *stor
 	if err != nil {
 		return err
 	}
+	sortByID(ws)
 	for _, x := range ws {
 		if x.ID != w.ID {
+			if x.Extra != nil {
+				if x, err = s.workNow(ctx, x.ID); err != nil {
+					return err
+				}
+			}
 			x.CaseNumber = no
 			if err := s.S.PutWork(ctx, x); err != nil {
 				return err
