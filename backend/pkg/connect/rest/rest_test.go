@@ -302,7 +302,10 @@ func TestAddresses(t *testing.T) {
 	open := &connect.Call{Method: "GET", Path: "/loans/{id}/now"}
 	for key, want := range map[string]string{
 		"a/b":     "/v1/loans/a%2Fb/now",
-		"../x":    "/v1/loans/..%2Fx/now",
+		"../x":    "", // a proxy may make a way of it
+		`a\..`:    "",
+		"a/./b":   "",
+		"a/..b":   "/v1/loans/a%2F..b/now",
 		"?x=1":    "/v1/loans/%3Fx=1/now",
 		"#x":      "/v1/loans/%23x/now",
 		"%2e%2e":  "/v1/loans/%252e%252e/now",
@@ -662,6 +665,33 @@ func TestWriteRules(t *testing.T) {
 		w.Values, w.Set = map[string]*string{"id": ptr("n/1"), "due": nil, "open": ptr("true")}, map[string]*string{"unit": ptr("N"), "sum": nil}
 	}); err != nil || s.path != "/loans/n%2F1" || s.body != `{"id":"n/1","open":true,"sum":null,"unit":"N"}` {
 		t.Errorf("add: %s %s %v", s.path, s.body, err)
+	}
+	if s.head.Get("If-None-Match") != "*" {
+		t.Error("an add by PUT may replace what stands there")
+	}
+
+	// an add by PUT never takes the record of somebody else away
+	put := func(w *connect.Change) {
+		w.Does, w.Key, w.Call, w.Open = "add", nil, &connect.Call{Method: "PUT", Path: "/loans/{id}"}, &connect.Call{Method: "GET", Path: "/loans/{id}"}
+		w.Values, w.Set = map[string]*string{"id": ptr("a")}, map[string]*string{"unit": ptr("N")}
+	}
+	s.read = says(200, `{"id":"a","unit":"S"}`)
+	writes := s.writes.Load()
+	_, err, n := change(put)
+	if errors.As(err, &f); codeOf(err) != "refused unique" || n != 0 || s.writes.Load() != writes || len(f.Fields) != 1 || f.Fields[0].Column != "id" || f.Now != nil {
+		t.Errorf("a key that is taken: %+v, sent %d times", f, n)
+	}
+	s.read = says(503, ``)
+	if _, err, n := change(put); codeOf(err) != "down" || n != 0 {
+		t.Errorf("nobody knows whether it is taken: %v", err)
+	}
+	s.read, s.write = says(404, ``), says(412, ``)
+	if _, err, n := change(put); codeOf(err) != "refused unique" || n != 1 {
+		t.Errorf("somebody else was quicker: %v", err)
+	}
+	s.write = says(201, ``)
+	if _, err, n := change(put); err != nil || n != 1 {
+		t.Errorf("a free key: %v", err)
 	}
 }
 

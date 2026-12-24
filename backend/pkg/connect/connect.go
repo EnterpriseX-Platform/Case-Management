@@ -327,7 +327,7 @@ type Page struct {
 type Change struct {
 	Does string // add | change | remove
 	Call *Call  // REST, needed there
-	Open *Call  // REST, needed for change and remove: the table's open, called first
+	Open *Call  // REST, needed for change and remove, and for an add by PUT: the table's open, called first
 	Once string // the request; sent where Call.Once names a header
 
 	Key   []string // change and remove: values of Table.ID, in its order

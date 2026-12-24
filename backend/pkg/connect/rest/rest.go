@@ -154,9 +154,15 @@ func address(b *url.URL, path string, value func(key string) (string, error), qu
 	return u, nil
 }
 
-// inPath: a value may be a part of a path.
+// inPath: a value may be a part of a path. A slash in it goes out escaped, but
+// a proxy over there may read it as one: no piece may be a step up.
 func inPath(v string) bool {
-	return v != "" && v != "." && v != ".." && plainText(v)
+	for _, piece := range strings.FieldsFunc(v, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if piece == "." || piece == ".." {
+			return false
+		}
+	}
+	return v != "" && plainText(v)
 }
 
 func plainText(v string) bool {
