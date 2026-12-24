@@ -59,7 +59,8 @@ func valuesIn(v any) map[string]bool {
 
 // tidyKinds writes an answer the way its question keeps it when there is only
 // one way to read it: a number in a text, one choice where several may be.
-func tidyKinds(f *store.Form, data map[string]any) {
+// What is sent back as the case has it stays: a flow may compare with it.
+func tidyKinds(f *store.Form, data, held map[string]any) {
 	var walk func(fs []map[string]any, row map[string]any)
 	walk = func(fs []map[string]any, row map[string]any) {
 		for _, fd := range fs {
@@ -97,7 +98,13 @@ func tidyKinds(f *store.Form, data map[string]any) {
 			}
 		}
 	}
-	walk(fields(f), data)
+	var changed []map[string]any
+	for _, fd := range fields(f) {
+		if k := strOf(fd["key"]); held[k] == nil || asJSON(held[k]) != asJSON(data[k]) {
+			changed = append(changed, fd)
+		}
+	}
+	walk(changed, data)
 }
 
 // exactTo is how far whole numbers are kept as they are written: beyond it

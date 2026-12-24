@@ -1168,7 +1168,9 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		return nil, conflict("this step came to you by mistake and has gone to who is responsible for it")
 	}
 	var out *store.Case
+	sent := data
 	err := s.tx(ctx, func(ctx context.Context) error {
+		data := sentCopy(sent) // a second try begins with what was sent, not with what the first one left of it
 		// held to the end: a second click waits here and then sees that it is
 		// done. It used to go on with the case as the first one left it, and the
 		// next step was answered with what was filled in for this one.

@@ -17,6 +17,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"sort"
@@ -627,8 +628,23 @@ func (s *Service) trackStage(ctx context.Context, c *store.Case, p *bpmn.Process
 	s.emit(ctx, c, "case.stage_changed", map[string]any{"from": from, "to": next})
 }
 
-// RunAction executes a case action for the caller.
+// RunAction executes a case action for the caller. What the form works out is
+// worked out from the case it is written to: when somebody else was faster, all
+// of it is done again.
 func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, data map[string]any) (*store.Case, error) {
+	var out *store.Case
+	err := s.tx(ctx, func(ctx context.Context) error {
+		var err error
+		out, err = s.runAction(ctx, by, caseID, key, sentCopy(data))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Service) runAction(ctx context.Context, by Actor, caseID, key string, data map[string]any) (*store.Case, error) {
 	c, err := s.S.GetCase(ctx, caseID)
 	if err != nil {
 		return nil, err
@@ -640,6 +656,7 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	if v.Model == nil {
 		return nil, invalid("case type has no actions")
 	}
+	read := c.Revision
 	var act *store.CaseAction
 	for i := range v.Model.Actions {
 		if v.Model.Actions[i].Key == key {
@@ -679,6 +696,9 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 						data[k] = v
 					}
 				}
+				// a result this person may not see is worked out here all the same: it is no part of what they open
+				_, asks := s.redactVars(ctx, by, c, nil, act.FormKey, false)
+				maps.DeleteFunc(data, func(k string, _ any) bool { return asks.Hidden[k] || asks.Masked[k] })
 			}
 		}
 	}
@@ -694,6 +714,9 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	switch act.Kind {
 	case "update":
 		return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+			if c.Revision != read {
+				return nil, store.ErrStale
+			}
 			if err := applyData(asTheForm(v.Model, asked), c.Instance.Vars, data); err != nil {
 				return nil, err
 			}
@@ -714,6 +737,9 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	case "stage":
 		target := v.Model.Stage(act.Target)
 		return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+			if c.Revision != read {
+				return nil, store.ErrStale
+			}
 			before := changed(c.Instance.Vars, data)
 			for k, val := range data {
 				c.Instance.Vars[k] = val

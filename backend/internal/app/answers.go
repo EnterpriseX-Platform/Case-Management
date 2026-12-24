@@ -178,6 +178,35 @@ func ownCopy(vars map[string]any) map[string]any {
 	return out
 }
 
+// sentCopy is what was sent, its rows too: taking answers in writes into them.
+func sentCopy(data map[string]any) map[string]any {
+	var deep func(v any) any
+	deep = func(v any) any {
+		switch x := v.(type) {
+		case map[string]any:
+			out := make(map[string]any, len(x))
+			for k, y := range x {
+				out[k] = deep(y)
+			}
+			return out
+		case []any:
+			if x == nil {
+				return x
+			}
+			out := make([]any, len(x))
+			for i, y := range x {
+				out[i] = deep(y)
+			}
+			return out
+		}
+		return v
+	}
+	if data == nil {
+		return nil
+	}
+	return deep(data).(map[string]any)
+}
+
 // taken is the whole of it for a form somebody answers on a case: who may
 // change what, what the form asks, the values worked out here, and the checks.
 func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.Form, data, input map[string]any, extra ...string) error {
@@ -200,7 +229,7 @@ func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.F
 		if by.External() { // a program reads how it has to be sent; a page may send back what the case has
 			known = nil
 		} else {
-			tidyKinds(f, data)
+			tidyKinds(f, data, held)
 		}
 		var err error
 		if shown, strip, err = s.answers(ctx, by, f, whole, data, held, extra...); err != nil {
@@ -217,7 +246,16 @@ func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.F
 	if err := s.onlyOnce(ctx, by, c, f, data); err != nil {
 		return err
 	}
+	// the cells worked out in a table that is only shown may have changed with
+	// an answer beside it: the case gets those rows, or its total would not fit them
+	anew := map[string]any{}
+	for _, fd := range fields(f) {
+		if k := strOf(fd["key"]); fd["type"] == "table" && contains(shown, k) && calcs(subFields(fd, "columns")) > 0 && asJSON(data[k]) != asJSON(held[k]) {
+			anew[k] = data[k]
+		}
+	}
 	strip()
+	maps.Copy(data, anew)
 	return nil
 }
 

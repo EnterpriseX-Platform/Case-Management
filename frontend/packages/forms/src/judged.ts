@@ -28,16 +28,26 @@ export function fixedFirst(f: Field): unknown {
 /** What stands where a question does not apply: what the case holds, else what the field begins with. */
 const instead = (f: Field, above: Data): unknown => above[f.key] ?? (f.first ? firstOf(f, undefined, above) : fixedFirst(f)) ?? (f.type === "table" ? startRows(f) : undefined);
 
+const WORDS = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[.#]?[A-Za-z_]\w*|\d\w*/g;
+/** The case with the answers over it, everything worked out. A result whose parts were emptied is gone, though the case still has it: like on the server (formcalc.go). */
+function worked(fields: Field[], data: Data, above: Data): Data {
+  const out = computeForm(fields, data, above);
+  const all: Data = { ...above, ...out };
+  for (const f of fields)
+    if (f.calc?.trim() && out[f.key] == null && above[f.key] != null && (f.calc.match(WORDS) ?? []).some((w) => w !== f.key && above[w] != null)) delete all[f.key];
+  return all;
+}
+
 /** The case and the answers as conditions see them. */
 export function judged(fields: Field[], data: Data, above: Data = {}, pages?: FormPage[]): Data {
   const bound = new Set((pages ?? []).filter((p) => p.skip?.rules?.length).map((p) => p.key));
   const open = fields.filter((f) => !still(f) && (f.show || f.visibleIf || f.lock?.rules?.length || (f.page && bound.has(f.page))));
-  if (!open.length) return { ...above, ...data };
+  if (!open.length) return worked(fields, data, above);
   const off = new Set<string>();
   let mine = data;
   const most = Math.min(fields.length, 100) + 1; // so many questions may hang on each other one after the other
   for (let round = 0; round <= most + fields.length; round++) {
-    const all: Data = { ...above, ...computeForm(fields, mine, above) };
+    const all = worked(fields, mine, above);
     const out = new Set((pages ?? []).filter((p) => leftOut(p, all)).map((p) => p.key));
     let changed = false;
     for (const f of open) {
@@ -52,5 +62,5 @@ export function judged(fields: Field[], data: Data, above: Data = {}, pages?: Fo
     }
     if (!changed) return all;
   }
-  return { ...above, ...mine };
+  return worked(fields, mine, above);
 }

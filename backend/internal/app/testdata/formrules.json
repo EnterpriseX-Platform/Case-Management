@@ -29,5 +29,8 @@
    "data": {"kind": "1", "why": "asked", "from": "2027-01-01", "to": "2027-01-06", "note": "x"}, "want": {"kind": "1", "why": "asked", "from": "2027-01-01", "to": "2027-01-06"}},
   {"name": "files that were all taken out",
    "fields": [{"key": "docs", "label": "Files", "type": "file"}, {"key": "none", "label": "Why none", "type": "text", "visibleIf": "(docs ?? \"\") == \"\""}, {"key": "some", "label": "About them", "type": "text", "visibleIf": "(docs ?? \"\") != \"\""}],
-   "data": {"docs": [], "none": "lost", "some": "x"}, "want": {"docs": [], "none": "lost"}}
+   "data": {"docs": [], "none": "lost", "some": "x"}, "want": {"docs": [], "none": "lost"}},
+  {"name": "a total whose parts were emptied",
+   "fields": [{"key": "a", "label": "A", "type": "money"}, {"key": "total", "label": "Total", "type": "money", "calc": "a * 2"}, {"key": "why", "label": "Why", "type": "text", "visibleIf": "(total ?? 0) > 3"}],
+   "held": {"a": 5, "total": 10}, "data": {"a": null, "why": "x"}, "want": {}}
 ]

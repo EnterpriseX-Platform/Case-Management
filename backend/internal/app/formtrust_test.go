@@ -324,3 +324,81 @@ func TestVeryLargeForm(t *testing.T) {
 		t.Errorf("total %v, c100 %v, t200 %v, t201 %v", v["total"], v["c100"], v["t200"], v["t201"])
 	}
 }
+
+// Whoever opens another case from a form takes along what they see there, not
+// what was worked out of it for others.
+func TestHiddenResultsStayOutOfTheNextCase(t *testing.T) {
+	k := newKit(t, map[string][]string{"ann": {"clerk"}})
+	k.form("more", `[{"key":"a","label":"A","type":"money"},{"key":"seen","label":"Seen","type":"money","calc":"(a ?? 0) * 2"},
+	 {"key":"secret","label":"Secret","type":"money","calc":"(a ?? 0) * 3","hiddenFor":["clerk"]}]`)
+	k.publish("kid", flow(`<userTask id="one" cm:role="clerk"/>`), nil)
+	k.publish("p", flow(`<userTask id="one" cm:role="clerk"/>`), &store.CaseModel{Stages: []store.Stage{{Key: "all", Name: "All", Kind: "primary", Steps: []string{"one"}}},
+		Actions: []store.CaseAction{{Key: "more", Label: "More", Kind: "child", FormKey: "more", Target: "kid"}}})
+	c := k.start(annClerk, "p", nil)
+	kid, err := k.s.RunAction(k.ctx, annClerk, c.ID, "more", obj{"a": 2.0})
+	k.ok(err)
+	if v := k.vars(kid.ID); v["a"] != 2.0 || v["seen"] != 4.0 || v["secret"] != nil {
+		t.Errorf("taken along: %s", js(v))
+	}
+	if v, _ := k.s.RedactVars(k.ctx, annClerk, k.get(c.ID), obj{"a": 1.0, "secret": 3.0}, ""); v["a"] != 1.0 || v["secret"] != nil {
+		t.Errorf("what a form of an action hides is shown beside it: %s", js(v))
+	}
+}
+
+// faster is a store in which somebody else saves the case a moment earlier.
+type faster struct {
+	store.Store
+	first func()
+}
+
+func (m *faster) PutCase(ctx context.Context, c *store.Case) error {
+	if f := m.first; f != nil {
+		m.first = nil
+		f()
+		return store.ErrStale
+	}
+	return m.Store.PutCase(ctx, c)
+}
+
+// Who comes second is judged by what the first one left, with all that was
+// sent: a total of both, and the answer to a question that is asked only now.
+func TestSecondOfTwoAtOnce(t *testing.T) {
+	in := &faster{Store: newStore(t)}
+	k := &kit{t, app.New(in, nil, []byte("x")), context.Background()}
+	k.ok(k.s.S.PutUser(k.ctx, &store.UserProfile{ID: "ann", Name: "ann", Roles: []string{"clerk"}, Active: true}))
+	k.form("change", `[{"key":"a","label":"A","type":"money"},{"key":"b","label":"B","type":"money"},{"key":"total","label":"Total","type":"money","calc":"(a ?? 0) + (b ?? 0)"},
+	 {"key":"note","label":"Note","type":"text","visibleIf":"(b ?? 0) > 5"}]`)
+	k.publish("p", flow(`<userTask id="one" cm:role="clerk"/>`), &store.CaseModel{Stages: []store.Stage{{Key: "all", Name: "All", Kind: "primary", Steps: []string{"one"}}},
+		Actions: []store.CaseAction{{Key: "change", Label: "Change", Kind: "update", FormKey: "change"}}})
+	c := k.start(annClerk, "p", obj{"a": 1.0, "b": 1.0, "total": 2.0})
+	in.first = func() {
+		x, err := in.Store.GetCase(k.ctx, c.ID)
+		k.ok(err)
+		x.Instance.Vars["b"], x.Instance.Vars["total"] = 10.0, 11.0
+		k.ok(in.Store.PutCase(k.ctx, x))
+	}
+	_, err := k.s.RunAction(k.ctx, annClerk, c.ID, "change", obj{"a": 2.0, "note": "n"})
+	k.ok(err)
+	if v := k.vars(c.ID); v["a"] != 2.0 || v["b"] != 10.0 || v["total"] != 12.0 || v["note"] != "n" {
+		t.Errorf("kept %s", js(v))
+	}
+}
+
+// A table that is only shown is worked out with an answer beside it, and the
+// case gets the cells its new total is made of.
+func TestCellsOfATableOnlyShown(t *testing.T) {
+	k := newKit(t, map[string][]string{"ann": {"clerk"}})
+	k.form("f", `[{"key":"rate","label":"Rate","type":"number"},{"key":"code","label":"Code","type":"text"},
+	 {"key":"rows","label":"Rows","type":"table","readOnly":true,"columns":[{"key":"n","label":"N","type":"number"},{"key":"cost","label":"Cost","type":"money","calc":"(n ?? 0) * (rate ?? 0)"}]},
+	 {"key":"total","label":"Total","type":"money","calc":"sum(rows ?? [], (.cost ?? 0))"}]`)
+	k.publish("p", flow(`<userTask id="one" cm:role="clerk" cm:form="f"/>`), nil)
+	c := k.start(annClerk, "p", obj{"rate": 1.0, "code": 12.0, "total": 5.0, "rows": []any{obj{"n": 2.0, "cost": 2.0}, obj{"n": 3.0, "cost": 3.0}}})
+	k.ok(k.do(annClerk, c.ID, "one", obj{"rate": 10.0, "code": 12.0, "rows": []any{obj{"n": 900.0}}}))
+	v := k.vars(c.ID)
+	if v["total"] != 50.0 || js(v["rows"]) != `[{"cost":20,"n":2},{"cost":30,"n":3}]` {
+		t.Errorf("a total %v of %s", v["total"], js(v["rows"]))
+	}
+	if v["code"] != 12.0 { // sent back as the case has it: a flow may ask for code == 12
+		t.Errorf("what nobody changed became %s", js(v["code"]))
+	}
+}

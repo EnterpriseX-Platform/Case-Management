@@ -73,6 +73,13 @@ func (s *Service) readFieldRules(ctx context.Context, versionID, formKey string)
 				}
 			}
 		}
+		if v, err := s.versionOf(ctx, versionID); err == nil && v.Model != nil { // and one that only an action opens
+			for _, a := range v.Model.Actions {
+				if a.FormKey != "" && !contains(forms, a.FormKey) {
+					forms = append(forms, a.FormKey)
+				}
+			}
+		}
 	}
 	for _, key := range forms {
 		if fm, err := s.FormOf(ctx, versionID, key); err == nil {

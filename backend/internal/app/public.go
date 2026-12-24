@@ -423,7 +423,7 @@ func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice s
 	}
 	data = onlyAsked(f, data)
 	// everything a person can get wrong is found before a number is given out
-	tidyKinds(f, data)
+	tidyKinds(f, data, nil)
 	shown, strip, err := s.answers(ctx, by, f, f, data, map[string]any{})
 	if err != nil {
 		return nil, err
