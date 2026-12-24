@@ -2,6 +2,7 @@
 // backend/internal/store/linked.go keeps them.
 import { latin, slugKey } from "@lowcode/core/keys";
 import type { Text } from "@lowcode/core/text";
+import type { Column } from "@lowcode/data/types";
 
 export type Need = { key: string; kind: "postgres" | "rest"; name: Text; about?: string };
 export type Linked = {
@@ -103,6 +104,8 @@ export type Shape = { columns: LinkedColumn[]; id?: string[] | null; title?: str
 export type Example = { status: number; ms: number; etag?: boolean; lists?: { at: string[] | null; count: number }[] | null; columns?: LinkedColumn[] | null; rows?: Cell[][] | null };
 export type Fits = { fits: boolean; lacks?: { table: string; column: string; code: string }[] | null };
 
+/** A column as the parts draw it. */
+export const drawn = (c: LinkedColumn): Column => ({ key: c.key, label: c.label, type: c.type, decimals: c.decimals, unit: c.unit, options: c.options, exact: c.found.exact, zone: c.found.zone, max: c.found.max, personal: c.personal });
 export const opName = (table: { key: string }, op: { key: string }) => `${table.key}.${op.key}`;
 /** An operation by its whole name. */
 export function findOp(linked: Linked[] | undefined, name?: string): { table: Linked; op: LinkedOp } | undefined {
@@ -198,9 +201,9 @@ export function withoutColumn(t: Linked, key: string): Linked {
   const keep = (l?: string[]) => l?.filter((k) => k !== key), fit = <T extends { column: string }>(l?: T[]) => l?.filter((x) => x.column !== key);
   return {
     ...t, columns: t.columns.filter((c) => c.key !== key), id: keep(t.id), title: t.title === key ? undefined : t.title,
-    // a rule that loses its only condition would give every row: it goes instead
-    rows: t.rows.map((r) => ({ ...r, where: fit(r.where) })).filter((r) => r.all || r.where?.length),
-    ops: t.ops.map((o) => ({ ...o, columns: keep(o.columns), inputs: fit(o.inputs), set: fit(o.set), where: fit(o.where), find: keep(o.find), filter: keep(o.filter), sort: keep(o.sort), first: o.first?.column === key ? undefined : o.first })),
+    // without one of its conditions a rule would give more rows, and an action would be there more often: the rule goes, and nobody has the action until somebody says who
+    rows: t.rows.filter((r) => !r.where?.some((x) => x.column === key)),
+    ops: t.ops.map((o) => ({ ...o, ...(o.where?.some((x) => x.column === key) ? { roles: [], where: fit(o.where) } : {}), columns: keep(o.columns), inputs: fit(o.inputs), set: fit(o.set), find: keep(o.find), filter: keep(o.filter), sort: keep(o.sort), first: o.first?.column === key ? undefined : o.first })),
   };
 }
 /** Only some roles see a column: then it is not searched, sorted, filtered or in a title, for that would tell its value. */

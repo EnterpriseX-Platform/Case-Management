@@ -80,7 +80,7 @@ export default function RecordForm(p: P) {
   };
   const remove = async () => {
     if (!p.remove || !base) return;
-    const label = tx(p.remove.name) || t("Remove");
+    const label = tx(p.remove.name) || t("Delete");
     if (await dlg.confirm(`${label}: ${base.title}`, { ok: label, danger: true, body: <p>{fill(t("It is removed from {system}, for every program that uses it. This cannot be undone."), { system })}</p> })) void run.send(p.remove.op, { ref: base.ref, seen: base.seen, sure: true }, p.as, p.still);
   };
 
@@ -116,7 +116,7 @@ export default function RecordForm(p: P) {
       {!(w.phase === "fields" && faults?.length) && said}
       {["gone", "changed"].includes(w.phase) ? <div className="ox-acts">{back}</div> : (write || (at && p.remove)) && <div className="ox-acts">
         {write && <button className="btn" disabled={locked || !!stops || w.phase === "twice"}>{busy ? t("Saving…") : p.label || tx(write.name) || t("Save")}</button>}
-        {at && base && p.remove && <button type="button" className="btn-o danger" disabled={locked || p.remove.state !== "ready"} onClick={() => void remove()}>{tx(p.remove.name) || t("Remove")}</button>}
+        {at && base && p.remove && <button type="button" className="btn-o danger" disabled={locked || p.remove.state !== "ready"} onClick={() => void remove()}>{tx(p.remove.name) || t("Delete")}</button>}
         {(stops || (at && p.remove && notNow(p.remove))) && <span className="small muted">{stops || notNow(p.remove!)}</span>}
       </div>}
     </>}
