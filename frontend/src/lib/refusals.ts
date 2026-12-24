@@ -971,6 +971,8 @@ export const REFUSALS: Record<string, string> = {
   "{}: the start {} is not in the version these cases run on": "{}: ไม่มีจุดเริ่ม “{}” ในเวอร์ชันที่ใช้เปิดเรื่อง",
   "{}: choose at least one unit": "{}: เลือกหน่วยงานอย่างน้อยหนึ่งแห่ง",
   "{}: choose the list and the answer its rows go into": "{}: เลือกรายการข้อมูลและช่องที่จะรับค่า",
+  "{}: no row of the list is in use": "{}: ไม่มีรายการในข้อมูลหลักที่ใช้อยู่",
+  "the row {} is not in the list or not in use any more": "ไม่มีรายการ “{}” ในข้อมูลหลัก หรือเลิกใช้แล้ว",
   "{}: more than {} cases at once": "{}: เปิดพร้อมกันได้ไม่เกิน {} เรื่อง",
   "{}: {} may not open such cases": "{}: {} ไม่มีสิทธิ์เปิดเรื่องประเภทนี้",
   "{}: choose the app the cases belong to": "{}: เลือกแอปของเรื่องที่จะเปิด",

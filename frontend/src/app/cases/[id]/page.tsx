@@ -169,7 +169,7 @@ export default function CasePage() {
   const print = data.work.some((w) => w.formKey) && !c.erased && (data.can?.print ?? mayTake(mine, "print", c.processKey)) ? `/cases/${c.id}/print` : undefined;
   const buttons = <><PinCase id={c.id} me={s?.id} />{print && <Link className="btn-o" href={print}>{t("Print or save as PDF")}</Link>}</>;
   const report = () => { setMaking(true); api.download(`/api/cases/${c.id}/report`).then(() => setE(undefined)).catch((x) => setE(said(x))).finally(() => setMaking(false)); };
-  const again = !running && !c.erased && <Reopen c={c} may={data.can?.reopen} stage={stageName} onDone={(ok) => { setMsg(ok); setE(undefined); reload(); }} />;
+  const again = !running && !c.erased && <Reopen c={c} may={data.can?.reopen} onDone={(ok) => { setMsg(ok); setE(undefined); reload(); }} />;
   // the steps the case type names stand for the bar of all stages
   const bar = head?.strip?.length ? [] : data.stages ?? [];
   // who looks after the case finds the tools although their tab is left out

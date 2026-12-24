@@ -25,7 +25,7 @@ export default function ReopenSettings({ vid, value, steps, roles, disabled, onS
     {c && <div className="mt">
       <div className="row2">
         <Field label={t("Who may")}><Dropdown multiple disabled={disabled} value={c.roles ?? []} placeholder={t("Whoever may manage the case")} options={roleOptions([...roles, ...(c.roles ?? [])])} onChange={(x: string[]) => set({ ...c, roles: x.length ? x : undefined })} /></Field>
-        <Field label={t("Until how many days after closing")}><input inputMode="numeric" disabled={disabled} value={c.days || ""} placeholder={t("Without limit")} onChange={(x) => set({ ...c, days: Math.min(36500, Number(x.target.value.replace(/\D/g, ""))) || undefined })} /></Field>
+        <Field label={t("Until how many days after closing")}><input inputMode="numeric" disabled={disabled} value={c.days || ""} placeholder={t("Without limit")} onChange={(x) => set({ ...c, days: Math.min(3650, Number(x.target.value.replace(/\D/g, ""))) || undefined })} /></Field>
       </div>
       <Field label={t("Steps to go on from")}><Dropdown multiple disabled={disabled} value={c.steps} placeholder={t("Choose")} fmt={name} options={steps.map((x) => ({ value: x.nodeId, label: name(x.nodeId) }))} onChange={(x: string[]) => set({ ...c, steps: x })} /></Field>
       <div className="st-tg"><Toggle label={t("Also cancelled cases")} on={!!c.cancelled} disabled={disabled} set={(on) => set({ ...c, cancelled: on || undefined })} /></div>
