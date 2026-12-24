@@ -24,3 +24,6 @@ func SumForTest(c *store.AppContent, src *Source, name string) string {
 func AsSystem(id, app string, roles ...string) Actor { return Actor{ID: id, Roles: roles, only: app} }
 
 func AsVisitor(id string, roles ...string) Actor { return Actor{ID: id, Roles: roles, web: true} }
+
+// CheckAppContent is what saving an app refuses.
+func CheckAppContent(c *store.AppContent) error { return cleanContent(c) }

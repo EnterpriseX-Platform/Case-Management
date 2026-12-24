@@ -81,7 +81,8 @@ func TestNamesAndMarksOfRows(t *testing.T) {
 		t.Error("it opens in another organisation")
 	}
 	other := *l
-	if other.Key = "pay"; func() error { _, err := s.openRef(ctx, "alpha", &other, ref); return err }() == nil {
+	other.Key = "pay"
+	if _, err := s.openRef(ctx, "alpha", &other, ref); err == nil {
 		t.Error("it opens in another table")
 	}
 
