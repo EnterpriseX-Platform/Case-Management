@@ -1,5 +1,6 @@
 "use client";
 // Screens library (Studio): layouts for task pages, case pages and role home pages.
+import More from "@/components/More";
 import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
 import { useState } from "react";
@@ -22,7 +23,7 @@ export default function Screens() {
     api.put(`/api/screens/${key}`, { key, name, kind: creating, layout: { rows: creating === "portal" ? [] : creating === "case" ? [{ cols: [{ width: 12, widget: "caseInfo" }] }] : [{ cols: [{ width: 12, widget: "form" }] }, { cols: [{ width: 12, widget: "caseInfo" }] }] } })
       .then(() => r.push(`/designer/screens/${key}`)).catch((x) => setE(x.message));
   return (
-    <Page title={t("Screens")} actions={!creating && <><button className="btn-o" onClick={() => setCreating("task")}>{t("New work page")}</button><button className="btn-o" onClick={() => setCreating("case")}>{t("New case page")}</button><button className="btn" onClick={() => setCreating("portal")}>{t("New page")}</button></>}>
+    <Page title={t("Screens")} actions={!creating && <><button className="btn" onClick={() => setCreating("portal")}>{t("New page")}</button><More><button className="btn-o" onClick={() => setCreating("task")}>{t("New work page")}</button><button className="btn-o" onClick={() => setCreating("case")}>{t("New case page")}</button></More></>}>
       <Err e={error ?? e} />
       {creating && <NewItem label={t(creating === "portal" ? "New page" : creating === "case" ? "New case page" : "New work page")} onCreate={create} onCancel={() => setCreating(undefined)} />}
       {data?.length ? (

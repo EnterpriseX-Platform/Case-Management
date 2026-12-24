@@ -2,6 +2,7 @@
 // Access: pick a role, then say per case type what it can do, which cases
 // it sees and which actions it may use. A second tab hides, locks or masks
 // single case data fields per role.
+import More from "@/components/More";
 import { t } from "@/lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { api, CaseModel, ProcessDef, Queue, UserProfile, Version } from "@/lib/api";
@@ -107,8 +108,7 @@ export default function AccessPage() {
   return (
     <Page title={t("Access")} actions={<>
       {msg && <span className="small th-ok">{msg}</span>}
-      {tab === "roles" && role && <button className="btn-o" onClick={() => setViewAs(role)}>{t("View as role")}</button>}
-      {tab === "roles" && <button className="btn" disabled={!dirty.size} onClick={publish}>{t("Publish")}</button>}
+      {tab === "roles" && <button className="btn" disabled={!dirty.size} onClick={publish}>{t("Publish")}</button>}<More>{tab === "roles" && role && <button className="btn-o" onClick={() => setViewAs(role)}>{t("View as role")}</button>}</More>
     </>}>
       <div className="tabs">
         <button className={tab === "roles" ? "on" : ""} onClick={() => setTab("roles")}>{t("Roles")}</button>

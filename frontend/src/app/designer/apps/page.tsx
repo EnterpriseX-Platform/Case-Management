@@ -1,5 +1,6 @@
 "use client";
 // Apps: micro apps put together under one address with their own menu and rights.
+import More from "@/components/More";
 import Link from "@/components/TLink";
 import { useRef, useState } from "react";
 import { useRouter } from "@/lib/nav";
@@ -62,10 +63,9 @@ export default function Apps() {
   const name = (k: string) => procs?.find((p) => p.key === k)?.name ?? k;
   return (
     <Page title={t("Apps")} actions={make && !creating && !shelf && <>
-      <button className="btn-s" onClick={modules}>{t("Begin from a base module")}</button>
-      <button className="btn-s" onClick={() => file.current?.click()}>{t("From a file")}</button>
       <input ref={file} type="file" accept=".cmpack,.zip" hidden onChange={(x) => { load(x.target.files?.[0]); x.target.value = ""; }} />
-      <button className="btn" onClick={() => setCreating(true)}>{t("New app")}</button></>}>
+      <button className="btn" onClick={() => setCreating(true)}>{t("New app")}</button>
+      <More><button className="btn-s" onClick={modules}>{t("Begin from a base module")}</button><button className="btn-s" onClick={() => file.current?.click()}>{t("From a file")}</button></More></>}>
       <Err e={error ?? e} />
       {creating && <NewItem label={t("New app")} keyLabel={t("Address: /a/…")} onCreate={create} onCancel={() => setCreating(false)} />}
       {shelf && <section className="card" style={{ marginBottom: 16 }}>

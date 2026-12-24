@@ -1,5 +1,6 @@
 "use client";
 // The calendar of activities: a year at a time, as a list, a month or bars.
+import More from "@/components/More";
 import { useEffect, useState } from "react";
 import Dropdown from "@lowcode/ui/Dropdown";
 import Nothing from "@/components/Nothing";
@@ -28,8 +29,7 @@ export default function CalendarPage() {
   if (!data) return <Err e={error} />;
   return <Page title={plan?.name ?? t("Calendar of activities")} actions={<>
     {data.calendars.length > 1 && <Dropdown options={data.calendars.map((p) => ({ value: p.id, label: p.name }))} value={plan?.id ?? ""} onChange={(v) => v && setId(v)} />}
-    {plan?.mayManage && <button className="btn-s" onClick={() => setOpen({ plan })}>{t("Settings")}</button>}
-    {data.mayAdd && <button className="btn-s" hidden={!plan} onClick={() => setOpen({ plan: {} })}>{t("New calendar")}</button>}</>}>
+    <More>{plan?.mayManage && <button className="btn-s" onClick={() => setOpen({ plan })}>{t("Settings")}</button>}{data.mayAdd && plan && <button className="btn-s" onClick={() => setOpen({ plan: {} })}>{t("New calendar")}</button>}</More></>}>
     {plan?.about && <p className="muted">{plan.about}</p>}
     {plan ? <Year key={plan.id} plan={plan} /> : <Nothing title={t("No calendar yet")} actions={data.mayAdd && <button type="button" className="btn" onClick={() => setOpen({ plan: {} })}>{t("New calendar")}</button>}>
       {t(data.mayAdd ? "A calendar shows what the organisation plans in a year: rounds, deadlines, meetings. Give it groups and say who may change it." : "When a calendar is opened to you, its activities stand here.")}</Nothing>}

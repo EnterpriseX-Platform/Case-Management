@@ -7,7 +7,7 @@ import type { Theme } from "./theme";
 
 export type Design = {
   style?: string; ground?: string; surface?: string; ink?: string; /** a colour; "main": a deep shade of the main colour */ title?: string; link?: string; rail?: string;
-  icons?: "off" | "on"; heading?: string; headingSize?: number; nav?: "side" | "rail" | "top"; /** a drawing beside the name, where there is no logo */ sign?: string; mark?: "bar" | "tint" | "fill"; head?: "plain" | "band";
+  icons?: "off" | "on"; heading?: string; headingSize?: number; nav?: "side" | "rail" | "top"; /** a drawing beside the name, where there is no logo */ sign?: string; mark?: "bar" | "tint" | "fill"; head?: "plain" | "band"; /** what a page stands on */ sheet?: "parts" | "whole";
   button?: "corner" | "pill"; field?: "line" | "box" | "fill"; labels?: "top" | "side"; card?: "flat" | "line" | "shadow"; cardRadius?: number;
   table?: "head" | "lines" | "stripes"; gap?: "tight" | "normal" | "wide"; width?: "full" | "middle"; /** of forms that do not say it themselves */ form?: "sections" | "steps" | "aside"; charts?: string[];
 };
@@ -19,6 +19,7 @@ export const CHOICES = {
   mark: { label: "Where one is in the menu", of: [["bar", "Line"], ["tint", "Tint"], ["fill", "Filled"]] },
   icons: { label: "Icons in the menu", of: [["off", "None"], ["on", "Shown"]] },
   head: { label: "Title of a page", of: [["plain", "Without a band"], ["band", "On a band"]] },
+  sheet: { label: "Behind a page", of: [["parts", "Only its parts"], ["whole", "One sheet"]] },
   width: { label: "Width of a page", of: [["full", "Whole screen"], ["middle", "In the middle"]] },
   gap: { label: "Space", of: [["tight", "Tight"], ["normal", "Normal"], ["wide", "Wide"]] },
   button: { label: "Buttons", of: [["corner", "Like the corners"], ["pill", "Round ends"]] },
@@ -34,27 +35,27 @@ export const LOOK_KEYS = ["accent", "header", "font", "baseSize", "radius", "den
 export type StartLook = { key: string; name: string; about: string; theme: Theme };
 export const STARTS: StartLook[] = [
   { key: "carbon", name: "IBM Carbon", about: "Square, exact and quiet; blue only where one acts", theme: { accent: "#0f62fe", header: "#ffffff", font: "IBM Plex Sans Thai", radius: 0, density: "normal",
-    design: { ground: "#f4f4f4", surface: "#ffffff", ink: "#161616", title: "#161616", icons: "on", nav: "side", mark: "bar", button: "corner", field: "line", card: "flat", cardRadius: 0, table: "head", headingSize: 28, form: "sections", charts: ["#0f62fe", "#198038", "#8a3ffc", "#b28600", "#9f1853"] } } },
+    design: { sheet: "parts", ground: "#f4f4f4", surface: "#ffffff", ink: "#161616", title: "#161616", icons: "on", nav: "side", mark: "bar", button: "corner", field: "line", card: "flat", cardRadius: 0, table: "head", headingSize: 28, form: "sections", charts: ["#0f62fe", "#198038", "#8a3ffc", "#b28600", "#9f1853"] } } },
   { key: "official", name: "Ministry", about: "Navy bar, lettering of official papers, ruled sheets", theme: { accent: "#1d4f91", header: "#14315c", font: "Sarabun", baseSize: 15, radius: 4, density: "normal",
-    design: { ground: "#eef2f7", surface: "#ffffff", ink: "#12233f", title: "#14315c", icons: "off", nav: "side", mark: "tint", button: "corner", field: "box", card: "line", cardRadius: 4, table: "lines", headingSize: 26, form: "sections", charts: ["#1d4f91", "#b8690f", "#2a7d74", "#a83f5b", "#6b7c93"] } } },
+    design: { sheet: "parts", ground: "#eef2f7", surface: "#ffffff", ink: "#12233f", title: "#14315c", icons: "off", nav: "side", mark: "tint", button: "corner", field: "box", card: "line", cardRadius: 4, table: "lines", headingSize: 26, form: "sections", charts: ["#1d4f91", "#b8690f", "#2a7d74", "#a83f5b", "#6b7c93"] } } },
   { key: "service", name: "Service counter", about: "Large letters, menu across the top, one thing at a time", theme: { accent: "#0b5394", header: "#ffffff", font: "Anuphan", baseSize: 16, radius: 8, density: "comfortable",
-    design: { ground: "#ffffff", surface: "#ffffff", ink: "#1a1a1a", title: "#0b3a66", rail: "#0b5394", icons: "off", nav: "top", mark: "tint", head: "band", width: "middle", button: "corner", field: "box", card: "line", cardRadius: 8, table: "lines", gap: "wide", headingSize: 34, form: "steps", charts: ["#0b5394", "#b8560f", "#2b7a4b", "#8a3a75", "#5b6670"] } } },
+    design: { sheet: "parts", ground: "#ffffff", surface: "#ffffff", ink: "#1a1a1a", title: "#0b3a66", rail: "#0b5394", icons: "off", nav: "top", mark: "tint", head: "band", width: "middle", button: "corner", field: "box", card: "line", cardRadius: 8, table: "lines", gap: "wide", headingSize: 34, form: "steps", charts: ["#0b5394", "#b8560f", "#2b7a4b", "#8a3a75", "#5b6670"] } } },
   { key: "desk", name: "Office desk", about: "Deep teal menu from top to bottom, raised sheets", theme: { accent: "#0f766e", header: "#ffffff", font: "Noto Sans Thai", radius: 8, density: "normal",
-    design: { ground: "#e9eff0", surface: "#ffffff", ink: "#15252b", rail: "#12313a", icons: "on", nav: "rail", mark: "fill", button: "corner", field: "fill", card: "shadow", cardRadius: 12, table: "stripes", headingSize: 24, form: "aside", charts: ["#0f766e", "#c2690c", "#3767a6", "#a23b52", "#64797f"] } } },
+    design: { sheet: "parts", ground: "#e9eff0", surface: "#ffffff", ink: "#15252b", rail: "#12313a", icons: "on", nav: "rail", mark: "fill", button: "corner", field: "fill", card: "shadow", cardRadius: 12, table: "stripes", headingSize: 24, form: "aside", charts: ["#0f766e", "#c2690c", "#3767a6", "#a23b52", "#64797f"] } } },
   { key: "compact", name: "Register", about: "White, hairlines, small letters: many rows on one screen", theme: { accent: "#1c1c20", header: "#ffffff", font: "Noto Sans Thai", baseSize: 13, radius: 4, density: "compact",
-    design: { ground: "#ffffff", surface: "#ffffff", ink: "#1c1c20", title: "#1c1c20", link: "#2459d6", icons: "on", nav: "rail", mark: "tint", button: "corner", field: "box", card: "line", cardRadius: 4, table: "lines", gap: "tight", headingSize: 20, form: "sections", charts: ["#2459d6", "#c9650a", "#17805f", "#c43d7a", "#6b6b76"] } } },
+    design: { sheet: "parts", ground: "#ffffff", surface: "#ffffff", ink: "#1c1c20", title: "#1c1c20", link: "#2459d6", icons: "on", nav: "rail", mark: "tint", button: "corner", field: "box", card: "line", cardRadius: 4, table: "lines", gap: "tight", headingSize: 20, form: "sections", charts: ["#2459d6", "#c9650a", "#17805f", "#c43d7a", "#6b6b76"] } } },
   { key: "friendly", name: "Community", about: "Fresh green, round shapes, much room", theme: { accent: "#17694c", header: "#e3efe8", font: "Noto Sans Thai", baseSize: 15, radius: 14, density: "comfortable",
-    design: { ground: "#edf4f0", surface: "#ffffff", ink: "#16302a", title: "#17503c", rail: "#edf4f0", icons: "on", nav: "side", mark: "fill", button: "pill", field: "box", card: "flat", cardRadius: 20, table: "lines", gap: "wide", heading: "Bai Jamjuree", headingSize: 30, form: "steps", charts: ["#17694c", "#b87a0e", "#3a78a8", "#b1503f", "#6f8579"] } } },
+    design: { sheet: "parts", ground: "#edf4f0", surface: "#ffffff", ink: "#16302a", title: "#17503c", rail: "#edf4f0", icons: "on", nav: "side", mark: "fill", button: "pill", field: "box", card: "flat", cardRadius: 20, table: "lines", gap: "wide", heading: "Bai Jamjuree", headingSize: 30, form: "steps", charts: ["#17694c", "#b87a0e", "#3a78a8", "#b1503f", "#6f8579"] } } },
   { key: "institute", name: "Institute", about: "Plum bar and strong headings, menu in one line", theme: { accent: "#8d2b6b", header: "#3d1433", font: "Sarabun", baseSize: 15, radius: 10, density: "normal",
-    design: { ground: "#f6f4f7", surface: "#ffffff", ink: "#2a1a27", title: "#3d1433", rail: "#ffffff", icons: "on", nav: "top", mark: "bar", width: "middle", button: "pill", field: "box", card: "line", cardRadius: 12, table: "head", heading: "Kanit", headingSize: 30, form: "aside", charts: ["#8d2b6b", "#2f6fb0", "#b0720b", "#2f7d62", "#77708a"] } } },
+    design: { sheet: "parts", ground: "#f6f4f7", surface: "#ffffff", ink: "#2a1a27", title: "#3d1433", rail: "#ffffff", icons: "on", nav: "top", mark: "bar", width: "middle", button: "pill", field: "box", card: "line", cardRadius: 12, table: "head", heading: "Kanit", headingSize: 30, form: "aside", charts: ["#8d2b6b", "#2f6fb0", "#b0720b", "#2f7d62", "#77708a"] } } },
   { key: "night", name: "Control room", about: "Dark all over, bright figures: for screens that are watched", theme: { accent: "#22b8cf", header: "#0d1318", font: "Prompt", radius: 6, density: "compact",
-    design: { ground: "#11181e", surface: "#1a242c", ink: "#eaf0f3", title: "#ffffff", link: "#66d9e8", rail: "#0d1318", icons: "on", nav: "rail", mark: "tint", button: "corner", field: "box", card: "line", cardRadius: 6, table: "lines", headingSize: 24, form: "sections", charts: ["#3bc9db", "#ffa94d", "#b197fc", "#69db7c", "#ff8787"] } } },
+    design: { sheet: "parts", ground: "#11181e", surface: "#1a242c", ink: "#eaf0f3", title: "#ffffff", link: "#66d9e8", rail: "#0d1318", icons: "on", nav: "rail", mark: "tint", button: "corner", field: "box", card: "line", cardRadius: 6, table: "lines", headingSize: 24, form: "sections", charts: ["#3bc9db", "#ffa94d", "#b197fc", "#69db7c", "#ff8787"] } } },
 ];
 
 /** What everything stands on: the shapes and the spacing of a modern official
     system, in the Carbon colours. An organisation, an app or a micro app says
     only what it wants otherwise. */
-export const BASE: Theme = { font: "Prompt", radius: 8, design: { title: "main", icons: "on", mark: "tint", button: "corner", field: "box", card: "line", cardRadius: 8, table: "head", headingSize: 20 } };
+export const BASE: Theme = { font: "Prompt", radius: 8, design: { title: "main", icons: "on", mark: "fill", sheet: "whole", button: "corner", field: "box", card: "line", cardRadius: 8, table: "head", headingSize: 20 } };
 
 /** An app is no page of the platform: the black bar of the platform is not put
     on it. Its bar is light until it says otherwise; a colour an organisation
@@ -67,7 +68,8 @@ export const appBase = (org?: Theme): Theme => {
 /** One look on top of another: what the upper one says wins, part by part. */
 export function over(under: Theme | undefined, upper: Theme | undefined): Theme {
   const some = (x?: object) => Object.fromEntries(Object.entries(x ?? {}).filter(([, v]) => v !== undefined && v !== ""));
-  const d = { ...some(under?.design), ...some(upper?.design) };
+  const d: Record<string, unknown> = { ...some(under?.design), ...some(upper?.design) };
+  if (upper?.design?.style && !upper.design.sheet) d.sheet = "parts"; // a ready-made style taken before there was this choice
   return { ...some(under), ...some(upper), design: Object.keys(d).length ? d : undefined } as Theme;
 }
 

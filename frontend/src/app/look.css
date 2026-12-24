@@ -25,9 +25,8 @@ html[data-lk-look] :is(.fb-seg, .seg) button.on { background: var(--cds-layer-01
 html[data-lk-look] :is(.chip, .chip-b, .wq-chip, .tag) { border-radius: 999px; }
 html[data-lk-look] .stage { border-top-width: 3px; }
 /* what stands on the bar itself; a menu that opens from it stands on the sheet and keeps the colours of the page */
-html[data-lk-look] .hdr :is(button, a, .switch, .switch:disabled):not(.sw-menu *, .hs-pop *, .dd-pop *) { color: var(--cm-shell-fg, #f4f4f4) !important; }
+html[data-lk-look] .hdr :is(button, a):not(.sw-menu *, .as-pop *, .hs-pop *, .dd-pop *) { color: var(--cm-shell-fg, #f4f4f4) !important; }
 html[data-lk-look] .hdr-search input { color: var(--cm-shell-fg, #f4f4f4); border: 1px solid transparent; border-radius: min(var(--cm-radius, 0px), 18px); height: 34px; }
-html[data-lk-look] .sw-grid i { background: currentColor; }
 html[data-lk-look] .sw-menu { border-radius: 0 0 var(--cm-radius, 0) var(--cm-radius, 0); overflow: hidden; }
 html[data-lk-look] button:disabled { border-radius: var(--cm-radius, 0); }
 
@@ -123,9 +122,6 @@ html[data-bar="light"] .hdr-year .dd-btn { background: transparent; border: 1px 
 .ap-sign { display: inline-grid; place-items: center; flex: none; border-radius: min(var(--cm-radius, 0px), 9px); background: var(--cds-interactive); color: var(--cds-text-on-color, #fff); font-weight: 600; line-height: 1; } .ap-sign svg { display: block; }
 .shell-app .hdr-brand { font-size: 16px; } .shell-app .hdr-org { font-size: 13px; opacity: .8; }
 .side-brand { display: none; }
-.sw-said { width: auto; min-width: 40px; padding: 0 10px; gap: 8px; display: inline-flex; font-size: 14px; font-weight: 400; } .sw-word { white-space: nowrap; }
-@media (max-width: 1240px) { .sw-word { display: none; } }
-.sw-menu a.sw-app { flex-direction: row; align-items: center; gap: 12px; } .sw-app .sw-sign { display: inline-grid; place-items: center; width: 32px; flex: none; } .sw-sign .hdr-logo { width: 32px; height: 32px; object-fit: contain; margin: 0; } .sw-app .sw-tx { display: grid; gap: 2px; min-width: 0; color: inherit; }
 .side .sc-a.here { color: var(--cm-rail-in, var(--cds-text-primary)); } .side .sc-a.here::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: currentColor; }
 @media (min-width: 861px) {
   html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .side { top: 0; z-index: 51; padding-top: 0; }

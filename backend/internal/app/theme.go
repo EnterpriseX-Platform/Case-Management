@@ -101,7 +101,7 @@ func checkTheme(t *store.Theme) error {
 
 // designWords are what each part of a page can look like.
 var designWords = map[string][]string{
-	"nav": {"side", "rail", "top"}, "form": {"sections", "steps", "aside"}, "icons": {"off", "on"}, "mark": {"bar", "tint", "fill"}, "head": {"plain", "band"}, "button": {"corner", "pill"},
+	"nav": {"side", "rail", "top"}, "form": {"sections", "steps", "aside"}, "icons": {"off", "on"}, "mark": {"bar", "tint", "fill"}, "head": {"plain", "band"}, "sheet": {"parts", "whole"}, "button": {"corner", "pill"},
 	"field": {"line", "box", "fill"}, "labels": {"top", "side"}, "card": {"flat", "line", "shadow"},
 	"table": {"head", "lines", "stripes"}, "gap": {"tight", "normal", "wide"}, "width": {"full", "middle"},
 }
@@ -110,7 +110,7 @@ func checkDesign(d *store.Design) error {
 	if d == nil {
 		return nil
 	}
-	for k, v := range map[string]string{"nav": d.Nav, "icons": d.Icons, "mark": d.Mark, "head": d.Head, "button": d.Button, "field": d.Field, "labels": d.Labels,
+	for k, v := range map[string]string{"nav": d.Nav, "icons": d.Icons, "mark": d.Mark, "head": d.Head, "sheet": d.Sheet, "button": d.Button, "field": d.Field, "labels": d.Labels,
 		"card": d.Card, "table": d.Table, "gap": d.Gap, "width": d.Width, "form": d.Form} {
 		if v != "" && !slices.Contains(designWords[k], v) {
 			return invalid("the look has no %s %q", k, v)

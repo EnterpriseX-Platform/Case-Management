@@ -280,6 +280,7 @@ type Design struct {
 	Form        string   `json:"form,omitempty"`        // how forms are laid out that do not say it themselves: sections | steps | aside
 	Mark        string   `json:"mark,omitempty"`        // where one is in the menu: bar | tint | fill
 	Head        string   `json:"head,omitempty"`        // title of a page: plain | band
+	Sheet       string   `json:"sheet,omitempty"`       // what a page stands on: parts (on the ground) | whole (one sheet)
 	Button      string   `json:"button,omitempty"`      // corner | pill
 	Field       string   `json:"field,omitempty"`       // line | box | fill
 	Labels      string   `json:"labels,omitempty"`      // top | side

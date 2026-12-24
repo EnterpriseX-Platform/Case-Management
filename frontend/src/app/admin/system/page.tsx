@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { GroupedBars } from "@lowcode/dashboards/Charts";
 import Dropdown from "@lowcode/ui/Dropdown";
-import { WORKSPACES } from "@/components/Shell";
+import { SYSTEM_APPS } from "@/lib/menus";
 import { Err, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { tx } from "@/lib/app";
@@ -68,7 +68,7 @@ function Bars({ rows, total }: { rows: { key: string; label: string; n: number; 
 function UseTab() {
   const [days, setDays] = useState("30");
   const { data: u, error } = useLoad(() => api.get<PageUse>(`/api/page-use?days=${days}`), [days]);
-  const places = u ? byPlace(u.pages, WORKSPACES.flatMap((w) => w.items)) : [];
+  const places = u ? byPlace(u.pages, SYSTEM_APPS.flatMap((w) => w.items)) : [];
   return <><Err e={error} />
     <div className="sy-top"><span className="va-dd"><Dropdown value={days} options={["7", "30", "90", "365"].map((d) => ({ value: d, label: `${d} ${t("days")}` }))} onChange={(v) => v && setDays(v)} /></span>
       <p className="small muted">{t("Counts how often a page was opened. Who opened it is not kept.")}</p></div>

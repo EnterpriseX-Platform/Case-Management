@@ -416,13 +416,6 @@ tr.unread td { font-weight: 600; }
 .bulkbar .btn-s { color: #fff; border: 1px solid #fff; }
 
 /* ---------- workspace switcher ---------- */
-.sw-wrap { position: relative; height: 48px; }
-.switch { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: none; border: 0; cursor: pointer; color: #f4f4f4; font: inherit; font-weight: 600; }
-.switch:hover:not(:disabled), .switch[aria-expanded="true"] { background: var(--cds-shell-hover); }
-.switch:disabled { background: none !important; color: #f4f4f4 !important; cursor: default; }
-.sw-grid { width: 16px; height: 16px; display: grid; grid-template-columns: repeat(3, 4px); gap: 2px; }
-.sw-grid i { width: 4px; height: 4px; background: #f4f4f4; display: block; }
-.sw-name { font-weight: 400; color: var(--cds-shell-text); }
 .sw-menu { position: absolute; top: var(--hdr); left: 0; width: 320px; background: var(--cds-layer-01); box-shadow: 0 2px 6px rgba(0,0,0,.3); z-index: 60; }
 .sw-menu a { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; color: var(--cds-text-primary); border-bottom: 1px solid var(--cds-border-subtle); }
 .sw-menu a:hover { background: var(--cds-layer-hover); text-decoration: none; }
@@ -1185,7 +1178,7 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .tbl-in td.num input { text-align: right; }
 
 /* platform page and root sign-in entry */
-.platform { min-height: var(--vh100); background: var(--cds-background); }
+.platform { min-height: var(--vh100); background: var(--cds-background); } .main > .platform-main { padding: 0; margin: 0; }
 .platform-head { display: flex; gap: 12px; align-items: center; height: 48px; padding: 0 16px; background: var(--cds-shell-bg, #161616); color: var(--cds-shell-text, #f4f4f4); }
 .platform-main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
 .platform-main h1 { font-size: 28px; font-weight: 400; margin: 0 0 16px; }
@@ -1424,10 +1417,8 @@ a.lp-go { display: flex; align-items: center; text-decoration: none; }
 button.side-a { width: 100%; border: 0; background: none; cursor: pointer; font: inherit; font-size: 14px; font-weight: 600; text-align: left; }
 @media (max-width: 860px) {
   .hdr-menu { display: inline-flex; align-items: center; justify-content: center; flex: none; }
-  .hdr-user, .sw-name, .sw-grid { display: none !important; }
+  .hdr-user { display: none !important; }
   .hdr-search { flex: 0 1 auto; margin-left: auto; min-width: 0; justify-content: flex-end; }
-  .sw-wrap { flex: 0 1 auto; min-width: 0; } .switch { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .switch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
   .side { display: none; }
   .side.open { display: block; z-index: 45; width: min(320px, 86vw); }
   .side-bg { position: fixed; inset: var(--hdr) 0 0 0; background: rgba(22, 22, 22, .5); z-index: 44; }
@@ -1734,10 +1725,7 @@ input:disabled, textarea:disabled, .dd-disabled .dd-btn, .dd-btn:disabled { back
 }
 
 /* apps: the switcher, the assembly page */
-.sw-app { font-weight: 600; }
 .sw-menu { max-height: calc(var(--vh100) - var(--hdr) - 16px); overflow-y: auto; }
-.sw-menu hr { border: 0; border-top: 4px solid var(--cds-layer-02); margin: 0; }
-.sw-n { margin-left: 8px; padding: 0 6px; border-radius: 10px; background: var(--cds-interactive); color: var(--cds-text-on-color, #fff); font-style: normal; font-size: 12px; }
 .side-edit { border-top: 1px solid var(--cds-border-subtle); margin-top: 8px; }
 .my-apps { margin-bottom: 16px; }
 .my-apps .tile { display: flex; flex-direction: column; gap: 4px; }
@@ -2026,6 +2014,7 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .dr-mark b:nth-child(1) { left: 6px; right: 6px; top: 11px; height: 12px; background: var(--cds-layer-selected); } .dr-mark b:nth-child(2) { left: 14px; top: 15px; width: 26px; height: 4px; } .dr-mark b:nth-child(3) { display: none; } .dr-mark.dr-bar b:nth-child(3) { display: block; left: 6px; top: 11px; width: 3px; height: 12px; background: currentColor; } .dr-mark.dr-tint b:nth-child(1) { background: var(--cds-highlight); border-radius: 4px; } .dr-mark.dr-fill b:nth-child(1) { background: currentColor; border-radius: 4px; } .dr-mark.dr-fill b:nth-child(2) { background: #fff; }
 .dr-icons b:nth-child(1) { left: 8px; top: 13px; width: 8px; height: 8px; border: 1.5px solid currentColor; background: none; border-radius: 2px; } .dr-icons b:nth-child(2) { left: 22px; top: 15px; width: 28px; height: 4px; } .dr-icons b:nth-child(3) { display: none; } .dr-icons.dr-off b:nth-child(1) { display: none; } .dr-icons.dr-off b:nth-child(2) { left: 10px; }
 .dr-head b:nth-child(1) { inset: 0 0 20px 0; background: transparent; } .dr-head.dr-band b:nth-child(1) { background: var(--cds-highlight); } .dr-head b:nth-child(2) { left: 6px; top: 5px; width: 26px; height: 5px; background: var(--cds-text-primary); } .dr-head b:nth-child(3) { left: 6px; right: 6px; top: 20px; height: 8px; }
+.dr-sheet b:nth-child(1) { inset: 4px 5px; background: transparent; } .dr-sheet.dr-whole b:nth-child(1) { background: var(--cds-layer-01); border: 1px solid var(--cds-border-strong); border-radius: 2px; } .dr-sheet b:nth-child(2) { left: 10px; top: 9px; width: 20px; height: 4px; } .dr-sheet b:nth-child(3) { left: 10px; right: 10px; top: 18px; height: 6px; }
 .dr-width b:nth-child(1) { inset: 6px 4px; } .dr-width.dr-middle b:nth-child(1) { inset: 6px 14px; } .dr-width b:nth-child(n+2) { display: none; }
 .dr-gap b { left: 8px; right: 8px; height: 5px; } .dr-gap b:nth-child(1) { top: 8px; } .dr-gap b:nth-child(2) { top: 14px; } .dr-gap b:nth-child(3) { top: 20px; } .dr-gap.dr-normal b:nth-child(1) { top: 6px; } .dr-gap.dr-normal b:nth-child(3) { top: 22px; } .dr-gap.dr-wide b:nth-child(1) { top: 2px; } .dr-gap.dr-wide b:nth-child(3) { top: 26px; }
 .dr-button b:nth-child(1) { left: 9px; top: 10px; width: 40px; height: 14px; background: currentColor; border-radius: 3px; } .dr-button.dr-pill b:nth-child(1) { border-radius: 9px; } .dr-button b:nth-child(2) { left: 20px; top: 15px; width: 18px; height: 3px; background: #fff; } .dr-button b:nth-child(3) { display: none; }

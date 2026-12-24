@@ -1,6 +1,7 @@
 "use client";
 // One list: its entries in a table to change in place, how it is made, where
 // it is used and what was changed.
+import More from "@/components/More";
 import { useState } from "react";
 import ListEntries from "@/components/ListEntries";
 import ListImportBox from "@/components/ListImportBox";
@@ -30,7 +31,7 @@ export default function ListPage() {
   return (
     <Page title={l.name} crumb={{ href: "/admin/lists", label: t("Lists of choices") }} actions={<>
       {l.mayKeep && <button className="btn-o" onClick={() => { setTab("entries"); setBring(true); }}>{t("Import from a file")}</button>}
-      <button className="btn-o" onClick={() => file("format=xlsx")}>{t("Export Excel")}</button><button className="btn-o" onClick={() => file("format=csv")}>{t("Export CSV")}</button></>}>
+      <More><button className="btn-o" onClick={() => file("format=xlsx")}>{t("Export Excel")}</button><button className="btn-o" onClick={() => file("format=csv")}>{t("Export CSV")}</button></More></>}>
       {leave}<Err e={e} />
       {l.note && <p className="muted">{l.note}</p>}
       <div className="tabs">{([["entries", "Entries"], ["settings", "How the list is made"], ["uses", "Where it is used"], ["changes", "What was changed"]] as [Tab, string][]).map(([k, label]) => (

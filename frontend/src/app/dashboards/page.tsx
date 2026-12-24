@@ -1,6 +1,7 @@
 "use client";
 // Dashboards the person can see (their own and those shared with their roles):
 // found by name, owner or app, copied, or taken from a file.
+import More from "@/components/More";
 import { t } from "@/lib/i18n";
 import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
@@ -36,7 +37,7 @@ export default function DashboardsPage() {
   const copy = (d: Dash) => api.post<Dash>(`/api/dashboards/${d.id}/copy`, { name: `${d.name} (${t("copy")})` }).then((x) => open(x.id!)).catch((x) => setE(x.message));
   const clear = () => { setQ(""); setOwner(""); setApp(""); };
   return (
-    <Page title={t("Dashboards")} actions={canBuild ? <><button className="btn-s" onClick={() => setMaking("file")}>{t("Import")}</button><button className="btn" onClick={create}>{t("New dashboard")}</button></> : null}>
+    <Page title={t("Dashboards")} actions={canBuild ? <><button className="btn" onClick={create}>{t("New dashboard")}</button><More><button className="btn-s" onClick={() => setMaking("file")}>{t("Import")}</button></More></> : null}>
       <Err e={error ?? e} />
       {making === "new" && <NewDashboard onClose={() => setMaking(undefined)} onMade={open} />}
       {making === "file" && <ImportDash onClose={() => setMaking(undefined)} onMade={open} />}

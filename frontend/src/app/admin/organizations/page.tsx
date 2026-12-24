@@ -1,6 +1,7 @@
 "use client";
 // Organisations people belong to, as a tree: a ministry, its departments,
 // their agencies. Referred to by code everywhere. In and out as Excel.
+import More from "@/components/More";
 import DateInput from "@lowcode/ui/DateInput";
 import { t, currentLang } from "@/lib/i18n";
 import { useEffect, useState, useMemo } from "react";
@@ -45,8 +46,7 @@ export default function Organizations() {
   const tabs = [["list", `${t("Organisations")} (${all.length.toLocaleString()})`], ["import", t("Import")], ["settings", t("Types and facts")]] as const;
   return (
     <Page title={t("Organisations")} actions={tab === "list" && <>
-      <button className="btn-o" disabled={!all.length} onClick={() => api.download(`/api/import-targets/orgs/file?lang=${currentLang()}`).catch((x) => setE(say(x.message)))}>{t("Export to Excel")}</button>
-      <button className="btn" onClick={() => setEdit({ code: "", name: "", active: true, isNew: true })}>{t("New organisation")}</button></>}>
+      <button className="btn" onClick={() => setEdit({ code: "", name: "", active: true, isNew: true })}>{t("New organisation")}</button><More><button className="btn-o" disabled={!all.length} onClick={() => api.download(`/api/import-targets/orgs/file?lang=${currentLang()}`).catch((x) => setE(say(x.message)))}>{t("Export to Excel")}</button></More></>}>
       {dlg.node}
       <div className="tabs">{tabs.map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); setMsg(undefined); setE(undefined); }}>{l}</button>)}</div>
       <Err e={e ?? error} />{msg && <div className="ok" role="status">{msg}</div>}

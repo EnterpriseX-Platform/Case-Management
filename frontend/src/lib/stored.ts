@@ -17,6 +17,7 @@ export const STORED: { key: string; why: string; need: boolean; keep: string }[]
   { key: "cm.roleNames", why: "The names your organisation gave its roles, so that a page need not wait for them", need: false, keep: TAB },
   { key: "cm.studio.dev", why: "Shows more detail in the Studio", need: false, keep: STAY },
   { key: "cm.flash, cm.queue", why: "Messages and the next item while you work through a list", need: true, keep: TAB },
+  { key: "cm.inApp", why: "Which app you work in, so that its menu stays", need: false, keep: TAB },
   { key: "cm.lit", why: "Which list you opened a case from, to mark it in the menu", need: false, keep: TAB },
   { key: "cm.viewAs, cm.appDraft", why: "Looking at the system as another role, or at a draft", need: true, keep: TAB },
 ];

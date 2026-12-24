@@ -1,6 +1,7 @@
 "use client";
 // The look of the organisation, and looks for some days (mourning, a
 // celebration) that come and go by themselves.
+import More from "@/components/More";
 import { t } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -41,8 +42,7 @@ export default function ThemePage() {
   return (
     <Page title={t("Theme")} actions={<>
       {msg && <span className="small th-ok" role="status">{msg}</span>}
-      <button className="btn-o" onClick={() => { if (tab === "org") setD({}); else setPortal({}); setMsg(undefined); }}>{t("Reset to default")}</button>
-      <button className="btn" onClick={save}>{t("Publish theme")}</button>
+      <button className="btn" onClick={save}>{t("Publish theme")}</button><More><button className="btn-o" onClick={() => { if (tab === "org") setD({}); else setPortal({}); setMsg(undefined); }}>{t("Reset to default")}</button></More>
     </>}>
       <Err e={e} />
       <div className="tabs" role="tablist">{([["org", "The organisation"], ["portal", "Pages for everyone"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); setMsg(undefined); setE(undefined); }}>{t(l)}</button>)}</div>

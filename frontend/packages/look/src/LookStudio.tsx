@@ -19,7 +19,7 @@ export type LookPage = { value: string; label: string; /** one of the pages alwa
 const TABS = [["style", "Looks"], ["big", "Make it yours"], ["fine", "Details"]] as const;
 const SCREENS = [{ key: "computer", label: "Computer", w: 1366, h: 768 }, { key: "tablet", label: "Tablet", w: 820, h: 1060 }, { key: "phone", label: "Phone", w: 375, h: 740 }] as const;
 /** What a choice left out looks like, where that is one of the choices. */
-const USUAL: Partial<Record<Choice, string>> = { nav: "side", mark: "bar", icons: "off", head: "plain", width: "full", gap: "normal", labels: "top", field: "line", form: "sections" };
+const USUAL: Partial<Record<Choice, string>> = { nav: "side", mark: "bar", icons: "off", head: "plain", sheet: "parts", width: "full", gap: "normal", labels: "top", field: "line", form: "sections" };
 const lean = <T extends object>(x: T): T => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined && v !== "")) as T;
 const styleOf = (th: Theme) => lean(Object.fromEntries(LOOK_KEYS.map((k) => [k, th[k]]))) as Theme;
 
@@ -122,7 +122,7 @@ export function LookStudio({ value, base: given, under, pages, frame, readOnly, 
               <Rows v={all.density ?? "normal"} own={value.density !== undefined} set={(x) => set({ density: x })} />
             </Fold>
             <Fold name="Page and menu">
-              {(["mark", "icons", "head", "width", "gap"] as Choice[]).map(seg)}
+              {(["mark", "icons", "head", "sheet", "width", "gap"] as Choice[]).map(seg)}
               <div className="ls-f"><span className="ls-l">{t("At night")}{value.mode && <Back on={() => set({ mode: undefined })} />}</span>
                 <div className="ls-n">{([["light", "Stay light"], ["system", "Follow device"], ["dark", "Always dark"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={(all.mode ?? "light") === k} className={(all.mode ?? "light") === k ? "on" : ""} onClick={() => set({ mode: k })}>{t(l)}</button>)}</div></div>
               {footer && <label className="ls-f"><span className="ls-l">{t("Footer text")}</span><input value={value.footer ?? ""} onChange={(x) => set({ footer: x.target.value || undefined })} /></label>}

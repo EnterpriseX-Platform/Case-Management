@@ -2,6 +2,7 @@
 // The one list of cases: the case page, a saved list opened from the menu and
 // the search. The list chosen, the conditions, the words, the order and the
 // page stand in the address, so a link shows the same and "back" goes back.
+import More from "@/components/More";
 import { useEffect, useMemo, useRef, useState } from "react";
 import CaseTable, { heading, Note, Pages, words } from "@lowcode/tables/CaseTable";
 import Dropdown from "@lowcode/ui/Dropdown";
@@ -111,9 +112,9 @@ export default function CaseList({ title, search, actions }: { title: (list?: st
     <div className="page cxp">
       {dlg.node}
       <div className="page-head"><h1>{name}</h1><div className="actions">
-        {!!a?.total && acc && (mayTake(acc, "print") || mayTake(acc, "export")) && <button type="button" className="btn-s" onClick={() => setOpen("export")}>{t("Export")}</button>}
         {(changed || asked) && <button type="button" className="btn-s" onClick={() => setOpen("save")}>{t(changed || !search ? "Save the list" : "Save as a list")}</button>}
         {actions}
+        <More>{!!a?.total && acc && (mayTake(acc, "print") || mayTake(acc, "export")) && <button type="button" className="btn-s" onClick={() => setOpen("export")}>{t("Export")}</button>}</More>
       </div></div>
       <div className={search ? undefined : "cx-top"}>
       {!search && tabs.length > 0 && <div className="wq-views cx-tabs" role="tablist" aria-label={t("Lists")}>

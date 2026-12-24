@@ -1,6 +1,7 @@
 "use client";
 // What the system knows about the person who is signed in: what they agreed
 // to, what they asked, the cases they opened.
+import More from "@/components/More";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { tx } from "@/lib/app";
@@ -31,8 +32,8 @@ export default function MyDataPage() {
   };
   const send = () => api.post("/api/my/requests", ask).then(() => { setAsk(undefined); setE(undefined); setMsg(t("Sent. You get an answer within 30 days.")); again(); }).catch((x) => setE(x.message));
   return (
-    <Page title={t("My personal data")} actions={<><button className="btn-o" onClick={() => api.download("/api/my/data/copy").catch((x) => setE(x.message))}>{t("Get a copy")}</button>
-      <button className="btn" onClick={() => setAsk({ kind: "access", text: "" })}>{t("Ask about my data")}</button></>}>
+    <Page title={t("My personal data")} actions={<><button className="btn" onClick={() => setAsk({ kind: "access", text: "" })}>{t("Ask about my data")}</button>
+      <More><button className="btn-o" onClick={() => api.download("/api/my/data/copy").catch((x) => setE(x.message))}>{t("Get a copy")}</button></More></>}>
       {dlg.node}<Err e={e} />{msg && <div className="ok">{msg}</div>}
       {ask && <section className="card narrow md-ask">
         <Field label={t("What do you ask for?")}><Dropdown options={ASKS.map(([value, l]) => ({ value, label: t(l) }))} value={ask.kind} onChange={(v) => setAsk({ ...ask, kind: v })} /></Field>

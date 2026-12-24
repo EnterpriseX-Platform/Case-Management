@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { tx } from "@lowcode/core/text";
 import type { Module, ModuleMade } from "@/lib/modules";
 import Modules from "@/components/Modules";
-import { PlatformHead } from "@/components/PlatformFrame";
+import { PlatformShell } from "@/components/PlatformFrame";
 import { Err, Field } from "@/components/ui";
 
 type Tenant = { key: string; name: string; active: boolean; adminEmail?: string; createdAt?: string };
@@ -48,10 +48,8 @@ export default function Platform() {
     </div></div>
   );
   return (
-    <div className="platform">
-      <PlatformHead at="/platform" />
-      <main className="platform-main">
-        <h1>{t("Organisations")}</h1>
+    <PlatformShell at="/platform">
+        <h1>{t("Organisations of the platform")}</h1>
         <Err e={e} />
         {e && raw && raw !== e && <details className="small muted"><summary>{t("What the system wrote")}</summary><p>{raw}</p></details>}
         <div className="tbl-wrap"><table className="tbl">
@@ -97,7 +95,6 @@ export default function Platform() {
             <div className="bar"><button className="btn" disabled={busy}>{busy ? t("Creating…") : t("Create")}</button></div>
           </form>
         </section>
-      </main>
-    </div>
+    </PlatformShell>
   );
 }

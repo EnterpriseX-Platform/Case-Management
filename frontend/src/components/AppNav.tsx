@@ -16,7 +16,7 @@ import { litEntry } from "@/lib/menulit";
 import { pin, pinned, usePlaces, type Place } from "@/lib/places";
 
 /** An entry one can go to: of the app's menu, or of the workspace outside apps. */
-export type Entry = { key: string; label: string; href: string; group?: string };
+export type Entry = { key: string; label: string; href: string; group?: string; /** its own frame: loaded anew */ out?: boolean };
 export const appEntries = (app: AppView | null): Entry[] => (app?.menu ?? []).map((m) => ({ key: m.key, label: tx(m.label), href: menuHref(m), group: tx(m.group) }));
 
 function useMenuCounts(app: AppView, year: number) {
@@ -74,7 +74,7 @@ export function Shortcuts({ entries, me }: { entries: Entry[]; me?: string }) {
     {recent.map(line)}
     {open && <Modal title={t("Pinned")} onClose={() => setOpen(false)} footer={<button type="button" className="btn" onClick={() => setOpen(false)}>{t("Done")}</button>}>
       <p className="small muted">{t("What you pin stands below the menu, only for you. A case can be pinned on its own page too.")}</p>
-      <div className="sc-l">{[...entries.map((x) => ({ kind: "entry" as const, ref: x.key, label: x.label })), ...pins.filter((x) => x.kind === "case"), ...recent].map((x) => <label key={x.kind + x.ref}><input type="checkbox" checked={pinned(p, x)} onChange={(y) => set(x, y.target.checked)} />{x.label}{x.kind === "case" && <span className="small muted">{t("Case")}</span>}</label>)}</div>
+      <div className="sc-l">{[...entries.filter((x) => !x.out).map((x) => ({ kind: "entry" as const, ref: x.key, label: x.label, group: x.group })), ...pins.filter((x) => x.kind === "case"), ...recent].map((x) => <label key={x.kind + x.ref}><input type="checkbox" checked={pinned(p, x)} onChange={(y) => set(x, y.target.checked)} />{x.label}<span className="small muted">{x.kind === "case" ? t("Case") : "group" in x ? x.group : ""}</span></label>)}</div>
       {e && <div className="err">{e}</div>}
     </Modal>}
   </div>;
@@ -95,16 +95,16 @@ export function HeaderSearch({ entries, me }: { entries: Entry[]; me?: string })
   useEffect(() => { setOpen(false); setQ(""); }, [path]);
   useEffect(() => { const f = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); }; document.addEventListener("mousedown", f); return () => document.removeEventListener("mousedown", f); }, []);
   const want = q.trim().toLowerCase();
-  const found = want ? entries.filter((e) => `${e.label} ${e.group ?? ""}`.toLowerCase().includes(want)).slice(0, 6).map((e) => ({ label: e.label, note: t("Menu"), href: e.href }))
+  const found = want ? entries.filter((e) => `${e.label} ${e.group ?? ""}`.toLowerCase().includes(want)).slice(0, 6).map((e) => ({ label: e.label, note: e.group || t("Menu"), href: e.href, out: e.out }))
     : [...pins.map((x) => ({ label: x.label, note: t("Pinned"), href: x.href })), ...recent.map((x) => ({ label: x.label, note: t("Opened last"), href: x.href }))];
-  const all = [...found, ...(want ? [{ label: `${t("Search cases")}: “${q.trim()}”`, note: "", href: `/search?q=${encodeURIComponent(q.trim())}` }] : [])];
-  const go = (href: string) => { setOpen(false); if (/^[a-z]+:/i.test(href)) window.open(href, "_blank", "noopener"); else void mayLeave().then((yes) => { if (yes) router.push(href); }); };
+  const all: { label: string; note: string; href: string; out?: boolean }[] = [...found, ...(want ? [{ label: `${t("Search cases")}: “${q.trim()}”`, note: "", href: `/search?q=${encodeURIComponent(q.trim())}` }] : [])];
+  const go = (href: string, out?: boolean) => { setOpen(false); if (out) location.assign(href); else if (/^[a-z]+:/i.test(href)) window.open(href, "_blank", "noopener"); else void mayLeave().then((yes) => { if (yes) router.push(href); }); };
   const show = open && all.length > 0;
-  return <form className="hdr-search" role="search" ref={box} onSubmit={(e) => { e.preventDefault(); const x = all[hi]; if (x) go(x.href); else if (want) go(`/search?q=${encodeURIComponent(q.trim())}`); }}>
+  return <form className="hdr-search" role="search" ref={box} onSubmit={(e) => { e.preventDefault(); const x = all[hi]; if (x) go(x.href, x.out); else if (want) go(`/search?q=${encodeURIComponent(q.trim())}`); }}>
     <input name="q" type="search" autoComplete="off" value={q} placeholder={t("Search cases and menu")} aria-label={t("Search cases and menu")} role="combobox" aria-expanded={show} aria-controls={id} aria-autocomplete="list" aria-activedescendant={show && hi >= 0 ? `${id}-${hi}` : undefined}
       onFocus={() => { setOpen(true); setHi(-1); }} onBlur={(e) => { if (e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) setOpen(false); }} onChange={(e) => { setQ(e.target.value); setOpen(true); setHi(-1); }}
       onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setHi(Math.min(hi + 1, all.length - 1)); } else if (e.key === "ArrowUp") { e.preventDefault(); setHi(Math.max(hi - 1, -1)); } else if (e.key === "Escape") setOpen(false); }} />
-    {show && <div className="hs-pop" id={id} role="listbox" aria-label={t("Search cases and menu")}>{all.map((x, i) => <div key={i} id={`${id}-${i}`} role="option" aria-selected={i === hi} className={"hs-o" + (i === hi ? " hi" : "")} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); go(x.href); }}><span>{x.label}</span>{x.note && <small>{x.note}</small>}</div>)}</div>}
+    {show && <div className="hs-pop" id={id} role="listbox" aria-label={t("Search cases and menu")}>{all.map((x, i) => <div key={i} id={`${id}-${i}`} role="option" aria-selected={i === hi} className={"hs-o" + (i === hi ? " hi" : "")} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); go(x.href, x.out); }}><span>{x.label}</span>{x.note && <small>{x.note}</small>}</div>)}</div>}
   </form>;
 }
 
