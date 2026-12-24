@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -789,11 +790,8 @@ func (s *Service) tellAgain(ctx context.Context, w *store.Work, to func(*store.U
 	if q, ok := strings.CutPrefix(role, queuePrefix); ok {
 		queue, role = q, ""
 	}
-	for _, u := range s.candidates(ctx, w, c, queue, role, "") {
-		if to(u) {
-			s.notify(ctx, u.ID, "queue", w.CaseNumber+" · "+w.Name, workLink(w))
-		}
-	}
+	us := slices.DeleteFunc(s.candidates(ctx, w, c, queue, role, ""), func(u *store.UserProfile) bool { return !to(u) })
+	s.notifyAll(ctx, us, "queue", w.CaseNumber+" · "+w.Name, workLink(w))
 }
 
 func (s *Service) notify(ctx context.Context, user, kind, title, link string) {
@@ -804,16 +802,41 @@ func (s *Service) notify(ctx context.Context, user, kind, title, link string) {
 		s.mailVisitor(ctx, user, kind)
 		return
 	}
+	_ = s.S.AddNotification(ctx, s.notice(user, kind, title, link))
+	if u, err := s.S.GetUser(ctx, user); err == nil {
+		s.mailNotice(ctx, u, kind, title, link)
+	}
+}
+
+// notifyAll is notify for the people of a role or queue: with hundreds in it
+// the case would otherwise wait for two statements for every one of them.
+func (s *Service) notifyAll(ctx context.Context, us []*store.UserProfile, kind, title, link string) {
+	ns := make([]*store.Notification, len(us))
+	for i, u := range us {
+		ns[i] = s.notice(u.ID, kind, title, link)
+	}
+	_ = s.S.AddNotifications(ctx, ns)
+	for _, u := range us {
+		s.mailNotice(ctx, u, kind, title, link)
+	}
+}
+
+func (s *Service) notice(user, kind, title, link string) *store.Notification {
 	n := &store.Notification{ID: id.New(), User: user, At: s.Now(), Kind: kind, Title: title, Link: link}
 	if x, ok := strings.CutPrefix(link, "/a/"); ok {
 		n.App, _, _ = strings.Cut(x, "/")
 	}
-	_ = s.S.AddNotification(ctx, n)
-	// e-mail goes through the outbox; the notify service delivers it with retries
-	if u, err := s.S.GetUser(ctx, user); err == nil && u.Email != "" {
-		if subject, body, ok := s.mailWords(ctx, mailKind(kind, "other"), "", map[string]string{"title": title, "link": s.webURL(ctx, link), "name": u.Name}); ok {
-			_ = s.queueMail(ctx, []string{u.Email}, subject, body, nil)
-		}
+	return n
+}
+
+// mailNotice: e-mail goes through the outbox; the notify service delivers it
+// with retries.
+func (s *Service) mailNotice(ctx context.Context, u *store.UserProfile, kind, title, link string) {
+	if u.Email == "" {
+		return
+	}
+	if subject, body, ok := s.mailWords(ctx, mailKind(kind, "other"), "", map[string]string{"title": title, "link": s.webURL(ctx, link), "name": u.Name}); ok {
+		_ = s.queueMail(ctx, []string{u.Email}, subject, body, nil)
 	}
 }
 

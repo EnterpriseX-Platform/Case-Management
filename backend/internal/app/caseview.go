@@ -57,9 +57,7 @@ func (s *Service) notifyQueue(ctx context.Context, w *store.Work, c *store.Case)
 	if w.Queue == "" && role == "" {
 		return
 	}
-	for _, u := range s.candidates(ctx, w, c, w.Queue, role, "") {
-		s.notify(ctx, u.ID, "queue", w.CaseNumber+" · "+w.Name, workLink(w))
-	}
+	s.notifyAll(ctx, s.candidates(ctx, w, c, w.Queue, role, ""), "queue", w.CaseNumber+" · "+w.Name, workLink(w))
 }
 
 // systemVars are set by the platform on every case and are not case data.

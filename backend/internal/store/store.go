@@ -312,6 +312,7 @@ type Store interface {
 	DocStore
 	PrivacyStore
 	CaseLists
+	NoticeStore
 	SiteStore
 
 	// Tx runs fn atomically (Memory: global lock; Postgres: transaction).
