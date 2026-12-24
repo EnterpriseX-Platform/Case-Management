@@ -63,3 +63,22 @@ test("work handed over names the role when the server knows a name for it", () =
   const [x] = all([a("work.reassign", { work: "w1", role: "agency-head", roleName: "Head of the agency" })]);
   assert.equal(x.text, "Handed the step “Fill in the request” over to Head of the agency");
 });
+
+test("added tasks, a case opened again and one the clock opened are told in both languages", () => {
+  const task = { work: "w9", name: "Opinion" }, one = (action: string, data: object) => all([a(action, data)])[0];
+  const xs: [string, object, string, string, string?][] = [
+    ["extra.add", { ...task, ask: "May we?", to: "u2" }, "Added the task “Opinion” for Malee", "เพิ่มงาน “Opinion” ให้ Malee", "May we?"],
+    ["extra.done", { ...task, reply: "Yes" }, "Finished the task “Opinion”", "ทำงาน “Opinion” เสร็จแล้ว", "Yes"],
+    ["extra.back", { ...task, reason: "Not needed" }, "Took the task “Opinion” back", "เรียกคืนงาน “Opinion”", "Not needed"],
+    ["extra.back", { ...task, ended: true }, "The task “Opinion” ended with the case", "งาน “Opinion” สิ้นสุดพร้อมกับเรื่อง"],
+    ["extra.free", task, "The case does not wait for the task “Opinion” any more", "เรื่องไม่ต้องรองาน “Opinion” แล้ว"],
+    ["case.reopen", { to: "s2", toName: "Check", reason: "New facts" }, "Opened the case again at the step “Check”", "เปิดเรื่องอีกครั้งที่ขั้นตอน “Check”", "New facts"],
+    ["case.child", { number: "A-2", closed: true }, "The sub-case A-2 was closed again", "ปิดเรื่องย่อย A-2 อีกครั้ง"],
+    ["case.earlier", { number: "A-1" }, "The earlier case A-1 was opened again", "เรื่องเดิม A-1 ถูกเปิดอีกครั้ง"],
+    ["case.start", { clock: { name: "Yearly" } }, "Opened by the clock: Yearly", "เปิดเรื่องตามกำหนดเวลา: Yearly"],
+  ];
+  for (const [action, data, en, th, note] of xs) {
+    assert.equal(one(action, data).text, en); assert.equal(one(action, data).note || undefined, note, action);
+    setLanguage("th"); assert.equal(one(action, data).text, th); setLanguage("en");
+  }
+});

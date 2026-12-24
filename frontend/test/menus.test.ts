@@ -34,7 +34,7 @@ test("roles beside the administrator keep what they had", () => {
   assert.deepEqual(menu(who(["cm:supervisor"]), "people"), ["/admin/users", "/admin/access"]);
   assert.deepEqual(apps(who([], { duties: ["dpo"] })), ["workspace", "checks"]);
   assert.deepEqual(menu(who([], { duties: ["dpo"] }), "checks"), ["/admin/audit", "/admin/privacy"]);
-  assert.deepEqual(menu(who([], { duties: ["owner"] }), "settings"), ["/admin/rounds"]);
+  assert.deepEqual(menu(who([], { duties: ["owner"] }), "settings"), ["/admin/rounds", "/admin/clock"]);
   const keeper = who([], { acc: { areas: { ...none, lists: "work" }, explore: false } as unknown as Wearer["acc"] });
   assert.deepEqual(apps(keeper), ["workspace", "data"]);
   assert.deepEqual(menu(keeper, "data"), ["/admin/lists"]);

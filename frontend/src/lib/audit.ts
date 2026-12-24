@@ -6,6 +6,9 @@ const ACTIONS: Record<string, string> = {
   "case.vars": "Corrected case data", "case.migrate": "Moved a case to a new version", "case.relate": "Linked a case", "case.unrelate": "Unlinked a case",
   "case.hold": "Put a case on legal hold", "case.release": "Ended the legal hold", "case.erase": "Destroyed the data of a case",
   "work.claim": "Took work", "work.complete": "Sent a step", "work.reassign": "Gave work to somebody else", "work.release": "Gave work back", "work.sendback": "Sent work back", "work.point": "Marked a point to correct", "case.talk": "Wrote in the discussion", "case.untalk": "Deleted a message in the discussion", "work.take": "Took work over", "work.bulk.": "Acted on several items",
+  "extra.add": "Added a task", "extra.done": "Finished an added task", "extra.back": "Took an added task back", "extra.free": "The case does not wait for a task any more",
+  "case.reopen": "Opened a closed case again", "case.child": "A sub-case was opened or closed again", "case.earlier": "The earlier case was opened again", "model.reopen": "Changed how closed cases are opened again",
+  "clock.save": "Changed when cases are opened by the clock", "clock.run": "Opened cases by the clock", "clock.again": "Tried again to open a case", "clock.leave": "Left out a case of the clock", "clock.try": "Tried out a rule of the clock",
   "field.view": "Looked at a protected value", "denied": "Refused",
   "file.upload": "Added a file", "file.delete": "Deleted a file", "file.class": "Changed who a file is for", "file.preview": "Looked at a file", "file.download": "Took a copy of a file", "file.damaged": "Found a damaged file", "file.infected": "Refused a file with a virus",
   "consent.give": "Gave consent", "consent.refuse": "Refused consent", "consent.withdraw": "Took consent back", "consent.applied": "Put values away after consent was taken back", "consent.restored": "Brought values back after consent",
@@ -39,7 +42,7 @@ export function actionName(a: string): string {
 }
 
 /** Groups people look for, and what the names of their entries begin with. */
-export const AUDIT_GROUPS: [string, string][] = [["case.", "Cases"], ["work.", "Work steps"], ["file.", "Files"], ["consent.", "Consent"], ["destroy.", "Destroying data"], ["export.", "Exports"], ["access.", "Access"],
+export const AUDIT_GROUPS: [string, string][] = [["case.", "Cases"], ["work.", "Work steps"], ["extra.", "Added tasks"], ["clock.", "Opened by the clock"], ["file.", "Files"], ["consent.", "Consent"], ["destroy.", "Destroying data"], ["export.", "Exports"], ["access.", "Access"],
   ["user.", "Users"], ["app.", "Apps"], ["version.", "Versions"], ["news.", "News"], ["field.", "Protected values"]];
 
 /** What changed: [field, before, after]; before is undefined when it is not known. */
