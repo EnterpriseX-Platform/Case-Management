@@ -1,3 +1,0 @@
-While this file is in a branch, its test stage over Postgres runs only the proof
-of load (TestProofOfLoad) and prints its figures: lines that begin with PROOF and
-EXPLAIN. It does not belong in main.
