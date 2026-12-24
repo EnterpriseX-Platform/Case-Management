@@ -25,6 +25,7 @@ func TestRulesOfTheClock(t *testing.T) {
 		{func(q *app.ClockRule) { q.When.Month = 13 }, "Yearly review: say when the cases are opened"},
 		{func(q *app.ClockRule) { q.When = app.ClockWhen{Every: "once", Date: "2026-11-01", At: "08:00"} }, "Yearly review: the day has passed"},
 		{func(q *app.ClockRule) { q.Until = "2026-11-01" }, "Yearly review: the day has passed"},
+		{func(q *app.ClockRule) { q.Until = "2027-09-30" }, "Yearly review: the day has passed"},
 		{func(q *app.ClockRule) { q.Start = "fill" }, `Yearly review: the start "fill" is not in the version these cases run on`},
 		{func(q *app.ClockRule) { q.For = app.ClockFor{Kind: "units"} }, "Yearly review: choose at least one unit"},
 		{func(q *app.ClockRule) { q.For = app.ClockFor{Kind: "units", Units: []string{"LAW", "NOPE"}} }, "the unit NOPE is not known or not in use any more"},
@@ -89,6 +90,20 @@ func TestRulesOfTheClock(t *testing.T) {
 	if _, err := s.ClockPlans(ctx, clerk); !errors.Is(err, app.ErrForbidden) {
 		t.Fatal(err)
 	}
+}
+
+// A day off is moved: whether it has passed is a question of the day it moved to.
+func TestADayOffThatHasPassed(t *testing.T) {
+	r := wmSetup(t, store.Binding{})
+	s, ctx := r.s, r.ctx
+	r.ask(t, nil)
+	sunday := app.ClockRule{Name: "Sunday", On: true, When: app.ClockWhen{Every: "once", Date: "2026-11-01", At: "20:00", Shift: "after"}}
+	p, err := s.SaveClock(ctx, sysAdmin, "ask", app.ClockPlan{Rules: []app.ClockRule{sunday}}) // on Monday afternoon
+	must(t, err)
+	*r.now = time.Date(2026, 11, 7, 3, 0, 0, 0, time.UTC) // a Saturday
+	sunday.Name, sunday.When = "Friday", app.ClockWhen{Every: "once", Date: "2026-11-08", At: "20:00", Shift: "before"}
+	_, err = s.SaveClock(ctx, sysAdmin, "ask", app.ClockPlan{Rev: p.Rev, Rules: append(p.Rules, sunday)})
+	refusedAs(t, err, app.ErrInvalid, "Friday: the day has passed")
 }
 
 func TestWhatTheClockCouldNotOpen(t *testing.T) {

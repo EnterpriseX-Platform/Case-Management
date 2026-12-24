@@ -407,18 +407,6 @@ func (r *ClockRule) shape() error {
 	return nil
 }
 
-// over: its last day has passed, or its only moment.
-func (r *ClockRule) over(now time.Time) bool {
-	if r.Until != "" && r.Until < now.Format(time.DateOnly) {
-		return true
-	}
-	if r.When.Every != "once" {
-		return false
-	}
-	t, err := time.ParseInLocation(time.DateOnly+" 15:04", r.When.Date+" "+r.When.At, now.Location())
-	return err == nil && !t.After(now)
-}
-
 // checkClock looks whether a rule can open cases: on the day it comes next,
 // or as things are now.
 func (s *Service) checkClock(ctx context.Context, key string, r *ClockRule) error {
@@ -500,7 +488,7 @@ func (s *Service) settle(ctx context.Context, by Actor, in, old *ClockPlan) erro
 		if !s.theirClock(ctx, by, in.Process, r.App) || was != nil && !s.theirClock(ctx, by, in.Process, was.App) {
 			return invalid("%s: choose the app the cases belong to", r.Name)
 		}
-		if fresh && r.over(now) {
+		if fresh && len(r.next(s.clockCal(ctx), "", s.Now(), 1)) == 0 {
 			return invalid("%s: the day has passed", r.Name)
 		}
 		if r.On {
