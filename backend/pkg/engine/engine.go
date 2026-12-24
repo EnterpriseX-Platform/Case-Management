@@ -1399,15 +1399,19 @@ func (r *run) due(expr string) (time.Time, *Again, error) {
 		if err != nil {
 			return time.Time{}, nil, err
 		}
-		if from.IsZero() {
-			if from, err = r.later(every); err != nil {
-				return time.Time{}, nil, err
-			}
+		if from.IsZero() && !repeats {
+			at, err := r.later(every)
+			return at, nil, err
 		}
 		if !repeats {
 			return from, nil, nil
 		}
 		again := &Again{Every: every, From: from, Of: of}
+		if from.IsZero() { // counted from now, which is not one of them: from the first one, a month after the 31st would stay at the 28th
+			if again.From, again.Nth = now, 1; of > 0 {
+				again.Of++
+			}
+		}
 		if next, at := again.next(now, r.zone()); next != nil {
 			return at.In(now.Location()), next, nil
 		}

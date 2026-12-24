@@ -77,6 +77,9 @@ func TestTimerComesAsOftenAsItIsDrawn(t *testing.T) {
 	if at := run("R/P1M", start, 4, time.Second); len(at) != 4 || at[1].Format("01-02") != "03-31" || at[3].Format("01-02") != "05-31" {
 		t.Errorf("every month: %v", at)
 	}
+	if at := run("R2/P1M", start, 9, 0); len(at) != 2 || at[0].Format("01-02") != "02-28" || at[1].Format("01-02") != "03-31" {
+		t.Errorf("two months: %v", at)
+	}
 	if at := run("R2/2026-02-10T08:00:00Z/P1D", start, 9, 0); len(at) != 2 || at[0].Format("01-02 15:04") != "02-10 08:00" || at[1].Format("01-02 15:04") != "02-11 08:00" {
 		t.Errorf("with its beginning: %v", at)
 	}

@@ -520,11 +520,16 @@ func (x *life) calls(caseID string) {
 		x.Fatalf("%d calls to make", len(js))
 	}
 	x.until("call of "+js[0].Node, func() bool {
-		_, err := x.s.S.GetJob(x.ctx, js[0].ID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			x.Fatal(err)
+		j, err := x.s.S.GetJob(x.ctx, js[0].ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return false
 		}
-		return err == nil
+		must(x.T, err)
+		if j.Taken > 0 { // a call that takes its worker along three times is given up; here it is never the call
+			j.Taken = 0
+			must(x.T, x.s.S.PutJob(x.ctx, j))
+		}
+		return true
 	}, func(s *app.Service) error { return second(s.RunJobs(x.ctx, "w", 1)) })
 }
 

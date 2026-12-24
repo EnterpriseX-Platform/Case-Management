@@ -73,9 +73,9 @@ func ParseDuration(s string) (time.Duration, error) {
 // Again is what a timer that comes several times goes on with.
 type Again struct {
 	Every string    `json:"every"`        // the time from one to the next
-	From  time.Time `json:"from"`         // when it came for the first time
-	Nth   int       `json:"nth"`          // which one this is, 1 is the first
-	Of    int       `json:"of,omitempty"` // how many there are, 0 is without an end
+	From  time.Time `json:"from"`         // where the counting begins: the first one, or when the step was reached
+	Nth   int       `json:"nth"`          // which one this is, 1 lies at From
+	Of    int       `json:"of,omitempty"` // the last one, 0 is without an end
 }
 
 // next is the one after now; nil when it was the last. Those that were missed
