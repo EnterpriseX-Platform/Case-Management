@@ -469,6 +469,8 @@ export const REFUSALS: Record<string, string> = {
   "the deadline is not known: {}": "ยังไม่ทราบกำหนดเวลาของขั้นตอนนี้ ให้กรอกหรือแก้วันที่ในข้อมูลเรื่อง: {}",
   "nothing is filled in for {}": "ยังไม่ได้กรอก {}",
   "{} is no date": "{} ไม่ใช่วันที่",
+  "the key against sending twice is too long": "รหัสกันส่งซ้ำยาวเกินไป",
+  "the key against sending twice was used for another case type": "รหัสกันส่งซ้ำนี้ใช้กับเรื่องประเภทอื่นไปแล้ว",
   "the server stopped {} times while it was at this step": "ระบบหยุดทำงาน {} ครั้งขณะทำขั้นตอนนี้",
   "incident is already {}": "ข้อขัดข้องนี้จัดการไปแล้ว",
   "the case is closed or was moved by now": "เรื่องนี้ปิดหรือย้ายไปแล้ว",

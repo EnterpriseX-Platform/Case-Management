@@ -105,6 +105,11 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 		return res, nil
 	}
 	res.JobID = id.New()
+	// said when it begins as well: a run that is cut off leaves its cases moved,
+	// and nothing that tells of the run
+	if err := s.audit(ctx, by, "migration.begin", "version", req.To, map[string]any{"job": res.JobID, "from": req.From, "cases": len(todo)}); err != nil {
+		return nil, err
+	}
 	for i := range todo {
 		if res.Cases[i].Error != "" {
 			res.Failed++

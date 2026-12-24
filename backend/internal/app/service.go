@@ -219,9 +219,14 @@ type StartInput struct {
 	Offer      string         `json:"offer,omitempty"`     // the kind of request chosen on the page
 	Loaded     bool           `json:"-"`                   // a row of an import: it was opened elsewhere, long ago
 	admitted   bool           // the rounds were looked at
+	Once       string         `json:"-"` // the key of the caller: asked again with it, the first case is the answer
 }
 
 func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*store.Case, error) {
+	if c, err := s.openedBefore(ctx, by, in); c != nil || err != nil {
+		return c, err // before anything is asked again: a round may have closed since
+	}
+	asked := in
 	// Allocate the case number in its own short statement: the per-type
 	// counter row would otherwise stay locked for the whole transaction and
 	// serialise every case creation of that type (numbers may skip on rollback).
@@ -285,9 +290,21 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 	}
 	var out *store.Case
 	err = s.tx(ctx, func(ctx context.Context) error {
+		if asked.Once != "" { // the first try may still be on its way
+			if err := s.S.Lock(ctx, "opened "+onceKey(by, asked.Once)); err != nil {
+				return err
+			}
+			if c, err := s.openedBefore(ctx, by, asked); c != nil || err != nil {
+				out = c
+				return err
+			}
+		}
 		c, err := s.startCase(ctx, by, in, "")
+		if err != nil {
+			return err
+		}
 		out = c
-		return err
+		return s.noteOpened(ctx, by, asked, c)
 	})
 	return out, err
 }

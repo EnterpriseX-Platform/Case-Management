@@ -310,3 +310,89 @@ func TestMailServerThatSaysNothing(t *testing.T) {
 		t.Error("it would be sent twice:", err)
 	}
 }
+
+// The answer to "open a case" gets lost and the caller asks again: that made a
+// second case for one request.
+func TestCaseIsOpenedOnceForAKey(t *testing.T) {
+	r := newRobust(t)
+	one := robustHead + `<startEvent id="s"/><userTask id="a" cm:role="clerk"/><endEvent id="e"/>` + line("s", "a", "e") + flowEnd
+	publish(t, r.s, r.ctx, r.draft("ask", one))
+	publish(t, r.s, r.ctx, r.draft("other", one))
+	ask := app.StartInput{ProcessKey: "ask", Once: "order-17"}
+	open := func(by app.Actor, in app.StartInput) *store.Case {
+		t.Helper()
+		c, err := r.s.StartCase(r.ctx, by, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	first := open(clerk, ask)
+	if again := open(clerk, ask); again.ID != first.ID || again.Number != first.Number {
+		t.Fatal("a second case:", again.Number)
+	}
+	other := clerk
+	other.ID = "somebody-else"
+	if c := open(other, ask); c.ID == first.ID {
+		t.Fatal("the key of somebody else opens nothing of theirs")
+	}
+	if c := open(clerk, app.StartInput{ProcessKey: "ask", Once: "order-18"}); c.ID == first.ID {
+		t.Fatal("another request")
+	}
+	if a, b := r.start("ask"), r.start("ask"); a.ID == b.ID {
+		t.Fatal("without a key each one is new")
+	}
+	if _, err := r.s.StartCase(r.ctx, clerk, app.StartInput{ProcessKey: "other", Once: "order-17"}); !errors.Is(err, app.ErrConflict) {
+		t.Fatal("one key for two things:", err)
+	}
+	r.now = r.now.AddDate(0, 0, 8)
+	if c := open(clerk, ask); c.ID == first.ID {
+		t.Fatal("a key is not kept for ever")
+	}
+}
+
+// Two at the same moment, as when a page sends again by itself.
+func TestTwoWithOneKeyAtOnce(t *testing.T) {
+	r := newRobust(t)
+	publish(t, r.s, r.ctx, r.draft("ask", robustHead+`<startEvent id="s"/><userTask id="a" cm:role="clerk"/><endEvent id="e"/>`+line("s", "a", "e")+flowEnd))
+	got := make(chan string, 8)
+	for range 8 {
+		go func() {
+			c, err := r.s.StartCase(r.ctx, clerk, app.StartInput{ProcessKey: "ask", Once: "k"})
+			if err != nil {
+				got <- err.Error()
+				return
+			}
+			got <- c.ID
+		}()
+	}
+	first := <-got
+	for range 7 {
+		if x := <-got; x != first {
+			t.Error(x, first)
+		}
+	}
+}
+
+// Working hours are those on the wall, also on the day the clocks change.
+func TestWorkingHoursOnTheDayTheClocksChange(t *testing.T) {
+	if _, err := time.LoadLocation("Europe/Berlin"); err != nil {
+		t.Skip(err)
+	}
+	w := wmSetup(t, store.Binding{SLA: "PT1H", Route: &store.Routing{Mode: "user", User: "u1"}})
+	must(t, w.s.S.PutSettings(w.ctx, &store.Settings{Calendar: store.Calendar{Enabled: true, Days: []int{0, 1, 2, 3, 4, 5, 6}, Start: "09:00", End: "17:00", TZ: "Europe/Berlin"}}))
+	*w.now = time.Date(2027, 3, 27, 20, 0, 0, 0, time.UTC) // the evening before
+	if x := w.start(t); x.DueAt == nil || !x.DueAt.Equal(time.Date(2027, 3, 28, 8, 0, 0, 0, time.UTC)) {
+		t.Fatalf("due %v, want ten o'clock there", x.DueAt)
+	}
+}
+
+// A deadline of a month is the same day of the next month.
+func TestDeadlineOfAMonth(t *testing.T) {
+	w := wmSetup(t, store.Binding{SLA: "P1M", Route: &store.Routing{Mode: "user", User: "u1"}})
+	*w.now = time.Date(2027, 1, 31, 9, 0, 0, 0, time.UTC)
+	x := w.start(t)
+	if x.DueAt == nil || x.DueAt.Format("01-02") != "02-28" {
+		t.Fatalf("due %v", x.DueAt)
+	}
+}

@@ -413,9 +413,9 @@ func (s *Service) RenameOutsider(ctx context.Context, by Actor, name string) (*O
 const draftsFor = 90 * 24 * time.Hour
 
 // sweepOutside throws away what nobody finished: sign-ups never confirmed,
-// and forms begun long ago.
+// and forms begun long ago; and the keys of cases opened long ago.
 func (s *Service) sweepOutside(ctx context.Context) error {
-	for kind, old := range map[string]time.Duration{"sitesignup": verifyTTL, "siteasked": 24 * time.Hour, "sitedraft": draftsFor, "siteguess": guessesFor} {
+	for kind, old := range map[string]time.Duration{"sitesignup": verifyTTL, "siteasked": 24 * time.Hour, "sitedraft": draftsFor, "siteguess": guessesFor, "opened": onceFor} {
 		if err := s.S.DropDocsBefore(ctx, kind, s.Now().Add(-old)); err != nil {
 			return err
 		}

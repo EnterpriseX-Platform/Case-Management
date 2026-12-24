@@ -2016,6 +2016,7 @@ export const TH: Record<string, string> = {
   "Deleted a report": "ลบรายงาน",
   "Changed a work view": "แก้ไขมุมมองงาน",
   "Deleted a work view": "ลบมุมมองงาน",
+  "Began a version migration": "เริ่มย้ายเวอร์ชันของเรื่อง",
   "Ran a version migration": "ย้ายเวอร์ชันของเรื่อง",
   "Changed access rules": "แก้ไขสิทธิ์",
   "Deleted an access rule": "ลบกฎสิทธิ์",

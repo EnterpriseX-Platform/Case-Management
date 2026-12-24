@@ -230,7 +230,9 @@ paths:
     post:
       tags: [Cases]
       x-access: [member, system]
-      summary: Start a case
+      summary: "Start a case. Sent again with the same Idempotency-Key within 7 days it opens no second one: the answer is the first case, as it is now"
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 200 }, description: "A name the caller gives this request, new for each case. The keys of others do not matter" }
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/StartInput" } } } }
       responses: { "200": { description: Case, content: { application/json: { schema: { $ref: "#/components/schemas/Case" } } } } }
   /api/cases/{id}:

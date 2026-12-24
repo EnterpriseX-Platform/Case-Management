@@ -370,8 +370,8 @@ func (b businessCal) Opening(t time.Time) time.Time {
 	at := t.In(b.loc)
 	for i := 0; i < 400; i++ {
 		day := time.Date(at.Year(), at.Month(), at.Day()+i, 0, 0, 0, 0, b.loc)
-		o := day.Add(time.Duration(open) * time.Minute)
-		if !b.working(day) || i == 0 && !at.Before(day.Add(time.Duration(end)*time.Minute)) {
+		o := time.Date(at.Year(), at.Month(), at.Day()+i, 0, open, 0, 0, b.loc)
+		if !b.working(day) || i == 0 && !at.Before(time.Date(at.Year(), at.Month(), at.Day(), 0, end, 0, 0, b.loc)) {
 			continue
 		}
 		if i == 0 && at.After(o) {
@@ -397,7 +397,7 @@ func (b businessCal) EndOf(from time.Time, n int) time.Time {
 			continue
 		}
 		if n--; n <= 0 {
-			return day.Add(time.Duration(end) * time.Minute)
+			return time.Date(day.Year(), day.Month(), day.Day(), 0, end, 0, 0, b.loc)
 		}
 	}
 	return from
@@ -426,11 +426,15 @@ func (b businessCal) Add(start time.Time, d time.Duration) time.Time {
 	working := func(t time.Time) bool {
 		return contains(intsToStr(b.c.Days), fmt.Sprint(int(t.Weekday()))) && !holidays[t.Format("2006-01-02")]
 	}
+	// on the wall, and not so long after midnight: the clocks may change that night
+	at := func(more, min int) time.Time {
+		return time.Date(t.Year(), t.Month(), t.Day()+more, 0, min, 0, 0, b.loc)
+	}
 	for i := 0; i < 3660 && remaining > 0; i++ {
-		dayStart := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, b.loc).Add(time.Duration(open) * time.Minute)
-		dayEnd := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, b.loc).Add(time.Duration(close) * time.Minute)
+		dayStart := at(0, open)
+		dayEnd := at(0, close)
 		if !working(t) || !t.Before(dayEnd) {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, b.loc).Add(time.Duration(open) * time.Minute)
+			t = at(1, open)
 			continue
 		}
 		if t.Before(dayStart) {
@@ -441,7 +445,7 @@ func (b businessCal) Add(start time.Time, d time.Duration) time.Time {
 			return t.Add(remaining)
 		}
 		remaining -= avail
-		t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, b.loc).Add(time.Duration(open) * time.Minute)
+		t = at(1, open)
 	}
 	return t
 }
