@@ -37,7 +37,7 @@ func TestFieldsOfANewerServerStay(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	c := &store.Case{ID: "c1", Number: "N1", ProcessKey: "p", VersionID: "v", Status: "running", Title: "One", Stage: "first", CreatedAt: now, UpdatedAt: now,
 		Instance: &engine.Instance{ID: "c1", Status: engine.Running, Error: "bad", Vars: map[string]any{"a": 1.0, "b": 2.0}}}
-	w := &store.Work{WorkItem: engine.WorkItem{ID: "w1", Node: "n", Name: "Check"}, CaseID: "c1", Queue: "q", Status: store.WorkOpen, CreatedAt: now, DueAt: nil}
+	w := &store.Work{WorkItem: engine.WorkItem{ID: "w1", Node: "n", Name: "Check"}, CaseID: "c1", Queue: "q", Status: store.WorkOpen, CreatedAt: now}
 	tm := &engine.Timer{ID: "t1", InstanceID: "c1", TokenID: "k1", Node: "n", DueAt: now, Tries: 2}
 	j := &store.JobRec{ID: "j1", Job: engine.Job{InstanceID: "c1", TokenID: "k1", Node: "n"}, CaseID: "c1", Status: store.JobPending, NextRunAt: now, CreatedAt: now, LastError: "no answer"}
 	put := func() {

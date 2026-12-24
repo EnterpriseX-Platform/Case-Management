@@ -36,10 +36,10 @@ test("what counts as an answer, and who is asked for one", () => {
 
 test("a date that starts with today has the day of the reader, not the one of Greenwich", () => {
   const before = process.env.TZ;
-  try {
-    process.env.TZ = "Pacific/Kiritimati"; // 14 hours ahead: another day than UTC most of the time
+  try { for (const tz of ["Pacific/Kiritimati", "Etc/GMT+12"]) { // 14 hours ahead and 12 behind: one of them always has another day than UTC
+    process.env.TZ = tz;
     const d = new Date(), pad = (n: number) => String(n).padStart(2, "0");
     assert.equal(fixedFirst({ key: "d", label: "D", type: "date", default: "today" } as Field), `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
     assert.equal(fixedFirst({ key: "d", label: "D", type: "date", default: "today" } as Field), today());
-  } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
+  } } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
 });
