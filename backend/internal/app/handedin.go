@@ -59,6 +59,7 @@ func (s *Service) formsSent(ctx context.Context, by Actor, c *store.Case) ([]Pri
 	}
 	slices.SortStableFunc(ws, func(a, b *store.Work) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	vars, all := s.RedactVars(ctx, by, c, c.Instance.Vars, "")
+	vars, all = s.PointsAway(ctx, by, c, vars, all)
 	vars = layer(vars, map[string]any{"": nil}) // a copy: the case itself keeps everything
 	delete(vars, "")
 	p, _, err := s.Process(ctx, c.VersionID)
