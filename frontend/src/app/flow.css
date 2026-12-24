@@ -147,3 +147,19 @@
 .lt-head { display: grid; justify-items: center; gap: 2px; margin-bottom: 32px; text-align: center; font-size: 14px; line-height: 1.5; } .lt-head b { font-size: 18px; }
 .cs-ch .st-rows > li { display: block; padding: 0 0 0 8px; } .cs-ch .st-rows > li > :first-child { color: var(--cds-text-primary); } .cs-ch .st-rows s { margin-right: 6px; }
 .fl-score-t tbody tr:last-child > * { border-bottom: 0; }
+
+/* ---- deciding: what was handed in on the left, the answer in view on the right */
+.tf-two > .tf-read { padding: 0; background: none; border: 0; box-shadow: none; } .tf-two .rq { margin-bottom: 0; }
+.tf-two .tf-side { top: calc(var(--hdr) + 16px); max-height: calc(var(--vh100) - var(--hdr) - 32px); }
+.tf-side .tf-bar { position: sticky; bottom: 0; } .tf-open { display: none; }
+.tf-split:has(.tf-side .fl-score) { grid-template-columns: minmax(0, 1fr) minmax(400px, 480px); }
+.tf-lost { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; } .tf-unread { margin: 0 0 8px; }
+.tf-two .rq-all { padding-bottom: 8px; } .tf-two .rq-part .ro-part dl { gap: 12px 32px; }
+@media (max-width: 1000px) {
+  .tf-split > .tf-side { position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 40; max-height: 80dvh; border-radius: 0; box-shadow: 0 -4px 16px rgb(0 0 0 / .12); }
+  .tf-split > .tf-side:not(.on) > :not(.tf-open) { display: none; }
+  .tf-open { display: block; flex: none; height: 48px; margin: 8px 16px; padding: 0 16px; border: 0; font: inherit; font-weight: 600; cursor: pointer; background: var(--cds-interactive); color: var(--cds-text-on-color, #fff); border-radius: var(--cm-radius, 0); }
+  .tf-side.on > .tf-open { height: 44px; margin: 0; background: none; color: var(--cds-link); border-bottom: 1px solid var(--cds-border-subtle); border-radius: 0; }
+  .page-task:has(.tf-split) { padding-bottom: 72px; }
+}
+@media print { .tf-open { display: none; } }

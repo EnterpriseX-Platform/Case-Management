@@ -5738,4 +5738,8 @@ export const TH: Record<string, string> = {
   "One sheet": "แผ่นเดียวทั้งหน้า",
   "Organisations of the platform": "หน่วยงานทั้งหมด",
   "Choose an app": "เลือกแอป",
+  "Give your answer": "พิจารณา",
+  "Back to reading": "กลับไปอ่าน",
+  "What was handed in could not be read": "อ่านข้อมูลที่ยื่นมาไม่สำเร็จ",
+  "You can answer once what was handed in can be read": "พิจารณาได้เมื่ออ่านข้อมูลที่ยื่นมาได้แล้ว",
 };

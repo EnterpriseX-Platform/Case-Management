@@ -59,7 +59,7 @@ function decisionOf(fields: Field[], asked: Field[]) {
   return one.length === 1 && asked.length <= 6 && fields.length > 0 ? one[0] : undefined;
 }
 
-export default function TaskForm({ work: w, form, vars, rules, me, readOnly, back, reasons, points, corrected, group, others, mayPrint, onDone, onHeld }: {
+export default function TaskForm({ work: w, form, vars, rules, me, readOnly, back, reasons, points, corrected, group, others, mayPrint, read, unread, onDone, onHeld }: {
   work: Work; form?: Form; vars?: Record<string, unknown>; me: string; readOnly?: boolean;
   /** Rules across the fields of the case type. */
   rules?: DataRuleDef[];
@@ -72,6 +72,10 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   /** Boxes in which the case holds the words of who decided before: they start empty here. */
   others?: string[];
   mayPrint?: boolean;
+  /** What is decided on: it stands on the left, the answer stays in view on the right (on a phone in a sheet from below). */
+  read?: React.ReactNode;
+  /** What is decided on could not be read: no answer until it is there. */
+  unread?: boolean;
   onDone: (message: string) => void;
   /** Called when the work was taken (true) or given back (false). */
   onHeld?: (mine: boolean) => void;
@@ -96,6 +100,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const [savedAt, setSavedAt] = useState(w.draftAt);
   const root = useRef<HTMLDivElement>(null);
   const r = useRouter();
+  const [sheetOpen, setSheetOpen] = useState(false); // on a phone: the answer is open over what is read
   const outside = useOutside(); // somebody without an account: nothing to take, and the draft stays in this tab
 
   // ---- draft: written shortly after the last key, and when the page is left.
@@ -169,6 +174,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const toRead = readOnly ? [] : act.filter((p) => { const x = fields.filter((f) => pageOf(f) === p.key && !asksNothing(f)); return x.length > 0 && x.every(still); });
   const toFill = act.filter((p) => !toRead.includes(p));
   const split = toRead.length > 0 && toFill.length > 0;
+  const two = split || (!!read && !readOnly); // reading on the left, answering on the right
   const steps = split ? toFill : act;
   const many = steps.length > 1;
   const at = Math.min(pi, Math.max(steps.length - 1, 0));
@@ -185,6 +191,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     requestAnimationFrame(() => root.current?.scrollIntoView({ block: "start" }));
   };
   const show = (key: string, row?: number) => {
+    setSheetOpen(true);
     const f = fields.find((x) => x.key === key);
     const j = f ? steps.findIndex((p) => p.key === pageOf(f)) : -1;
     if (j >= 0) setPi(j);
@@ -211,6 +218,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     setErrs(missing);
     setE(undefined);
     const first = fields.find((f) => missing[f.key]);
+    if (unread) return;
     if (first) { setAsk(""); show(first.key); return; }
     if (lack) { setTried(true); setE(t(lack)); requestAnimationFrame(() => root.current?.querySelector(".fl-score .bad, .fl-score .ferr")?.scrollIntoView({ block: "center" })); return; }
     if (!anyway && todo.some((p) => !p.done)) { yes.current = approve; setAsk("points"); return; }
@@ -278,7 +286,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const fill = form
     ? <ComparedWork.Provider value={outside ? "" : w.id}><FormRenderer fields={fillFields} pages={many ? steps : undefined} data={d} onChange={change} readOnly={readOnly} errors={errs} page={at} onPage={go} above={vars} /></ComparedWork.Provider>
     : score ? null : <div className="muted">{t("This step has no form")}{loopLabel(w.input)}</div>;
-  const inSteps = many && layout === "steps" && !split, beside = layout === "aside" && !split && !readOnly && !!form;
+  const inSteps = many && layout === "steps" && !two, beside = layout === "aside" && !two && !readOnly && !!form;
   const parts = inSteps ? <StepHead at={at} onGo={go} steps={steps.map((p) => ({ key: p.key, title: p.title, help: laid.helps?.[p.key], bad: wrongOn(p.key), left: missingOn(p.key) }))} /> : many && !beside && (
     <ol className="tf-parts" aria-label={t("Parts")}>
       {steps.map((p, j) => {
@@ -296,7 +304,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   );
   // a long form on one page: its headings beside it, as a list that leads to each
   const heads = many ? [] : fillFields.filter((f) => f.type === "section" && f.label && isShown(f, all));
-  const contents = heads.length > 2 && !beside && (
+  const contents = heads.length > 2 && !beside && !two && (
     <ol className="tf-parts tf-toc" aria-label={t("On this page")}>
       {heads.map((f) => <li key={f.key}><button type="button" onClick={() => Array.from(root.current?.querySelectorAll(".fsection") ?? []).find((h) => h.textContent === f.label)?.scrollIntoView({ block: "start", behavior: "smooth" })}><span>{f.label}</span></button></li>)}
     </ol>
@@ -309,6 +317,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   )) : (
     <div className="tf-bar">
       {e && <div className="err" role="alert">{e}</div>}
+      {unread && <p className="small tf-unread">{t("You can answer once what was handed in can be read")}</p>}
       {ask === "reject" && (
         <div className="tf-ask" role="group" aria-label={t("Reject")}>
           <b>{t("Reject this request?")}</b>
@@ -333,11 +342,11 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
           {form && mayPrint && !outside && <button type="button" className="link" onClick={async () => { await flush(); r.push(`/work/${w.id}/print`); }}>{t("Print or save as PDF")}</button>}
           {mine && w.role && <button type="button" className="link" onClick={giveBack}>{t("Give back")}</button>}
         </span>
-        {!!back?.length && <button type="button" className="btn-o" disabled={busy} onClick={() => setAsk("back")}>{t("Send back")}</button>}
+        {!!back?.length && <button type="button" className="btn-o" disabled={busy || unread} onClick={() => setAsk("back")}>{t("Send back")}</button>}
         {canSubmit && (w.decision ? <>
-          <button type="button" className="btn-o danger" disabled={busy} onClick={refuse}>{t("Reject")}</button>
-          <button type="button" className="btn" disabled={busy} onClick={() => submit(true)}>{t("Approve")}</button>
-        </> : <button type="button" className={lastPage ? "btn" : "btn-o"} disabled={busy} onClick={() => submit()}>{answer ? `${t("Confirm")}: ${answer}` : form ? t(outside?.submit ?? "Submit") : t("Mark as done")}</button>)}
+          <button type="button" className="btn-o danger" disabled={busy || unread} onClick={refuse}>{t("Reject")}</button>
+          <button type="button" className="btn" disabled={busy || unread} onClick={() => submit(true)}>{t("Approve")}</button>
+        </> : <button type="button" className={lastPage ? "btn" : "btn-o"} disabled={busy || unread} onClick={() => submit()}>{answer ? `${t("Confirm")}: ${answer}` : form ? t(outside?.submit ?? "Submit") : t("Mark as done")}</button>)}
         {many && !lastPage && <button type="button" className={w.decision ? "btn-o" : "btn"} onClick={() => go(at + 1)}>{t("Next")}</button>}
       </div>}
     </div>
@@ -345,10 +354,12 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
 
   const about = <>{!readOnly && todo.length > 0 && <ToCorrect work={w.id} points={todo} onShow={show} onChange={setTodo} />}{!!corrected?.length && <Corrected points={corrected} />}</>;
   const mark = ask === "back" ? asking(back?.find((b) => b.node === to), marks, setMarks) : null;
-  if (split) return (
-    <Ask.Provider value={mark}><div className="tf tf-split" ref={root}>
-      <div className="tf-read">{about}<ReadOnlyForm parts={partsOf(toRead, fields, all, pages?.[0]?.key)} data={d} /></div>
-      <div className="tf-side"><div className="tf-side-b">{parts}{errors}{sheet}{fill}</div>{bar}</div>{who.node}
+  if (two) return (
+    <Ask.Provider value={mark}><div className={"tf tf-split" + (read ? " tf-two" : "")} ref={root}>
+      <div className="tf-read">{read}{about}{split && <ReadOnlyForm parts={partsOf(toRead, fields, all, pages?.[0]?.key)} data={d} />}</div>
+      <div className={"tf-side" + (sheetOpen ? " on" : "")}>
+        <button type="button" className="tf-open" aria-expanded={sheetOpen} onClick={() => setSheetOpen(!sheetOpen)}>{t(sheetOpen ? "Back to reading" : "Give your answer")}</button>
+        <div className="tf-side-b">{parts}{errors}{sheet}{fill}</div>{bar}</div>{who.node}
     </div></Ask.Provider>
   );
   const open = beside ? asked.filter((f) => missing[f.key]) : [];

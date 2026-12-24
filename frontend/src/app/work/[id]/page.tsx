@@ -19,6 +19,7 @@ import Rounds from "@/components/case/Rounds";
 import Request, { useHandedIn } from "@/components/case/Request";
 import { shownHere } from "@/lib/request";
 import { mayTake, useMyAccess } from "@/lib/access";
+import { asksNothing, still } from "@lowcode/forms/formcalc";
 import { Point, repeats } from "@lowcode/forms/differences";
 import { readQueue, writeQueue } from "@/lib/workQueue";
 import { Err, Page, Status } from "@/components/ui";
@@ -39,7 +40,7 @@ export default function TaskPage() {
   useEffect(() => { try { setFlash(sessionStorage.getItem("cm.flash") ?? ""); sessionStorage.removeItem("cm.flash"); } catch { /* storage blocked */ } }, [id]);
   const caseId = data?.work.caseId;
   useEffect(() => { if (caseId) api.get<CaseView>(`/api/cases/${caseId}`).then(setCv).catch(() => {}); }, [caseId]);
-  const sent = useHandedIn(data?.work), take = useMyAccess();
+  const { sent, error: unread, again } = useHandedIn(data?.work), take = useMyAccess();
   const here = useMemo(() => shownHere(data?.form?.schema.fields, data?.others), [data?.form, data?.others]);
   // the form shows these itself
   const asked = useMemo(() => new Set((data?.form?.schema.fields ?? []).filter((f) => !f.readOnly).map((f) => f.key)), [data?.form]);
@@ -67,6 +68,24 @@ export default function TaskPage() {
     api.post(`/api/work/${w.id}/take`).then(() => { setE(undefined); workChanged(); reload(); }).catch((x) => setE(x.message));
   };
 
+  const mine = data.form?.schema?.fields ?? [], short = !w.note && mine.filter((x) => !still(x)).length <= 4;
+  const ownRead = mine.some((x) => still(x) && !asksNothing(x)); // the form brings along what is to be read
+  // a step without fields to read still needs the case in front of the person
+  const bare = !mine.length && !!sent && !sent.forms.length;
+  const deciding = !!w.decision || !!data.group || (short && (!!sent?.forms.length || !!unread));
+  // read on the left and answer on the right, unless the designer put something else beside the form
+  const alone = !data.screen || data.screen.layout.rows.every((x) => x.cols.length < 2 || x.cols.every((c) => c.widget !== "form"));
+  const beside = !done && !taken && w.ui !== "external" && deciding && alone && (bare || !!unread || !!sent?.forms.length);
+  const request = (
+    <>
+      <Request title={w.caseTitle} fields={data.fields} vars={data.vars} sent={sent} skip={here} asked={asked} deciding={deciding && !(beside && ownRead)} beside={beside}>
+        {data.group && !done && <GroupLine g={data.group} at={Number((w.input as any)?.loopCounter ?? 0)} />}
+      </Request>
+      {unread && <div className="err tf-lost" role="alert"><span>{t("What was handed in could not be read")}</span><button type="button" className="btn-o" onClick={again}>{t("Try again")}</button></div>}
+      {bare && w.ui !== "external" && <CaseData fields={data.fields} vars={data.vars} />}
+    </>
+  );
+
   let body: React.ReactNode;
   if (w.ui === "external") {
     const src = w.url ? `${w.url}${w.url.includes("?") ? "&" : "?"}callback=${encodeURIComponent(data.callback ?? "")}&case=${w.caseNumber}` : "";
@@ -79,14 +98,9 @@ export default function TaskPage() {
       </div>
     );
   } else {
-    // a step without fields to read still needs the case in front of the person
-    const bare = !(data.form?.schema.fields ?? []).length && !sent?.forms.length;
     body = (
-      <>
-        {bare && <CaseData fields={data.fields} vars={data.vars} />}
-        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.own ? { ...data.vars, ...data.own } : data.vars} rules={data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined} reasons={data.reasons} points={data.points} corrected={data.corrected} group={data.group ?? undefined} others={data.others} mayPrint={data.can?.print ?? mayTake(take, "print", cv?.case.processKey)}
+        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.own ? { ...data.vars, ...data.own } : data.vars} rules={data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined} reasons={data.reasons} points={data.points} corrected={data.corrected} group={data.group ?? undefined} others={data.others} mayPrint={data.can?.print ?? mayTake(take, "print", cv?.case.processKey)} read={beside ? request : undefined} unread={!!unread && deciding}
           onHeld={(mine) => { if (!mine) r.push(queue ? "/work" : "/home"); }} onDone={(m) => finished(`${w.caseTitle || w.caseNumber}, ${m}`)} />
-      </>
     );
   }
 
@@ -103,11 +117,9 @@ export default function TaskPage() {
       {w.note && !done && <div className="tf-asked"><b>{cv?.people?.[w.noteBy ?? ""] ?? w.noteBy} {t("sent this back to be changed")}</b>{!repeats(w.note, data.points ?? []) && <p>{w.note}</p>}
         <span className="small muted">{t("When you submit, it returns straight to them.")}</span></div>}
       {!!w.input?.round && <Rounds list={(data.repeats ?? []).filter((x) => x.node === w.node)} mine={[]} />}
-      <Request title={w.caseTitle} fields={data.fields} vars={data.vars} sent={sent} skip={here} asked={asked} deciding={!!w.decision || !!data.group || (!!sent?.forms.length && !w.note && (data.form?.schema?.fields ?? []).filter((x) => x.type !== "section").length <= 4)}>
-        {data.group && !done && <GroupLine g={data.group} at={Number((w.input as any)?.loopCounter ?? 0)} />}
-      </Request>
-      <ScreenRenderer screen={data.screen ?? undefined} fold
-        ctx={{ form: body, c: cv?.case, version: cv?.version, audit: cv?.audit ?? [], children: cv?.children ?? [], vars: data.vars, fields: data.fields, people: cv?.people ?? {} }} />
+      {!beside && (sent || unread) && request}
+      {(sent || unread) && <ScreenRenderer screen={data.screen ?? undefined} fold
+        ctx={{ form: body, c: cv?.case, version: cv?.version, audit: cv?.audit ?? [], children: cv?.children ?? [], vars: data.vars, fields: data.fields, people: cv?.people ?? {} }} />}
       <div className="small"><Link href={`/cases/${w.caseId}`}>{t("Open the whole case")} {w.caseNumber}</Link></div>
     </Page>
   );

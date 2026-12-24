@@ -2,7 +2,7 @@
 // Above an answer stands what is being decided: the amount and the leading
 // facts, then the request as it was filled in, to read, folded by section.
 import { useState } from "react";
-import { api, DataFieldDef, Work } from "@/lib/api";
+import { api, ApiError, DataFieldDef, Work } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { HandedIn, leading, valuesOf } from "@/lib/request";
 import { dt } from "@lowcode/core/format";
@@ -14,14 +14,23 @@ import { shown } from "@lowcode/ui/Tone";
 
 const filled = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length);
 
-/** The forms sent in before a step; undefined while they are read. */
-export function useHandedIn(work?: Work) {
+/**
+ * The forms sent in before a step; undefined while they are read. That they
+ * could not be read is told apart from "nothing was handed in": nobody decides
+ * on what did not arrive.
+ */
+export function useHandedIn(work?: Work): { sent?: HandedIn; error?: string; again: () => void } {
   const id = work?.id;
-  return useLoad(() => (id ? api.get<HandedIn>(`/api/work/${id}/handed-in`).then((x) => ({ forms: x.forms ?? [], vars: x.vars ?? {} })) : Promise.resolve(undefined)).catch((): HandedIn => ({ forms: [], vars: {} })), [id]).data;
+  const x = useLoad(() => (id ? api.get<HandedIn>(`/api/work/${id}/handed-in`).then((y) => ({ id, forms: y.forms ?? [], vars: y.vars ?? {} }))
+    .catch((e) => { if (e instanceof ApiError && e.status === 404) return { id, forms: [], vars: {} }; throw e; }) : Promise.resolve(undefined)), [id]);
+  return { sent: x.data?.id === id ? x.data : undefined, error: x.error, again: x.reload };
 }
 
-export default function Request({ title, fields, vars, sent, skip, asked, deciding, children }: {
-  title?: string; fields?: DataFieldDef[] | null; vars?: Record<string, unknown>; sent?: HandedIn; /** shown on the form of this step */ skip: Set<string>; /** to be answered here: no fact of the case yet */ asked: Set<string>; /** this step decides: the request is open */ deciding: boolean; /** what stands between the facts and the request */ children?: React.ReactNode;
+/** Wide enough to read on one side and answer on the other. */
+export const BESIDE = "(min-width: 1001px)";
+
+export default function Request({ title, fields, vars, sent, skip, asked, deciding, beside, children }: {
+  title?: string; fields?: DataFieldDef[] | null; vars?: Record<string, unknown>; sent?: HandedIn; /** shown on the form of this step */ skip: Set<string>; /** to be answered here: no fact of the case yet */ asked: Set<string>; /** this step decides: the request is open */ deciding: boolean; /** the answer stands beside it: everything is open, to be read through */ beside?: boolean; /** what stands between the facts and the request */ children?: React.ReactNode;
 }) {
   useOrgNames();
   const { amount, facts } = leading(fields, vars, sent?.forms, asked);
@@ -32,7 +41,8 @@ export default function Request({ title, fields, vars, sent, skip, asked, decidi
   const keys = parts.flatMap((x) => x.parts.map((p) => `${x.f.key}/${p.key}`));
   const [open, setOpen] = useState<string[]>();
   // on a phone the names of the parts come first: one opens what one needs
-  const now = open ?? (deciding && keys.length && window.matchMedia("(min-width: 672px)").matches ? [keys[0]] : []);
+  const wide = (q: string) => window.matchMedia(q).matches;
+  const now = open ?? (!deciding || !keys.length ? [] : beside && wide(BESIDE) ? keys : wide("(min-width: 672px)") ? [keys[0]] : []);
   const every = keys.length > 0 && keys.every((k) => now.includes(k));
   if (!title && !amount && !facts.length && !parts.length) return <>{children}</>;
   const list = parts.map(({ f, all, parts }) => (
