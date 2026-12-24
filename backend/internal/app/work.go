@@ -132,6 +132,9 @@ func (s *Service) candidates(ctx context.Context, w *store.Work, c *store.Case, 
 		if !member || (skill != "" && !contains(u.Skills, skill)) || (w != nil && !s.mayGetAs(ctx, u, w, c)) {
 			continue
 		}
+		if w != nil && w.Extra != nil && s.barred(ctx, u.ID, w, c) { // who asked for the case is not told what the office asks
+			continue
+		}
 		out = append(out, u)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

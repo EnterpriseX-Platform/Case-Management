@@ -2,7 +2,9 @@ package app_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -215,5 +217,472 @@ func TestAStepWaitsForAnAddedTask(t *testing.T) {
 	}
 	if _, err := r.s.Complete(r.ctx, u1, step.ID, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func freeTasks() *app.CaseModel {
+	return &app.CaseModel{Extra: &store.ExtraRules{Free: true}}
+}
+
+func (r *wm) task(t *testing.T, by app.Actor, caseID string, in app.ExtraIn) *store.Work {
+	t.Helper()
+	if in.Title == "" {
+		in.Title = "Opinion"
+	}
+	w, err := r.s.AddExtra(r.ctx, by, caseID, in)
+	must(t, err)
+	return w
+}
+
+// kept is a piece of work as the store has it.
+func (r *wm) kept(t *testing.T, id string) *store.Work {
+	t.Helper()
+	w, err := r.s.S.GetWork(r.ctx, id)
+	must(t, err)
+	return w
+}
+
+// Whoever a task is for is told, finds it, and sees this one case for it, also
+// without a role and from another unit; not once it is taken back.
+func TestATaskReachesWhoItIsFor(t *testing.T) {
+	r := wmSetup(t, store.Binding{})
+	must(t, r.s.S.PutOrg(r.ctx, &store.Organization{Code: "LAW", Name: "Legal", Active: true}))
+	r.ask(t, freeTasks())
+	c := r.asked(t, r.ofUnit(t, "ann", "HR", "clerk"))
+	_, err := r.s.SaveAccessPolicy(r.ctx, sysAdmin, &store.AccessPolicy{Role: "clerk", Entries: []store.AccessEntry{{Target: "case:ask", Level: "view", OwnOrganization: true}}})
+	must(t, err)
+	hal, lea, tim := r.ofUnit(t, "hal", "law"), r.ofUnit(t, "lea", "LAW", "head"), r.ofUnit(t, "tim", "FIN", "head", "clerk")
+	for _, x := range []struct {
+		to   app.ExtraTo
+		kind string
+		who  map[string]bool
+	}{
+		{app.ExtraTo{User: "hal"}, "assigned", map[string]bool{"hal": true}},
+		{app.ExtraTo{Org: "LAW"}, "queue", map[string]bool{"hal": true, "lea": true}},
+		{app.ExtraTo{Org: "LAW", Role: "head"}, "queue", map[string]bool{"lea": true}},
+	} {
+		w := r.task(t, boss, c.ID, app.ExtraIn{Who: x.to})
+		for _, by := range []app.Actor{hal, lea, tim} {
+			r.reaches(t, by, w, x.who[by.ID])
+			if told := r.unread(by.ID, x.kind, w.ID) == 1; told != x.who[by.ID] {
+				t.Errorf("%s, task for %+v: told %v", by.ID, x.to, told)
+			}
+		}
+		if _, err := r.s.BackExtra(r.ctx, boss, w.ID, "not needed"); err != nil {
+			t.Fatal(err)
+		}
+		for _, by := range []app.Actor{hal, lea, tim} {
+			r.reaches(t, by, w, false)
+			if r.unread(by.ID, x.kind, w.ID) != 0 {
+				t.Errorf("%s still has to do what was taken back", by.ID)
+			}
+		}
+		if _, err := r.s.Claim(r.ctx, hal, w.ID); err == nil {
+			t.Error("taken after it was taken back")
+		}
+	}
+
+	w := r.task(t, boss, c.ID, app.ExtraIn{Who: app.ExtraTo{Org: "LAW"}})
+	must(t, second(r.s.Claim(r.ctx, hal, w.ID)))
+	r.reaches(t, hal, w, true)
+	r.reaches(t, lea, w, false)
+	must(t, second(r.s.Release(r.ctx, hal, w.ID)))
+	r.reaches(t, lea, w, true)
+	must(t, second(r.s.Reassign(r.ctx, boss, w.ID, "lea", "")))
+	r.reaches(t, lea, w, true)
+	r.reaches(t, hal, w, false)
+	must(t, second(r.s.Complete(r.ctx, lea, w.ID, map[string]any{"_reply": "She is"})))
+	if w = r.kept(t, w.ID); w.Status != store.WorkDone || w.CompletedBy != "lea" || r.unread(boss.ID, "extra.done", w.ID) != 1 {
+		t.Fatalf("%+v", w)
+	}
+	if _, err := r.s.BackExtra(r.ctx, boss, w.ID, "too late"); !errors.Is(err, app.ErrConflict) {
+		t.Fatal(err)
+	}
+
+	// given by name: there is no pool to put it back into
+	w = r.task(t, boss, c.ID, app.ExtraIn{Who: app.ExtraTo{User: "hal"}})
+	if _, err := r.s.Release(r.ctx, hal, w.ID); !errors.Is(err, app.ErrConflict) {
+		t.Fatal(err)
+	}
+	if _, err := r.s.Bulk(r.ctx, boss, []string{w.ID}, "release", "", 0); !errors.Is(err, app.ErrInvalid) {
+		t.Fatal(err)
+	}
+	if w = r.kept(t, w.ID); w.Assignee != "hal" || w.Status != store.WorkClaimed {
+		t.Fatalf("%+v", w)
+	}
+}
+
+func TestTasksInAnApp(t *testing.T) {
+	r := twoApps(t)
+	for _, code := range []string{"LAW1", "LAW2"} {
+		must(t, r.s.S.PutOrg(r.ctx, &store.Organization{Code: code, Name: code, Active: true}))
+	}
+	v, err := r.s.S.GetVersion(r.ctx, r.v1)
+	must(t, err)
+	v.Model = freeTasks()
+	must(t, r.s.S.PutVersion(r.ctx, v))
+	amy, ava := r.as("amy", "a-staff"), r.as("ava", "a-staff")
+	in, out := r.ofUnit(t, "ina", "LAW1", "a-staff"), r.ofUnit(t, "ole", "LAW1", "b-staff")
+	r.ofUnit(t, "pat", "LAW2", "b-staff")
+	c, _ := r.open(amy, "alpha")
+	add := func(by app.Actor, to app.ExtraTo) (*store.Work, error) {
+		return r.s.AddExtra(r.in(by, "alpha"), by, c.ID, app.ExtraIn{Title: "Opinion", Who: to})
+	}
+	if _, err := add(amy, app.ExtraTo{User: "ina"}); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("who asked for the case adds a task: %v", err)
+	}
+	_, err = add(ava, app.ExtraTo{User: "ole"})
+	refusedAs(t, err, app.ErrInvalid, "cannot open these cases in")
+	_, err = add(ava, app.ExtraTo{Org: "LAW2"})
+	refusedAs(t, err, app.ErrInvalid, "nobody could do this task")
+
+	w, err := add(ava, app.ExtraTo{Org: "LAW1"})
+	must(t, err)
+	r.reaches(t, in, w, true)
+	r.reaches(t, out, w, false)
+	// a role of the app; who asked for the case has it too
+	w, err = add(ava, app.ExtraTo{Role: "clerk"})
+	must(t, err)
+	if w.App != "alpha" || w.Role != "a:alpha:clerk" {
+		t.Fatalf("%q %q", w.App, w.Role)
+	}
+	if _, err := r.s.Claim(r.ctx, amy, w.ID); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("who asked for the case takes it: %v", err)
+	}
+	ws, err := r.s.Inbox(r.ctx, amy, false)
+	must(t, err)
+	ns, err := r.s.S.ListNotifications(r.ctx, "amy", 100)
+	must(t, err)
+	if slices.ContainsFunc(ws, func(x *store.Work) bool { return x.ID == w.ID }) || slices.ContainsFunc(ns, func(x *store.Notification) bool { return strings.HasSuffix(x.Link, "/work/"+w.ID) }) {
+		t.Fatal("who asked for the case learns of it")
+	}
+	must(t, second(r.s.Claim(r.ctx, in, w.ID)))
+
+	// the last one who could do it leaves the app: said once, and no more when there is somebody again
+	w, err = add(ava, app.ExtraTo{User: "ina"})
+	must(t, err)
+	r.ofUnit(t, "ina", "LAW1", "b-staff")
+	for range 2 {
+		must(t, second(r.s.RunStandIns(r.ctx)))
+	}
+	alone := func() (n int) {
+		ns, err := r.s.S.ListNotifications(r.ctx, "ava", 100)
+		must(t, err)
+		for _, x := range ns {
+			if x.Kind == "extra.nobody" && strings.HasSuffix(x.Link, "/work/"+w.ID) {
+				n++
+			}
+		}
+		return n
+	}
+	if r.kept(t, w.ID).Extra.Nobody == nil || alone() != 1 {
+		t.Fatalf("nobody can do it, said %d times", alone())
+	}
+	r.ofUnit(t, "ina", "LAW1", "a-staff")
+	must(t, second(r.s.RunStandIns(r.ctx)))
+	if r.kept(t, w.ID).Extra.Nobody != nil || alone() != 1 {
+		t.Fatal("there is somebody again")
+	}
+}
+
+// A unit loses its last member: the task does not wait for nobody in silence.
+func TestATaskNobodyCanDo(t *testing.T) {
+	r := wmSetup(t, store.Binding{})
+	must(t, r.s.S.PutOrg(r.ctx, &store.Organization{Code: "LAW", Name: "Legal", Active: true}))
+	r.ask(t, freeTasks())
+	c := r.asked(t, r.ofUnit(t, "ann", "HR", "clerk"))
+	r.ofUnit(t, "hal", "LAW")
+	w := r.task(t, boss, c.ID, app.ExtraIn{Who: app.ExtraTo{Org: "LAW"}})
+	must(t, second(r.s.RunStandIns(r.ctx)))
+	if r.kept(t, w.ID).Extra.Nobody != nil {
+		t.Fatal("hal is there")
+	}
+	put(t, r.s, r.ctx, &store.UserProfile{ID: "hal", Organization: "LAW"})
+	for range 2 {
+		must(t, second(r.s.RunStandIns(r.ctx)))
+	}
+	if r.kept(t, w.ID).Extra.Nobody == nil || r.unread(boss.ID, "extra.nobody", w.ID) != 1 {
+		t.Fatalf("%+v", r.kept(t, w.ID).Extra)
+	}
+	must(t, second(r.s.Reassign(r.ctx, boss, w.ID, "u2", "")))
+	if w = r.kept(t, w.ID); w.Extra.Nobody != nil || w.Assignee != "u2" {
+		t.Fatalf("%+v", w)
+	}
+}
+
+func TestTasksAreRemindedLateAndHandedOver(t *testing.T) {
+	r := wmSetup(t, store.Binding{})
+	r.ask(t, freeTasks())
+	c := r.asked(t, r.ofUnit(t, "ann", "HR", "clerk"))
+	u1, u2 := app.Actor{ID: "u1", Roles: []string{"clerk"}}, app.Actor{ID: "u2", Roles: []string{"clerk"}}
+	due := r.now.Add(48 * time.Hour)
+	w := r.task(t, boss, c.ID, app.ExtraIn{Who: app.ExtraTo{User: "u2"}, DueAt: &due, Remind: 1})
+	passes := func(d time.Duration, helper, adder int) {
+		t.Helper()
+		*r.now = r.now.Add(d)
+		must(t, second(r.s.RunSLA(r.ctx)))
+		if a, b := r.unread("u2", "escalated", w.ID), r.unread(boss.ID, "escalated", w.ID); a != helper || b != adder {
+			t.Fatalf("told %d and %d times, not %d and %d", a, b, helper, adder)
+		}
+	}
+	passes(23*time.Hour, 0, 0)
+	passes(2*time.Hour, 1, 0)  // the day before
+	passes(24*time.Hour, 2, 1) // late: who added it learns of it too
+	passes(24*time.Hour, 2, 1)
+	must(t, second(r.s.Complete(r.ctx, u2, w.ID, map[string]any{"_reply": "Yes"})))
+	passes(time.Hour, 0, 0)
+
+	// somebody on leave: new tasks and open ones go to the deputy
+	put(t, r.s, r.ctx, &store.UserProfile{ID: "u3", Roles: []string{"clerk"}, Active: true, OOO: &store.OutOfOffice{Delegate: "u2"}})
+	w = r.task(t, boss, c.ID, app.ExtraIn{Who: app.ExtraTo{User: "u3"}})
+	if w.Assignee != "u2" || w.DelegatedFrom != "u3" {
+		t.Fatalf("%+v", w)
+	}
+	put(t, r.s, r.ctx, &store.UserProfile{ID: "u2", Roles: []string{"clerk"}, Active: true, OOO: &store.OutOfOffice{Delegate: "u1"}})
+	must(t, second(r.s.RunStandIns(r.ctx)))
+	if w = r.kept(t, w.ID); w.Assignee != "u1" || w.DelegatedFrom != "u3" {
+		t.Fatalf("%+v", w)
+	}
+	must(t, second(r.s.Complete(r.ctx, u1, w.ID, map[string]any{"_reply": "Yes"})))
+}
+
+// legalCase is a case that waits at "look", opened by c1.
+func legalCase(t *testing.T, change func(*store.CaseModel)) (*kit, *store.Case, *store.Version) {
+	k := newKit(t, map[string][]string{"c1": {"clerk"}, "officer1": {"officer"}, "wanda": {"lawyer"}})
+	k.form("grant", `[{"key":"title","label":"Title","type":"text"}]`)
+	k.form("opinion", `[{"key":"view","label":"View","type":"text"},{"key":"secret","label":"Secret","type":"text","hiddenFor":["officer"]},
+		{"key":"code","label":"Code","type":"text","mask":true,"unmaskFor":["lawyer"]},{"key":"paper","label":"Paper","type":"file","hiddenFor":["officer"]}]`)
+	m := payModel()
+	m.Extra = &store.ExtraRules{Free: true, Forms: []string{"opinion"}}
+	if change != nil {
+		change(m)
+	}
+	v := k.publish("pay", payFlow, m, slices.Clone(payBindings)...)
+	c := k.start(clerk, "pay", nil)
+	k.must(clerk, c.ID, "ask", map[string]any{"title": "Servers"})
+	return k, k.get(c.ID), v
+}
+
+var (
+	wanda       = app.Actor{ID: "wanda", Roles: []string{"lawyer"}}
+	payBindings = []store.Binding{{NodeID: "ask", UI: "form", FormKey: "grant"}, {NodeID: "look", UI: "none", Bulk: true}}
+)
+
+func (k *kit) task(by app.Actor, caseID string, in app.ExtraIn) *store.Work {
+	k.t.Helper()
+	if in.Title == "" {
+		in.Title = "Legal opinion"
+	}
+	if in.Who == (app.ExtraTo{}) {
+		in.Who.User = "wanda"
+	}
+	w, err := k.s.AddExtra(k.ctx, by, caseID, in)
+	k.ok(err)
+	return w
+}
+
+func (k *kit) did(caseID, action string) (out []*store.Audit) {
+	k.t.Helper()
+	as, err := k.s.S.ListAudit(k.ctx, caseID, 0)
+	k.ok(err)
+	for _, a := range as {
+		if a.Action == action {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func TestWhatAWaitingStepStillDoes(t *testing.T) {
+	k, c, _ := legalCase(t, nil)
+	w := k.task(officer, c.ID, app.ExtraIn{Before: "look", Due: "P2D"})
+	const waits = `the step Check waits for the task "Legal opinion"`
+	refusedAs(t, k.do(officer, c.ID, "look", map[string]any{"look_approved": true}), app.ErrConflict, waits)
+	look := k.one(c.ID, "look")
+	if d, err := k.s.Decide(k.ctx, officer, app.DecideIn{IDs: []string{look.ID}}); err != nil || len(d) != 1 || !strings.Contains(d[0].Error, waits) {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if w.DueAt == nil || k.one(c.ID, "look").Status == store.WorkDone {
+		t.Fatal("decided while it waits")
+	}
+
+	// sent back it may be; the task stays, and the step waits again
+	k.ok(second(k.s.SendBack(k.ctx, officer, look.ID, "ask", "the title is wrong")))
+	k.must(clerk, c.ID, "ask", map[string]any{"title": "Two servers"})
+	refusedAs(t, k.do(officer, c.ID, "look", map[string]any{"look_approved": true}), app.ErrConflict, waits)
+	k.ok(second(k.s.Complete(k.ctx, wanda, w.ID, map[string]any{"_reply": "She is"})))
+	if n := len(k.told("officer1", "extra.done")); n != 1 {
+		t.Fatalf("who added it was told %d times", n)
+	}
+	if x := js(k.vars(c.ID)); strings.Contains(x, "_reply") || strings.Contains(x, "She is") {
+		t.Fatal("the answer went into the case", x)
+	}
+	// moved to another step and back, or passed over: nothing holds it, and the tasks end with the case
+	w = k.task(officer, c.ID, app.ExtraIn{Before: "look", Due: "P2D"})
+	at := func() string { return k.get(c.ID).Instance.Tokens[0].ID }
+	k.ok(second(k.s.Move(k.ctx, boss, c.ID, at(), "ask", "again")))
+	k.must(clerk, c.ID, "ask", map[string]any{"title": "Servers"})
+	if x := k.one(c.ID, ""); x.ID != w.ID || x.Extra.Before != "look" {
+		t.Fatalf("%+v", x)
+	}
+	refusedAs(t, k.do(officer, c.ID, "look", map[string]any{"look_approved": true}), app.ErrConflict, waits)
+	k.ok(second(k.s.Skip(k.ctx, boss, c.ID, at(), "decided elsewhere")))
+	if k.get(c.ID).Status != "completed" {
+		t.Fatal(k.get(c.ID).Status)
+	}
+	x, err := k.s.S.GetWork(k.ctx, w.ID)
+	k.ok(err)
+	if x.Status != store.WorkCancelled || x.Extra.BackAt == nil || x.Extra.BackWhy != "" || len(k.told("wanda", "extra.back")) != 1 {
+		t.Fatalf("%+v %+v", x, x.Extra)
+	}
+	if as := k.did(c.ID, "extra.back"); len(as) != 1 || as[0].Data["ended"] != true {
+		t.Fatal(js(as))
+	}
+	_, err = k.s.Complete(k.ctx, wanda, w.ID, map[string]any{"_reply": "Late"})
+	if !errors.Is(err, app.ErrConflict) {
+		t.Fatal(err)
+	}
+	p, err := k.s.ExtraOf(k.ctx, officer, c.ID)
+	if k.ok(err); len(p.List) != 2 || !slices.ContainsFunc(p.List, func(r app.ExtraRow) bool { return r.Ended }) {
+		t.Fatalf("%+v", p.List)
+	}
+
+	// given up: the same
+	c = k.start(clerk, "pay", nil)
+	k.must(clerk, c.ID, "ask", map[string]any{"title": "Servers"})
+	w = k.task(officer, c.ID, app.ExtraIn{})
+	k.ok(second(k.s.Cancel(k.ctx, boss, c.ID, "not needed")))
+	if x, err = k.s.S.GetWork(k.ctx, w.ID); err != nil || x.Status != store.WorkCancelled {
+		t.Fatalf("%+v %v", x, err)
+	}
+}
+
+func TestADecisionOfSeveralWaits(t *testing.T) {
+	b := startBuying(t, `{"kind":"vote","rule":"majority","role":"member","decision":"ok"}`, nil)
+	b.toGroup()
+	due := time.Now().Add(48 * time.Hour)
+	x := &store.Work{WorkItem: engine.WorkItem{ID: id.New(), Name: "Opinion", Assignee: "chief", DueAt: &due}, CaseID: b.c.ID, Status: store.WorkClaimed, CreatedAt: time.Now(),
+		Extra: &store.Extra{By: "top", At: time.Now(), Before: "group", BeforeName: "Committee"}}
+	must(t, b.s.S.PutWork(b.ctx, x))
+	w := b.open("group")[0]
+	_, err := b.s.Complete(b.ctx, who(w.Assignee), w.ID, map[string]any{"ok": true})
+	refusedAs(t, err, app.ErrConflict, "it has to be finished")
+	x.Status = store.WorkCancelled
+	must(t, b.s.S.PutWork(b.ctx, x))
+	must(t, second(b.s.Complete(b.ctx, who(w.Assignee), w.ID, map[string]any{"ok": true})))
+}
+
+// A case moved to another version of its flow: the step that waits is known
+// by its new name, or does not wait any more; a task keeps the form it was
+// added with.
+func TestTasksOfAMovedCase(t *testing.T) {
+	k, c, v := legalCase(t, nil)
+	w := k.task(officer, c.ID, app.ExtraIn{Before: "look", Due: "P2D", FormKey: "opinion"})
+	k.form("opinion", `[{"key":"other","label":"Other","type":"text","required":true}]`)
+	move := func(flow, to string, mapping map[string]string) *store.Extra {
+		t.Helper()
+		m := payModel()
+		m.Extra = &store.ExtraRules{Free: true, Forms: []string{"opinion"}}
+		bs := slices.Clone(payBindings)
+		m.Stages[0].Steps, bs[1].NodeID = []string{"ask", to}, to
+		n := k.publish("pay", flow, m, bs...)
+		res, err := k.s.Migrate(k.ctx, sysAdmin, app.MigrationRequest{From: v.ID, To: n.ID, Mapping: mapping})
+		if err != nil || res.OK != 1 {
+			t.Fatal(err, js(res))
+		}
+		v = n
+		x, err := k.s.S.GetWork(k.ctx, w.ID)
+		k.ok(err)
+		return x.Extra
+	}
+	if x := move(payFlow+" ", "look", nil); x.Before != "look" || x.BeforeName != "Check" {
+		t.Fatalf("%+v", x)
+	}
+	renamed := strings.NewReplacer(`"look"`, `"look2"`, `name="Check"`, `name="Second look"`).Replace(payFlow)
+	if x := move(renamed, "look2", map[string]string{"look": "look2"}); x.Before != "look2" || x.BeforeName != "Second look" {
+		t.Fatalf("%+v", x)
+	}
+	refusedAs(t, k.do(officer, c.ID, "look2", map[string]any{"look_approved": true}), app.ErrConflict, "waits for the task")
+	own := strings.Replace(renamed, `name="Second look" cm:role="officer"`, `name="Second look" cm:assignee="${initiator}"`, 1)
+	if x := move(own, "look2", nil); x.Before != "" || x.BeforeName != "" || len(k.did(c.ID, "extra.free")) != 1 {
+		t.Fatalf("a step of who asked for the case waits: %+v", x)
+	}
+	_, shown, _, _, err := k.s.OpenWork(k.ctx, wanda, w.ID)
+	k.ok(err)
+	if f, err := k.s.FormOf(k.ctx, app.AskedOn(w, shown).VersionID, "opinion"); err != nil || !strings.Contains(js(f.Schema), `"view"`) {
+		t.Fatalf("not the form of then: %v %v", js(f), err)
+	}
+	if _, err := k.s.Complete(k.ctx, wanda, w.ID, map[string]any{"view": "She is"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := k.s.ExtraOf(k.ctx, officer, c.ID)
+	if k.ok(err); len(p.List) != 1 || p.List[0].Data["view"] != "She is" {
+		t.Fatalf("%+v", p.List)
+	}
+}
+
+// A task added at the moment its step is finished holds it or is refused.
+func TestAddingAndFinishingAtOnce(t *testing.T) {
+	r := wmSetup(t, store.Binding{})
+	r.ask(t, freeTasks())
+	ann, u1 := r.ofUnit(t, "ann", "HR", "clerk"), app.Actor{ID: "u1", Roles: []string{"clerk"}}
+	due := r.now.Add(48 * time.Hour)
+	for range 10 {
+		c := r.asked(t, ann)
+		step := inbox(t, r.s, r.ctx, u1, c.ID)[0]
+		var wg sync.WaitGroup
+		var added, done error
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, added = r.s.AddExtra(r.ctx, boss, c.ID, app.ExtraIn{Title: "Opinion", Who: app.ExtraTo{User: "u2"}, Before: "check", DueAt: &due})
+		}()
+		go func() {
+			defer wg.Done()
+			_, done = r.s.Complete(r.ctx, u1, step.ID, nil)
+		}()
+		wg.Wait()
+		if (added == nil) == (done == nil) {
+			t.Fatalf("added: %v, finished: %v", added, done)
+		}
+	}
+}
+
+// Whatever people do with a task at once: with the case it is over, and it is
+// not open again.
+func TestNobodyOpensAnEndedTaskAgain(t *testing.T) {
+	r := wmSetup(t, store.Binding{})
+	r.ask(t, freeTasks())
+	ann, u1, u2 := r.ofUnit(t, "ann", "HR", "clerk"), app.Actor{ID: "u1", Roles: []string{"clerk"}}, app.Actor{ID: "u2", Roles: []string{"clerk"}}
+	for i := range 8 {
+		c := r.asked(t, ann)
+		due := r.now.Add(time.Hour)
+		w := r.task(t, boss, c.ID, app.ExtraIn{Who: app.ExtraTo{Role: "clerk"}, DueAt: &due})
+		*r.now = r.now.Add(2 * time.Hour)
+		at := []func(){
+			func() { _, _ = r.s.Claim(r.ctx, u1, w.ID) },
+			func() { _, _ = r.s.Bulk(r.ctx, boss, []string{w.ID}, "reassign", "u3", 0) },
+			func() { _, _ = r.s.Reassign(r.ctx, boss, w.ID, "u1", "") },
+			func() { _, _ = r.s.RunSLA(r.ctx) },
+			func() { _, _ = r.s.SaveDraft(r.ctx, u2, w.ID, map[string]any{"_reply": "Y"}) },
+			[]func(){
+				func() { _, _ = r.s.Complete(r.ctx, u2, w.ID, map[string]any{"_reply": "Yes"}) },
+				func() { _, _ = r.s.BackExtra(r.ctx, boss, w.ID, "not needed") },
+			}[i%2],
+			func() { _, _ = r.s.Cancel(r.ctx, boss, c.ID, "not needed") },
+		}
+		var wg sync.WaitGroup
+		for _, f := range at {
+			wg.Add(1)
+			go func() { defer wg.Done(); f() }()
+		}
+		wg.Wait()
+		if x, err := r.s.S.GetCase(r.ctx, c.ID); err != nil || x.Status == "running" { // it lost against the others
+			must(t, err)
+			must(t, second(r.s.Cancel(r.ctx, boss, c.ID, "not needed")))
+		}
+		if x := r.kept(t, w.ID); !x.Over() {
+			t.Fatalf("%+v", x)
+		}
 	}
 }

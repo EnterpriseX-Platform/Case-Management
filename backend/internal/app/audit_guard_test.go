@@ -34,7 +34,7 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutModel(ctx, designer, v.ID, &app.CaseModel{Data: []store.DataField{{Key: "account", Label: "Account", Type: "text", LogView: true}}}); err != nil {
+	if _, err := s.PutModel(ctx, designer, v.ID, &app.CaseModel{Data: []store.DataField{{Key: "account", Label: "Account", Type: "text", LogView: true}}, Extra: &store.ExtraRules{Free: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PutBindings(ctx, designer, v.ID, []store.Binding{{NodeID: "t", Role: "clerk"}}); err != nil {
@@ -46,6 +46,9 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := inbox(t, s, ctx, clerk, c.ID)[0]
+	must(t, st.PutUser(ctx, &store.UserProfile{ID: "u1", Roles: []string{"clerk"}, Active: true}))
+	task, err := s.AddExtra(ctx, boss, c.ID, app.ExtraIn{Title: "Opinion", Who: app.ExtraTo{User: "u1"}})
+	must(t, err)
 	n := len(mustAudit(t, st, ctx))
 
 	st.broken = true
@@ -54,7 +57,16 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 		"claim":    func() error { _, e := s.Claim(ctx, clerk, w.ID); return e },
 		"complete": func() error { _, e := s.Complete(ctx, clerk, w.ID, nil); return e },
 		"cancel":   func() error { _, e := s.Cancel(ctx, boss, c.ID, "x"); return e },
-		"theme":    func() error { _, e := s.SaveTheme(ctx, sysAdmin, &store.Theme{Product: "Lost"}); return e },
+		"add task": func() error {
+			_, e := s.AddExtra(ctx, boss, c.ID, app.ExtraIn{Title: "Visit", Who: app.ExtraTo{User: "u1"}})
+			return e
+		},
+		"finish task": func() error {
+			_, e := s.Complete(ctx, app.Actor{ID: "u1", Roles: []string{"clerk"}}, task.ID, map[string]any{"_reply": "yes"})
+			return e
+		},
+		"take back": func() error { _, e := s.BackExtra(ctx, boss, task.ID, "not needed"); return e },
+		"theme":     func() error { _, e := s.SaveTheme(ctx, sysAdmin, &store.Theme{Product: "Lost"}); return e },
 		"user": func() error {
 			_, e := s.SaveProfile(ctx, sysAdmin, &store.UserProfile{ID: "new", Active: true})
 			return e
@@ -87,6 +99,9 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 	}
 	if got, _ := st.GetWork(ctx, w.ID); got.Status != store.WorkOpen {
 		t.Errorf("work is %s", got.Status)
+	}
+	if ws, _ := st.ListWork(ctx, store.WorkFilter{CaseID: c.ID, Extra: true}); len(ws) != 1 || ws[0].Status != store.WorkClaimed {
+		t.Errorf("added tasks after the refusals: %+v", ws)
 	}
 	if set, _ := st.GetSettings(ctx); set.Theme != nil {
 		t.Error("the theme was kept")
