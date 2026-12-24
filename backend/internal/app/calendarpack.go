@@ -72,53 +72,69 @@ func (s *Service) packCalendars(ctx context.Context, app string) ([]CalendarFile
 func (s *Service) importCalendars(ctx context.Context, by Actor, app string, fs []CalendarFile) (map[string]string, error) {
 	at := map[string]string{}
 	for _, f := range fs {
-		if f.Name = strings.TrimSpace(f.Name); f.Name == "" {
-			return nil, invalid("the calendar needs a name")
-		}
-		name := firstNonEmpty(f.ID, f.Name)
-		own := id.Of("calendar", app, name)
-		key, p := own, &Plan{}
-		if id.Valid(name) {
-			key = name
-		}
-		err := s.S.GetDoc(ctx, "plan", key, p)
-		if err == nil && p.App != app { // it is that of another app here
-			key, p = own, &Plan{}
-			err = s.S.GetDoc(ctx, "plan", key, p)
-		}
-		if isNotFound(err) {
-			p, err = &Plan{ID: key, App: app, Name: f.Name, About: f.About, Groups: f.Groups, Read: f.Read, Edit: f.Edit, Owner: by.ID}, nil
-			if p.Groups == nil {
-				p.Groups = []PlanGroup{}
-			}
-		}
+		p, err := s.planOfPack(ctx, app, firstNonEmpty(f.ID, f.Name))
 		if err != nil {
 			return nil, err
+		}
+		if p.Rev == 0 { // new here
+			p.Name, p.About, p.Groups, p.Read, p.Edit, p.Owner = f.Name, f.About, f.Groups, f.Read, f.Edit, by.ID
 		}
 		if err := s.importActivities(ctx, by, p, f); err != nil {
 			return nil, err
 		}
-		at[f.ID] = key
+		at[f.ID] = p.ID
 	}
 	return at, nil
+}
+
+// planOfPack is the calendar of the app that a pack means, or a new one: under
+// the id it comes with, or under one of the app's own where that is a name or
+// belongs to another app here. Nobody else changes it until the import is done.
+func (s *Service) planOfPack(ctx context.Context, app, name string) (*Plan, error) {
+	free := ""
+	for _, key := range []string{id.Of("calendar", app, name), name} {
+		if !id.Valid(key) {
+			continue
+		}
+		if err := s.S.Lock(ctx, "calendar "+key); err != nil {
+			return nil, err
+		}
+		p := &Plan{}
+		err := s.S.GetDoc(ctx, "plan", key, p)
+		if err == nil && p.App == app {
+			return p, nil
+		}
+		if isNotFound(err) {
+			free = key
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	if free == "" { // both belong to others
+		return nil, ErrForbidden
+	}
+	return &Plan{ID: free, App: app}, nil
 }
 
 // importActivities adds what no import brought to this calendar before. What
 // is there stays as people have it, and what they deleted stays away.
 func (s *Service) importActivities(ctx context.Context, by Actor, p *Plan, f CalendarFile) error {
-	if err := s.S.Lock(ctx, "calendar "+p.ID); err != nil {
-		return err
-	}
 	have, err := s.activities(ctx, p.ID)
 	if err != nil {
 		return err
 	}
+	at := func(name string) string {
+		if id.Valid(name) {
+			return name
+		}
+		return id.Of("activity", p.ID, name)
+	}
 	var add []*Activity
 	came := len(p.Came)
 	for _, x := range f.Activities {
-		a := &Activity{ID: x.ID, Title: x.Title, Group: x.Group, From: x.From, To: x.To, Org: x.Org, Status: x.Status, Note: x.Note, Process: x.Process, Copied: x.Copied}
-		if !id.Valid(a.ID) {
-			a.ID = id.Of("activity", p.ID, firstNonEmpty(x.ID, x.From+" "+x.Title))
+		a := &Activity{ID: at(firstNonEmpty(x.ID, x.From+" "+x.Title)), Title: x.Title, Group: x.Group, From: x.From, To: x.To, Org: x.Org, Status: x.Status, Note: x.Note, Process: x.Process}
+		if x.Copied != "" {
+			a.Copied = at(x.Copied)
 		}
 		if contains(p.Came, a.ID) {
 			continue
@@ -151,6 +167,9 @@ func (s *Service) importActivities(ctx context.Context, by Actor, p *Plan, f Cal
 			return nil
 		}
 		return s.S.PutDoc(ctx, "plan", p.ID, p) // it was exported here: noted, nothing changed
+	}
+	if err := checkPlan(p); err != nil {
+		return err
 	}
 	if len(have)+len(add) > maxActivities {
 		return invalid("a calendar holds at most %d activities", maxActivities)

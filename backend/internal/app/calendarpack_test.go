@@ -1,6 +1,8 @@
 package app_test
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -98,5 +100,59 @@ func TestCalendarsTravelInAnAppPack(t *testing.T) {
 	}
 	if ps := calendars(); len(ps) != 1 || ps[0].Name != "Our year" || len(ps[0].Groups) != 2 || ps[0].Came != nil {
 		t.Fatalf("%+v", ps[0])
+	}
+}
+
+// Taken to another app here it is a calendar of that app. Who may not change
+// the app brings nothing, and a pack without calendars leaves them alone.
+func TestCalendarsForAnotherApp(t *testing.T) {
+	r := twoApps(t)
+	alpha, beta := engine.WithApp(r.ctx, "alpha"), engine.WithApp(r.ctx, "beta")
+	boss := app.Actor{ID: "boss", Roles: []string{app.RoleAdmin, app.RoleDesigner}}
+	p, err := r.s.SavePlan(alpha, boss, app.Plan{Name: "Year"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := app.AppFile{Key: "beta", Content: *content("beta", r.v1, "b-staff", "BE"), Calendars: []app.CalendarFile{{ID: p.ID, Name: "Year", Activities: []app.CalendarEntry{
+		{ID: "first", Title: "Send", From: "2027-01-05", Group: "gone", Process: "gone"}, {Title: "Send again", From: "2028-01-05", Copied: "first"}}}}}
+	f.Content.Menu = append(f.Content.Menu, store.AppMenu{Key: "cal", Label: store.Text{Th: "c"}, Kind: "calendar", Ref: p.ID})
+	bring := func(by app.Actor) (*store.App, error) {
+		return r.s.ImportAppDraft(r.ctx, by, &f, map[string]string{"intake": r.v1})
+	}
+	of := func(ctx context.Context) []*app.Plan {
+		t.Helper()
+		all, err := r.s.Plans(ctx, boss, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all["calendars"].([]*app.Plan)
+	}
+	if _, err := bring(r.as("bob", "b-staff")); !errors.Is(err, app.ErrForbidden) || len(of(beta)) != 0 {
+		t.Fatalf("bob brought %d: %v", len(of(beta)), err)
+	}
+	for range 2 {
+		a, err := bring(boss)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ps := of(beta)
+		if len(ps) != 1 || ps[0].ID == p.ID || a.Draft.Menu[len(a.Draft.Menu)-1].Ref != ps[0].ID {
+			t.Fatalf("%+v, menu %+v", ps, a.Draft.Menu)
+		}
+		as, err := r.s.Activities(beta, boss, ps[0].ID)
+		if err != nil || len(as) != 2 || as[0].Group != "" || as[0].Process != "" || as[1].Copied != as[0].ID {
+			t.Fatalf("%+v %v", as, err)
+		}
+	}
+	if as, err := r.s.Activities(alpha, boss, p.ID); err != nil || len(as) != 0 {
+		t.Fatalf("the calendar of alpha: %+v %v", as, err)
+	}
+	f.Calendars = nil
+	if _, err := bring(boss); err != nil || len(of(beta)) != 1 {
+		t.Fatalf("a pack without calendars: %d %v", len(of(beta)), err)
+	}
+	f.Calendars = []app.CalendarFile{{ID: "other", Name: "Other", Activities: []app.CalendarEntry{{Title: "Send", From: "5 May"}}}}
+	if _, err := bring(boss); !errors.Is(err, app.ErrInvalid) || len(of(beta)) != 1 {
+		t.Fatalf("a day that is none: %d %v", len(of(beta)), err)
 	}
 }

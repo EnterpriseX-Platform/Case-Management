@@ -131,24 +131,32 @@ func (s *Service) plan(ctx context.Context, by Actor, key, want string) (*Plan, 
 	return p, nil
 }
 
-func (s *Service) SavePlan(ctx context.Context, by Actor, p Plan) (*Plan, error) {
+// checkPlan says what is wrong with a calendar.
+func checkPlan(p *Plan) error {
 	p.Name, p.About = strings.TrimSpace(p.Name), strings.TrimSpace(p.About)
 	if p.Name == "" {
-		return nil, invalid("the calendar needs a name")
+		return invalid("the calendar needs a name")
 	}
 	if len(p.Groups) > 30 {
-		return nil, invalid("a calendar has at most 30 groups")
+		return invalid("a calendar has at most 30 groups")
 	}
 	seen := map[string]bool{}
 	for i := range p.Groups {
 		g := &p.Groups[i]
 		if g.Name = strings.TrimSpace(g.Name); g.Name == "" || g.Key == "" || seen[g.Key] {
-			return nil, invalid("every group needs a name of its own")
+			return invalid("every group needs a name of its own")
 		}
 		seen[g.Key] = true
 	}
 	if p.Groups == nil {
 		p.Groups = []PlanGroup{}
+	}
+	return nil
+}
+
+func (s *Service) SavePlan(ctx context.Context, by Actor, p Plan) (*Plan, error) {
+	if err := checkPlan(&p); err != nil {
+		return nil, err
 	}
 	add := p.ID == ""
 	if add {
