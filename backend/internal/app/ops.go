@@ -154,16 +154,16 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 	if err := s.noteLabels(ctx, c); err != nil {
 		return err
 	}
+	subs, had := subscriptions(c, p), c.Subscribed
+	c.Subscribed = len(subs) > 0
 	if err := s.S.PutCase(ctx, c); err != nil {
 		return err
 	}
-	subs := subscriptions(c, p)
-	if len(subs) > 0 || c.Subscribed {
+	if len(subs) > 0 || had || over {
 		if err := s.S.ReplaceSubscriptions(ctx, c.ID, subs); err != nil {
 			return err
 		}
 	}
-	c.Subscribed = len(subs) > 0
 	for _, inc := range settled {
 		now := s.Now()
 		inc.Status, inc.ResolvedAt = store.IncidentResolved, &now
@@ -260,13 +260,18 @@ func (s *Service) RunJobs(ctx context.Context, worker string, limit int) (int, e
 // RunQueues is RunJobs limited to some job queues (engine, integration), so
 // each kind of worker can be deployed and scaled separately.
 func (s *Service) RunQueues(ctx context.Context, worker string, queues []string, limit int) (int, error) {
-	jobs, err := s.S.LeaseJobs(ctx, worker, queues, s.Now(), 2*time.Minute, limit)
-	if err != nil {
-		return 0, err
-	}
 	var failed error
-	for i, j := range jobs {
-		err := s.runJob(ctx, j)
+	for i := range limit {
+		// one at a time: the calls before it would use up the lease of the next
+		jobs, err := s.S.LeaseJobs(ctx, worker, queues, s.Now(), jobLease, 1)
+		if err != nil {
+			return i, err
+		}
+		if len(jobs) == 0 {
+			return i, failed
+		}
+		j := jobs[0]
+		err = s.runJob(ctx, j)
 		if err == nil {
 			continue
 		}
@@ -279,7 +284,23 @@ func (s *Service) RunQueues(ctx context.Context, worker string, queues []string,
 			failed = err
 		}
 	}
-	return len(jobs), failed
+	return limit, failed
+}
+
+// jobLease is longer than any call may take.
+const jobLease = 2 * time.Minute
+
+// ours: the job is still there and nobody else has taken it since, so what
+// this worker found out about it counts.
+func (s *Service) ours(ctx context.Context, j *store.JobRec) (bool, error) {
+	x, err := s.S.GetJob(ctx, j.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return x.LeasedBy == j.LeasedBy && x.LeaseUntil != nil && j.LeaseUntil != nil && x.LeaseUntil.Equal(*j.LeaseUntil), nil
 }
 
 // jobTries is how often a case is asked to go on with an answer before
@@ -304,10 +325,7 @@ func (s *Service) jobStopped(ctx context.Context, j *store.JobRec, why error) er
 			if err != nil || c == nil {
 				return err
 			}
-			if t := findToken(c.Instance, j.TokenID); t != nil && j.Answered {
-				t.Key = jobKey(j) // asked again, the other side sees it is the same
-			}
-			fx, err := s.E.FailJob(ctx, p, c.Instance, j.TokenID, why)
+			fx, err := s.giveUp(ctx, c, p, j, why)
 			if err != nil {
 				return err
 			}
@@ -329,21 +347,36 @@ func (s *Service) jobStopped(ctx context.Context, j *store.JobRec, why error) er
 // jobLater puts a job back, unless its step is gone.
 func (s *Service) jobLater(ctx context.Context, j *store.JobRec, why error, wait int) error {
 	return s.tx(ctx, func(ctx context.Context) error {
-		if _, err := s.S.GetJob(ctx, j.ID); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil
-			}
+		if ok, err := s.ours(ctx, j); err != nil || !ok {
 			return err
 		}
-		j.Status, j.LastError, j.LeaseUntil = store.JobPending, why.Error(), nil
-		j.NextRunAt = s.Now().Add(backoff(wait))
-		return s.S.PutJob(ctx, j)
+		x := *j // the lease is still needed when this is done over
+		x.Status, x.LastError, x.LeaseUntil = store.JobPending, why.Error(), nil
+		x.NextRunAt = s.Now().Add(backoff(wait))
+		return s.S.PutJob(ctx, &x)
 	})
+}
+
+// giveUp parks the step for somebody to look at. The other side may have done
+// its part all the same, so the next call is made under the same key: only
+// after a plain no it is a new one, for the data is corrected then.
+func (s *Service) giveUp(ctx context.Context, c *store.Case, p *bpmn.Process, j *store.JobRec, why error) (*engine.Effects, error) {
+	if t := findToken(c.Instance, j.TokenID); t != nil {
+		t.Key = jobKey(j)
+		var no *engine.Turned
+		if errors.As(why, &no) && !j.Answered {
+			t.Key = j.Key
+		}
+	}
+	return s.E.FailJob(ctx, p, c.Instance, j.TokenID, why)
 }
 
 // jobCase is the case a job belongs to; nil when nobody waits for the job any
 // more, and then the job is taken away.
 func (s *Service) jobCase(ctx context.Context, j *store.JobRec) (*store.Case, *bpmn.Process, error) {
+	if ok, err := s.ours(ctx, j); err != nil || !ok {
+		return nil, nil, err
+	}
 	c, err := s.S.GetCase(ctx, j.CaseID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil, s.S.DeleteJob(ctx, j.ID)
@@ -383,14 +416,17 @@ func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
 	if !j.Answered {
 		out, callErr = s.call(WithIdempotencyKey(ctx, jobKey(j)), c, p.Nodes[j.Node], j)
 	}
+	if j.Refused != nil {
+		callErr = j.Refused
+	}
 	var be *engine.BPMNError
 	if callErr != nil && !errors.As(callErr, &be) && j.Attempts+1 < j.MaxAttempts {
 		j.Attempts++
 		Metrics.JobsRetried.Add(1)
 		return s.jobLater(ctx, j, callErr, j.Attempts)
 	}
-	if callErr == nil {
-		j.Answered, j.Answer = true, out
+	if callErr == nil || be != nil {
+		j.Answered, j.Answer, j.Refused = true, out, be
 	}
 	err = s.tx(ctx, func(ctx context.Context) error {
 		c, p, err := s.jobCase(ctx, j)
@@ -404,7 +440,7 @@ func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
 		case be != nil:
 			fx, err = s.E.FailJob(ctx, p, c.Instance, j.TokenID, be)
 		default:
-			fx, err = s.E.FailJob(ctx, p, c.Instance, j.TokenID, fmt.Errorf("%w (after %d attempts)", callErr, j.Attempts+1))
+			fx, err = s.giveUp(ctx, c, p, j, fmt.Errorf("%w (after %d attempts)", callErr, j.Attempts+1))
 		}
 		if err != nil {
 			return err
@@ -519,7 +555,7 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 				}
 			}
 			mark("moved")
-			return s.E.MoveToken(ctx, p, c.Instance, inc.TokenID, toNode, by.ID)
+			return s.moveTo(ctx, p, c, inc.TokenID, toNode, by)
 		case "cancel":
 			mark("cancelled")
 			return s.E.Cancel(ctx, p, c.Instance, by.ID), nil

@@ -729,8 +729,10 @@ func (s *Service) notifyParent(ctx context.Context, by Actor, child *store.Case)
 		return nil
 	}
 	vars := map[string]any{"lastChild": child.Number, "lastChildStatus": child.Status}
-	if err := s.deliverTo(ctx, by, parent, "child.completed", vars); err != nil {
-		return err
+	if child.Instance.Status == engine.Completed { // a cancelled one is closed, not completed
+		if err := s.deliverTo(ctx, by, parent, "child.completed", vars); err != nil {
+			return err
+		}
 	}
 	kids, err := s.children(ctx, parent.ID)
 	if err != nil {

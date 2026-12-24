@@ -449,7 +449,7 @@ func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice s
 	if err != nil {
 		return nil, err
 	}
-	err = s.S.Tx(ctx, func(ctx context.Context) error {
+	err = s.tx(ctx, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "ticket "+by.ID); err != nil {
 			return err
 		}
@@ -828,7 +828,7 @@ func (s *Service) TrackSend(ctx context.Context, code, workID string, data map[s
 		return nil, err
 	}
 	data = onlyAsked(f, data)
-	if err := s.S.Tx(in, func(ctx context.Context) error {
+	if err := s.tx(in, func(ctx context.Context) error {
 		old := fileRefs(c.Instance.Vars)
 		fresh := map[string]any{}
 		for i, x := range fileRefs(data) { // those that were there stay

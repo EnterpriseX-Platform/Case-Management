@@ -262,7 +262,7 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 		}
 	}
 	var out *store.Case
-	err = s.S.Tx(ctx, func(ctx context.Context) error {
+	err = s.tx(ctx, func(ctx context.Context) error {
 		c, err := s.startCase(ctx, by, in, "")
 		out = c
 		return err
@@ -449,6 +449,7 @@ func (s *Service) ResolveVersion(ctx context.Context, key string, fy int) (*stor
 // apply persists the case and executes engine side effects.
 func (s *Service) apply(ctx context.Context, by Actor, c *store.Case, p *bpmn.Process, fx *engine.Effects) error {
 	s.caseOrganization(ctx, c)
+	var all *engine.Effects
 	for guard := 0; fx != nil; guard++ {
 		if guard > 1000 {
 			return errors.New("too many automatic step skips")
@@ -457,7 +458,15 @@ func (s *Service) apply(ctx context.Context, by Actor, c *store.Case, p *bpmn.Pr
 		if err != nil {
 			return err
 		}
+		all = all.Then(fx)
 		fx = next
+	}
+	// what other cases are told may come back at once, and change this one:
+	// only when all of its own is in order
+	if all != nil {
+		if err := s.outward(ctx, by, c, p, all); err != nil {
+			return err
+		}
 	}
 	if fx, err := s.straighten(ctx, c, p); err != nil || fx == nil {
 		return err
@@ -600,10 +609,13 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 
 	c.Status = string(in.Status)
 	c.UpdatedAt = now
-	if err := s.persist(ctx, c, p); err != nil {
-		return nil, err
-	}
+	return skipped, s.persist(ctx, c, p)
+}
 
+// outward does what a step asks of other cases: sub-cases, messages, and what
+// the case above waits for.
+func (s *Service) outward(ctx context.Context, by Actor, c *store.Case, p *bpmn.Process, fx *engine.Effects) error {
+	in := c.Instance
 	for _, sc := range fx.StartChildren {
 		if t := findToken(c.Instance, sc.ParentToken); t == nil || t.Wait != engine.WaitCall {
 			continue // the sub-case before it was done at once, and that was enough
@@ -617,16 +629,16 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 		_, err := s.startCase(ctx, SystemActor("call", by.Roles...), StartInput{ProcessKey: sc.ProcessKey,
 			FiscalYear: c.FiscalYear, Title: title, Vars: sc.Vars, ParentID: c.ID, testParent: c.Test, fromParent: true}, sc.ParentToken)
 		if err != nil {
-			return nil, fmt.Errorf("call activity %s: %w", sc.ProcessKey, err)
+			return fmt.Errorf("call activity %s: %w", sc.ProcessKey, err)
 		}
 		if err := s.again(ctx, c); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for _, pt := range fx.CancelChild {
 		kids, err := s.children(ctx, c.ID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, k := range kids {
 			if k.Instance != nil && k.Instance.ParentToken == pt && k.Instance.Status == engine.Running {
@@ -639,33 +651,41 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 	}
 	for _, ob := range fx.Outbound {
 		if err := s.deliver(ctx, by, c, ob); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if fx.Completed && c.ParentID != "" && in.ParentToken == "" {
+	if (fx.Completed || fx.Stopped) && c.ParentID != "" && in.ParentToken == "" {
 		if err := s.notifyParent(ctx, by, c); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if fx.Completed && c.ParentID != "" && in.ParentToken != "" {
+	if (fx.Completed || fx.Stopped) && c.ParentID != "" && in.ParentToken != "" {
 		parent, err := s.S.GetCase(ctx, c.ParentID)
 		if err == nil && parent.Instance.Status == engine.Running {
 			pp, _, err := s.Process(ctx, parent.VersionID)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			pfx, err := s.E.ChildCompleted(ctx, pp, parent.Instance, in.ParentToken, in.Vars)
+			var pfx *engine.Effects
+			switch in.Status {
+			case engine.Completed:
+				pfx, err = s.E.ChildCompleted(ctx, pp, parent.Instance, in.ParentToken, in.Vars)
+			case engine.Cancelled:
+				pfx, err = s.E.ChildStopped(ctx, pp, parent.Instance, in.ParentToken, "", fmt.Errorf("sub-case %s was cancelled", c.Number))
+			default:
+				pfx, err = s.E.ChildStopped(ctx, pp, parent.Instance, in.ParentToken, in.ErrorCode, fmt.Errorf("sub-case %s ended with an error: %s", c.Number, in.Error))
+			}
 			if err != nil && !errors.Is(err, engine.ErrNotWaiting) {
-				return nil, err
+				return err
 			}
 			if pfx != nil {
 				if err := s.apply(ctx, by, parent, pp, pfx); err != nil {
-					return nil, err
+					return err
 				}
 			}
 		}
 	}
-	return skipped, s.again(ctx, c)
+	return s.again(ctx, c)
 }
 
 // again reads a case that others may have moved on while its own step was
@@ -701,16 +721,26 @@ func tokenWaiting(in *engine.Instance, tok string) bool {
 	return false
 }
 
+type tellDepth struct{}
+
+// maxTell is how often a message may lead to the next one within one step.
+const maxTell = 50
+
 // deliver routes thrown messages to related cases (parent, children,
 // related) and signals to every waiting case, using the subscription index.
 func (s *Service) deliver(ctx context.Context, by Actor, from *store.Case, ob engine.Outbound) error {
+	deep, _ := ctx.Value(tellDepth{}).(int)
+	if deep > maxTell {
+		return invalid("%s %q goes round in a circle: every case it reaches sends it again", ob.Kind, ob.Name)
+	}
+	ctx = context.WithValue(ctx, tellDepth{}, deep+1)
 	subs, err := s.S.FindSubscriptions(ctx, ob.Kind, ob.Name)
 	if err != nil {
 		return err
 	}
 	done := map[string]bool{}
 	for _, sub := range subs {
-		if sub.CaseID == from.ID || done[sub.CaseID] {
+		if sub.CaseID == from.ID || done[sub.CaseID] { // its own signals the engine has given out
 			continue
 		}
 		done[sub.CaseID] = true
@@ -1186,8 +1216,17 @@ func (s *Service) Move(ctx context.Context, by Actor, caseID, tokenID, toNode, r
 		if err := s.audit(ctx, by, "case.move", "case", c.ID, map[string]any{"token": tokenID, "to": toNode, "reason": reason}); err != nil {
 			return nil, err
 		}
-		return s.E.MoveToken(ctx, p, c.Instance, tokenID, toNode, by.ID)
+		return s.moveTo(ctx, p, c, tokenID, toNode, by)
 	}, by)
+}
+
+func (s *Service) moveTo(ctx context.Context, p *bpmn.Process, c *store.Case, tokenID, node string, by Actor) (*engine.Effects, error) {
+	fx, err := s.E.MoveToken(ctx, p, c.Instance, tokenID, node, by.ID)
+	var part *engine.PartError
+	if errors.As(err, &part) {
+		return nil, invalid("%s", part)
+	}
+	return fx, err
 }
 
 // Message correlates a message to one case (caseID) or, when empty, to every
@@ -1250,7 +1289,7 @@ func (s *Service) Signal(ctx context.Context, by Actor, name string, vars map[st
 	if !superuser(by) && !isSystem(by) {
 		return ErrForbidden
 	}
-	return s.S.Tx(ctx, func(ctx context.Context) error {
+	return s.tx(ctx, func(ctx context.Context) error {
 		return s.deliver(ctx, by, &store.Case{ID: "-"}, engine.Outbound{Kind: "signal", Name: name, Vars: vars})
 	})
 }

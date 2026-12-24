@@ -89,10 +89,14 @@ func (p *Postgres) ReplaceSubscriptions(ctx context.Context, caseID string, subs
 	if subs == nil {
 		subs = []Subscription{}
 	}
-	return p.exec(ctx, `WITH d AS (DELETE FROM cm_subscription WHERE tenant_id=$1 AND case_id=$2)
+	// Those that stay are left alone: a row deleted and put back in one statement
+	// is still in the way when it is put back, and then it is gone.
+	return p.exec(ctx, `WITH n AS (
+		  SELECT DISTINCT s->>'tokenId' AS token_id, s->>'kind' AS kind, s->>'name' AS name FROM jsonb_array_elements($3::jsonb) s),
+		d AS (DELETE FROM cm_subscription o WHERE o.tenant_id=$1 AND o.case_id=$2
+		  AND NOT EXISTS (SELECT 1 FROM n WHERE n.token_id=o.token_id AND n.kind=o.kind AND n.name=o.name))
 		INSERT INTO cm_subscription(tenant_id,case_id,token_id,kind,name)
-		SELECT DISTINCT $1, $2, s->>'tokenId', s->>'kind', s->>'name' FROM jsonb_array_elements($3::jsonb) s
-		ON CONFLICT DO NOTHING`, p.tenant(ctx), caseID, js(subs))
+		SELECT $1, $2, token_id, kind, name FROM n ON CONFLICT DO NOTHING`, p.tenant(ctx), caseID, js(subs))
 }
 
 func (p *Postgres) FindSubscriptions(ctx context.Context, kind, name string) ([]Subscription, error) {

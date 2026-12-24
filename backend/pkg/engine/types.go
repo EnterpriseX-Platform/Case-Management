@@ -60,8 +60,9 @@ type Token struct {
 	Cond    string `json:"cond,omitempty"`
 	Error   string `json:"error,omitempty"` // incident message
 	Came    int    `json:"came,omitempty"`  // how many ways this token stands for at a join that somebody must help
+	Via     string `json:"via,omitempty"`   // the flow this token came to a join by
 	Done    bool   `json:"done,omitempty"`  // the step is done, only the way on was not found
-	Key     string `json:"key,omitempty"`   // the call was answered already: the next one is made under the same key
+	Key     string `json:"key,omitempty"`   // the call was made before: the next one is made under the same key
 }
 
 // HistoryEntry records the path a case actually walked (for audit & replay).
@@ -84,6 +85,7 @@ type Instance struct {
 	ParentID    string         `json:"parentId,omitempty"`
 	ParentToken string         `json:"parentToken,omitempty"`
 	Error       string         `json:"error,omitempty"`
+	ErrorCode   string         `json:"errorCode,omitempty"` // of the error nobody caught
 	Seq         int            `json:"seq"`
 	App         string         `json:"app,omitempty"` // the app the case belongs to: its roles have their own members
 }
@@ -161,7 +163,7 @@ type Job struct {
 	Node       string         `json:"node"`
 	Kind       JobKind        `json:"kind"`
 	Vars       map[string]any `json:"vars,omitempty"`
-	Key        string         `json:"key,omitempty"` // of an earlier call that was answered: the other side sees it is the same
+	Key        string         `json:"key,omitempty"` // of an earlier call for this step: the other side sees it is the same
 }
 
 // Incident is a token parked by a technical failure.
@@ -184,6 +186,7 @@ type Effects struct {
 	NewJobs       []Job        `json:"newJobs,omitempty"`
 	Incidents     []Incident   `json:"incidents,omitempty"`
 	Completed     bool         `json:"completed,omitempty"`
+	Stopped       bool         `json:"stopped,omitempty"` // cancelled, or ended by an error nobody caught
 }
 
 // forget drops work, timers and calls asked for by tokens that are done with
@@ -216,5 +219,6 @@ func (fx *Effects) Then(b *Effects) *Effects {
 	fx.NewJobs = append(fx.NewJobs, b.NewJobs...)
 	fx.Incidents = append(fx.Incidents, b.Incidents...)
 	fx.Completed = fx.Completed || b.Completed
+	fx.Stopped = fx.Stopped || b.Stopped
 	return fx
 }

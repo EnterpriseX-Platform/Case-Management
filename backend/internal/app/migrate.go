@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -73,21 +74,29 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 		}
 		return "", false
 	}
+	plan := func(c *store.Case) (map[string]string, []string) {
+		moves, lost := map[string]string{}, []string{}
+		for _, t := range c.Instance.Tokens {
+			if to, ok := target(t.Node); ok {
+				moves[t.Node] = to
+			} else {
+				lost = append(lost, t.Node)
+			}
+		}
+		return moves, lost
+	}
 	unm := map[string]bool{}
 	var todo []*store.Case
 	for _, c := range cases {
 		if c.Instance == nil || c.Instance.Status != engine.Running || (len(want) > 0 && !want[c.ID]) {
 			continue
 		}
-		cm := CaseMigration{CaseID: c.ID, Number: c.Number, Moves: map[string]string{}}
-		for _, t := range c.Instance.Tokens {
-			to, ok := target(t.Node)
-			if !ok {
-				unm[t.Node] = true
-				cm.Error = fmt.Sprintf("step %s has no mapping", t.Node)
-				continue
-			}
-			cm.Moves[t.Node] = to
+		cm := CaseMigration{CaseID: c.ID, Number: c.Number}
+		var lost []string
+		cm.Moves, lost = plan(c)
+		for _, n := range lost {
+			unm[n] = true
+			cm.Error = fmt.Sprintf("step %s has no mapping", n)
 		}
 		res.Cases = append(res.Cases, cm)
 		todo = append(todo, c)
@@ -107,13 +116,25 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 		return res, nil
 	}
 	res.JobID = id.New()
-	for i, c := range todo {
-		err := s.S.Tx(ctx, func(ctx context.Context) error {
+	for i := range todo {
+		err := s.tx(ctx, func(ctx context.Context) error {
+			c, err := s.S.GetCase(ctx, todo[i].ID) // people go on working while the others are moved
+			if err != nil {
+				return err
+			}
+			if c.Instance.Status != engine.Running || c.VersionID != req.From {
+				return conflict("the case is closed or was moved by now")
+			}
+			moves, lost := plan(c)
+			if len(lost) > 0 {
+				return invalid("step %s has no mapping", lost[0])
+			}
+			res.Cases[i].Moves = moves
 			before := *c.Instance
 			if err := s.auditCase(ctx, by, "case.migrate", c, map[string]any{"job": res.JobID, "fromVersion": req.From, "toVersion": req.To, "before": before.Vars, "tokens": before.Tokens}); err != nil {
 				return err
 			}
-			return s.migrateCase(ctx, by, c, dst, req.To, res.Cases[i].Moves)
+			return s.migrateCase(ctx, by, c, src, dst, req.To, moves)
 		})
 		if err != nil {
 			res.Cases[i].Error = err.Error()
@@ -128,21 +149,83 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 	return res, nil
 }
 
-func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, dst *bpmn.Process, toVersion string, moves map[string]string) error {
+func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, src, dst *bpmn.Process, toVersion string, moves map[string]string) error {
 	in := c.Instance
 	in.VersionID, c.VersionID = toVersion, toVersion
 	to := map[string]string{}
 	for _, t := range in.Tokens {
-		if moves[t.Node] != t.Node {
-			to[t.ID] = moves[t.Node]
+		if moves[t.Node] != t.Node || src.Nodes[t.Node] == nil || dst.Nodes[t.Node].Type != src.Nodes[t.Node].Type {
+			to[t.ID] = moves[t.Node] // another kind of step under the same id begins anew as well
 			continue
 		}
 		// same step exists: keep token and its open work item
 		in.History = append(in.History, engine.HistoryEntry{At: s.Now(), Node: t.Node, Event: "migrate", Token: t.ID, By: by.ID})
 	}
-	fx, err := s.E.MoveTokens(ctx, dst, in, to, by.ID)
+	fx, err := s.E.MoveTokens(ctx, src, dst, in, to, by.ID)
 	if err != nil {
 		return err
 	}
+	if err := s.keepClocks(ctx, c, src, dst, to); err != nil {
+		return err
+	}
 	return s.apply(ctx, by, c, dst, fx)
+}
+
+// keepClocks carries the deadlines of the steps that are kept over to the new
+// version. One that was drawn again under another id is known by its time and
+// goes on; one that is new starts now; one that is gone is dropped. What
+// already came does not come again.
+func (s *Service) keepClocks(ctx context.Context, c *store.Case, src, dst *bpmn.Process, moved map[string]string) error {
+	all, err := s.S.ListTimers(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	for _, t := range c.Instance.Tokens {
+		if _, ok := moved[t.ID]; ok || src.Nodes[t.Node] == nil {
+			continue
+		}
+		was, is := engine.Clocks(src, t), engine.Clocks(dst, t)
+		same := map[string]*bpmn.Node{} // old id -> what it is now
+		take := func(eq func(a, b *bpmn.Node) bool) {
+			for _, a := range was {
+				if same[a.ID] != nil {
+					continue
+				}
+				if i := slices.IndexFunc(is, func(b *bpmn.Node) bool { return eq(a, b) }); i >= 0 {
+					same[a.ID] = is[i]
+					is = slices.Delete(is, i, i+1)
+				}
+			}
+		}
+		take(func(a, b *bpmn.Node) bool { return a.ID == b.ID })
+		take(func(a, b *bpmn.Node) bool { return a.TimerExpr == b.TimerExpr })
+		for _, a := range was {
+			for _, tm := range all {
+				if tm.TokenID != t.ID || tm.Node != a.ID {
+					continue
+				}
+				now := same[a.ID]
+				if now == nil {
+					if err := s.S.DeleteTimer(ctx, tm.ID); err != nil {
+						return err
+					}
+				} else if now.ID != a.ID {
+					tm.Node = now.ID
+					if err := s.S.PutTimer(ctx, tm); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		for _, b := range is {
+			due, err := s.E.Due(ctx, dst, c.Instance, b.TimerExpr)
+			if err != nil {
+				continue // as when a step begins
+			}
+			if err := s.S.PutTimer(ctx, &engine.Timer{ID: id.New(), InstanceID: c.Instance.ID, TokenID: t.ID, Node: b.ID, DueAt: due}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

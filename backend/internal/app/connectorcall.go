@@ -139,7 +139,7 @@ func (s *Service) CallConnector(ctx context.Context, c *store.Connector, vars ma
 		return res, nil
 	}
 	if resp.StatusCode >= 300 {
-		return res, fmt.Errorf("connector %s: HTTP %d", c.Name, resp.StatusCode)
+		return res, engine.TurnedDown(resp.StatusCode, fmt.Errorf("connector %s: HTTP %d", c.Name, resp.StatusCode))
 	}
 	if no != nil { // what an earlier refusal said holds no longer
 		for field := range no.Answer {

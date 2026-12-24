@@ -40,10 +40,11 @@ type JobRec struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 	// Answered: the call was made and Answer is what came back, only the case
 	// could not go on with it yet. The call is not made a second time.
-	Answered bool           `json:"answered,omitempty"`
-	Answer   map[string]any `json:"answer,omitempty"`
-	Stops    int            `json:"stops,omitempty"` // how often the case could not take it
-	Busy     int            `json:"busy,omitempty"`  // how often somebody else was changing the case
+	Answered bool              `json:"answered,omitempty"`
+	Answer   map[string]any    `json:"answer,omitempty"`
+	Refused  *engine.BPMNError `json:"refused,omitempty"` // the answer was no, in the words of the model
+	Stops    int               `json:"stops,omitempty"`   // how often the case could not take it
+	Busy     int               `json:"busy,omitempty"`    // how often somebody else was changing the case
 }
 
 type IncidentStatus string

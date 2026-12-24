@@ -119,7 +119,7 @@ func (h *HTTP) call(ctx context.Context, method, address, token string, body any
 		return nil, &engine.BPMNError{Code: code, Message: fmt.Sprint(out["message"])}
 	}
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("connector %s: HTTP %d", address, resp.StatusCode)
+		return nil, engine.TurnedDown(resp.StatusCode, fmt.Errorf("connector %s: HTTP %d", address, resp.StatusCode))
 	}
 	return out, nil
 }
