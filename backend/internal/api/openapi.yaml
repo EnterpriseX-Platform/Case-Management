@@ -87,7 +87,7 @@ tags:
   - name: Platform
 paths:
   /api/ids:
-    get: { tags: [Design], x-access: [member], summary: "The ids of what one may list, by kind and key; inside an app (X-App) only what belongs to it", responses: { "200": { description: "{process, form, screen, app, list, dashboard, report, queue}, each {key: id}", content: { application/json: { schema: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } } } } } } }
+    get: { tags: [Design], x-access: [member], summary: "The ids of what one may list, by kind and key; inside an app (X-App) only what belongs to it", responses: { "200": { description: "{process, form, screen, app, list, dashboard, report, queue, caselist}, each {key: id}; caselist are the saved lists of cases", content: { application/json: { schema: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } } } } } } }
   /api/me:
     get: { tags: [Cases], x-access: [member, outsider], summary: Current user, responses: { "200": { description: Actor, content: { application/json: { schema: { $ref: "#/components/schemas/Actor" } } } } } }
   /api/me/email/confirm:

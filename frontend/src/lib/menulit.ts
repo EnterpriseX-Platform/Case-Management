@@ -11,7 +11,7 @@ export type Spot = { path: string; list?: string | null; type?: string | null; f
 export function litEntry(menu: Entry[], href: (m: Entry) => string, at: Spot): string | undefined {
   const path = toIds(at.path), first = (f: (m: Entry) => boolean) => menu.find(f)?.key, cases = () => first((m) => m.kind === "cases");
   if (at.path === "/cases/new") return first((m) => m.kind === "new" && same("process", m.ref ?? "", at.type ?? "")) ?? first((m) => m.kind === "new" && !m.ref);
-  if (at.path === "/cases") return (at.list ? first((m) => m.kind === "list" && m.ref === at.list) : undefined) ?? cases();
+  if (at.path === "/cases") return (at.list ? first((m) => m.kind === "list" && same("caselist", m.ref ?? "", at.list ?? "")) : undefined) ?? cases();
   if (at.path.startsWith("/cases/")) return first((m) => m.key === at.from && (m.kind === "list" || m.kind === "cases")) ?? cases() ?? first((m) => m.kind === "list");
   // the longest address that leads here
   let best: string | undefined, long = 0;

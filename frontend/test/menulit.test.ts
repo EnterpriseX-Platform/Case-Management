@@ -29,9 +29,11 @@ test("a case stays with the list it was opened from", () => {
 });
 
 test("the same entry is lit when the address says the id", () => {
-  const a = "e8tx28ky2fako4d7c5r2bxlu", d = "yfowocfbfu37oytdmeddphqx";
+  const a = "e8tx28ky2fako4d7c5r2bxlu", d = "yfowocfbfu37oytdmeddphqx", l = "l7q2m9x4c8v1b5n3k6j0h2gd";
   assert.equal(lit(`/dashboards/${d}`), undefined); // nobody knows it yet
-  setIds({ process: { a }, dashboard: { 1: d } });
+  setIds({ process: { a }, dashboard: { 1: d }, caselist: { late: l } });
+  assert.equal(lit("/cases", { list: l }), "l1");
+  assert.equal(lit("/cases", { list: "late" }), "l1");
   assert.equal(lit(`/dashboards/${d}`), "d");
   assert.equal(lit(`/dashboards/${d}/more`), "d2");
   assert.equal(lit("/dashboards/1"), "d");

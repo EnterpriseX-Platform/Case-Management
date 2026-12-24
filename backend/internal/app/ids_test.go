@@ -179,6 +179,51 @@ func TestIdsOfCopies(t *testing.T) {
 	}
 }
 
+// Saved lists of cases stand in releases by name; addresses say an id, which
+// opens the same list with the same rights.
+func TestIdsOfCaseLists(t *testing.T) {
+	ctx := context.Background()
+	s := app.New(newStore(t), nil, []byte("x"))
+	cols := []store.ViewColumn{{Key: "number"}}
+	must(t, s.S.PutApp(ctx, &store.App{Key: "grants", Status: "live", Live: 1, Last: 1, Access: store.AppAccess{Everyone: true}}))
+	must(t, s.S.PutAppRelease(ctx, &store.AppRelease{App: "grants", No: 1, Status: "live", Content: store.AppContent{Name: store.Text{Th: "Grants"},
+		Menu: []store.AppMenu{{Key: "l", Kind: "list", Ref: "late"}, {Key: "w", Kind: "list", Ref: "heads"}},
+		Lists: []store.WorkView{{ID: "late", Kind: app.KindCases, Name: "Late", Columns: cols}, {ID: "heads", Kind: app.KindCases, Name: "Heads", Roles: []string{"head"}, Columns: cols},
+			{ID: "secret", Kind: app.KindCases, Name: "Secret", Roles: []string{"head"}, Columns: cols}}}}))
+	must(t, s.S.PutView(ctx, &store.WorkView{ID: "ours", Kind: app.KindCases, Name: "Ours", Owner: "bob", Shared: true, Columns: cols}))
+	ann := app.Actor{ID: "ann", Roles: []string{"clerk"}}
+	in, err := s.EnterApp(ctx, ann, "grants", false)
+	must(t, err)
+	ids, err := s.IDTable(in, ann)
+	must(t, err)
+	ls := ids["caselist"]
+	if len(ls) != 2 || !id.Valid(ls["late"]) || !id.Valid(ls["heads"]) || ls["late"] == ls["heads"] { // the menu shows her the second
+		t.Fatalf("in the app: %v", ls)
+	}
+	for key, x := range ls {
+		if v, err := s.CaseView(in, ann, x); err != nil || v.ID != key {
+			t.Errorf("%s: %+v %v", key, v, err)
+		}
+	}
+	boss := app.Actor{ID: "boss", Roles: []string{app.RoleAdmin}}
+	all, err := s.IDTable(in, boss)
+	must(t, err)
+	if x := all["caselist"]["secret"]; !id.Valid(x) || all["caselist"]["late"] != ls["late"] {
+		t.Errorf("who sees all: %v", all["caselist"])
+	} else if _, err := s.CaseView(in, ann, x); !errors.Is(err, app.ErrForbidden) {
+		t.Errorf("closed by name, open by id: %v", err)
+	}
+	if ids, err = s.IDTable(ctx, ann); err != nil || len(ids["caselist"]) != 1 {
+		t.Fatalf("outside: %v %v", ids["caselist"], err)
+	}
+	if v, err := s.CaseView(ctx, ann, ids["caselist"]["ours"]); err != nil || v.ID != "ours" {
+		t.Errorf("shared: %+v %v", v, err)
+	}
+	if _, err := s.CaseView(ctx, ann, ls["late"]); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the list of an app outside of it: %v", err)
+	}
+}
+
 // Whose turn it is among the people of a role is kept like a queue, but is no
 // queue: it has no id, and the table of ids is told all the same.
 func TestIdsBesideRoundRobin(t *testing.T) {

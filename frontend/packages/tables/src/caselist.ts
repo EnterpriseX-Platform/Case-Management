@@ -7,7 +7,7 @@ export type Rule = { field: string; op: string; value?: string };
 export type Mark = { when: Rule[]; color: string; /** one cell; empty: the row */ column?: string };
 /** A saved list of cases, or one being put together. */
 export type CaseView = {
-  id?: string; /** the name menus hold, where that is another word */ key?: string; name: string; nameEn?: string; kind?: string; owner?: string; shared?: boolean; roles?: string[]; default?: boolean;
+  id?: string; /** the name menus hold, where that is another word */ key?: string; /** what addresses call it */ uid?: string; name: string; nameEn?: string; kind?: string; owner?: string; shared?: boolean; roles?: string[]; default?: boolean;
   /** all | mine | org | held */ scope?: string; /** only cases in whose group the reader has answered */ answered?: "me"; columns: ViewColumn[]; filters?: Rule[]; q?: string; groupBy?: string; sortBy?: string; sortDesc?: boolean;
   density?: string; highlight?: Mark[]; /** none named: every amount; "-": none */ totals?: string[]; /** "100" or another column */ bars?: Record<string, string>; size?: number;
   /** "" a table | "cards" */ look?: string; card?: Card; /** a button to the work the reader has to do in the case */ act?: { label: Text; /** it stands out */ main?: boolean };

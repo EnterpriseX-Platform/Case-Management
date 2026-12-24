@@ -5,7 +5,7 @@
 // No imports: tenant.ts and the middleware use this. The table belongs to one
 // page in a browser: never fill it while the web server draws.
 
-export type Kind = "process" | "form" | "screen" | "app" | "list" | "dashboard" | "report" | "queue";
+export type Kind = "process" | "form" | "screen" | "app" | "list" | "dashboard" | "report" | "queue" | /** a saved list of cases */ "caselist";
 /** What GET /api/ids tells: id by key. */
 export type IdTable = Partial<Record<Kind, Record<string, string>>>;
 
@@ -55,7 +55,7 @@ const PLACES: [string, Kind[]][] = [
 ];
 // the same for what stands behind the "?" of a page
 const QUERIES: [string, string, Kind][] = [
-  ["cases/new", "type", "process"], ["admin/rounds", "type", "process"], ["ops/cases", "process", "process"], ["dashboards", "process", "process"], ["admin/audit", "app", "app"],
+  ["cases/new", "type", "process"], ["admin/rounds", "type", "process"], ["ops/cases", "process", "process"], ["dashboards", "process", "process"], ["admin/audit", "app", "app"], ["cases", "list", "caselist"],
 ];
 
 const read = (x: string) => { try { return decodeURIComponent(x); } catch { return ""; } };

@@ -69,3 +69,11 @@ test("ids in a link that the table does not know are told, names are not", () =>
   assert.deepEqual(strangers(`/cases/${none}`), []); // a case is no thing of the table
   assert.deepEqual(strangers(`/dashboards/dpvxh1kxa0z0d5ejjwdze8rk`), []); // named by its id
 });
+
+test("a saved list of cases has an id in the address, the page of new cases has none", () => {
+  const l = "l7q2m9x4c8v1b5n3k6j0h2gd";
+  setIds({ caselist: { late: l } });
+  assert.equal(toIds("/a/x/cases?list=late&q=1"), `/a/x/cases?list=${l}&q=1`);
+  assert.equal(toKeys(`/cases?list=${l}`), "/cases?list=late");
+  for (const x of ["/cases?list=mine", "/cases?list=all", "/work?list=late"]) assert.equal(toIds(x), x);
+});

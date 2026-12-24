@@ -36,6 +36,18 @@ func Valid(s string) bool {
 	return true
 }
 
+// Of is an id for something that has none of its own but always the same name:
+// the same words give the same id, on every server and at any time.
+func Of(words ...string) string {
+	h := sha3.New512()
+	for _, w := range words {
+		h.Write([]byte(strconv.Itoa(len(w)) + ":" + w))
+	}
+	sum := h.Sum(nil)
+	s := new(big.Int).SetBytes(append([]byte{1}, sum[1:]...)).Text(36)
+	return string(rune('a'+int(sum[0])%26)) + s[len(s)-length+1:]
+}
+
 // New returns a new CUID2-style id.
 func New() string {
 	var salt [32]byte

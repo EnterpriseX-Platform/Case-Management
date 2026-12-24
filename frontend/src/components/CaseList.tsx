@@ -24,6 +24,7 @@ import { tx as say } from "@lowcode/core/text";
 import { statusLabel } from "@lowcode/core/format";
 import { currentLang, fiscal, t } from "@/lib/i18n";
 import Icon from "@lowcode/ui/Icon";
+import { keyOf as nameOf } from "@/lib/href";
 import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
 import { usePeriod } from "@/lib/period";
 import { useLoad } from "@lowcode/core/useLoad";
@@ -73,12 +74,12 @@ export default function CaseList({ title, search, create }: { title: (list?: str
   useEffect(() => setQ(ask.q), [ask.q]);
 
   // without a choice in the address: the list of the person's role, else all
-  const listId = search ? undefined : ask.list ?? (ask.q || ask.rules.length ? "all" : saved?.default ?? "all");
+  const listId = search ? undefined : ask.list ? nameOf("caselist", ask.list) : (ask.q || ask.rules.length ? "all" : saved?.default ?? "all");
   const hitView = useMemo<CaseView>(() => {
     const amounts = (subjects ?? []).flatMap((x) => x.fields).filter((f) => f.type === "money" && !f.key.includes(".")).map((f) => "data." + f.key);
     return { id: "all", name: "Search", columns: ["title", "caseType", "stage", ...Array.from(new Set(amounts)).slice(0, 4)] };
   }, [subjects]);
-  const known = search ? hitView : listId === "all" ? ALL : listId === "mine" ? MINE : saved?.lists.find((l) => l.id === listId || l.key === listId);
+  const known = search ? hitView : listId === "all" ? ALL : listId === "mine" ? MINE : saved?.lists.find((l) => l.id === listId || l.key === listId || l.uid === listId);
   const base: CaseView = edit?.id === (known?.id ?? listId) ? edit! : known ?? { id: listId, name: "", columns: [] };
   const changed = base === edit, at = known?.id ?? listId; // the list of the address, however that calls it
   const ready = search ? !!subjects && !!(ask.q || ask.rules.length) : !!saved;

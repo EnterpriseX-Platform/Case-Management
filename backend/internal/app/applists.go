@@ -126,6 +126,15 @@ func listOf(c *store.AppContent, ref string) *store.WorkView {
 	return nil
 }
 
+// listID is what addresses call a list of an app. The list stands in releases
+// by its name and has no row, so the id is made of the app and that name.
+func listID(a *store.App, ref string) string {
+	if id.Valid(ref) {
+		return ref
+	}
+	return id.Of("caselist", firstNonEmpty(a.ID, a.Key), ref)
+}
+
 // sharedList is a list everybody (or some roles) may use, nil when it is not there.
 func (s *Service) sharedList(ctx context.Context, ref string) *store.WorkView {
 	vs, _ := s.S.ListViews(ctx)
@@ -228,6 +237,7 @@ func (s *Service) CaseLists(ctx context.Context, by Actor) (*SavedLists, error) 
 		all := superuser(by) || by.duty(la.app, "owner")
 		for _, v := range la.content.Lists {
 			if all || s.hasOne(ctx, by, la, v.Roles) {
+				v.UID = listID(la.app, v.ID)
 				out.Lists = append(out.Lists, SavedList{WorkView: v, From: "app"})
 			}
 		}
@@ -262,11 +272,16 @@ func (s *Service) CaseLists(ctx context.Context, by Actor) (*SavedLists, error) 
 	return out, nil
 }
 
-// CaseView is one saved list. Whoever may not open it by a role may do so
-// when their menu, or a page they see, shows it.
+// CaseView is one saved list, by its name or by its id. Whoever may not open it
+// by a role may do so when their menu, or a page they see, shows it.
 func (s *Service) CaseView(ctx context.Context, by Actor, ref string) (*store.WorkView, error) {
 	la := s.appContent(ctx)
 	if la != nil {
+		if id.Valid(ref) && listOf(la.content, ref) == nil {
+			if i := slices.IndexFunc(la.content.Lists, func(v store.WorkView) bool { return listID(la.app, v.ID) == ref }); i >= 0 {
+				ref = la.content.Lists[i].ID
+			}
+		}
 		v := listOf(la.content, ref)
 		for i := range la.content.Views {
 			if v == nil && la.content.Views[i].ID == ref {
@@ -289,7 +304,7 @@ func (s *Service) CaseView(ctx context.Context, by Actor, ref string) (*store.Wo
 		return nil, err
 	}
 	for _, v := range vs {
-		if v.ID != ref || v.Kind != KindCases {
+		if v.ID != ref && (v.UID != ref || ref == "") || v.Kind != KindCases {
 			continue
 		}
 		if v.Owner == by.ID || v.Shared && (superuser(by) || s.hasOne(ctx, by, la, v.Roles)) {

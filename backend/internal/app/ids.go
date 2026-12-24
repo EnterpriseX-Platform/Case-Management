@@ -154,7 +154,7 @@ func (s *Service) ID(ctx context.Context, kind, key string) string {
 
 // IDTable are the ids of what the caller may list, by kind and key. The kinds
 // have the words of answers: process, form, screen, app, list, dashboard,
-// report, queue.
+// report, queue; caselist are the saved lists of cases (?list= of an address).
 type IDTable map[string]map[string]string
 
 func (t IDTable) put(kind, key, x string) {
@@ -167,7 +167,7 @@ func (t IDTable) put(kind, key, x string) {
 // only what belongs to it.
 func (s *Service) IDTable(ctx context.Context, by Actor) (IDTable, error) {
 	out := IDTable{}
-	for _, k := range []string{"process", "form", "screen", "app", "list", "dashboard", "report", "queue"} {
+	for _, k := range []string{"process", "form", "screen", "app", "list", "dashboard", "report", "queue", "caselist"} {
 		out[k] = map[string]string{}
 	}
 	ps, err := s.Processes(ctx)
@@ -183,6 +183,13 @@ func (s *Service) IDTable(ctx context.Context, by Actor) (IDTable, error) {
 	}
 	for _, d := range ds {
 		out.put("dashboard", d.ID, firstNonEmpty(d.UID, s.ID(ctx, store.KindDashboard, d.ID)))
+	}
+	cs, err := s.CaseLists(ctx, by)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range cs.Lists {
+		out.put("caselist", v.ID, v.UID)
 	}
 	la := s.appContent(ctx)
 	if la != nil {
@@ -232,6 +239,15 @@ func (s *Service) IDTable(ctx context.Context, by Actor) (IDTable, error) {
 // reports, the copies of the release included.
 func (s *Service) appIDs(ctx context.Context, by Actor, la *liveApp, out IDTable) error {
 	out.put("app", la.app.Key, firstNonEmpty(la.app.ID, s.ID(ctx, store.KindApp, la.app.Key)))
+	v, err := s.App(ctx, by, nil)
+	if err != nil {
+		return err
+	}
+	for _, m := range v.Menu { // a menu may show a list that is not among one's own
+		if m.Kind == "list" && listOf(la.content, m.Ref) != nil {
+			out.put("caselist", m.Ref, listID(la.app, m.Ref))
+		}
+	}
 	rs, err := s.appReports(ctx, by)
 	if err != nil {
 		return err

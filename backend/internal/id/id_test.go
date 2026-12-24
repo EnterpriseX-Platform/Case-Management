@@ -24,3 +24,14 @@ func TestValid(t *testing.T) {
 		t.Error("letters alone")
 	}
 }
+
+func TestOf(t *testing.T) {
+	seen := map[string]bool{}
+	for _, w := range [][]string{{"a", "bc"}, {"ab", "c"}, {"abc"}, {"abc", ""}, {}} {
+		x := Of(w...)
+		if !Valid(x) || seen[x] || x != Of(w...) {
+			t.Errorf("%q of %q", x, w)
+		}
+		seen[x] = true
+	}
+}
