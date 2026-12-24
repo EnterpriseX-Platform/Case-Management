@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -152,7 +154,21 @@ func (s *Service) record(ctx context.Context, by Actor, action, entity, ref stri
 
 // Process returns the parsed BPMN of a version.
 func (s *Service) Process(ctx context.Context, versionID string) (*bpmn.Process, *store.Version, error) {
-	v, err := s.S.GetVersion(ctx, versionID)
+	g := glanceOf(ctx)
+	if g != nil {
+		if r, ok := g.reads[versionID]; ok {
+			return r.p, r.v, nil
+		}
+	}
+	p, v, err := s.readProcess(ctx, versionID)
+	if err == nil && g != nil {
+		g.reads[versionID] = versionRead{p, v}
+	}
+	return p, v, err
+}
+
+func (s *Service) readProcess(ctx context.Context, versionID string) (*bpmn.Process, *store.Version, error) {
+	v, err := s.versionOf(ctx, versionID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -198,6 +214,7 @@ type StartInput struct {
 	RelatedIDs []string       `json:"relatedIds,omitempty"`
 	Round      string         `json:"round,omitempty"`     // when several rounds are open
 	Continues  string         `json:"continues,omitempty"` // the earlier case its answers come from
+	Offer      string         `json:"offer,omitempty"`     // the kind of request chosen on the page
 	Loaded     bool           `json:"-"`                   // a row of an import: it was opened elsewhere, long ago
 	admitted   bool           // the rounds were looked at
 }
@@ -246,6 +263,9 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 		if v, err := s.S.GetVersion(ctx, in.VersionID); err == nil {
 			key = v.ProcessKey
 		}
+	}
+	if err := s.takeOffer(ctx, by, app, &in); err != nil {
+		return nil, err
 	}
 	if err := s.admit(ctx, by, key, &in); err != nil {
 		return nil, err
@@ -492,7 +512,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 		for _, w := range open {
 			if gone[w.TokenID] && !tokenWaiting(in, w.TokenID) {
 				w.Status = store.WorkCancelled
-				if err := s.S.PutWork(ctx, w); err != nil {
+				if err := s.putWork(ctx, w); err != nil {
 					return nil, err
 				}
 			}
@@ -544,6 +564,9 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			w.Decision = ""
 		}
 		b, bound := bmap[wi.Node]
+		if sc != nil && engine.Chairs(wi.Input) { // the form of the step is for who gives points
+			b.FormKey, b.ScreenKey, w.FormKey = sc.ChairForm, "", sc.ChairForm
+		}
 		if pn, _ := engine.PanelOf(p.Nodes[wi.Node]); pn != nil {
 			b.Role, b.Route = "", nil // the group itself says who answers
 		}
@@ -556,9 +579,6 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			w.URL = firstNonEmpty(b.URL, w.URL)
 			w.Embed = b.Embed
 			w.Role = firstNonEmpty(b.Role, w.Role)
-			if sc != nil && engine.Chairs(wi.Input) { // the form is for who gives points
-				w.FormKey, w.ScreenKey = "", ""
-			}
 			if b.SLA != "" && w.Input[engine.RoundOf] == nil {
 				if d, err := engine.ParseDuration(b.SLA); err == nil {
 					due := now.Add(d)
@@ -876,9 +896,10 @@ func (s *Service) canWork(ctx context.Context, by Actor, w *store.Work) bool {
 	return w.Role == "" || by.Has(w.Role)
 }
 
+// Inbox is all the work a person can do now, the most urgent first; with all,
+// for supervisors, that of everybody.
 func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work, error) {
-	// most urgent first; the worklist is paged (get-next-work in Phase 3)
-	f := store.WorkFilter{App: engine.AppOf(ctx), Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}, Limit: 200}
+	f := store.WorkFilter{App: engine.AppOf(ctx), Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}}
 	if !(all && by.Has(RoleSupervisor)) {
 		f.Assignee, f.Roles = by.ID, by.Roles
 	}
@@ -887,6 +908,13 @@ func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work,
 		f.Assignee = by.ID
 	}
 	ws, err := s.S.ListWork(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	free := slices.DeleteFunc(slices.Clone(ws), func(w *store.Work) bool { return w.Assignee != "" })
+	if ctx, err = s.atHand(ctx, free); err != nil {
+		return nil, err
+	}
 	out := ws[:0]
 	for _, w := range ws {
 		if w.Assignee == "" && !all && s.barred(ctx, by.ID, w, nil) {
@@ -897,7 +925,7 @@ func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work,
 		}
 	}
 	sortWork(out)
-	return out, err
+	return out, nil
 }
 
 func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Work, error) {
@@ -921,7 +949,7 @@ func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Wo
 		if err := s.audit(ctx, by, "work.claim", "case", w.CaseID, map[string]any{"work": w.ID}); err != nil {
 			return err
 		}
-		return s.S.PutWork(ctx, w)
+		return s.putWork(ctx, w)
 	})
 	return out, err
 }
@@ -971,11 +999,17 @@ func (s *Service) canTake(ctx context.Context, by Actor, w *store.Work) bool {
 
 // Held is the work colleagues in the same roles or queues are holding.
 func (s *Service) Held(ctx context.Context, by Actor) ([]*store.Work, error) {
-	ws, err := s.S.ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkClaimed}, Held: true, App: engine.AppOf(ctx), Assignee: by.ID, Roles: s.effectiveRoles(ctx, by), Limit: 200})
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkClaimed}, Held: true, App: engine.AppOf(ctx), Assignee: by.ID, Roles: s.effectiveRoles(ctx, by)})
+	if err != nil {
+		return nil, err
+	}
+	if ctx, err = s.atHand(ctx, ws); err != nil {
+		return nil, err
+	}
 	out := make([]*store.Work, 0, len(ws))
 	for _, w := range ws {
 		if s.canTake(ctx, by, w) {
-			w.Draft, w.DraftAt = nil, nil // unfinished answers stay with who writes them
+			w.DropDraft() // unfinished answers stay with who writes them
 			out = append(out, w)
 		}
 	}
@@ -1049,17 +1083,21 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 		if assignee != "" && assignee != by.ID { // the new assignee should know
 			s.notify(ctx, assignee, "assigned", w.CaseNumber+" · "+w.Name, workLink(w))
 		}
-		return s.S.PutWork(ctx, w)
+		return s.putWork(ctx, w)
 	})
 	return out, err
 }
 
-// Complete finishes a work item with the submitted form data.
 // SaveDraft keeps form input on an open work item without completing it.
 // Nothing is checked or written to the case until the step is completed.
-func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data map[string]any) (*store.Work, error) {
+// When another page or person has saved a draft since the one this goes on
+// from, theirs stays. A caller that does not say writes over it, as before.
+func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data map[string]any, from ...DraftFrom) (*store.Work, error) {
 	var out *store.Work
 	err := s.S.Tx(ctx, func(ctx context.Context) error {
+		if err := s.S.Lock(ctx, "draft "+workID); err != nil {
+			return err
+		}
 		w, err := s.S.GetWork(ctx, workID)
 		if err != nil {
 			return err
@@ -1070,20 +1108,46 @@ func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data m
 		if !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden
 		}
-		now := s.Now()
-		if err := s.S.PutWorkDraft(ctx, w.ID, data, now); errors.Is(err, store.ErrNotFound) {
+		// the same words again are no other draft: the answer to them got lost
+		if err := s.newerDraft(ctx, by, w, from); err != nil && !reflect.DeepEqual(w.Draft, data) {
+			return err
+		}
+		now, page := s.Now(), ""
+		if len(from) > 0 {
+			page = from[0].Page
+		}
+		if err := s.S.PutWorkDraft(ctx, w.ID, data, by.ID, page, now); errors.Is(err, store.ErrNotFound) {
 			return conflict("work item was already completed")
 		} else if err != nil {
 			return err
 		}
-		w.Draft, w.DraftAt = data, &now
+		w.Draft, w.DraftAt, w.DraftBy, w.DraftPage = data, &now, by.ID, page
 		out = w
 		return nil
 	})
 	return out, err
 }
 
-func (s *Service) Complete(ctx context.Context, by Actor, workID string, data map[string]any) (*store.Case, error) {
+// DraftFrom says what a draft goes on from.
+type DraftFrom struct {
+	On   string // when that draft was saved; "" = there was none
+	Page string // a mark of the open page: what it saved itself is not newer, also when the reply got lost
+}
+
+// newerDraft refuses to go on from an older draft than the one that is kept.
+func (s *Service) newerDraft(ctx context.Context, by Actor, w *store.Work, from []DraftFrom) error {
+	if w.DraftAt == nil || len(from) == 0 || from[0].Page != "" && from[0].Page == w.DraftPage && by.ID == w.DraftBy {
+		return nil
+	}
+	if on, err := time.Parse(time.RFC3339Nano, from[0].On); err == nil && on.Equal(*w.DraftAt) {
+		return nil
+	}
+	return conflict("%s saved newer answers at %s", s.nameOf(ctx, firstNonEmpty(w.DraftBy, w.Assignee)), w.DraftAt.In(time.Local).Format("15:04"))
+}
+
+// Complete finishes a work item with the submitted form data; from is as for
+// SaveDraft: newer answers of another page are not passed over in silence.
+func (s *Service) Complete(ctx context.Context, by Actor, workID string, data map[string]any, from ...DraftFrom) (*store.Case, error) {
 	if w, err := s.S.GetWork(ctx, workID); err != nil {
 		return nil, err
 	} else if right, err := s.comesRight(ctx, w); err != nil {
@@ -1102,6 +1166,9 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		}
 		if !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden
+		}
+		if err := s.newerDraft(ctx, by, w, from); err != nil {
+			return err
 		}
 		if w.Fixed && w.Role == "" && !w.Test && by.ID != w.Assignee {
 			return ErrForbidden // a vote belongs to the member, whatever rights somebody else has
@@ -1193,8 +1260,8 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		}
 		now := s.Now()
 		w.Status, w.CompletedBy, w.CompletedAt = store.WorkDone, by.ID, &now
-		w.Draft, w.DraftAt = nil, nil // the answer is on the case now
-		if err := s.S.PutWork(ctx, w); err != nil {
+		w.DropDraft() // the answer is on the case now
+		if err := s.putWork(ctx, w); err != nil {
 			return err
 		}
 		ad := map[string]any{"work": w.ID, "node": w.Node, "name": w.Name, "data": data}

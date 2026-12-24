@@ -5,10 +5,10 @@
 // shows those beside the answer. Input is kept as a draft while typing.
 import { said } from "@lowcode/core/said";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, BackStep, DataFieldDef, DataRuleDef, Field, Form, GroupState, SESSION_BACK, Work, workChanged } from "@/lib/api";
+import { api, ApiError, BackStep, DataFieldDef, DataRuleDef, Field, Form, GroupState, SESSION_BACK, Work, workChanged } from "@/lib/api";
 import { asksNothing, computeForm, startValues, still } from "@lowcode/forms/formcalc";
 import { brokenRules } from "@lowcode/forms/rules";
-import { loopLabel } from "@lowcode/core/format";
+import { dt, loopLabel } from "@lowcode/core/format";
 import { locale, t } from "@/lib/i18n";
 import { useRouter } from "@/lib/nav";
 import { shown } from "@lowcode/ui/Tone";
@@ -110,6 +110,21 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const held = useRef(w.assignee === me);
   const closed = useRef(!!readOnly);
+  const stamp = useRef(w.draftAt ?? ""); // the draft this page goes on from
+  // another page or person saved newer answers: nothing is saved or sent until it is said which are kept
+  const [newer, setNewer] = useState<{ who: string; work: Work }>();
+  const stop = useRef(false);
+  const [page] = useState(() => Math.random().toString(36).slice(2, 12)); // a draft of this page is never a newer one, also when the reply got lost
+  const on = () => `?on=${encodeURIComponent(stamp.current)}&page=${page}`;
+  const clash = async (x: unknown) => {
+    const who = x instanceof ApiError && x.status === 409 ? /^(.+) saved newer answers at /.exec(x.raw)?.[1] : undefined;
+    if (!who) return false;
+    stop.current = true;
+    const work = await api.get<{ work: Work }>(`/api/work/${w.id}`).then((y) => y.work, () => undefined);
+    if (!work?.draftAt) { stop.current = false; return false; }
+    setNewer({ who, work }); setAsk(""); setSheetOpen(true);
+    return true;
+  };
   const own = useRef(!!w.draft); // something is written here that was not sent
   const take = useCallback(async () => {
     if (held.current || outside) return;
@@ -122,12 +137,12 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const flush = useCallback(() => {
     clearTimeout(timer.current);
     const x = last.current;
-    if (!x || closed.current) return chain.current;
+    if (!x || closed.current || stop.current) return chain.current;
     last.current = undefined;
     setSaved("saving");
-    chain.current = chain.current.then(take).then((): Pick<Work, "draftAt"> | Promise<Work> => (outside ? (outside.draft(x), { draftAt: new Date().toISOString() }) : api.put<Work>(`/api/work/${w.id}/draft`, x)))
-      .then((r) => { setSaved(last.current ? "saving" : "saved"); setSavedAt((r as Work).draftAt); setE(undefined); })
-      .catch((x2) => { last.current ??= x; setSaved("failed"); if (!held.current && !outside) setE(x2.message); });
+    chain.current = chain.current.then(take).then((): Pick<Work, "draftAt"> | Promise<Work> => (outside ? (outside.draft(x), { draftAt: new Date().toISOString() }) : api.put<Work>(`/api/work/${w.id}/draft${on()}`, x)))
+      .then((r) => { setSaved(last.current ? "saving" : "saved"); setSavedAt((r as Work).draftAt); stamp.current = (r as Work).draftAt ?? ""; setE(undefined); })
+      .catch(async (x2) => { last.current ??= x; setSaved("failed"); if (await clash(x2)) return; if (!held.current && !outside) setE(x2.message); });
     return chain.current;
   }, [w.id, take]); // eslint-disable-line react-hooks/exhaustive-deps
   // what is missing or wrong: field by field, then the rules across fields
@@ -136,6 +151,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     const n = computeForm(fields, typed, vars);
     setD(n);
     if (closed.current) return;
+    if (stop.current) { last.current = n; return; } // kept here until it is said which answers count
     // an error goes away as soon as its field is put right
     setErrs((old) => {
       if (!Object.keys(old).length) return old;
@@ -211,7 +227,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const [tried, setTried] = useState(false);
   const lack = !score ? undefined : score.chairs ? ((d._outcome ?? score.tally?.outcome) !== score.tally?.outcome && !d._why?.trim() ? "Write why the outcome is changed" : undefined) : wrongPoints(score, d._scores).length ? "Points are missing" : undefined;
   const sheet = score && (score.chairs ? <ConfirmOutcome s={score} of={group!.total} is={d._outcome} why={d._why} tried={tried} onChange={(is, why) => change({ ...d, _outcome: is, _why: why })} />
-    : <GivePoints s={score} value={d._scores} tried={tried} onChange={(x) => change({ ...d, _scores: x })} />);
+    : <GivePoints s={score} of={group!.total} value={d._scores} tried={tried} onChange={(x) => change({ ...d, _scores: x })} />);
 
   const missing = useMemo(() => wrong(d), [fields, d, pages, vars, rules]); // eslint-disable-line react-hooks/exhaustive-deps
   const missingOn = (key: string) => fields.filter((f) => missing[f.key] && pageOf(f) === key).length;
@@ -220,7 +236,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     setErrs(missing);
     setE(undefined);
     const first = fields.find((f) => missing[f.key]);
-    if (unread) return;
+    if (unread || stop.current) return;
     if (first) { setAsk(""); show(first.key); return; }
     if (lack) { setTried(true); setE(t(lack)); requestAnimationFrame(() => root.current?.querySelector(".fl-score .bad, .fl-score .ferr")?.scrollIntoView({ block: "center" })); return; }
     if (!anyway && todo.some((p) => !p.done)) { yes.current = approve; setAsk("points"); return; }
@@ -228,6 +244,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     clearTimeout(timer.current);
     try {
       await chain.current; // a draft on its way must not arrive after the answer
+      if (stop.current) return;
       await take();
       const out = { ...d };
       for (const f of fields) {
@@ -239,16 +256,26 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
       if (w.decision && approve !== undefined) out[w.decision] = approve;
       if (score?.chairs) out._outcome ??= score.tally?.outcome;
       if (outside) await outside.send(out);
-      else if (!(await who.send((proof) => api.post(`/api/work/${w.id}/complete`, out, proof ? { "X-Confirm": proof } : undefined)))) return; // changed their mind
+      else if (!(await who.send((proof) => api.post(`/api/work/${w.id}/complete${on()}`, out, proof ? { "X-Confirm": proof } : undefined)))) return; // changed their mind
       closed.current = true;
       last.current = undefined;
       workChanged();
       onDone(answer ? `${w.name}: ${answer}` : doneText(w, w.decision ? approve : undefined));
     } catch (x: any) {
-      setE(said(x));
+      if (!(await clash(x))) setE(said(x));
     } finally {
       setBusy(false);
     }
+  };
+  const choose = (theirs: boolean) => {
+    const x = newer!.work;
+    stamp.current = x.draftAt!; stop.current = false;
+    setNewer(undefined); setE(undefined);
+    if (theirs) {
+      last.current = undefined;
+      setD(computeForm(fields, startValues(x, form?.schema.fields, vars, others), vars));
+      setErrs({}); setSavedAt(x.draftAt); setSaved("saved");
+    } else { last.current ??= d; flush(); }
   };
   // the form's own remark field is where a refusal is explained
   const remark = asked.find((f) => f.type === "textarea");
@@ -261,6 +288,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     setBusy(true); setE(undefined);
     try {
       await flush();
+      if (stop.current) return;
       await take();
       await api.post(`/api/work/${w.id}/send-back`, { to, reason: why.trim(), points: marks });
       closed.current = true; last.current = undefined;
@@ -270,6 +298,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   };
   const giveBack = async () => {
     await flush();
+    if (stop.current) return;
     api.post(`/api/work/${w.id}/release`).then(() => { closed.current = true; workChanged(); onHeld?.(false); }).catch((x) => setE(x.message));
   };
 
@@ -320,6 +349,13 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     <div className="tf-bar">
       {e && <div className="err" role="alert">{e}</div>}
       {unread && <p className="small tf-unread">{t("You can answer once what was handed in can be read")}</p>}
+      {newer && (
+        <div className="tf-ask" role="alert">
+          <b>{newer.work.draftBy === me ? t("You saved newer answers on another page") : `${newer.who} ${t("saved newer answers")}`}, {dt(newer.work.draftAt)}</b>
+          <div className="tf-row"><span className="tf-state" /><button type="button" className="btn-o" onClick={() => choose(true)}>{t("Load those answers")}</button>
+            <button type="button" className="btn" onClick={() => choose(false)}>{t("Keep the answers on this page")}</button></div>
+        </div>
+      )}
       {ask === "reject" && (
         <div className="tf-ask" role="group" aria-label={t("Reject")}>
           <b>{t("Reject this request?")}</b>
@@ -335,7 +371,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
         </div>
       )}
       {ask === "back" && <SendBack back={back ?? []} to={to} setTo={(x) => { setTo(x); setMarks([]); }} why={why} setWhy={setWhy} marks={marks} setMarks={setMarks} reasons={reasons} vars={vars ?? {}} group={"loopCounter" in (w.input ?? {})} busy={busy} onCancel={() => setAsk("")} onSend={sendBack} />}
-      {!ask && <div className="tf-row">
+      {!ask && !newer && <div className="tf-row">
         {many && <button type="button" className="btn-o" disabled={at === 0} onClick={() => go(at - 1)}>{t("Back")}</button>}
         <span className="tf-state small" aria-live="polite">
           {form && (saved === "saving" ? <span>{t("Saving draft")}</span>
@@ -348,7 +384,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
         {canSubmit && (w.decision ? <>
           <button type="button" className="btn-o danger" disabled={busy || unread} onClick={refuse}>{t("Reject")}</button>
           <button type="button" className="btn" disabled={busy || unread} onClick={() => submit(true)}>{t("Approve")}</button>
-        </> : <button type="button" className={lastPage ? "btn" : "btn-o"} disabled={busy || unread} onClick={() => submit()}>{answer ? `${t("Confirm")}: ${answer}` : form ? t(outside?.submit ?? "Submit") : t("Mark as done")}</button>)}
+        </> : <button type="button" className={lastPage ? "btn" : "btn-o"} disabled={busy || unread} onClick={() => submit()}>{(!score?.chairs && score?.send) || (answer ? `${t("Confirm")}: ${answer}` : form ? t(outside?.submit ?? "Submit") : t("Mark as done"))}</button>)}
         {many && !lastPage && <button type="button" className={w.decision ? "btn-o" : "btn"} onClick={() => go(at + 1)}>{t("Next")}</button>}
       </div>}
     </div>

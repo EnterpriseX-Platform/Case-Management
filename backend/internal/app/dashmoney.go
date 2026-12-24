@@ -1,6 +1,10 @@
 package app
 
-import "github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+import (
+	"strconv"
+
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+)
 
 // Which figures of a dashboard are amounts of money: they are written as money
 // is everywhere, on screen, in print and in Excel.
@@ -17,7 +21,33 @@ func (names dashNames) keepKinds(process string, f store.DataField) {
 		}
 	}
 	put(f.Key, f.Type)
+	eachDecimals(f, func(path string, n int) {
+		for _, k := range []string{"decimals:" + process + "|data." + path, "decimals:|data." + path} {
+			if names[k] == "" {
+				names[k] = strconv.Itoa(n)
+			}
+		}
+	})
 	eachColumn(f, func(path, _, kind string) { put(path, kind) })
+}
+
+// eachDecimals walks a field and the columns of its tables that say how many
+// decimals they have.
+func eachDecimals(f store.DataField, do func(path string, n int)) {
+	if f.Decimals != nil && (f.Type == "number" || f.Type == "money") {
+		do(f.Key, *f.Decimals)
+	}
+	for _, c := range f.Columns {
+		c.Key = f.Key + "." + c.Key
+		eachDecimals(c, do)
+	}
+}
+
+// decimals are those a field was given in the case type it is about, or in
+// any when that is not known.
+func (names dashNames) decimals(process, field string) (int, bool) {
+	n, err := strconv.Atoi(names["decimals:"+process+"|"+field])
+	return n, err == nil
 }
 
 func (names dashNames) isMoney(process, field string) bool {
@@ -40,7 +70,7 @@ func (names dashNames) money(process string, ms []store.Measure, i, deep int) bo
 		return false
 	}
 	m := ms[i]
-	if m.Agg == "count" {
+	if m.Agg == "count" || m.Agg == Distinct { // how many, not how much
 		return false
 	}
 	if m.Agg != Calc {

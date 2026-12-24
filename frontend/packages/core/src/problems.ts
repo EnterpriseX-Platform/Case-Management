@@ -2,6 +2,7 @@
 // server finds it (GET /api/versions/{id}/problems, or a refused submit) and
 // names it by a code; the step is the id it has in the flow.
 import { t } from "./i18n.ts";
+import { listError } from "./listerrors.ts";
 
 export type Problem = { level: "error" | "warning"; code: string; node?: string; step?: string; args?: Record<string, string> };
 
@@ -21,6 +22,7 @@ const TEXTS: Record<string, string> = {
   "key-types": "“{field}” of the form “{form}” and “{field2}” of the form “{form2}” are kept in the same place but hold different kinds of answers: give one of them another key",
   "key-word": "“{field}” of the form “{form}” has the key “{key}”, which is a word of conditions: give it another one",
   "letter-signer": "the letter “{letter}” cannot be signed by itself: {people} people have the role “{role}”, and it needs exactly one, unless whoever finishes the step has it",
+  offer: "the kind of request “{offer}”: {why}",
   "decision-none": "choose the rule table",
   "connector-none": "choose the integration",
   "host-no": "this server may not call the address “{address}”: ask whoever looks after the server",
@@ -43,6 +45,7 @@ const WHY: [RegExp, string][] = [
   [/^the amount field "([^"]*)" is not in the case data$/, "the amount “{1}” is not in the case data"],
   [/^"([^"]*)" of form "([^"]*)" has the key "([^"]*)", which a step done in rounds needs itself$/, "“{1}” of the form “{2}” has the key “{3}”, which a step done in rounds needs itself: give it another one"],
   [/^the rounds are counted from .([^"]*)., which is not a date of the case$/, "the rounds are counted from “{1}”, which is not a date of the case: choose another date"],
+  [/^the head of the page names a field "([^"]*)" that no form asks$/, "the head of the page names “{1}”, which no form asks: choose another field"],
   [/has no outgoing flow$/, "nothing comes after it"],
   [/has no start event$/, "the flow has no start"],
   [/references unknown node$/, "a line leads nowhere"],
@@ -52,7 +55,7 @@ const WHY: [RegExp, string][] = [
 export function whyText(why = ""): string {
   const s = why.replace(/^(?:invalid request|bpmn|engine): /, "");
   for (const [re, text] of WHY) { const m = re.exec(s); if (m) return t(text).replace(/\{(\d)\}/g, (_, i) => m[Number(i)] ?? ""); }
-  return t(s);
+  return listError(s);
 }
 
 export function problemText(p: Problem): string {

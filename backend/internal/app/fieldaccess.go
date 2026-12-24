@@ -25,6 +25,18 @@ type fieldRule struct {
 // rules of every form of the version count: what a form hides must not
 // appear next to it.
 func (s *Service) fieldRules(ctx context.Context, versionID, formKey string) map[string]*fieldRule {
+	g, k := glanceOf(ctx), versionID+"|"+formKey
+	if g != nil && g.rules[k] != nil {
+		return g.rules[k]
+	}
+	out := s.readFieldRules(ctx, versionID, formKey)
+	if g != nil {
+		g.rules[k] = out
+	}
+	return out
+}
+
+func (s *Service) readFieldRules(ctx context.Context, versionID, formKey string) map[string]*fieldRule {
 	out := map[string]*fieldRule{}
 	get := func(k string) *fieldRule {
 		if out[k] == nil {
@@ -54,8 +66,10 @@ func (s *Service) fieldRules(ctx context.Context, versionID, formKey string) map
 		}
 		if p, _, err := s.Process(ctx, versionID); err == nil { // a form chosen in the drawing counts as well
 			for _, n := range p.Nodes {
-				if k := n.Ext["form"]; k != "" && !contains(forms, k) {
-					forms = append(forms, k)
+				for _, k := range stepForms(n) {
+					if !contains(forms, k) {
+						forms = append(forms, k)
+					}
 				}
 			}
 		}

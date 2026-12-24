@@ -2,6 +2,7 @@
 // The cases or work behind a figure, and the lists of case panels.
 import { useEffect, useRef, useState } from "react";
 import { money } from "@lowcode/core/format";
+import { numberText } from "@lowcode/core/numbers";
 import { fiscal, locale, t } from "@lowcode/core/i18n";
 import { Record } from "@lowcode/ui/Record";
 import { asked } from "./query";
@@ -14,9 +15,9 @@ export type Place = { row: string; col?: string; measure?: number; earlier?: boo
 
 const num = (v: number) => v.toLocaleString(locale(), { maximumFractionDigits: 2 });
 /** A cell in words: numbers with separators, statuses and dates as people write them. */
-export function cell(v: unknown, col = "", amount?: boolean): string {
+export function cell(v: unknown, col = "", amount?: boolean, decimals?: number): string {
   if (v == null || v === "") return "—";
-  if (typeof v === "number") return col === "fiscalYear" ? fiscal(v) : amount ? money(v) : num(v);
+  if (typeof v === "number") return col === "fiscalYear" ? fiscal(v) : numberText({ type: "number", decimals }, v) ?? (amount ? money(v) : num(v));
   if (typeof v === "boolean" || v === "true" || v === "false") return t(String(v) === "true" ? "Yes" : "No");
   const s = String(v);
   if (/^\d{4}-\d{2}-\d{2}($|T)/.test(s)) return showDate(s);
@@ -30,7 +31,7 @@ export function CaseTable({ res, late }: { res: Result; late?: boolean }) {
   const isNum = (j: number) => res.rows.some((r) => typeof r[j] === "number") && res.fields?.[j] !== "fiscalYear";
   return (
     <div className="db-scroll"><table className="tbl db-tbl"><thead><tr>{cols.map((c, j) => <th key={j} className={isNum(j) ? "r" : ""}>{t(c)}</th>)}</tr></thead>
-      <tbody>{res.rows.map((r, i) => <tr key={i} className={late && r[3] ? "late" : ""}>{cols.map((c, j) => <td key={j} className={isNum(j) ? "r" : ""}>{j === 0 ? <Record id={String(r[r.length - 1])}>{String(r[0])}</Record> : cell(r[j], res.fields?.[j] || c, res.money?.includes(res.fields?.[j] ?? ""))}</td>)}</tr>)}</tbody></table>
+      <tbody>{res.rows.map((r, i) => <tr key={i} className={late && r[3] ? "late" : ""}>{cols.map((c, j) => <td key={j} className={isNum(j) ? "r" : ""}>{j === 0 ? <Record id={String(r[r.length - 1])}>{String(r[0])}</Record> : cell(r[j], res.fields?.[j] || c, res.money?.includes(res.fields?.[j] ?? ""), res.decimals?.[res.fields?.[j] ?? ""])}</td>)}</tr>)}</tbody></table>
       {(res.total ?? 0) > res.rows.length && <p className="small muted">{t("Showing")} {num(res.rows.length)} {t("of")} {num(res.total!)}</p>}</div>
   );
 }

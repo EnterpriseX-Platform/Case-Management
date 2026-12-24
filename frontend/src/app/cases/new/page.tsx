@@ -1,8 +1,9 @@
 "use client";
+import { askWork } from "@/lib/worklist";
 import { fiscal, t } from "@/lib/i18n";
 import { useRouter, useSearchParams } from "@/lib/nav";
 import { useEffect, useRef, useState } from "react";
-import { api, Case, ProcessDef, Version, Work } from "@/lib/api";
+import { api, Case, ProcessDef, Version } from "@/lib/api";
 import { useLoad } from "@lowcode/core/useLoad";
 import { canCreate as mayCreate, useMyAccess } from "@/lib/access";
 import { useAbout, useMenuLabel } from "@/lib/app";
@@ -11,13 +12,15 @@ import Dropdown from "@lowcode/ui/Dropdown";
 import EarlierCase from "@/components/EarlierCase";
 import RoundLine, { useRounds } from "@/components/RoundLine";
 import Icon from "@lowcode/ui/Icon";
+import Offers from "@/components/Offers";
 import Nothing from "@/components/Nothing";
 import { Err, Field, Page } from "@/components/ui";
 import { Earlier } from "@/lib/continue";
-import { answersOf, isAmount, PickAsk, unanswered } from "@/lib/pick";
+import { answersOf, isAmount, needsMore, OfferCard, PickAsk, unanswered } from "@/lib/pick";
 import { roundText } from "@/lib/rounds";
 import { date } from "@lowcode/core/format";
 import { said } from "@lowcode/core/said";
+import { tx } from "@lowcode/core/text";
 
 /** Another entry of the menu changes only ?type=: the form begins again. */
 export default function NewCase() {
@@ -59,31 +62,51 @@ function NewForm({ asked }: { asked: string }) {
   const closed = !!state && !round;
   const askYear = byYear && !round?.fiscalYear;
   // inside an app the version may depend on what is asked for: that is asked first
-  const { data: ask } = useLoad(() => (key ? api.get<PickAsk>(`/api/pick-asks?type=${encodeURIComponent(key)}`).catch((): PickAsk => ({})) : Promise.resolve(undefined)), [key]);
+  // nothing can be started before the answer is here, or when it cannot be read: which kinds there are is not known then
+  const { data: told, error: lost, reload: askAgain } = useLoad(() => (key ? api.get<PickAsk>(`/api/pick-asks?type=${encodeURIComponent(key)}`).then((x) => ({ ...x, of: key })) : Promise.resolve(undefined)), [key]);
+  const ask: PickAsk | undefined = told?.of === key ? told : undefined;
   const [kind, setKind] = useState("");
   const [amount, setAmount] = useState("");
-  useEffect(() => { setKind(""); setAmount(""); }, [key]);
-  const vars = answersOf(ask, kind, amount), open = unanswered(ask, kind, amount);
+  const [offer, setOffer] = useState<OfferCard>(); // the kind of request, when the case type offers several
+  useEffect(() => { setKind(""); setAmount(""); setOffer(undefined); }, [key]);
+  const asks: PickAsk | undefined = ask && offer ? { ...ask, kind: ask.kind && offer.vars?.[ask.kind.key] ? undefined : ask.kind, amount: ask.amount && offer.vars?.[ask.amount.key] !== undefined ? undefined : ask.amount } : ask;
+  const vars = { ...answersOf(asks, kind, amount), ...offer?.vars }, open = unanswered(asks, kind, amount);
   const pickYear = !askYear && !round?.fiscalYear && !!ask?.years?.length;
   const year = round?.fiscalYear ?? (Number(fy) || 0);
+  const [starting, setStarting] = useState("");
   const [busy, setBusy] = useState(false), sending = useRef(false); // a second press in the same moment opens no second case
-  const start = () => {
+  const start = (o = offer) => {
     if (sending.current) return;
     sending.current = true; setBusy(true); setE(undefined);
-    api.post<Case>("/api/cases", { processKey: key, fiscalYear: round?.fiscalYear ?? (byYear || pickYear ? Number(fy) : 0), vars, title: title.trim(), round: round?.id, continues: from?.id })
+    api.post<Case>("/api/cases", { processKey: key, fiscalYear: round?.fiscalYear ?? (byYear || pickYear ? Number(fy) : 0), vars: o?.vars ? { ...vars, ...o.vars } : vars, title: title.trim(), round: o?.round ?? round?.id, continues: from?.id, offer: o?.key })
       // the first step is the person's own most of the time: open it at once
       .then(async (c) => {
-        const mine = (await api.get<Work[]>("/api/work").catch(() => [] as Work[]) ?? []).find((w) => w.caseId === c.id);
+        const mine = (await askWork({ case: c.id, size: 1 }).catch(() => undefined))?.rows[0]?.work;
         r.push(mine ? `/work/${mine.id}` : `/cases/${c.id}`);
       }).catch((x) => { sending.current = false; setBusy(false); setE(said(x)); });
   };
   const def = (procs ?? []).find((p) => p.key === key);
   if (!key) return <Choose types={alone ? undefined : can} choose={(k) => { setKey(k); setFy(""); }} />;
+  const top = { title: heading === t("New case") && typeName ? typeName : heading, actions: !fixed && <button type="button" className="btn-s" onClick={() => { setKey(""); setFy(""); setFrom(undefined); }}>{t("Choose another kind")}</button> };
+  const offers = !closed && canCreate(key) ? ask?.offers : undefined;
+  if (offers?.length && !offer) return (
+    <Page {...top}>
+      {def?.description && <p className="nq-d">{def.description}</p>}
+      {state && <div className="rd-box" role="status">{round && state.open.length === 1 && <b>{round.name}</b>}<RoundLine s={state} at={round?.id} full /></div>}
+      <Err e={e} />
+      <Offers list={offers} busy={busy ? starting : undefined} heading={t("Start a new request")} choose={(o) => { if (needsMore(ask!, o, askYear && !fy) || (!o.round && (state?.open.length ?? 0) > 1)) setOffer(o); else { setStarting(o.key); start(o); } }} />
+    </Page>
+  );
+  if (!ask) return <Page {...top}>{lost && <div className="err tf-lost" role="alert"><span>{t("What can be opened here could not be read")}</span><button type="button" className="btn-o" onClick={askAgain}>{t("Try again")}</button></div>}</Page>;
+  if (ask.offered && !ask.offers?.length && !closed && canCreate(key)) return (
+    <Page {...top}><Nothing title={t("There is no kind of request you can open here")}>{t("Which requests one may start goes by one's role. Ask whoever looks after the system if something is missing.")}</Nothing></Page>
+  );
   return (
-    <Page title={heading === t("New case") && typeName ? typeName : heading} actions={!fixed && <button type="button" className="btn-s" onClick={() => { setKey(""); setFy(""); setFrom(undefined); }}>{t("Choose another kind")}</button>}>
+    <Page {...top}>
       {def?.description && <p className="nq-d">{def.description}</p>}
       <div className="card narrow nq">
-        {state && state.open.length > 1 && <Field label={t("Round")}>
+        {offer && <div className="of-c"><span><b>{tx(offer.label)}</b>{tx(offer.tag) && <span className="of-t">{tx(offer.tag)}</span>}</span><button type="button" className="link" onClick={() => setOffer(undefined)}>{t("Choose another kind")}</button></div>}
+        {state && state.open.length > 1 && !offer?.round && <Field label={t("Round")}>
           <Dropdown value={round?.id} onChange={(v) => v && setPick(v)} options={state.open.map((x) => ({ value: x.id, label: x.name, hint: roundText({ open: [x] }).text }))} /></Field>}
         {state && <div className="rd-box" role="status">{round && state.open.length === 1 && <b>{round.name}</b>}<RoundLine s={state} at={round?.id} full /></div>}
         {askYear && (
@@ -92,12 +115,12 @@ function NewForm({ asked }: { asked: string }) {
           </Field>
         )}
         {pickYear && !closed && <Field label={t("Fiscal year")}><Dropdown value={fy} onChange={setFy} placeholder={t("This year")} options={ask!.years!.map((y) => ({ value: String(y), label: fiscal(y) }))} /></Field>}
-        {ask?.kind && !closed && <Field label={ask.kind.label}><Dropdown value={kind} onChange={setKind} options={ask.kind.options ?? []} /></Field>}
-        {ask?.amount && !closed && <Field label={ask.amount.label}><input inputMode="decimal" value={amount} aria-invalid={!!amount && !isAmount(amount)} onChange={(x) => setAmount(x.target.value)} />{amount && !isAmount(amount) && <span className="ferr">{t("Write a number")}</span>}</Field>}
+        {asks?.kind && !closed && <Field label={asks.kind.label}><Dropdown value={kind} onChange={setKind} options={asks.kind.options ?? []} /></Field>}
+        {asks?.amount && !closed && <Field label={asks.amount.label}><input inputMode="decimal" value={amount} aria-invalid={!!amount && !isAmount(amount)} onChange={(x) => setAmount(x.target.value)} />{amount && !isAmount(amount) && <span className="ferr">{t("Write a number")}</span>}</Field>}
         {!closed && ask && !ask.titled && <Field label={`${t("Title")} (${t("optional")})`}><input value={title} placeholder={from?.title || typeName ? `${typeName} ${date(new Date().toISOString())}` : ""} onChange={(e) => setTitle(e.target.value)} /></Field>}
         {key && !closed && !open && canCreate(key) && <EarlierCase type={key} year={year} vars={vars} value={from} onChange={setFrom} />}
         <Err e={e} />
-        {closed ? null : <div className="bar"><button className="btn" disabled={busy || !key || open || (askYear && !fy)} onClick={start}>{t(busy ? "Opening…" : "Start and fill in")}</button><span className="muted small">{t("The form opens next. You can stop and go on later.")}</span></div>}
+        {closed ? null : <div className="bar"><button className="btn" disabled={busy || !key || open || (askYear && !fy)} onClick={() => start()}>{t(busy ? "Opening…" : "Start and fill in")}</button><span className="muted small">{t("The form opens next. You can stop and go on later.")}</span></div>}
       </div>
     </Page>
   );

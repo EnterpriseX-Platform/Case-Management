@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import type { Change } from "../packages/forms/src/differences.ts";
 import type { NoticeTo } from "../src/lib/api.ts";
 import type { ScoreRules } from "../packages/flow/src/scores.ts";
-import { badRules, total, wrongPoints } from "../packages/flow/src/scores.ts";
+import { badRules, marksOf, rulesLine, soFar, total, wrongPoints } from "../packages/flow/src/scores.ts";
 import { contrast } from "../packages/core/src/colour.ts";
 import { tone, toned, TONES } from "../packages/core/src/tones.ts";
 import { fromValue, missing, toText, toValue, whenText } from "../src/lib/notices.ts";
@@ -51,6 +51,18 @@ test("points become a score out of 100, the way the server works it out", () => 
   assert.equal(badRules(s), undefined);
   assert.equal(badRules({ ...s, cond: 70 }), "The mark for passing with conditions must be below the pass mark");
   assert.equal(badRules({ ...s, criteria: [] }), "Add at least one criterion");
+});
+
+test("a table of marks begins at the least points and says its rules in one line", () => {
+  const s: ScoreRules = { scale: 5, low: 1, look: "table", pass: 70, quorum: 2, criteria: [{ key: "need", name: "Need", weight: 60, min: 3 }, { key: "cost", name: "Cost", weight: 40 }] }, t = (x: string) => x;
+  assert.deepEqual(marksOf(s), [1, 2, 3, 4, 5]);
+  assert.equal(marksOf({ ...s, scale: 100 }), undefined);
+  assert.deepEqual(wrongPoints(s, { need: 0, cost: 1 }), ["need"]);
+  assert.equal(soFar(s), 0);
+  assert.equal(soFar(s, { need: 5 }), 60);
+  assert.equal(rulesLine(s, 3, t), "To pass: weighted average ≥ 70% · Required criteria average ≥ 3/5 · Quorum 2/3 people");
+  assert.equal(rulesLine({ ...s, quorum: undefined, criteria: [{ ...s.criteria![0], min: undefined }] }, 3, t), "To pass: weighted average ≥ 70%");
+  assert.equal(badRules({ ...s, low: 5 }), "The least points must be below the most points");
 });
 
 test("the eight colours can be read in light and dark", () => {

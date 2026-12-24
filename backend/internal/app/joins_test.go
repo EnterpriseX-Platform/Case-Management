@@ -32,7 +32,7 @@ func TestNamesOfListChoicesEverywhere(t *testing.T) {
 	c := k.start(boss, "ask", nil)
 	k.must(boss, c.ID, "a", map[string]any{"plan": "P-1", "prov": "50", "some": []any{"10", "50"}, "rows": []any{map[string]any{"at": "10"}}})
 
-	a, err := k.s.CaseTable(k.ctx, boss, app.ListAsk{WorkView: store.WorkView{Columns: []string{"data.prov", "data.some"}, GroupBy: "data.prov"}})
+	a, err := k.s.CaseTable(k.ctx, boss, app.ListAsk{WorkView: store.WorkView{Columns: store.Cols("data.prov", "data.some"), GroupBy: "data.prov"}})
 	k.ok(err)
 	if len(a.Rows) != 1 || a.Rows[0].Cells[0] != "เชียงใหม่" || a.Rows[0].Cells[1] != "กรุงเทพ, เชียงใหม่" || a.Groups[0].Label != "เชียงใหม่" {
 		t.Fatalf("a list of cases: %+v %+v", a.Rows, a.Groups)

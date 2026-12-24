@@ -145,6 +145,11 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, m *moving, toVersion string, moves map[string]string) error {
 	in, src, dst := c.Instance, m.src, m.dst
 	in.VersionID, c.VersionID = toVersion, toVersion
+	if v, err := s.S.GetVersion(ctx, toVersion); err != nil {
+		return err
+	} else if v.Model != nil {
+		recalc(v.Model, in.Vars) // figures the new version adds, or works out another way
+	}
 	to, was := m.leaving(in, moves), map[string]string{}
 	for _, t := range in.Tokens {
 		if n := dst.Nodes[moves[t.Node]]; n != nil && t.Via != "" {

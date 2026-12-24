@@ -119,17 +119,17 @@ func TestWorkViews(t *testing.T) {
 	bob := app.Actor{ID: "bob", Roles: []string{"clerk"}}
 	eve := app.Actor{ID: "eve", Roles: []string{"finance"}}
 	boss := app.Actor{ID: "boss", Roles: []string{app.RoleSupervisor}}
-	mine, err := s.SaveView(ctx, ann, &store.WorkView{Name: "Mine", Columns: []string{"caseNumber"}})
+	mine, err := s.SaveView(ctx, ann, &store.WorkView{Name: "Mine", Columns: store.Cols("caseNumber")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveView(ctx, ann, &store.WorkView{Name: "Team", Columns: []string{"caseNumber"}, Shared: true}); err == nil {
+	if _, err := s.SaveView(ctx, ann, &store.WorkView{Name: "Team", Columns: store.Cols("caseNumber"), Shared: true}); err == nil {
 		t.Fatal("non-supervisor shared a view")
 	}
-	if _, err := s.SaveView(ctx, boss, &store.WorkView{Name: "Clerks", Columns: []string{"caseNumber"}, Shared: true, Roles: []string{"clerk"}, Default: true}); err != nil {
+	if _, err := s.SaveView(ctx, boss, &store.WorkView{Name: "Clerks", Columns: store.Cols("caseNumber"), Shared: true, Roles: []string{"clerk"}, Default: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveView(ctx, bob, &store.WorkView{ID: mine.ID, Name: "Hijack", Columns: []string{"x"}}); err == nil {
+	if _, err := s.SaveView(ctx, bob, &store.WorkView{ID: mine.ID, Name: "Hijack", Columns: store.Cols("x")}); err == nil {
 		t.Fatal("someone else changed a personal view")
 	}
 	names := func(a app.Actor) string {

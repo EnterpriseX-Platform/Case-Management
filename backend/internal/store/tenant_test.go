@@ -240,7 +240,7 @@ func TestTenantsAreSeparate(t *testing.T) {
 	for _, err := range []error{st.DeleteQueue(c, "q"), st.DeleteView(c, "vw"), st.DeleteWebhook(c, "h"), st.DeleteDashboard(c, "d"), st.DeleteKept(c, "dashboard", "d", 1),
 		st.DeleteAccess(c, secret), st.DeleteAssignRule(c, "r"), st.DeleteReportTemplate(c, "rt"), st.DeleteTimer(c, "t"), st.DeleteJob(c, "j"),
 		st.DeleteOutbox(c, "o"), ids.DeleteOrg(c, "O"), ids.DeleteSession(c, "se"), docs.DeleteIdP(c, "key", "signing"),
-		st.MarkNotificationsRead(c, "u", nil), se.MarkSearchStale(c, "c")} {
+		st.MarkNotificationsRead(c, "u", nil), st.SettleNotifications(c, "/x", []string{"queue"}), se.MarkSearchStale(c, "c")} {
 		if err != nil {
 			t.Fatal(err)
 		}

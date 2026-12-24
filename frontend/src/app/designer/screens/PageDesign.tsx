@@ -14,6 +14,7 @@ import { useSession } from "@/lib/useSession";
 import { AroundIs, type Around, type Service } from "@/components/blocks/around";
 import { EXAMPLE, exampleAround, Mini, TemplateGallery } from "@/components/blocks/Mini";
 import { isDrawn, isSection, SectionRow } from "@/components/blocks/Sections";
+import { useRounds } from "@/components/RoundLine";
 import { Editing, type Lang } from "@/components/blocks/Words";
 import ScreenRenderer, { W, widgetLabel, WIDGETS } from "@/components/ScreenRenderer";
 import BlockSide, { SectionSide } from "./BlockSide";
@@ -31,11 +32,11 @@ type P = { s: Screen; /** whole: a step of its own for undo */ setRows: (rows: P
 export function useMaking(page: string): { around: Around; example: boolean; app?: Wearer & { vars: React.CSSProperties } } {
   const s = useSession(), news = useNews(s?.id);
   const { data } = useLoad(() => api.get<ProcessDef[]>("/api/processes").catch(() => [] as ProcessDef[]));
-  const app = useWearer(page, data);
+  const app = useWearer(page, data), rounds = useRounds();
   return useMemo(() => {
     const own: Service[] = app ? app.services : (data ?? []).map((p) => ({ key: p.key, title: p.name, about: p.description, href: "#" })), ex = exampleAround(EXAMPLE.agency.slice(0, 6));
-    return { around: { ...ex, outside: false, contact: app?.contact ?? ex.contact, services: data ? (own.length ? own : ex.services) : undefined, news: news?.items.length ? news.items : ex.news }, example: !!data && !own.length, app };
-  }, [data, news, app]);
+    return { around: { ...ex, outside: false, contact: app?.contact ?? ex.contact, services: data ? (own.length ? own : ex.services) : undefined, news: news?.items.length ? news.items : ex.news, rounds }, example: !!data && !own.length, app };
+  }, [data, news, app, rounds]);
 }
 
 /** The page stands as wide as on the device; with less room it is drawn smaller, not laid out anew. */

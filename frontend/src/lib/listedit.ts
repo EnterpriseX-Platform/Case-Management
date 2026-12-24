@@ -3,7 +3,7 @@
 import type { ListColumn } from "@lowcode/core/lists";
 
 export type ListDef = {
-  key: string; name: string; note?: string; columns: ListColumn[]; valid?: "" | "date" | "year"; parent?: string; keepers?: string[];
+  key: string; name: string; note?: string; columns: ListColumn[]; valid?: "" | "date" | "year"; parent?: string; keepers?: string[]; /** its choices: true for everybody signed in, false only through a form they may open; not said: everybody */ open?: boolean;
   rev: string; count: number; off: number; updatedAt: string; updatedBy?: string;
   parentName?: string; mayKeep: boolean; mayShape: boolean; people?: Record<string, string>;
 };

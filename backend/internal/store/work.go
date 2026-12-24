@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
@@ -290,6 +291,8 @@ type Design struct {
 	Gap         string   `json:"gap,omitempty"`         // tight | normal | wide
 	Width       string   `json:"width,omitempty"`       // full | middle
 	Charts      []string `json:"charts,omitempty"`      // #rrggbb of the first, second … row of a chart
+	State       string   `json:"state,omitempty"`       // a stage or a coloured choice: fill (a tinted ground) | dot (a dot before the word)
+	States      []string `json:"states,omitempty"`      // #rrggbb of the eight colours of stages and choices; "" = the usual one
 }
 
 // TimedTheme is a look for some days, both included.
@@ -347,8 +350,9 @@ type WorkView struct {
 	Shared    bool            `json:"shared,omitempty"`
 	Roles     []string        `json:"roles,omitempty"` // shared with (empty = everyone)
 	Default   bool            `json:"default,omitempty"`
-	Scope     string          `json:"scope,omitempty"` // mine | queue | all (empty = all I can see)
-	Columns   []string        `json:"columns"`         // built-in column keys or data.<field>
+	Scope     string          `json:"scope,omitempty"`    // mine | queue | all (empty = all I can see)
+	Answered  string          `json:"answered,omitempty"` // "me": only cases in whose group the reader has given their answer
+	Columns   []ViewColumn    `json:"columns"`            // built-in column keys or data.<field>
 	Filters   []ViewRule      `json:"filters,omitempty"`
 	GroupBy   string          `json:"groupBy,omitempty"`
 	SortBy    string          `json:"sortBy,omitempty"`
@@ -368,6 +372,134 @@ type WorkView struct {
 	// Bars are columns drawn as progress: of "100", or of another column.
 	Bars map[string]string `json:"bars,omitempty"`
 	Size int               `json:"size,omitempty"` // rows on a page
+
+	// Look "cards" draws every case as a card instead of a row of the table.
+	Look string    `json:"look,omitempty"`
+	Card *ViewCard `json:"card,omitempty"`
+	// Act is a button in the row to the open work the reader may do.
+	Act *ViewAct `json:"act,omitempty"`
+	// Set: lists of an app with the same word stand together as tabs with
+	// their numbers; "-" keeps a list off the tabs.
+	Set     string       `json:"set,omitempty"`
+	Sorts   []ViewSort   `json:"sorts,omitempty"` // what the reader may sort by, in a menu
+	Summary *ViewSummary `json:"summary,omitempty"`
+	Empty   Text         `json:"empty,omitzero"` // said when no case is in the list
+
+	// Labels are the list's own words for its columns, wherever they stand:
+	// as a heading, under another value, on a card and in the menu to sort by.
+	Labels map[string]Text `json:"labels,omitempty"`
+	// Asks are columns the reader narrows the list by with one choice;
+	// "summary" is the group of the summary.
+	Asks []string `json:"asks,omitempty"`
+	// Heading is the title of the page for all lists of a set.
+	Heading Text      `json:"heading,omitzero"`
+	Lead    *ViewLead `json:"lead,omitempty"`
+	Hint    Text      `json:"hint,omitzero"` // in the empty search box
+	New     *ViewNew  `json:"new,omitempty"`
+}
+
+// ViewLead is a line under the title of a list: whose cases, how many and how
+// much, from its summary.
+type ViewLead struct {
+	Figure Text `json:"figure,omitzero"` // what the amount is called; else as in the summary
+}
+
+// ViewNew is the button that opens a new case from a list.
+type ViewNew struct {
+	Label Text `json:"label,omitzero"`
+	Off   bool `json:"off,omitempty"` // the list has none
+}
+
+// ViewColumn is a column of a view and, in a list of cases, the columns
+// written small under it in the same cell. In JSON one without any is only
+// its key.
+type ViewColumn struct {
+	Key   string
+	Under []string
+}
+
+func (c ViewColumn) MarshalJSON() ([]byte, error) {
+	if len(c.Under) == 0 {
+		return json.Marshal(c.Key)
+	}
+	return json.Marshal(map[string]any{"key": c.Key, "under": c.Under})
+}
+
+func (c *ViewColumn) UnmarshalJSON(b []byte) error {
+	*c = ViewColumn{}
+	if json.Unmarshal(b, &c.Key) == nil {
+		return nil
+	}
+	var x struct {
+		Key   string   `json:"key"`
+		Under []string `json:"under"`
+	}
+	if err := json.Unmarshal(b, &x); err != nil {
+		return err
+	}
+	*c = ViewColumn(x)
+	return nil
+}
+
+// Cols are plain columns.
+func Cols(keys ...string) []ViewColumn {
+	out := make([]ViewColumn, len(keys))
+	for i, k := range keys {
+		out[i].Key = k
+	}
+	return out
+}
+
+// Keys are the columns of a view without what stands under them.
+func (v *WorkView) Keys() []string {
+	out := make([]string, len(v.Columns))
+	for i, c := range v.Columns {
+		out[i] = c.Key
+	}
+	return out
+}
+
+// ViewCard says which column stands at which place of a card. "summary" is a column
+// too: the group of the summary the case is in.
+type ViewCard struct {
+	Tile      string          `json:"tile,omitempty"` // the small box in front
+	TileLabel Text            `json:"tileLabel,omitzero"`
+	TileWords map[string]Text `json:"tileWords,omitempty"` // shorter words for the values of the tile
+	Title     string          `json:"title,omitempty"`
+	Under     []string        `json:"under,omitempty"` // the small line under the title
+	State     string          `json:"state,omitempty"`
+	Figure    string          `json:"figure,omitempty"`
+	Date      string          `json:"date,omitempty"` // of a field without a value: the day the case was opened
+}
+
+type ViewAct struct {
+	Label Text `json:"label"`
+	Main  bool `json:"main,omitempty"` // it stands out: what the list is there for
+}
+
+type ViewSort struct {
+	Key   string `json:"key"`
+	Dir   string `json:"dir,omitempty"` // asc (or empty) | desc
+	Label Text   `json:"label,omitzero"`
+}
+
+// ViewSummary is a band above a list that counts all its cases, whatever the
+// reader looks for in it.
+type ViewSummary struct {
+	Figure string     `json:"figure,omitempty"` // the column added up
+	Label  Text       `json:"label,omitzero"`
+	Count  Text       `json:"count,omitzero"` // what the cases are called
+	Part   *ViewPart  `json:"part,omitempty"` // some of them, as a share of all
+	By     string     `json:"by,omitempty"`   // "stage": a line for every stage that has cases
+	Groups []ViewPart `json:"groups,omitempty"`
+	Of     string     `json:"of,omitempty"` // another list, whose cases are counted instead
+}
+
+type ViewPart struct {
+	Label Text       `json:"label"`
+	Color string     `json:"color,omitempty"` // "1".."8", like a stage
+	Where []ViewRule `json:"where"`
+	Of    Text       `json:"of,omitzero"` // of the part: what it is a share of ("of the amount asked for")
 }
 
 type ViewRule struct {
@@ -548,7 +680,7 @@ type PanelLink struct {
 // Measure is a figure: an aggregate over a field, optionally filtered.
 type Measure struct {
 	Label string     `json:"label"`
-	Agg   string     `json:"agg"`             // count | sum | avg | median | p90 | min | max | calc
+	Agg   string     `json:"agg"`             // count | sum | avg | median | p90 | min | max | distinct | calc
 	Field string     `json:"field,omitempty"` // data.<x> | data.<table>.<column> | cycleHours | ageHours
 	Where []ViewRule `json:"where,omitempty"`
 	// Process counts only cases of this case type, so one chart can hold
@@ -568,6 +700,10 @@ type Measure struct {
 	GroupBy   string        `json:"groupBy,omitempty"`
 	DateField string        `json:"dateField,omitempty"`
 	Format    *NumberFormat `json:"format,omitempty"`
+	// Tone is the colour this figure is drawn in, one of the eight of stages:
+	// "1".."8" or blue | teal | green | yellow | orange | red | purple | grey.
+	// Without one it takes its turn among the colours of charts.
+	Tone string `json:"tone,omitempty"`
 }
 
 // AccessPolicy says what one role may do. Entries target a case type
@@ -685,6 +821,9 @@ type WorkOps interface {
 	AddNotification(ctx context.Context, n *Notification) error
 	ListNotifications(ctx context.Context, user string, limit int) ([]*Notification, error)
 	MarkNotificationsRead(ctx context.Context, user string, ids []string) error
+	// SettleNotifications marks what everybody was told of these kinds about a
+	// link as read: nothing is left to do there.
+	SettleNotifications(ctx context.Context, link string, kinds []string) error
 
 	// CasesSince lists the cases a dashboard may count from a time on, archived
 	// ones too, the newest first: running, opened or changed since then, or
@@ -733,3 +872,6 @@ type FileSettings struct {
 	MaxMB int      `json:"maxMb,omitempty"`
 	Types []string `json:"types,omitempty"` // extensions without the dot: pdf, docx, png ...
 }
+
+// DropDraft takes the unfinished answers off, with who wrote them and when.
+func (w *Work) DropDraft() { w.Draft, w.DraftAt, w.DraftBy, w.DraftPage = nil, nil, "", "" }

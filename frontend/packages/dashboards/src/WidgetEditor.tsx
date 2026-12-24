@@ -5,13 +5,14 @@ import { useState } from "react";
 import { t } from "@lowcode/core/i18n";
 import Dropdown from "@lowcode/ui/Dropdown";
 import { Toggle } from "@lowcode/ui/Toggle";
+import { TonePick } from "@lowcode/ui/Tone";
+import { toneOf } from "./figures";
 import FormatEditor from "./FormatEditor";
 import KindPicker from "./KindPicker";
-import { AGGS, countsMoney, DATES, isUsed, limitTo, Measure, MOVES, named, OPS, periodDate, regroup, timeGroup, timeOf, UNITS, usable, Widget, without } from "./model";
+import { AGGS, countsMoney, DATES, fieldFor, fieldsOf, isLong, isUsed, limitTo, Measure, MOVES, named, OPS, periodDate, regroup, timeGroup, timeOf, UNITS, usable, Widget, without } from "./model";
 import { DashField, dashFields, optionsOf, RuleList, Subject } from "@lowcode/ui/RuleList";
 
 export const isWork = (w?: Widget) => w?.type === "work" || w?.type === "sla" || w?.source === "work";
-const LONG = ["longtext", "richtext", "textarea"];
 const none = { value: "", label: "—" };
 
 type Seg = { v: string; l: string };
@@ -36,7 +37,7 @@ function GroupBy({ label, value, fields, times, onChange }: { label: string; val
   const dates = times ? [{ value: "created", label: t("Day it was opened") }, { value: "closed", label: t("Day it was closed") }] : [];
   return (
     <div className="fb-prop"><span>{label}</span>
-      <Dropdown options={[none, ...dates, ...fields.filter((f) => (f.type !== "number" || f.value === "fiscalYear") && !LONG.includes(f.type) && (times || f.type !== "date"))]} value={field}
+      <Dropdown options={[none, ...dates, ...fields.filter((f) => (f.type !== "number" || f.value === "fiscalYear") && !isLong(f.type) && (times || f.type !== "date"))]} value={field}
         onChange={(v) => onChange(!v ? undefined : isDate(v) ? timeGroup(v, time?.unit ?? "month") : v)} />
       {isDate(field) && <Dropdown options={UNITS.map((u) => ({ ...u, label: t(u.label) }))} value={time?.unit ?? "day"} onChange={(u) => onChange(timeGroup(field, u))} />}
     </div>
@@ -78,7 +79,7 @@ export default function WidgetEditor({ w, subjects, onChange }: { w: Widget; sub
         const own = ms.find((m) => m.process === p && m.groupBy)?.groupBy, mine = dashFields(subjects, p, false);
         const at = own ?? w.groupBy!, day = timeOf(at)?.date ?? at;
         const opts = time ? [{ value: "created", label: t("Day it was opened") }, { value: "closed", label: t("Day it was closed") }, ...mine.filter((f) => f.type === "date")]
-          : mine.filter((f) => f.type !== "number" && f.type !== "date" && !LONG.includes(f.type));
+          : mine.filter((f) => f.type !== "number" && f.type !== "date" && !isLong(f.type));
         return <div key={p} className="db-by"><span className="small muted">{t("In")} {subjects.find((s) => s.key === p)?.name ?? p}</span>
           <Dropdown options={opts} value={opts.some((o) => o.value === day) ? day : ""} placeholder={t("Choose the field that means the same")} onChange={(v) => {
             const g = !v ? undefined : time ? timeGroup(v, time.unit) : v;
@@ -138,19 +139,20 @@ function MeasureRow({ i, ms, w, single, subjects, onChange, onRemove }: {
   const fields: DashField[] = dashFields(subjects, w.process ?? m.process, work, w.rows);
   // of a row its own figures: an amount of the case would count once per row
   const numbers = fields.filter((f) => f.type === "number" && (!w.rows || inRow(w, f.value)));
+  const kinds = fieldsOf("distinct", fields);
   const goals = !single && !work && w.type !== "pivot";
   const others = usable(ms, i).map((x) => ({ value: x.id ?? "", label: x.label }));
   const pickAgg = (v: string) => {
-    if (v !== "calc") return onChange({ agg: v, op: undefined, a: undefined, b: undefined, field: v === "count" ? undefined : m.field ?? numbers.find((n) => n.value.startsWith("data."))?.value ?? numbers[0]?.value });
+    if (v !== "calc") return onChange({ agg: v, op: undefined, a: undefined, b: undefined, field: fieldFor(v, m.field, v === "distinct" ? kinds : numbers) });
     // the two figures before it are what people mean most of the time
     onChange({ agg: "calc", op: "percent", a: others[1]?.value, b: others[0]?.value, field: undefined, process: undefined, where: undefined, groupBy: undefined, dateField: undefined });
   };
   return (
     <div className="db-measure">
-      <div className="db-mname"><input value={m.label} onChange={(x) => onChange({ label: x.target.value })} aria-label={t("Label")} />{onRemove && <button type="button" className="fb-x" aria-label={`${t("Remove")}: ${m.label}`} onClick={onRemove}>×</button>}</div>
+      <div className="db-mname"><input value={m.label} onChange={(x) => onChange({ label: x.target.value })} aria-label={t("Label")} />{!single && !m.hide && w.type !== "pivot" && <TonePick value={toneOf(m.tone)} label={m.label} onChange={(tone) => onChange({ tone })} />}{onRemove && <button type="button" className="fb-x" aria-label={`${t("Remove")}: ${m.label}`} onClick={onRemove}>×</button>}</div>
       <div className="db-mof">
         <Dropdown options={[...AGGS, ...(single && !calc ? [] : [{ value: "calc", label: "Calculated from two figures" }])].map((a) => ({ ...a, label: t(a.label) }))} value={m.agg} onChange={pickAgg} />
-        {m.agg !== "count" && !calc && <Dropdown options={numbers} value={m.field} onChange={(v) => onChange({ field: v })} placeholder={t("Of")} />}
+        {m.agg !== "count" && !calc && <Dropdown options={m.agg === "distinct" ? kinds : numbers} value={m.field} onChange={(v) => onChange({ field: v })} placeholder={t("Of")} />}
       </div>
       {calc && (others.length < 2 ? <p className="small muted">{t("First add the two figures it is worked out from.")}</p> : <div className="db-calc">
         <Dropdown options={others} value={m.a} placeholder={t("Figure")} onChange={(v) => onChange({ a: v })} />

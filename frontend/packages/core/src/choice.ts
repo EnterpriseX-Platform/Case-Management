@@ -56,6 +56,7 @@ export const paperYear = (y: unknown): number | undefined => { const n = Number(
 /** The first value of a field that takes it from the person, the organisation or the case. */
 export function firstOf(f: Pick<Field, "first" | "type">, known: Record<string, string> | undefined, above?: Record<string, any>): unknown {
   if (!f.first) return undefined;
+  if (f.first.startsWith("case.data:")) { const v = above?.[f.first.slice(10)]; return v == null || typeof v === "object" ? undefined : typeof v === "string" ? fits(v, f.type) : v; }
   return fits(f.first === "case.number" ? above?.caseNumber : f.first === "case.fiscalYear" ? paperYear(above?.fiscalYear) : known?.[f.first], f.type);
 }
 

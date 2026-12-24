@@ -6,6 +6,8 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -30,9 +32,18 @@ func checkList(v *store.WorkView) error {
 	if len(v.Columns) == 0 || len(v.Columns) > 40 {
 		return invalid("%s: choose 1 to 40 columns", name)
 	}
-	fields := slices.Clone(v.Columns)
+	fields, rules, err := checkLook(v, name)
+	if err != nil {
+		return err
+	}
+	for _, c := range v.Columns {
+		if c.Key == "" {
+			return invalid("%s: choose 1 to 40 columns", name)
+		}
+		fields = append(fields, c.Key)
+	}
 	fields = append(fields, v.Totals...)
-	rules := slices.Clone(v.Filters)
+	rules = append(rules, v.Filters...)
 	for _, h := range v.Highlight {
 		if !contains(listTones, h.Color) || h.Color == "" {
 			return invalid("%s: choose a colour", name)
@@ -54,12 +65,18 @@ func checkList(v *store.WorkView) error {
 		fields = append(fields, r.Field)
 	}
 	for _, k := range append(fields, v.GroupBy, v.SortBy) {
+		if k == summaryKey && !hasGroups(v.Summary) {
+			return invalid("%s: the summary has no groups to show as the state", name)
+		}
 		if k != "" && k != "-" && !known(k) {
 			return invalid("%s: there is no field %q", name, k)
 		}
 	}
 	if !contains(listScopes, v.Scope) {
 		return invalid("%s: unknown choice of cases %q", name, v.Scope)
+	}
+	if v.Answered != "" && v.Answered != "me" {
+		return invalid("%s: unknown choice of cases %q", name, v.Answered)
 	}
 	v.Size = min(max(v.Size, 0), maxListPage)
 	return nil
@@ -92,6 +109,11 @@ func cleanLists(c *store.AppContent) error {
 			return err
 		}
 	}
+	for _, v := range c.Lists {
+		if v.Summary != nil && v.Summary.Of != "" && !seen[v.Summary.Of] {
+			return invalid("%s: the summary counts a list that is not there", v.Name)
+		}
+	}
 	return nil
 }
 
@@ -115,12 +137,20 @@ func (s *Service) sharedList(ctx context.Context, ref string) *store.WorkView {
 	return nil
 }
 
-// listRefs are the lists a page shows, or counts.
+// listRefs are the lists a page shows, counts or leads to.
 func listRefs(layout map[string]any) []string {
 	var out []string
 	blocks(layout, func(b map[string]any) {
-		if ref, _ := b["ref"].(string); (b["widget"] == "list" || b["widget"] == "tile" && b["source"] == "list") && ref != "" && !contains(out, ref) {
-			out = append(out, ref)
+		refs := []any{nil, nil}
+		if b["widget"] == "list" {
+			refs = []any{b["ref"], b["all"]}
+		} else if b["widget"] == "tile" && b["source"] == "list" {
+			refs[0] = b["ref"]
+		}
+		for _, x := range refs {
+			if ref, _ := x.(string); ref != "" && !contains(out, ref) {
+				out = append(out, ref)
+			}
 		}
 	})
 	return out
@@ -323,6 +353,64 @@ func (s *Service) ListFields(ctx context.Context, by Actor) ([]DashSubject, erro
 
 // ---- blocks of a page
 
+// blockTones are the colours of a tile or a notice.
+var blockTones = append(slices.Clone(listTones), "teal")
+
+// blockLooks are the other ways to draw a block; sections have looks of their
+// own, which only the page knows.
+var blockLooks = map[string][]string{"tile": {"", "figure"}, "steps": {"", "plain"}, "dashboard": {"", "lines"}, "list": {"", "plain"}, "banner": {"", "slim", "call"}, "fields": {"", "lines", "blocks"}, "similar": {"", "table"},
+	"greeting": {"", "plain"}}
+
+// checkBlock refuses what the settings of one block cannot be.
+func checkBlock(w string, b map[string]any) error {
+	if of, ok := blockLooks[w]; ok && b["look"] != nil {
+		if l, isText := b["look"].(string); !isText || !contains(of, l) {
+			return invalid("a block %q cannot look like %q", w, fmt.Sprint(b["look"]))
+		}
+	}
+	for _, k := range []string{"round", "panel", "all"} { // a case type, a panel, the list a block leads to
+		if _, ok := b[k].(string); b[k] != nil && !ok {
+			return invalid("%q of a block is not a name", k)
+		}
+	}
+	if err := checkCaseBlock(w, b); err != nil {
+		return err
+	}
+	if !isWords(b["empty"]) {
+		return invalid("the words of an empty list are not text")
+	}
+	if b["also"] == nil {
+		return nil
+	}
+	also, ok := b["also"].(map[string]any)
+	if !ok || w != "tile" {
+		return invalid("only a tile has a second figure")
+	}
+	if f, isText := also["figure"].(string); also["figure"] != nil && !isText || len(f) > 200 || !isWords(also["label"]) {
+		return invalid("the second figure of a tile cannot be read")
+	}
+	if n, isNo := number(also["decimals"]); also["decimals"] != nil && (!isNo || n != math.Trunc(n) || n < 0 || n > maxDecimals) {
+		return invalid("a figure has 0 to %d decimals", maxDecimals)
+	}
+	return nil
+}
+
+// isWords: a text, in one language or in two, or none.
+func isWords(v any) bool {
+	if v == nil {
+		return true
+	}
+	if t, ok := v.(string); ok {
+		return len([]rune(t)) <= 200
+	}
+	m, ok := v.(map[string]any)
+	for k, x := range m {
+		t, isText := x.(string)
+		ok = ok && (k == "th" || k == "en") && isText && len([]rune(t)) <= 200
+	}
+	return ok
+}
+
 // checkLayout refuses blocks nobody could show.
 func checkLayout(layout map[string]any) error {
 	bad := checkSections(layout)
@@ -353,8 +441,11 @@ func checkLayout(layout map[string]any) error {
 				bad = invalid("the address %q must start with https:// or /", l)
 			}
 		}
-		if t, _ := b["tone"].(string); !contains(listTones, t) {
+		if t, _ := b["tone"].(string); !contains(blockTones, t) {
 			bad = invalid("unknown colour %q", t)
+		}
+		if bad == nil {
+			bad = checkBlock(w, b)
 		}
 		for _, k := range []string{"from", "until", "due"} {
 			if d, _ := b[k].(string); d != "" && (!isDay(d) || len(d) != 10) {
@@ -483,7 +574,7 @@ func (s *Service) ListChoices(ctx context.Context, by Actor) ([]ListChoice, erro
 	out := []ListChoice{}
 	add := func(v store.WorkView, app store.Text) {
 		x := ListChoice{ID: v.ID, Name: v.Name, App: app}
-		for _, k := range v.Columns {
+		for _, k := range v.Keys() {
 			if words == nil {
 				break
 			}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { daysLeft, nameOn, repeatRounds, roundText, roundWrong, yearOn } from "../src/lib/rounds.ts";
+import { daysLeft, nameOn, repeatRounds, roundDays, roundText, roundWrong, yearOn } from "../src/lib/rounds.ts";
 
 const at = (y: number, m: number, d: number, h = 9) => new Date(y, m - 1, d, h).toISOString();
 
@@ -34,4 +34,11 @@ test("a round that cannot work is told", () => {
   assert.ok(roundWrong({ ...r, to: r.from }));
   assert.ok(roundWrong({ ...r, lastSend: at(2026, 1, 20) }));
   assert.ok(roundWrong({ ...r, except: [{ org: "X", until: at(2026, 1, 20) }] }));
+});
+
+test("the days of an open round", () => {
+  const midnight = new Date(2027, 0, 16).toISOString();
+  assert.equal(roundDays({ from: at(2026, 11, 1), until: midnight }), "Taking requests 1 Nov 2026 – 15 Jan 2027"); // it ends with the 15th
+  assert.equal(roundDays({ from: at(2026, 11, 1), until: at(2027, 1, 15, 16) }), "Taking requests 1 Nov 2026 – 15 Jan 2027");
+  assert.equal(roundDays({ until: midnight }), "Taking requests until 15 Jan 2027");
 });

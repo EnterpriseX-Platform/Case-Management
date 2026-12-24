@@ -9,7 +9,7 @@ import { useNews, type NewsItem } from "@/lib/news";
 import { publicFile } from "@/lib/publicfile";
 import type { RoundState } from "@/lib/rounds";
 import { useSite } from "@/lib/site";
-import type { SiteContact } from "@/lib/sitemodel";
+import type { Site, SiteContact } from "@/lib/sitemodel";
 import { siteNow } from "@/lib/tenant";
 import { useSession } from "@/lib/useSession";
 import { tx } from "@lowcode/core/text";
@@ -20,6 +20,7 @@ export type Service = { key: string; title: string; about?: string; href: string
 export type Around = {
   /** a page for everyone: files and pictures are asked for without a sign-in */ outside: boolean;
   /** missing while they are being read */ services?: Service[]; news?: NewsItem[]; contact?: SiteContact;
+  /** by case type; on a site those of its services */ rounds?: Record<string, RoundState>;
   /** where the code of a request is used; "" when not here */ track: string;
 };
 const Given = createContext<Around | null>(null);
@@ -35,9 +36,18 @@ export function AroundPage({ children }: { children: React.ReactNode }) {
   return siteNow() ? <OnSite>{children}</OnSite> : <Inside>{children}</Inside>;
 }
 
+const roundsOf = (site?: Site) => site && Object.fromEntries(site.services.flatMap((o) => (o.round ? [[o.process, o.round] as const] : [])));
+const askRounds = () => api.get<Record<string, RoundState>>("/api/rounds").catch(() => ({} as Record<string, RoundState>));
+/** The rounds a block can tell of, also on a page without sections. A visitor may not ask for them: the site says those of its services. */
+export function useRoundsHere(): Record<string, RoundState> | undefined {
+  const a = useAround(), { site } = useSite(), told = "rounds" in a, visitor = !!siteNow();
+  const { data } = useLoad(() => (told || visitor ? Promise.resolve(undefined) : askRounds()), [told, visitor]);
+  return told ? a.rounds : visitor ? roundsOf(site) : data;
+}
+
 function OnSite({ children }: { children: React.ReactNode }) {
   const { site } = useSite();
-  const x = useMemo((): Around => ({ outside: true, track: "/track", contact: site?.contact, news: site?.news,
+  const x = useMemo((): Around => ({ outside: true, track: "/track", contact: site?.contact, news: site?.news, rounds: roundsOf(site),
     services: site?.services.map((o) => ({ key: o.process, title: tx(o.title), about: firstLines(tx(o.intro)), days: o.days, round: o.round, href: `/s/${encodeURIComponent(o.process)}` })) }), [site]);
   return <Given.Provider value={x}>{children}</Given.Provider>;
 }
@@ -45,9 +55,9 @@ function OnSite({ children }: { children: React.ReactNode }) {
 function Inside({ children }: { children: React.ReactNode }) {
   const s = useSession(), acc = useMyAccess(), news = useNews(s?.id);
   const { data } = useLoad(() => (s ? api.get<ProcessDef[]>("/api/processes").catch(() => [] as ProcessDef[]) : Promise.resolve([] as ProcessDef[])), [s?.id]);
-  const { data: rounds } = useLoad(() => (s ? api.get<Record<string, RoundState>>("/api/rounds").catch(() => ({})) : Promise.resolve({})), [s?.id]);
-  const x = useMemo((): Around => ({ outside: false, track: "/public/track", news: news?.items.filter((n) => !n.older),
-    services: data && acc ? data.filter((p) => canCreate(acc, p.key)).map((p) => ({ key: p.key, title: p.name, about: p.description, round: (rounds as Record<string, RoundState> | undefined)?.[p.key], href: `/cases/new?type=${encodeURIComponent(p.key)}` })) : undefined }), [data, acc, news, rounds]);
+  const { data: rounds } = useLoad(() => (s ? askRounds() : Promise.resolve({} as Record<string, RoundState>)), [s?.id]);
+  const x = useMemo((): Around => ({ outside: false, track: "/public/track", news: news?.items.filter((n) => !n.older), rounds,
+    services: data && acc ? data.filter((p) => canCreate(acc, p.key)).map((p) => ({ key: p.key, title: p.name, about: p.description, round: rounds?.[p.key], href: `/cases/new?type=${encodeURIComponent(p.key)}` })) : undefined }), [data, acc, news, rounds]);
   return <Given.Provider value={x}>{children}</Given.Provider>;
 }
 

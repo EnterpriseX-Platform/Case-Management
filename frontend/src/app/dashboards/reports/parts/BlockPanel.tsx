@@ -4,18 +4,24 @@ import { RichEdit } from "@lowcode/ui/RichText";
 import { Toggle } from "@lowcode/ui/Toggle";
 import Dropdown from "@lowcode/ui/Dropdown";
 import { t } from "@/lib/i18n";
-import { AGGS, Measure } from "@lowcode/dashboards/model";
+import { AGGS, fieldFor, fieldsOf, Measure } from "@lowcode/dashboards/model";
 import { dashFields, RuleList, Subject } from "@lowcode/ui/RuleList";
 import WidgetEditor from "@lowcode/dashboards/WidgetEditor";
-import { Block, nextValue, PLACES, Signer, Value } from "../doc";
+import { Block, CASE_PLACES, nextValue, PLACES, Signer, Value } from "../doc";
 import type { ReportTemplate } from "../model";
 
 type P = { r: ReportTemplate; b: Block; subjects: Subject[]; set: (p: Partial<Block>) => void; setReport: (p: Partial<ReportTemplate>) => void };
 
+/** What a report made of one case can say: its facts and its answers. */
+const ofCase = (subjects: Subject[]) => {
+  const seen = new Set<string>(), hint = t("In a document of one case");
+  return [...CASE_PLACES.map(([value, l]) => ({ value, label: t(l), hint })), ...subjects.flatMap((s) => [...s.fields.filter((f) => !f.key.includes(".")), ...(s.tables ?? [])]).filter((f) => !seen.has(f.key) && seen.add(f.key)).map((f) => ({ value: `data.${f.key}`, label: f.label || f.key, hint }))];
+};
+
 export default function BlockPanel({ r, b, subjects, set, setReport }: P) {
   if (b.type === "break") return <p className="small muted">{t("What comes after starts on a new page of the printed report.")}</p>;
   if (b.type === "sign") return <Signers of={b.sign ?? []} set={(sign) => set({ sign })} />;
-  const slots = [...PLACES.map(([value, l]) => ({ value, label: t(l) })), ...(r.values ?? []).map((v) => ({ value: v.id, label: v.measure.label }))];
+  const slots = [...PLACES.map(([value, l]) => ({ value, label: t(l) })), ...(r.values ?? []).map((v) => ({ value: v.id, label: v.measure.label })), ...ofCase(subjects)];
   if (b.type === "heading") return <>
     <label className="fb-prop"><span>{t("Heading")}</span><input autoFocus value={b.text ?? ""} onChange={(x) => set({ text: x.target.value })} /></label>
     <div className="fb-prop"><span>{t("Put a live value in it")}</span><Dropdown value={undefined} placeholder="Choose" options={slots} onChange={(v) => v && set({ text: `${b.text ?? ""} {{${v}}}`.trim() })} /></div></>;
@@ -48,14 +54,14 @@ function Text({ r, b, slots, subjects, set, setReport }: P & { slots: { value: s
 
 /** One figure of a text: what is counted, of which cases. */
 function ValueEdit({ v, subjects, set }: { v: Value; subjects: Subject[]; set: (m: Partial<Measure>) => void }) {
-  const m = v.measure, fields = dashFields(subjects, m.process, false), numbers = fields.filter((f) => f.type === "number");
+  const m = v.measure, fields = dashFields(subjects, m.process, false);
   return (
     <details><summary><b>{m.label}</b> <span className="muted">{`{{${v.id}}}`}</span></summary><div>
       <label className="fb-prop"><span>{t("What it is called")}</span><input value={m.label} onChange={(x) => set({ label: x.target.value })} /></label>
       <div className="fb-prop"><span>{t("About")}</span><Dropdown options={[{ value: "", label: t("All case types") }, ...subjects.map((s) => ({ value: s.key, label: s.name }))]} value={m.process ?? ""} placeholder="All case types" onChange={(p) => set({ process: p || undefined, where: undefined, field: m.agg === "count" ? undefined : m.field })} /></div>
       <div className="fb-prop"><span>{t("What is worked out")}</span>
-        <Dropdown options={AGGS.map((a) => ({ ...a, label: t(a.label) }))} value={m.agg} onChange={(agg) => agg && set({ agg, field: agg === "count" ? undefined : m.field ?? numbers.find((n) => n.value.startsWith("data."))?.value ?? numbers[0]?.value })} />
-        {m.agg !== "count" && <Dropdown options={numbers} value={m.field} placeholder="Of" onChange={(field) => set({ field })} />}</div>
+        <Dropdown options={AGGS.map((a) => ({ ...a, label: t(a.label) }))} value={m.agg} onChange={(agg) => agg && set({ agg, field: fieldFor(agg, m.field, fieldsOf(agg, fields)) })} />
+        {m.agg !== "count" && <Dropdown options={fieldsOf(m.agg, fields)} value={m.field} placeholder="Of" onChange={(field) => set({ field })} />}</div>
       <div className="fb-prop"><span>{t("Only where")}</span><RuleList rules={m.where} fields={fields} onChange={(where) => set({ where })} /></div>
     </div></details>
   );

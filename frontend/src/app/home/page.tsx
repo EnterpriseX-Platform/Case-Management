@@ -1,11 +1,11 @@
 "use client";
 // The first page: the page made for the person's roles or for the app, else the
 // usual one (components/home/Start).
+import { dueFirst } from "@/lib/worklist";
 import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/nav";
 import { api, ProcessDef, Screen, Work } from "@/lib/api";
 import { canCreate, useMyAccess } from "@/lib/access";
-import { overdue } from "@lowcode/core/format";
 import { recent, type Recent } from "@/lib/recent";
 import { locale, t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
@@ -39,7 +39,7 @@ export default function Home() {
   const s = useSession();
   const r = useRouter();
   const { data } = useLoad(() => api.get<Screen[]>("/api/screens"), [s?.id]);
-  const { data: work, reload } = useLoad(() => api.get<Work[]>("/api/work"), [s?.id]);
+  const { data: work, error: noWork, reload } = useLoad(async () => ({ mine: await dueFirst(20, "mine"), team: await dueFirst(20, "queue") }), [s?.id]);
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes").catch(() => [] as ProcessDef[]), [s?.id]);
   const acc = useMyAccess();
   const [flash, setFlash] = useState(""); // what was just finished
@@ -59,19 +59,18 @@ export default function Home() {
   const made = page ?? (inApp ? undefined : portalFor(data ?? [], s.roles));
   const screen = made && withoutEmpty(made, new Set(creatable ? [] : ["newCase"]));
   const own = opens(screen);
-  const w = work ?? [];
-  const late = w.filter((x) => overdue(x.dueAt)).length;
+  const n = work?.mine.counts, all = n?.all ?? 0, late = n?.late ?? 0;
   const next = () => api.post<Work>("/api/work/next").then((x) => r.push(`/work/${x.id}`)).catch(() => r.push("/work"));
-  const count = `${t("Work waiting for you")} ${w.length} ${t("items")}`;
-  const head = page?.name || (w.length ? count : t("Home"));
+  const count = `${t("Work waiting for you")} ${all.toLocaleString()} ${t("items")}`;
+  const head = page?.name || (all ? count : t("Home"));
   const today = new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return (
     <div className={own ? "hm-made" : ""}>
-    <Page title={head} actions={w.length > 0 && !own && <button type="button" className="btn" onClick={next}>{t("Get next work")}</button>}>
+    <Page title={head} actions={all > 0 && !own && <button type="button" className="btn" onClick={next}>{t("Get next work")}</button>}>
       {flash && <div className="ok" role="status">{flash}</div>}
       {screen ? <ScreenRenderer screen={screen} ctx={{}} /> : <>
         <p className="hm-s">{today}{late > 0 && <span><b className="due-late">{t("Overdue")} {late}</b></span>}</p>
-        <Start me={s.id} work={w} again={reload} apps={apps ?? []} last={last} /></>}
+        <Start work={work} lost={!!noWork && !work} again={reload} apps={apps ?? []} last={last} /></>}
     </Page></div>
   );
 }

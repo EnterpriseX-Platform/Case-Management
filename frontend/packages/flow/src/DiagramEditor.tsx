@@ -376,7 +376,7 @@ export default function DiagramEditor<V extends Drawing>({ v, onSaved }: { v: V;
 
               {cur.type === "bpmn:UserTask" && (
                 <div className="dg-sec"><h4>{t("HOW IT IS DECIDED")}</h4>
-                  <GroupStep key={cur.id} id={cur.id} panel={readPanel(ext(cur, "panel"))} sendBack={ext(cur, "sendBack")} roles={roles} fields={picks} people={peopleFields(v.model, usedForms)} amounts={amountFields(v.model)}
+                  <GroupStep key={cur.id} id={cur.id} panel={readPanel(ext(cur, "panel"))} sendBack={ext(cur, "sendBack")} roles={roles} fields={picks} people={peopleFields(v.model, usedForms)} amounts={amountFields(v.model)} forms={forms.map((f) => ({ value: f.key, label: f.name }))}
                     own={decides(cur.businessObject)}
                     earlier={humans.filter((h) => h.id !== cur.id && !ext(h, "panel")).map((h) => ({ value: h.id, label: h.businessObject.name || h.id }))}
                     onPanel={(p?: Panel) => { if (p && rowsOf(cur)) setRows(cur); if (p && route.notSame?.length) setR({ notSame: undefined }); setExt(cur, "panel", p && JSON.stringify(p)); }} onSendBack={(x) => setExt(cur, "sendBack", x)} />

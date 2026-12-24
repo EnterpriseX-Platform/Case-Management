@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -17,6 +18,7 @@ type PrintForm struct {
 	Schema map[string]any `json:"schema"`
 	SentAt *time.Time     `json:"sentAt,omitempty"` // empty: a draft still
 	SentBy string         `json:"sentBy,omitempty"`
+	Lost   bool           `json:"lost,omitempty"` // it was sent, and its form is not there any more
 	Step   string         `json:"step,omitempty"` // the step that sent it
 	// Own are the words of this step where the case holds those of a later one.
 	Own        map[string]any `json:"own,omitempty"`
@@ -77,6 +79,8 @@ func (s *Service) CasePrint(ctx context.Context, by Actor, caseID string) (*Case
 		return nil, err
 	}
 	out := &CasePrint{Number: c.Number, Title: c.Title, Forms: []PrintForm{}, Vars: vars, Scores: s.CaseScores(ctx, by, c, all)}
+	forms = slices.DeleteFunc(forms, func(f PrintForm) bool { return f.Lost }) // nothing to print
+	out.Scores = slices.DeleteFunc(out.Scores, func(g *GroupState) bool { return !g.Done })
 	out.Forms = append(out.Forms, forms...)
 	return out, s.audit(ctx, by, "case.print", "case", c.ID, map[string]any{"forms": len(out.Forms)})
 }

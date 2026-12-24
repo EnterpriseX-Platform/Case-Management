@@ -144,6 +144,7 @@ func (s *Service) WorkFields(ctx context.Context) ([]store.DataField, error) {
 
 // WithCaseData adds the requested case data fields to work items.
 func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, fields []string) []map[string]any {
+	ctx, _ = withGlance(ctx)
 	out := make([]map[string]any, 0, len(ws))
 	cases := map[string]map[string]any{}
 	var holders []string

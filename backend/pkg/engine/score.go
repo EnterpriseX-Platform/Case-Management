@@ -25,10 +25,14 @@ type Criterion struct {
 type ScoreRules struct {
 	Criteria []Criterion `json:"criteria,omitempty"`
 	Scale    float64     `json:"scale,omitempty"`  // most points per criterion; 100 when not set
+	Low      float64     `json:"low,omitempty"`    // least points one can give; the marks begin here
 	Pass     float64     `json:"pass,omitempty"`   // score from which it passes
 	Cond     *float64    `json:"cond,omitempty"`   // from here it passes with conditions
 	Quorum   int         `json:"quorum,omitempty"` // as many have to answer; 0 = everybody
 	Chair    string      `json:"chair,omitempty"`  // role that confirms or changes the outcome
+	Look     string      `json:"look,omitempty"`   // "table": the criteria under each other with a mark per point
+	Legend   string      `json:"legend,omitempty"` // what the points mean, one line under the criteria
+	Send     string      `json:"send,omitempty"`   // the word a member sends the points with; "Submit" when empty
 	// names of the outcomes; the usual words when empty
 	Passed     string `json:"passed,omitempty"`
 	Conditions string `json:"conditions,omitempty"`
@@ -36,6 +40,9 @@ type ScoreRules struct {
 	// fields of the case that get the score and the name of the outcome
 	ScoreField   string `json:"scoreField,omitempty"`
 	OutcomeField string `json:"outcomeField,omitempty"`
+	// what OutcomeField gets instead of the name, by outcome: the value of a
+	// choice a later step starts with
+	OutcomeAs map[string]string `json:"outcomeAs,omitempty"`
 }
 
 // What a member and the chair hand in beside the form.
@@ -72,6 +79,17 @@ func (s *ScoreRules) check() error {
 	if len(s.Criteria) > 50 {
 		return fmt.Errorf("at most 50 criteria")
 	}
+	if s.Low < 0 || s.Low >= s.scale() {
+		return fmt.Errorf("the least points must be between 0 and the most points")
+	}
+	if s.Look != "" && s.Look != "table" {
+		return fmt.Errorf("unknown look %q", s.Look)
+	}
+	for k := range s.OutcomeAs {
+		if k != "pass" && k != "conditions" && k != "fail" {
+			return fmt.Errorf("there is no outcome %q", k)
+		}
+	}
 	seen := map[string]bool{}
 	for i, c := range s.Criteria {
 		switch {
@@ -81,8 +99,8 @@ func (s *ScoreRules) check() error {
 			return fmt.Errorf("criterion %d has no name", i+1)
 		case !(c.Weight > 0) || math.IsInf(c.Weight, 0):
 			return fmt.Errorf("the weight of criterion %d must be more than 0", i+1)
-		case c.Min != nil && (*c.Min < 0 || *c.Min > s.scale()):
-			return fmt.Errorf("the lowest points of criterion %d are not between 0 and %v", i+1, s.scale())
+		case c.Min != nil && (*c.Min < s.Low || *c.Min > s.scale()):
+			return fmt.Errorf("the lowest points of criterion %d are not between %v and %v", i+1, s.Low, s.scale())
 		}
 		seen[c.Key] = true
 	}
@@ -107,8 +125,8 @@ func (s *ScoreRules) Given(v any) (map[string]any, error) {
 		if !ok || math.IsNaN(x) {
 			return nil, fmt.Errorf("give points for %q", c.Name)
 		}
-		if x < 0 || x > s.scale() {
-			return nil, fmt.Errorf("the points for %q must be between 0 and %v", c.Name, s.scale())
+		if x < s.Low || x > s.scale() {
+			return nil, fmt.Errorf("the points for %q must be between %v and %v", c.Name, s.Low, s.scale())
 		}
 		out[c.Key] = x
 	}
@@ -248,6 +266,13 @@ func (r *run) chairSays(t, c *Token, p *Panel, by string, out map[string]any) er
 	r.remove(t)
 	r.log(t.Node, "answer", t.ID)
 	c.MIOpen--
+	if p.ChairForm != "" { // what the chair writes down is about the case, not one opinion of several
+		own := copyVars(out)
+		for _, k := range []string{OutcomeKey, WhyKey, ScoresKey, p.Result} {
+			delete(own, k)
+		}
+		r.put(c, own)
+	}
 	r.scoreOutcome(c, p, rows, is, why, by)
 	return nil
 }
@@ -266,7 +291,7 @@ func (r *run) scoreOutcome(c *Token, p *Panel, rows []any, is, why, by string) {
 		put[p.ScoreField] = t.Score.Average
 	}
 	if p.OutcomeField != "" {
-		put[p.OutcomeField] = p.Name(is)
+		put[p.OutcomeField] = firstNonEmpty(p.OutcomeAs[is], p.Name(is))
 	}
 	r.put(c, put)
 	r.cancelScope(c.ID)

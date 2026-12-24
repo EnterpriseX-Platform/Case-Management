@@ -15,8 +15,8 @@ import { into } from "@/lib/useMenus";
 export const hrefOf = (i: MenuItem) => (i.platform ? i.href : withTenant(i.href));
 const MANY = 12; // from here on one looks for a name
 
-type P = { name: string; sign?: React.ReactNode; here: string; apps: MyApp[]; mine: SystemApp[]; first: (a: SystemApp) => MenuItem | undefined; accent?: string };
-export default function AppSwitch({ name, sign, here, apps, mine, first, accent }: P) {
+type P = { name: string; /** the name where there is little room */ short?: string; sign?: React.ReactNode; here: string; apps: MyApp[]; mine: SystemApp[]; first: (a: SystemApp) => MenuItem | undefined; accent?: string };
+export default function AppSwitch({ name, short, sign, here, apps, mine, first, accent }: P) {
   const [open, setOpen] = useState(false), [q, setQ] = useState(""), id = useId();
   const box = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -26,7 +26,7 @@ export default function AppSwitch({ name, sign, here, apps, mine, first, accent 
     document.addEventListener("mousedown", away); document.addEventListener("focusin", away); document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("focusin", away); document.removeEventListener("keydown", esc); };
   }, [open]);
-  const label = <span className="as-n"><small>{t("App")}</small><b>{name}</b></span>;
+  const label = <span className="as-n">{short ? <><b className="as-l">{name}</b><b className="as-sh">{short}</b></> : <><small>{t("App")}</small><b>{name}</b></>}</span>;
   if (apps.length + mine.length < 2) return <div className="as"><span className="as-b as-one">{sign}{label}</span></div>;
   const paint = (own?: string) => { const c = isHex(own) ? own! : accent; return { ["--cds-interactive" as string]: c, ...(isHex(c) ? { ["--cds-text-on-color" as string]: onColor(c!) } : {}) }; };
   const made = apps.map((a) => ({ key: `/${a.key}`, name: tx(a.name), who: a.description, n: a.work, href: withTenant(`/a/${a.key}/home`),

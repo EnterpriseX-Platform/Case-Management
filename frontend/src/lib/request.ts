@@ -2,7 +2,7 @@
 // then the forms sent in before, without what the own form shows already.
 import type { DataFieldDef, Field, Schema } from "./api";
 
-export type SentForm = { key: string; name: string; schema: Schema; sentAt?: string; sentBy?: string; /** the step that sent it */ step?: string; /** words of that step where the case holds those of a later one */ own?: Record<string, unknown> | null };
+export type SentForm = { key: string; name: string; schema: Schema; sentAt?: string; sentBy?: string; /** the step that sent it */ step?: string; /** words of that step where the case holds those of a later one */ own?: Record<string, unknown> | null; /** it was sent, and its form is not there any more */ lost?: boolean };
 export type HandedIn = { forms: SentForm[]; vars: Record<string, unknown> };
 
 const has = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length);

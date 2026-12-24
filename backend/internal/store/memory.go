@@ -277,7 +277,7 @@ func (m *Memory) PutWork(ctx context.Context, w *Work) error {
 	m.work[w.ID] = cp(w)
 	return nil
 }
-func (m *Memory) PutWorkDraft(ctx context.Context, id string, draft map[string]any, at time.Time) error {
+func (m *Memory) PutWorkDraft(ctx context.Context, id string, draft map[string]any, by, page string, at time.Time) error {
 	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -286,7 +286,7 @@ func (m *Memory) PutWorkDraft(ctx context.Context, id string, draft map[string]a
 		return ErrNotFound
 	}
 	x := cp(w)
-	x.Draft, x.DraftAt = draft, &at
+	x.Draft, x.DraftAt, x.DraftBy, x.DraftPage = draft, &at, by, page
 	m.work[id] = cp(x)
 	return nil
 }

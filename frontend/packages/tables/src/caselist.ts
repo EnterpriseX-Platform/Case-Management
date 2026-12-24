@@ -1,23 +1,90 @@
 // A list of cases: what it is made of, how it stands in the address and which
 // words belong to it. The server works the list out (caselist.go).
+import { t } from "@lowcode/core/i18n";
+import { tx, type Text } from "@lowcode/core/text";
+
 export type Rule = { field: string; op: string; value?: string };
 export type Mark = { when: Rule[]; color: string; /** one cell; empty: the row */ column?: string };
 /** A saved list of cases, or one being put together. */
 export type CaseView = {
   id?: string; name: string; nameEn?: string; kind?: string; owner?: string; shared?: boolean; roles?: string[]; default?: boolean;
-  /** all | mine | org | held */ scope?: string; columns: string[]; filters?: Rule[]; q?: string; groupBy?: string; sortBy?: string; sortDesc?: boolean;
+  /** all | mine | org | held */ scope?: string; /** only cases in whose group the reader has answered */ answered?: "me"; columns: ViewColumn[]; filters?: Rule[]; q?: string; groupBy?: string; sortBy?: string; sortDesc?: boolean;
   density?: string; highlight?: Mark[]; /** none named: every amount; "-": none */ totals?: string[]; /** "100" or another column */ bars?: Record<string, string>; size?: number;
+  /** "" a table | "cards" */ look?: string; card?: Card; /** a button to the work the reader has to do in the case */ act?: { label: Text; /** it stands out */ main?: boolean };
+  /** lists with the same word stand together as tabs; "-": on no tabs */ set?: string; /** what the menu of orders offers */ sorts?: Sort[];
+  summary?: Summary; /** said when nothing is found */ empty?: Text;
+  /** the list's own words for its columns */ labels?: Record<string, Text>; /** columns the reader narrows the list by with one choice; "summary": the group of the summary */ asks?: string[];
+  /** the title of the page for all lists of a set */ heading?: Text; /** a line under the title: whose cases, how many, how much */ lead?: { figure?: Text };
+  /** in the empty search box */ hint?: Text; /** the button that opens a new case */ new?: { label?: Text; off?: boolean };
 };
+/** A column, or one with others written small under it. */
+export type ViewColumn = string | { key: string; under?: string[] };
+export type Card = { tile?: string; tileLabel?: Text; /** shorter words for the values of the tile */ tileWords?: Record<string, Text>; title?: string; under?: string[]; /** or "summary": the group of the summary */ state?: string; figure?: string; /** without a value: the day it was opened */ date?: string };
+export type Sort = { key: string; dir?: string; label?: Text };
+export type Part = { label: Text; color?: string; where: Rule[]; /** what the part is a share of */ of?: Text };
+export type Summary = { figure?: string; label?: Text; count?: Text; part?: Part; by?: string; groups?: Part[]; /** another list whose cases are counted */ of?: string };
 export type SavedList = CaseView & { id: string; from: "app" | "shared" | "own"; mayEdit?: boolean };
-export type Column = { key: string; label: string; type: string; total?: boolean };
+export type Column = { key: string; label: string; type: string; total?: boolean; decimals?: number; unit?: string; under?: string[]; /** a text of many lines */ long?: boolean };
+/** A group of the summary; without a label its key is "cancelled" or "other". */
+export type GroupMark = { key?: string; label?: Text; color?: string };
+export type BandPart = GroupMark & { count: number; sum: number };
+export type Band = { figure?: Column; /** whose cases, in a list of one's own organisation */ org?: string; count: number; sum: number; part?: BandPart; groups?: BandPart[] };
 export type Row = {
   id: string; number: string; title: string; status: string; type?: string; late?: boolean; group?: number; cells: unknown[]; color?: string;
   colors?: Record<string, string>; /** of a stage or a choice (lib/tones.ts) */ tones?: Record<string, string>; bars?: Record<string, number>; where?: string; text?: { text: string; hit?: boolean }[];
+  /** what stands under a value or on a card */ parts?: Record<string, unknown>; tile?: Text; state?: GroupMark; /** on a card whose date is empty: when the case was opened */ day?: string; /** the work the reader may do */ act?: string;
 };
 export type Group = { label: unknown; count: number; sums?: Record<string, number> };
 export type Answer = {
   view: CaseView; columns: Column[]; rows: Row[]; total: number; sums?: Record<string, number>; groups?: Group[]; groupType?: string; page: number; size: number; note?: string;
+  /** what the parts of the rows are */ parts?: Column[]; card?: Card; band?: Band;
+  /** what the reader may choose from */ asks?: Question[]; /** it holds cases of one type only */ oneType?: boolean;
 };
+export type Question = Column & { choices: { value: string; label: string; color?: string }[] };
+
+export const keyOf = (c: ViewColumn) => (typeof c === "string" ? c : c.key);
+export const underOf = (c: ViewColumn) => (typeof c === "string" ? [] : c.under ?? []);
+/** The column with these under it; a plain word when there are none. */
+export const withUnder = (key: string, under: string[]): ViewColumn => (under.length ? { key, under } : key);
+/** The columns as a file has them: what stands under a value follows it. The server does the same (lay in listlook.go). */
+export function fileColumns(a: Pick<Answer, "columns" | "parts">): Column[] {
+  const have = new Set(a.columns.map((c) => c.key));
+  return a.columns.flatMap((c) => [c, ...(c.under ?? []).flatMap((k) => { const p = a.parts?.find((x) => x.key === k); return !p || have.has(k) ? [] : (have.add(k), [p]); })]);
+}
+/** The lists that stand as tabs beside this one. Without a set: the usual ones, less those that have a place of their own. One alone needs no tab. */
+export function tabsOf(all: CaseView[], now?: CaseView): CaseView[] {
+  if (now?.set === "-") return [];
+  const out = all.filter((l) => (now?.set ? l.set === now.set : !l.set));
+  return out.length > 1 ? out : [];
+}
+/** An order as one word of a menu. */
+export const sortWord = (key?: string, desc?: boolean) => (key ? `${key}:${desc ? "desc" : "asc"}` : "");
+/** Parts of a hundred, for a ring and its lines. */
+export const share = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
+/** The name of a group of the summary. */
+export const markName = (m?: GroupMark) => (!m ? "" : tx(m.label) || (m.key === "cancelled" ? t("Cancelled") : m.key === "other" ? t("Other") : m.key ?? ""));
+/** The ring of a summary: every group from where the one before ends. */
+export function arcs(gs: BandPart[], of: number): string {
+  let at = 0;
+  return gs.map((g) => { const from = at; at += share(g.count, of); return `var(--fl-${/^[1-8]$/.test(g.color ?? "") ? g.color : 8}-mark) ${from.toFixed(2)}% ${at.toFixed(2)}%`; }).join(", ");
+}
+
+/** Whether the summary has groups a case can be in. */
+export const hasGroups = (s?: Summary) => !!s && (!!s.by || !!s.groups?.length);
+/** The list without the groups of its summary: nothing in it may ask for them any more. */
+export function withoutGroups(v: CaseView): Partial<CaseView> {
+  const cut = (xs?: string[]) => { const n = (xs ?? []).filter((k) => k !== "summary"); return n.length ? n : undefined; }, no = (k?: string) => (k === "summary" ? undefined : k);
+  const columns = v.columns.filter((c) => keyOf(c) !== "summary").map((c) => withUnder(keyOf(c), cut(underOf(c)) ?? []));
+  return { columns: columns.length ? columns : ["title"], asks: cut(v.asks), sortBy: no(v.sortBy), groupBy: no(v.groupBy), filters: v.filters?.filter((r) => r.field !== "summary"),
+    sorts: v.sorts?.filter((x) => x.key !== "summary"), ...(v.labels?.summary ? { labels: Object.fromEntries(Object.entries(v.labels).filter(([k]) => k !== "summary")) } : {}),
+    ...(v.card ? { card: { ...v.card, under: cut(v.card.under), state: v.card.state === "summary" ? "stage" : v.card.state } } : {}) };
+}
+/** The line under the title of a list: whose cases, how many and how much. */
+export function leadLine(v: CaseView, b: Band | undefined, sum: (n: number) => string, all: string): string {
+  if (!v.lead || !b) return "";
+  const s = v.summary, unit = b.figure?.unit ? ` ${b.figure.unit}` : "";
+  return [b.org ?? (!v.scope || v.scope === "all" ? all : ""), `${b.count.toLocaleString()} ${tx(s?.count) || t("cases")}`, b.figure && `${tx(v.lead.figure) || tx(s?.label) || t("Total")} ${sum(b.sum)}${unit}`].filter(Boolean).join(" · ");
+}
 
 /** The columns every case has, with their names. */
 export const COLUMNS: { key: string; label: string; type: string }[] = [
@@ -26,7 +93,8 @@ export const COLUMNS: { key: string; label: string; type: string }[] = [
   { key: "status", label: "Status", type: "status" }, { key: "progress", label: "Progress", type: "progress" }, { key: "dueAt", label: "Due", type: "time" },
   { key: "late", label: "Overdue", type: "bool" }, { key: "ageDays", label: "Days open", type: "number" }, { key: "cycleDays", label: "Days to close", type: "number" },
   { key: "createdAt", label: "Opened", type: "time" }, { key: "updatedAt", label: "Last updated", type: "time" }, { key: "createdBy", label: "Opened by", type: "text" },
-  { key: "organisation", label: "Organisation", type: "text" }, { key: "fiscalYear", label: "Fiscal year", type: "year" },
+  { key: "organisation", label: "Organisation", type: "text" }, { key: "fiscalYear", label: "Fiscal year", type: "year" }, { key: "summary", label: "Overall state", type: "text" },
+  { key: "myPoints", label: "My points", type: "number" },
 ];
 export const isOwnColumn = (key: string) => COLUMNS.some((c) => c.key === key);
 export const DEFAULT_COLUMNS = ["title", "step", "assignee", "dueAt", "updatedAt"];

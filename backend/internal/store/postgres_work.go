@@ -58,6 +58,10 @@ func (p *Postgres) MarkNotificationsRead(ctx context.Context, user string, ids [
 	return p.exec(ctx, `UPDATE cm_notification SET read=true WHERE tenant_id=$1 AND usr=$2 AND (cardinality($3::text[])=0 OR id=ANY($3))`,
 		p.tenant(ctx), user, ids)
 }
+func (p *Postgres) SettleNotifications(ctx context.Context, link string, kinds []string) error {
+	return p.exec(ctx, `UPDATE cm_notification SET read=true WHERE tenant_id=$1 AND NOT read AND data->>'link'=$2 AND data->>'kind'=ANY($3)`,
+		p.tenant(ctx), link, kinds)
+}
 func (p *Postgres) SLADue(ctx context.Context, now time.Time, limit int) ([]*Work, error) {
 	return many[Work](ctx, p.q(ctx), `SELECT data FROM cm_work WHERE tenant_id=$1 AND sla_open
 		AND ((goal_at<=$2 AND NOT coalesce((data->>'goalDone')::boolean,false))

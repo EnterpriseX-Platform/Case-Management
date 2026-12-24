@@ -43,7 +43,8 @@ export function AppMenuNav({ app }: { app: AppView }) {
   useEffect(() => { if (lit) try { sessionStorage.setItem(`${CAME}:${app.key}`, lit); } catch { /* storage blocked */ } }, [lit, app.key]);
   return <>{app.menu.map((m, i, all) => {
     const href = menuHref(m), g = tx(m.group), out = m.kind === "link" && /^[a-z]+:/i.test(href), on = m.key === lit;
-    const number = n[m.key] ? <span className="side-n">{n[m.key].toLocaleString()}</span> : null;
+    const what = tx(app.counted?.[m.key]) || (m.kind === "work" ? t("Waits for you") : t("cases"));
+    const number = n[m.key] ? <span className="side-n" title={`${what}: ${n[m.key].toLocaleString()}`}>{n[m.key].toLocaleString()}<span className="sr"> {what}</span></span> : null;
     return <Fragment key={m.key}>
       {g && g !== tx(all[i - 1]?.group) && <div className="side-g">{g}</div>}
       {out ? <a className="side-a" href={href} target="_blank" rel="noopener noreferrer"><i className="side-i"><Icon name={m.icon || USUAL.link} /></i><span>{tx(m.label)}</span><span className="sr">{t("opens in a new tab")}</span>{number}</a>
@@ -113,5 +114,5 @@ export function YearSwitch({ app, className }: { app: AppView | null; className:
   const p = usePeriod();
   if (!app || !p) return null;
   const name = t(p.by === "fiscalYear" ? "Fiscal year" : "Year"), one = (y: number) => (y ? `${name} ${fiscal(y)}` : t("Every year"));
-  return <div className={className}><Dropdown value={String(p.year)} options={[...p.years, 0].map((y) => ({ value: String(y), label: one(y) }))} onChange={(v) => chooseYear(app.key, Number(v) || 0)} a={{ "aria-label": `${name}: ${one(p.year)}` }} /></div>;
+  return <div className={className}><Dropdown required value={String(p.year)} options={[...p.years, 0].map((y) => ({ value: String(y), label: one(y) }))} onChange={(v) => chooseYear(app.key, Number(v) || 0)} a={{ "aria-label": `${name}: ${one(p.year)}` }} /></div>;
 }

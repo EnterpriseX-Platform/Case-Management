@@ -74,6 +74,8 @@ func problemText(p Problem) string {
 		return fmt.Sprintf("%q of the form %q and %q of the form %q are kept in the same place but hold different kinds of answers", p.Args["field"], p.Args["form"], p.Args["field2"], p.Args["form2"])
 	case "key-word":
 		return fmt.Sprintf("%q of the form %q has the key %q, a word of conditions", p.Args["field"], p.Args["form"], p.Args["key"])
+	case "offer":
+		return fmt.Sprintf("the offer %s: %s", p.Args["offer"], p.Args["why"])
 	case "decision-none":
 		return "choose the decision table"
 	case "connector-none":
@@ -190,6 +192,14 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 	if err := ValidateModel(v.Model, p); err != nil {
 		say("error", "flow", "", "why", why(err))
 	}
+	if err := s.checkHeadFields(ctx, v); err != nil {
+		say("error", "flow", "", "why", why(err))
+	}
+	if err := s.checkOfferLists(ctx, v.Model, func(offer string, err error) {
+		say("error", "offer", "", "offer", offer, "why", why(err)) // a code can leave its list later
+	}); err != nil {
+		return nil, err
+	}
 	known, lists := s.knownValues(ctx, v, p, binds)
 	cond := func(node, src string) {
 		uses, err := engine.CheckExpr(src)
@@ -240,6 +250,11 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 				if k != "" && !hasField(v.Model, k) {
 					say("error", "panel", id, "why", fmt.Sprintf("the field %q is not in the case data", k))
 				}
+			}
+		}
+		if pn != nil && pn.ChairForm != "" {
+			if _, err := s.S.GetForm(ctx, pn.ChairForm); errors.Is(err, store.ErrNotFound) {
+				say("error", "flow", id, "why", fmt.Sprintf("unknown form %q", pn.ChairForm))
 			}
 		}
 		if x, err := engine.RepeatOf(n); err != nil {
@@ -473,7 +488,9 @@ func (s *Service) knownValues(ctx context.Context, v *store.Version, p *bpmn.Pro
 		}
 	}
 	for _, n := range p.Nodes {
-		forms[n.Ext["form"]] = true
+		for _, k := range stepForms(n) {
+			forms[k] = true
+		}
 		switch n.Type {
 		case bpmn.CallActivity, bpmn.ReceiveTask:
 			open = true

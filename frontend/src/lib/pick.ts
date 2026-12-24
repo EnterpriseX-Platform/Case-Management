@@ -1,11 +1,18 @@
 // Which version of a micro app a new case runs on: rules, the first that fits.
+import type { Text } from "@lowcode/core/text";
 import { fieldValue } from "@lowcode/core/format";
 import { fiscal, t } from "./i18n.ts";
 
 export type PickRule = { value?: string; year?: number; min?: number; max?: number; versionId: string; versionNo?: number };
 export type PartPick = { on: boolean; kind?: string; amount?: string; rules: PickRule[] };
 export type PickQuestion = { key: string; label: string; options?: { value: string; label: string }[] };
-export type PickAsk = { kind?: PickQuestion; amount?: PickQuestion; years?: number[]; /** the form gives the case its title: it is not asked before */ titled?: boolean };
+export type PickAsk = { kind?: PickQuestion; amount?: PickQuestion; years?: number[]; /** the form gives the case its title: it is not asked before */ titled?: boolean;
+  /** the kinds of request to choose from */ offers?: OfferCard[]; /** there are such kinds; none in offers: none this person may open */ offered?: boolean; /** a case can begin from an earlier one */ again?: boolean };
+/** One kind of request: the case begins with vars; sent: how many the person's organisation sent in. */
+export type OfferCard = { key: string; label: Text; text?: Text; tag?: Text; /** the word on its link */ go?: Text; vars?: Record<string, unknown>; round?: string; /** its round is not open */ shut?: boolean; sent: number };
+/** What the page would still ask after an offer is chosen: with nothing left the case opens at once. */
+export const needsMore = (ask: PickAsk, o: OfferCard, asksYear: boolean): boolean =>
+  asksYear || !!ask.again || !!ask.years?.length || (!!ask.kind && !o.vars?.[ask.kind.key]) || (!!ask.amount && o.vars?.[ask.amount.key] === undefined);
 
 /** Every version the cases of a part can run on, its own first. */
 export const versionsOf = (p: { versionId: string; pick?: PartPick }): string[] =>

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 )
 
 // A list asks the same question ("may this person see it?") of tens of
@@ -14,12 +15,27 @@ type glance struct {
 	users map[string]*store.UserProfile
 	work  map[string][]store.WorkHead // of the person, by case; nil until somebody asks
 	now   *store.Case                 // the case being asked about
+	cases map[string]*store.Case      // those of a work list, read together
+
+	versions map[string]*store.Version // most cases share a few
+
+	queues []*store.Queue                   // nil until somebody asks
+	apart  map[string]apart                 // whom a step is kept from, by version and step
+	page   []string                         // cases whose work is asked for together
+	past   map[string][]*store.Work         // all of it, by case; nil until somebody asks
+	reads  map[string]versionRead           // versions of the cases: every value of every row asks for them
+	rules  map[string]map[string]*fieldRule // who may not see what, by version and form
+}
+
+type versionRead struct {
+	p *bpmn.Process
+	v *store.Version
 }
 
 type glanceKey struct{}
 
 func withGlance(ctx context.Context) (context.Context, *glance) {
-	g := &glance{users: map[string]*store.UserProfile{}}
+	g := &glance{users: map[string]*store.UserProfile{}, reads: map[string]versionRead{}, rules: map[string]map[string]*fieldRule{}}
 	return context.WithValue(ctx, glanceKey{}, g), g
 }
 
@@ -46,12 +62,60 @@ func (s *Service) userOf(ctx context.Context, id string) *store.UserProfile {
 	return u
 }
 
+// versionOf is a version to read from, asked for once in a glance.
+func (s *Service) versionOf(ctx context.Context, id string) (*store.Version, error) {
+	g := glanceOf(ctx)
+	if g != nil && g.versions[id] != nil {
+		return g.versions[id], nil
+	}
+	v, err := s.S.GetVersion(ctx, id)
+	if g != nil && err == nil {
+		if g.versions == nil {
+			g.versions = map[string]*store.Version{}
+		}
+		g.versions[id] = v
+	}
+	return v, err
+}
+
 // glanced is a case, without asking for it again when it is being looked at.
 func (s *Service) glanced(ctx context.Context, id string) (*store.Case, error) {
 	if g := glanceOf(ctx); g != nil && g.now != nil && g.now.ID == id {
 		return g.now, nil
 	}
+	if g := glanceOf(ctx); g != nil && g.cases[id] != nil {
+		return g.cases[id], nil
+	}
 	return s.S.GetCase(ctx, id)
+}
+
+func (s *Service) queuesOf(ctx context.Context) []*store.Queue {
+	g := glanceOf(ctx)
+	if g != nil && g.queues != nil {
+		return g.queues
+	}
+	qs, err := s.S.ListQueues(ctx)
+	if g != nil && err == nil {
+		g.queues = append([]*store.Queue{}, qs...)
+	}
+	return qs
+}
+
+// workDone is all work of a case, the work that is over too.
+func (s *Service) workDone(ctx context.Context, caseID string) []*store.Work {
+	g := glanceOf(ctx)
+	if g == nil || !contains(g.page, caseID) {
+		ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: caseID})
+		return ws
+	}
+	if g.past == nil {
+		g.past = map[string][]*store.Work{}
+		ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseIDs: g.page})
+		for _, w := range ws {
+			g.past[w.CaseID] = append(g.past[w.CaseID], w)
+		}
+	}
+	return g.past[caseID]
 }
 
 func (g *glance) participant(ctx context.Context, s *Service, by Actor, caseID string) bool {

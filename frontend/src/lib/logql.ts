@@ -1,7 +1,7 @@
 // Query language helpers shared by Explore, dashboard panels and alert
 // rules: the query tree returned by the server, a serialiser back to text,
 // time ranges ("now-7d"), variable substitution and value formatting.
-import { locale, t } from "@/lib/i18n";
+import { fiscal, locale, t } from "@/lib/i18n";
 import { api } from "./api";
 
 export type Matcher = { name: string; op: string; value: string };
@@ -132,11 +132,24 @@ export function resolveTime(s: string, now = new Date()): Date {
   return d;
 }
 
+/** The budget year or the year a period is exactly, as days here; undefined for any other. */
+export function yearOf(r: TimeRange): { by: "fiscalYear" | "calendarYear"; year: number } | undefined {
+  if (r.from.startsWith("now") || r.to.startsWith("now")) return undefined;
+  const a = resolveTime(r.from), b = resolveTime(r.to), next = new Date(+b + 1000);
+  if (a.getDate() !== 1 || a.getHours() || a.getMinutes() || next.getDate() !== 1 || next.getHours() || next.getMinutes() || next.getFullYear() !== a.getFullYear() + 1 || next.getMonth() !== a.getMonth()) return undefined;
+  return a.getMonth() === 9 ? { by: "fiscalYear", year: a.getFullYear() + 1 } : a.getMonth() === 0 ? { by: "calendarYear", year: a.getFullYear() } : undefined;
+}
+/** Whether it starts with a day and ends with one: then the hours say nothing. */
+const wholeDays = (r: TimeRange) => { if (r.from.startsWith("now") || r.to.startsWith("now")) return false; const a = resolveTime(r.from), b = resolveTime(r.to); return !a.getHours() && !a.getMinutes() && b.getHours() === 23 && b.getMinutes() === 59; };
+
 export function rangeLabel(r: TimeRange) {
   const rel = RELATIVE.find((x) => x.from === r.from && (x.to ?? "now") === r.to);
   if (rel) return t(rel.label);
   const n = r.to === "now" ? Number(/^now-(\d+)d$/.exec(r.from)?.[1]) : NaN;
   if (n) return t(n >= 360 ? "Last {n} years" : "Last {n} days").replace("{n}", String(n >= 360 ? Math.round(n / 365) || 1 : n));
+  const y = yearOf(r);
+  if (y) return `${t(y.by === "fiscalYear" ? "Fiscal year" : "Year")} ${fiscal(y.year)}`;
+  if (wholeDays(r)) return [r.from, r.to].map((s) => resolveTime(s).toLocaleDateString(locale(), { dateStyle: "medium" })).join(" – ");
   const f = (s: string) => (s.startsWith("now") ? s : resolveTime(s).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }));
   return `${f(r.from)} → ${f(r.to)}`;
 }

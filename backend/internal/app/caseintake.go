@@ -521,7 +521,7 @@ func (s *Service) formsAsking(ctx context.Context, versionID, key string) (out [
 	var keys []string
 	if p, _, err := s.Process(ctx, versionID); err == nil {
 		for _, n := range p.Nodes {
-			keys = append(keys, n.Ext["form"])
+			keys = append(keys, stepForms(n)...)
 		}
 	}
 	bs, _ := s.S.GetBindings(ctx, versionID)

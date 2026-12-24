@@ -48,8 +48,11 @@ var CaseUpdated string
 //go:embed 031_traffic.sql
 var Traffic string
 
+//go:embed 032_notice_settled.sql
+var NoticeSettled string
+
 // All returns the migrations in order; new ones go at the end (they are
 // recorded by position). Every script is idempotent.
 func All() []string {
-	return []string{Init, Ops, Work, Services, Scale, Logs, FilesSearch, Identity, TenantIsolation, Apps, News, Audit, Files, CaseUpdated, Traffic}
+	return []string{Init, Ops, Work, Services, Scale, Logs, FilesSearch, Identity, TenantIsolation, Apps, News, Audit, Files, CaseUpdated, Traffic, NoticeSettled}
 }

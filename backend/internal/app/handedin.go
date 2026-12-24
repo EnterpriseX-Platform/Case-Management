@@ -29,7 +29,7 @@ func (s *Service) HandedTo(ctx context.Context, by Actor, workID string) (*Hande
 		return nil, err
 	}
 	if c.Instance == nil {
-		return nil, store.ErrNotFound
+		return &HandedIn{Forms: []PrintForm{}, Vars: map[string]any{}}, nil
 	}
 	if err := s.Viewed(ctx, by, c); err != nil {
 		return nil, err
@@ -73,7 +73,10 @@ func (s *Service) formsSent(ctx context.Context, by Actor, c *store.Case) ([]Pri
 	var keys []string
 	for _, w := range ws {
 		// a vote that is open stays secret, and what a member wrote beside points stands with the points
-		if w.FormKey == "" || w.Status == store.WorkCancelled || all.Voting[w.Node] || scorePanel(p, w.Node) != nil || inRounds(p, w.Node) {
+		if w.FormKey == "" || w.Status == store.WorkCancelled || inRounds(p, w.Node) {
+			continue
+		}
+		if (all.Voting[w.Node] || scorePanel(p, w.Node) != nil) && w.FormKey != panelForm(p.Nodes[w.Node]) { // that of the chair is about the case
 			continue
 		}
 		k, node := w.FormKey, ""
@@ -92,8 +95,13 @@ func (s *Service) formsSent(ctx context.Context, by Actor, c *store.Case) ([]Pri
 	for _, k := range keys {
 		x := found[k]
 		f, err := s.FormOf(ctx, c.VersionID, x.form)
-		if err != nil {
+		if isNotFound(err) { // said, so that nobody takes it for a request without it
+			if w := x.sent; w != nil {
+				out = append(out, PrintForm{Key: k, Name: firstNonEmpty(w.Name, x.form), Schema: map[string]any{}, SentAt: w.CompletedAt, Lost: true, form: x.form, node: x.node})
+			}
 			continue
+		} else if err != nil {
+			return nil, nil, all, err
 		}
 		red, fv := s.redactVars(ctx, by, c, vars, x.form, false)
 		vars = red

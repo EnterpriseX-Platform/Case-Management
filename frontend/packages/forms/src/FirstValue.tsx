@@ -27,14 +27,16 @@ export default function FirstValue({ f, onChange }: { f: F; onChange: (p: Pick<F
   const all: Source[] = [...FIXED.map(([value, who, what, types]) => ({ value, label: of(who, what), types })),
     ...(data?.person ?? []).map((x) => ({ value: `person.attr:${x.value}`, label: `${t("The person")}: ${x.label}`, types: NUMBERS })),
     ...(data?.org ?? []).map((x) => ({ value: `org.attr:${x.value}`, label: `${t("Their organisation")}: ${x.label}`, types: NUMBERS }))];
-  const fit = all.filter((x) => x.types.includes(f.type) || x.value === f.first);
+  const held = f.first?.startsWith("case.data:"); // a value the case holds, by its key
+  const fit = [...all.filter((x) => x.types.includes(f.type) || x.value === f.first), { value: "case.data:", label: of("The case", "A value it holds"), types: [] }];
   const today = { value: "=today", label: t("Today") };
-  const how = f.first ? f.first : f.type === "date" && f.default === "today" ? today.value : f.default !== undefined ? "=fixed" : "";
+  const how = held ? "case.data:" : f.first ? f.first : f.type === "date" && f.default === "today" ? today.value : f.default !== undefined ? "=fixed" : "";
   const options = [{ value: "", label: t("Empty at first") }, ...(f.type === "date" ? [today] : []), { value: "=fixed", label: t("A fixed value") }, ...fit.map(({ value, label }) => ({ value, label }))];
   return <>
     <div className="fb-prop"><span>{t("What it starts with")}</span>
       <Dropdown options={options} value={how} placeholder={t("Empty at first")} onChange={(v) => onChange(!v ? { first: undefined, default: undefined } : v === today.value ? { first: undefined, default: "today" } : v === "=fixed" ? { first: undefined, default: "" } : { first: v, default: undefined })} />
       {f.first && <span className="small muted">{t(f.readOnly ? "The person sees it and cannot change it. The system works it out again when the form is sent." : "The person can change it. To rule that out, turn on Read-only.")}</span>}</div>
+    {held && <div className="fb-prop"><span>{t("Key of the value")}</span><input value={f.first!.slice(10)} onChange={(x) => onChange({ first: "case.data:" + x.target.value.trim(), default: undefined })} /></div>}
     {how === "=fixed" && <div className="fb-prop"><span>{t("Fixed value")}</span>
       {["select", "radio", "checkbox", "org", "user"].includes(f.type)
         ? <Input f={{ ...f, type: f.type === "radio" ? "select" : f.type, readOnly: undefined }} v={f.type === "checkbox" ? f.default === "true" : f.default} set={(v) => onChange({ default: v === undefined ? "" : String(v) })} a={{ "aria-label": t("Fixed value") }} />

@@ -55,7 +55,7 @@ func TestOldVersionsOfferTheQuestionsOfTheirForms(t *testing.T) {
 			t.Fatalf("%s: %s", who, js(ds))
 		}
 	}
-	l, err := k.s.CaseTable(k.ctx, sysAdmin, app.ListAsk{WorkView: store.WorkView{Columns: []string{"number", "data.sum", "data.road"}}})
+	l, err := k.s.CaseTable(k.ctx, sysAdmin, app.ListAsk{WorkView: store.WorkView{Columns: store.Cols("number", "data.sum", "data.road")}})
 	k.ok(err)
 	if i := slices.IndexFunc(l.Columns, func(c app.CaseColumn) bool { return c.Key == "data.road" }); i < 0 || l.Columns[i].Label != "Road" || !strings.Contains(js(l.Rows), "Long Road") {
 		t.Fatalf("the list: %s", js(l))

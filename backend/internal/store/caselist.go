@@ -43,9 +43,9 @@ func (q HeadQuery) match(c *Case) bool {
 
 // WorkHead is a piece of work as a list of cases needs it.
 type WorkHead struct {
-	CaseID, Name, Role, Queue, Assignee, CompletedBy, App string
-	Status                                                WorkStatus
-	DueAt                                                 *time.Time
+	ID, CaseID, Node, Name, Role, Queue, Assignee, CompletedBy, App string
+	Status                                                          WorkStatus
+	DueAt                                                           *time.Time
 }
 
 // CaseLists is what lists of cases ask the store.
@@ -96,7 +96,7 @@ func (m *Memory) CaseHeads(ctx context.Context, q HeadQuery) ([]*Case, error) {
 }
 
 func headOf(w *Work) WorkHead {
-	return WorkHead{CaseID: w.CaseID, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, CompletedBy: w.CompletedBy, App: w.App, Status: w.Status, DueAt: w.DueAt}
+	return WorkHead{ID: w.ID, CaseID: w.CaseID, Node: w.Node, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, CompletedBy: w.CompletedBy, App: w.App, Status: w.Status, DueAt: w.DueAt}
 }
 
 func (m *Memory) OpenWorkHeads(ctx context.Context, app string) ([]WorkHead, error) {
@@ -248,7 +248,7 @@ func (p *Postgres) CaseHeads(ctx context.Context, q HeadQuery) ([]*Case, error) 
 }
 
 func (p *Postgres) workHeads(ctx context.Context, from string, args ...any) ([]WorkHead, error) {
-	rows, err := p.q(ctx).Query(ctx, `SELECT w.case_id,COALESCE(d.name,''),COALESCE(w.role,''),COALESCE(d.queue,''),COALESCE(w.assignee,''),COALESCE(d."completedBy",''),COALESCE(d.app,''),w.status,w.due_at
+	rows, err := p.q(ctx).Query(ctx, `SELECT w.id,w.case_id,COALESCE(d.node,''),COALESCE(d.name,''),COALESCE(w.role,''),COALESCE(d.queue,''),COALESCE(w.assignee,''),COALESCE(d."completedBy",''),COALESCE(d.app,''),w.status,w.due_at
 		FROM `+from, args...)
 	if err != nil {
 		return nil, err
@@ -257,7 +257,7 @@ func (p *Postgres) workHeads(ctx context.Context, from string, args ...any) ([]W
 	out := []WorkHead{}
 	for rows.Next() {
 		var w WorkHead
-		if err := rows.Scan(&w.CaseID, &w.Name, &w.Role, &w.Queue, &w.Assignee, &w.CompletedBy, &w.App, &w.Status, &w.DueAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.CaseID, &w.Node, &w.Name, &w.Role, &w.Queue, &w.Assignee, &w.CompletedBy, &w.App, &w.Status, &w.DueAt); err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -265,7 +265,7 @@ func (p *Postgres) workHeads(ctx context.Context, from string, args ...any) ([]W
 	return out, rows.Err()
 }
 
-const workDoc = ` w CROSS JOIN LATERAL jsonb_to_record(w.data) AS d(name text, queue text, "completedBy" text, app text, test boolean)`
+const workDoc = ` w CROSS JOIN LATERAL jsonb_to_record(w.data) AS d(node text, name text, queue text, "completedBy" text, app text, test boolean)`
 
 func (p *Postgres) OpenWorkHeads(ctx context.Context, app string) ([]WorkHead, error) {
 	return p.workHeads(ctx, `cm_work`+workDoc+` WHERE w.tenant_id=$1 AND w.status IN ('open','claimed') AND COALESCE(d.test,false)=false AND ($2='' OR d.app=$2) ORDER BY w.created_at`, p.tenant(ctx), app)

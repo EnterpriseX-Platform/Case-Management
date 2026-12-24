@@ -15,8 +15,8 @@ import Dropdown from "@lowcode/ui/Dropdown";
 import { Err, Field } from "./ui";
 import { useDialog } from "@lowcode/ui/useDialog";
 
-type Shape = Pick<ListDef, "name" | "note" | "columns" | "valid" | "parent" | "keepers">;
-const shape = (l: ListDef): Shape => ({ name: l.name, note: l.note, columns: l.columns, valid: l.valid, parent: l.parent, keepers: l.keepers });
+type Shape = Pick<ListDef, "name" | "note" | "columns" | "valid" | "parent" | "keepers" | "open">;
+const shape = (l: ListDef): Shape => ({ name: l.name, note: l.note, columns: l.columns, valid: l.valid, parent: l.parent, keepers: l.keepers, open: l.open });
 const TYPES: [ColType, string][] = [["text", "Text"], ["number", "Number"], ["date", "Date"], ["choice", "One of these"]];
 
 export default function ListSettings({ l, onSaved, reload, onDirty }: { l: ListDef; onSaved: (l: ListDef) => void; reload: () => void; onDirty: (d: boolean) => void }) {
@@ -48,6 +48,7 @@ export default function ListSettings({ l, onSaved, reload, onDirty }: { l: ListD
       <Field label={t("Each entry belongs to an entry of")} hint={t("For example, each district belongs to a province. Leave it empty if there is none.")}><Dropdown options={others} value={x.parent ?? ""} disabled={ro} placeholder={t("No other list")} onChange={(v) => set({ parent: v || undefined })} /></Field>
       <Field label={t("When an entry can be chosen")} hint={t("With dates or budget years, an entry starts and ends by itself.")}><Dropdown options={[{ value: "", label: t("While it is in use") }, { value: "date", label: t("From a date until a date") }, { value: "year", label: t("From a budget year until a budget year") }]} value={x.valid ?? ""} disabled={ro} placeholder={t("While it is in use")} onChange={(v) => set({ valid: v || undefined })} /></Field>
       <Field label={t("Who looks after the entries")} hint={t("These people can change the entries, besides the administrators.")}><Dropdown multiple options={peopleOptions(x.keepers)} value={x.keepers ?? []} fmt={(v) => l.people?.[v] ?? v} disabled={ro} placeholder={t("Administrators only")} onChange={(v) => set({ keepers: v })} /></Field>
+      <Field label={t("Who may ask for its choices")}><Dropdown options={[{ value: "forms", label: t("Whoever may open a form or a list that uses it") }, { value: "open", label: t("Everybody who is signed in") }]} value={x.open === false ? "forms" : "open"} disabled={ro} onChange={(v) => set({ open: v === "open" })} /></Field>
     </section>
     <section className="card"><h3>{t("Columns beside code and name")}</h3>
       <p className="small muted">{t("What else is known about each entry, such as a budget or a name in English. Choosing the entry in a form can fill it in.")}</p>
@@ -56,9 +57,11 @@ export default function ListSettings({ l, onSaved, reload, onDirty }: { l: ListD
         <Dropdown options={TYPES.map(([value, label]) => ({ value, label: t(label) }))} value={c.type} disabled={ro} a={{ "aria-label": t("Type") }} onChange={(v) => v && col(i, { type: v, options: v === "choice" ? c.options ?? [] : undefined })} />
         {!ro && <span className="lm-act"><button type="button" className="lm-mv" aria-label={`${t("Move up")}, ${c.name}`} disabled={!i} onClick={() => move(i, -1)}>↑</button><button type="button" className="lm-mv" aria-label={`${t("Move down")}, ${c.name}`} disabled={i === x.columns.length - 1} onClick={() => move(i, 1)}>↓</button>
           <button type="button" className="fb-x" aria-label={`${t("Remove")}, ${c.name}`} onClick={() => set({ columns: x.columns.filter((_, j) => j !== i) })}>×</button></span>}
+        <label className="chk"><input type="checkbox" disabled={ro} checked={!!c.give} onChange={(v) => col(i, { give: v.target.checked || undefined })} /><span>{t("Given to forms")}</span></label>
         {c.type === "choice" && <textarea rows={3} disabled={ro} aria-label={`${t("One choice per line")}, ${c.name}`} placeholder={t("One choice per line")} value={(c.options ?? []).join("\n")} onChange={(v) => col(i, { options: v.target.value.split("\n") })} />}
         <span className="dev-only small mono muted">{c.key}</span>
       </div>)}</div>
+      {x.columns.some((c) => c.give) && <p className="small muted">{t("Forms receive only the columns marked here.")}</p>}
       {!ro && x.columns.length < 20 && <button type="button" className="link" onClick={() => set({ columns: [...x.columns, { key: identKey("", "col", x.columns.concat(l.columns).map((c) => c.key).concat("col")), name: "", type: "text" }] })}>+ {t("Add column")}</button>}
     </section>
     {!ro && <div className="lm-save"><button className="link" disabled={!h.canUndo} onClick={h.undo}>{t("Undo")}</button><button className="link" disabled={!h.canRedo} onClick={h.redo}>{t("Redo")}</button>

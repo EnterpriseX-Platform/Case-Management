@@ -558,7 +558,7 @@ func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason st
 				if w.TokenID == tokenID {
 					now := s.Now()
 					w.Status, w.CompletedBy, w.CompletedAt = store.WorkDone, by.ID+" (skipped)", &now
-					_ = s.S.PutWork(ctx, w)
+					_ = s.putWork(ctx, w)
 				}
 			}
 			return s.E.CompleteTask(ctx, p, c.Instance, tokenID, by.ID, nil)
@@ -601,7 +601,7 @@ func (s *Service) stageNames(ctx context.Context, processKey string) map[string]
 			}
 			for _, st := range v.Model.Stages {
 				if _, ok := names[st.Key]; !ok {
-					names[st.Key] = st.Name
+					names[st.Key] = st.In(langOf(ctx))
 				}
 			}
 		}

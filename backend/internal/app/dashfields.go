@@ -74,7 +74,7 @@ func (s *Service) subjects(ctx context.Context, by Actor, wanted func(*store.Ver
 			for _, st := range ss {
 				if !stages[st.Key] {
 					stages[st.Key] = true
-					d.Stages = append(d.Stages, store.Option{Value: st.Key, Label: st.Name})
+					d.Stages = append(d.Stages, store.Option{Value: st.Key, Label: st.In(langOf(ctx))})
 				}
 			}
 			hide := s.fieldRules(ctx, v.ID, "")

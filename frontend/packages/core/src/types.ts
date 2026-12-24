@@ -36,7 +36,7 @@ export type Field = {
   columns?: Field[]; source?: string; help?: string;
   from?: ChoiceFrom;           // the choices are entries of a list
   other?: boolean;             // something not among the choices is accepted
-  first?: string;              // first value: "person.name", "org.attr:region", "case.number"
+  first?: string;              // first value: "person.name", "org.attr:region", "case.number", "case.data:field"
   calc?: string;               // worked out from other fields, never typed
   process?: string;            // type "case": the app whose cases can be chosen
   purpose?: string;            // type "consent": what is agreed to (register of purposes)

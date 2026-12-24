@@ -195,6 +195,8 @@ type Work struct {
 	App         string         `json:"app,omitempty"` // the app of its case
 	Draft       map[string]any `json:"draft,omitempty"`
 	DraftAt     *time.Time     `json:"draftAt,omitempty"`
+	DraftBy     string         `json:"draftBy,omitempty"`
+	DraftPage   string         `json:"draftPage,omitempty"` // the open page that saved it
 	Test        bool           `json:"test,omitempty"`
 	Embed       bool           `json:"embed,omitempty"`
 	Status      WorkStatus     `json:"status"`
@@ -279,7 +281,7 @@ type Store interface {
 	// PutWorkDraft keeps unfinished input on a work item that is still open;
 	// only the draft is written, so a step completed meanwhile stays completed
 	// (ErrNotFound).
-	PutWorkDraft(ctx context.Context, id string, draft map[string]any, at time.Time) error
+	PutWorkDraft(ctx context.Context, id string, draft map[string]any, by, page string, at time.Time) error
 	GetWork(ctx context.Context, id string) (*Work, error)
 	ListWork(ctx context.Context, f WorkFilter) ([]*Work, error)
 

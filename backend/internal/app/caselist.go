@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
 )
@@ -46,6 +47,8 @@ type ListAsk struct {
 	Only bool             `json:"only,omitempty"` // only how many and how much
 	Hits bool             `json:"hits,omitempty"` // say where the words were found
 	Sum  string           `json:"sum,omitempty"`  // a column of the list to add up besides
+	Find string           `json:"find,omitempty"` // words of the reader on top of those of a list that is sent whole
+	Band bool             `json:"band,omitempty"` // work out the summary above the list too
 
 	right string // only cases that may be taken out of the system this way
 }
@@ -55,6 +58,13 @@ type CaseColumn struct {
 	Label string `json:"label"`
 	Type  string `json:"type"` // text | number | money | date | time | bool | status | year | progress
 	Total bool   `json:"total,omitempty"`
+	// Decimals and unit of a number, as the case type has them.
+	Decimals *int   `json:"decimals,omitempty"`
+	Unit     string `json:"unit,omitempty"`
+	// Under are the columns written small in the same cell (see Parts).
+	Under []string `json:"under,omitempty"`
+	// Long is a text of many lines, which needs its name where it has no heading.
+	Long bool `json:"long,omitempty"`
 }
 
 type ListRow struct {
@@ -72,6 +82,11 @@ type ListRow struct {
 	Tones  map[string]string  `json:"tones,omitempty"`  // the colour of the stage or the choice, by column
 	Where  string             `json:"where,omitempty"`  // the field the words were found in
 	Text   []SnippetPart      `json:"text,omitempty"`
+	Parts  map[string]any     `json:"parts,omitempty"` // values that stand under others or on the card
+	Tile   store.Text         `json:"tile,omitzero"`   // the short word for the value in the tile
+	State  *ListMark          `json:"state,omitempty"` // the group of the summary, where a card shows it as its state
+	Day    string             `json:"day,omitempty"`   // on a card whose date is empty: when the case was opened
+	Act    string             `json:"act,omitempty"`   // the open work the reader may do
 }
 
 type ListGroup struct {
@@ -92,6 +107,11 @@ type ListAnswer struct {
 	Page      int                `json:"page"`
 	Size      int                `json:"size"`
 	Note      string             `json:"note,omitempty"`
+	Parts     []CaseColumn       `json:"parts,omitempty"` // what the parts of the rows are
+	Card      *store.ViewCard    `json:"card,omitempty"`  // which of them stands where on a card
+	Band      *ListBand          `json:"band,omitempty"`
+	Asks      []ListQuestion     `json:"asks,omitempty"`
+	OneType   bool               `json:"oneType,omitempty"` // it holds cases of one type only
 
 	left int // cases left out for lack of the right
 }
@@ -103,7 +123,12 @@ var listColumns = map[string]CaseColumn{
 	"createdAt": {Label: "Opened", Type: "time"}, "updatedAt": {Label: "Last updated", Type: "time"}, "createdBy": {Label: "Opened by", Type: "text"},
 	"organisation": {Label: "Organisation", Type: "text"}, "ageDays": {Label: "Days open", Type: "number"}, "cycleDays": {Label: "Days to close", Type: "number"},
 	"fiscalYear": {Label: "Fiscal year", Type: "year"}, "progress": {Label: "Progress", Type: "progress"},
+	"myPoints": {Label: "My points", Type: "number"},
+	summaryKey: {Label: "Overall state", Type: "text"},
 }
+
+// summaryKey is the group of the list's own summary a case is in.
+const summaryKey = "summary"
 
 // DefaultListColumns is what a list shows until somebody chooses.
 var DefaultListColumns = []string{"title", "step", "assignee", "dueAt", "updatedAt"}
@@ -111,15 +136,19 @@ var DefaultListColumns = []string{"title", "step", "assignee", "dueAt", "updated
 // caseWords is what a list has to know of the case types.
 type caseWords struct {
 	names  dashNames
-	types  map[string]string // data field -> kind of value
-	stages map[string]int    // "<type>|<stage>" -> place among the stages, from 1
-	last   map[string]int    // case type -> number of stages on the usual way
-	tones  map[string]string // "<type>|<column>|<value>" -> colour of a stage or a choice
+	types  map[string]string          // data field -> kind of value
+	stages map[string]int             // "<type>|<stage>" -> place among the stages, from 1
+	last   map[string]int             // case type -> number of stages on the usual way
+	tones  map[string]string          // "<type>|<column>|<value>" -> colour of a stage or a choice
+	fields map[string]store.DataField // "<type>|data.<key>" -> numbers with decimals or a unit
+	order  map[string]int             // "<type>|<stage>" -> place among all stages, those beside the usual way too
+	given  []string                   // where groups that give points keep their answers
 }
 
 func (s *Service) caseWords(ctx context.Context) *caseWords {
-	return s.words.get(s.tenantOf(ctx), 10*time.Second, func() (*caseWords, error) {
-		w := &caseWords{names: s.listNames(ctx, s.processNames(ctx)), types: map[string]string{}, stages: map[string]int{}, last: map[string]int{}, tones: map[string]string{}}
+	return s.words.get(s.tenantOf(ctx)+"|"+langOf(ctx), 10*time.Second, func() (*caseWords, error) {
+		w := &caseWords{names: s.listNames(ctx, s.processNames(ctx)), types: map[string]string{}, stages: map[string]int{}, last: map[string]int{}, tones: map[string]string{},
+			fields: map[string]store.DataField{}, order: map[string]int{}}
 		subs, err := s.caseSubjects(engine.WithApp(ctx, ""), Actor{Roles: []string{RoleAdmin}})
 		if err != nil {
 			return nil, err
@@ -128,6 +157,9 @@ func (s *Service) caseWords(ctx context.Context) *caseWords {
 			for _, f := range x.Fields {
 				if k := "data." + f.Key; w.types[k] == "" {
 					w.types[k] = f.Type
+				}
+				if f.Type == "number" || f.Type == "money" {
+					w.fields[x.Key+"|data."+f.Key] = f
 				}
 			}
 			vs, err := s.S.ListVersions(ctx, x.Key)
@@ -143,6 +175,13 @@ func (s *Service) caseWords(ctx context.Context) *caseWords {
 						w.tones[k] = color
 					}
 				}
+				if p, _, err := s.Process(ctx, v.ID); err == nil {
+					for id := range p.Nodes {
+						if pn := scorePanel(p, id); pn != nil && !contains(w.given, pn.Result) {
+							w.given = append(w.given, pn.Result)
+						}
+					}
+				}
 				for _, f := range s.CaseFields(ctx, v) {
 					for _, o := range f.Options {
 						tone("data."+f.Key, o.Value, o.Color)
@@ -154,6 +193,9 @@ func (s *Service) caseWords(ctx context.Context) *caseWords {
 				n := 0
 				for _, st := range v.Model.Stages {
 					tone("stage", st.Key, st.Color)
+					if k := x.Key + "|" + st.Key; w.order[k] == 0 {
+						w.order[k] = len(w.order) + 1
+					}
 					if st.Kind == "primary" || st.Kind == "" {
 						n++
 					}
@@ -181,10 +223,74 @@ func (w *caseWords) column(key string) CaseColumn {
 			c.Type = "number"
 		case "boolean", "bool", "checkbox", "consent":
 			c.Type = "bool"
+		case "longtext", "textarea":
+			c.Long = true
 		}
 	}
 	c.Key = key
 	return c
+}
+
+// columnOf is a column in a list of these case types. The name may be an
+// amount in one of them and a length in another: only one alone says which.
+func (w *caseWords) columnOf(types []string, key string) CaseColumn {
+	c := w.column(key)
+	if c.Type != "money" && c.Type != "number" {
+		return c
+	}
+	if len(types) == 1 {
+		if t := w.names["kind:"+types[0]+"|"+key]; t == "money" || t == "number" {
+			c.Type = t
+		}
+	}
+	// the most decimals of them all, so that none loses any. A type that names
+	// none writes amounts with two, and other numbers as they come.
+	n, most, named := 0, 0, 0
+	for _, t := range types {
+		f, ok := w.fields[t+"|"+key]
+		if !ok {
+			continue
+		}
+		if f.Decimals != nil {
+			most = max(most, *f.Decimals)
+			named++
+		} else if c.Type == "money" {
+			most = max(most, 2)
+		}
+		if n++; n == 1 {
+			c.Unit = f.Unit
+		} else if c.Unit != f.Unit {
+			c.Unit = ""
+		}
+	}
+	if named == n && n > 0 || named > 0 && c.Type == "money" {
+		c.Decimals = &most
+	}
+	return c
+}
+
+// typesOf are the case types a list may hold: those it asks for, else those
+// of the app, else all.
+func (l *lister) typesOf(ctx context.Context, app string, rules []store.ViewRule) []string {
+	var q store.HeadQuery
+	if narrow(&q, rules); len(q.Processes) > 0 {
+		return q.Processes
+	}
+	la := l.s.appContent(ctx)
+	if la == nil {
+		la = l.s.liveApps(ctx)[app]
+	}
+	var out []string
+	if la != nil {
+		for _, p := range la.content.Parts {
+			out = append(out, p.Process)
+		}
+		return out
+	}
+	for k := range l.words.last {
+		out = append(out, k)
+	}
+	return out
 }
 
 // lister works out one list.
@@ -194,9 +300,19 @@ type lister struct {
 	now   time.Time
 	words *caseWords
 	view  *Viewer
+	sum   *store.ViewSummary // whose groups the column "summary" shows
+	in    bool               // a group is being worked out
 	work  map[string][]store.WorkHead
+	open  map[string]*store.Work // of the page, whole, by its id
 	who   map[string]string
 	deep  int
+	g     *glance
+
+	roles []string // of the person, with their queues
+
+	rank map[string]int // how well the words fit, by case
+	left int            // cases left out for lack of the right
+	note string         // what was not looked at
 }
 
 func (l *lister) person(ctx context.Context, id string) string {
@@ -296,6 +412,8 @@ func (l *lister) value(ctx context.Context, c *store.Case, key string) any {
 			return float64(c.FiscalYear)
 		}
 		return nil
+	case "myPoints":
+		return l.points(ctx, c)
 	case "progress":
 		if c.Status == "completed" {
 			return 100.0
@@ -305,6 +423,8 @@ func (l *lister) value(ctx context.Context, c *store.Case, key string) any {
 			return nil
 		}
 		return math.Round(float64(min(at, of)-1) / float64(of) * 100) // stages that are done
+	case summaryKey:
+		return nilIfEmpty(l.groupKey(ctx, c))
 	}
 	return l.view.caseField(ctx, c, key, l.now)
 }
@@ -340,6 +460,16 @@ func (l *lister) shown(ctx context.Context, c *store.Case, key string) any {
 			xs = append(xs, firstNonEmpty(l.s.roleName(ctx, w.Role), w.Queue))
 		}
 		return nilIfEmpty(distinct(xs))
+	case "stage":
+		if c.Status == "cancelled" { // it stands at a stage it did not reach
+			return markWord(ctx, ListMark{Key: "cancelled"})
+		}
+	case summaryKey:
+		if !hasGroups(l.sum) {
+			return nil
+		}
+		m, _ := l.mark(ctx, l.sum, c)
+		return markWord(ctx, m)
 	}
 	v := l.value(ctx, c, key)
 	switch x := v.(type) {
@@ -438,6 +568,9 @@ func (l *lister) sortKey(ctx context.Context, c *store.Case, key string) any {
 			return float64(n)
 		}
 		return nil
+	case summaryKey:
+		_, n := l.mark(ctx, l.sum, c)
+		return float64(n)
 	case "dueAt":
 		if d := l.due(c); d != nil && c.Status == "running" {
 			return float64(d.UnixMilli())
@@ -586,13 +719,13 @@ func (s *Service) CaseTable(ctx context.Context, by Actor, in ListAsk) (*ListAns
 }
 
 func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int) (*ListAnswer, error) {
-	v := in.WorkView
+	v, own := in.WorkView, in.Q // the words of the list itself, without those of the reader
 	if in.List != "" {
 		x, err := s.CaseView(ctx, by, in.List)
 		if err != nil {
 			return nil, err
 		}
-		v = *x
+		v, own = *x, x.Q
 		if in.Size > 0 {
 			v.Size = in.Size
 		}
@@ -601,13 +734,14 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 		}
 		v.Q = strings.TrimSpace(v.Q + " " + in.Q) // on top of the words of the list, never instead
 	}
+	v.Q = strings.TrimSpace(v.Q + " " + in.Find)
 	ctx, g := withGlance(ctx)
 	v.Kind = KindCases
 	if len(v.Columns) == 0 {
-		v.Columns = DefaultListColumns
+		v.Columns = store.Cols(DefaultListColumns...)
 	}
 	rules := slices.Concat(v.Filters, in.More)
-	l := &lister{s: s, by: by, now: s.Now(), words: s.caseWords(ctx), view: s.Viewer(by), who: map[string]string{}}
+	l := &lister{s: s, by: by, now: s.Now(), g: g, words: s.caseWords(ctx), view: s.Viewer(by), sum: v.Summary, who: map[string]string{}}
 	if l.words == nil {
 		l.words = &caseWords{names: dashNames{}}
 	}
@@ -616,19 +750,13 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 		out.Size = 25
 	}
 	out.Size = min(out.Size, most)
-	var one store.HeadQuery
-	narrow(&one, rules)
-	for _, k := range v.Columns {
-		c := l.words.column(k)
-		if c.Type == "money" || c.Type == "number" { // the name may be an amount in one case type and a length in another
-			if len(one.Processes) == 1 {
-				if t := l.words.names["kind:"+one.Processes[0]+"|"+k]; t == "money" || t == "number" {
-					c.Type = t
-				}
-			}
-		}
-		out.Columns = append(out.Columns, c)
+	app := engine.AppOf(ctx)
+	if app == "" {
+		app = v.App // a list made for an app, looked at by its builder
 	}
+	types := l.typesOf(ctx, app, rules)
+	out.lay(l.words, types, &v, in.right != "", langOf(ctx))
+	out.OneType = len(types) == 1
 	totals := totalsOf(&v, out.Columns)
 	for i, c := range out.Columns {
 		if c.Key == in.Sum && c.Type != "text" && strings.HasPrefix(c.Key, "data.") && !contains(totals, c.Key) {
@@ -637,84 +765,73 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 		out.Columns[i].Total = contains(totals, c.Key)
 	}
 
-	q := store.HeadQuery{App: engine.AppOf(ctx), Limit: MaxListCases + 1}
-	if q.App == "" {
-		q.App = v.App // a list made for an app, looked at by its builder
+	every := slices.Concat(totals, []string{v.SortBy, v.GroupBy}) // asked of every case
+	band := in.Band && !in.Only && v.Summary != nil
+	if band {
+		every = append(every, v.Summary.Figure)
+		every = append(every, summaryFields(v.Summary)...)
 	}
-	if v.Scope == "mine" {
-		q.CreatedBy = by.ID
+	keys := []string{}
+	for _, c := range out.Columns {
+		keys = append(keys, c.Key)
 	}
-	s.inYear(ctx, &q, q.App, in.Year)
-	narrow(&q, rules)
-	every := slices.Concat(ruleFields(rules), totals, []string{v.SortBy, v.GroupBy}) // asked of every case
-	keys := slices.Concat(every, v.Columns, s.scopeKeys(ctx))
+	for _, c := range out.Parts {
+		keys = append(keys, c.Key)
+	}
 	for _, h := range v.Highlight {
 		keys = append(keys, ruleFields(h.When)...)
 	}
 	for _, of := range v.Bars {
 		keys = append(keys, of)
 	}
-	q.Vars = varsOf(keys)
-
-	var find store.SearchQuery
-	searching := strings.TrimSpace(v.Q) != ""
-	if searching {
-		find = ParseSearch(v.Q)
-		ids, more, err := s.found(ctx, find)
-		if err != nil {
-			return nil, err
-		}
-		if more {
-			out.Note = fmt.Sprintf("only the %d cases changed last are searched: add a word", maxListHits)
-		}
-		q.IDs, q.AllVars = ids, true
+	if out.Card != nil && out.Card.State == "summary" {
+		keys = append(keys, summaryFields(v.Summary)...)
 	}
-	cs, err := s.S.CaseHeads(ctx, q)
+	act := v.Act != nil && in.right == ""
+	if act {
+		keys = append(keys, "data.initiator") // a step may be kept from who asked for it
+	}
+	asks := len(v.Asks) > 0 && in.Band && !in.Only
+	if asks {
+		every = append(every, v.Asks...)
+	}
+	if contains(slices.Concat(every, keys, ruleFields(rules)), summaryKey) {
+		every = append(every, summaryFields(v.Summary)...)
+	}
+	kept, err := l.cases(ctx, pickAsk{view: &v, app: app, rules: rules, year: in.Year, every: every, keys: keys, right: in.right})
 	if err != nil {
 		return nil, err
 	}
-	if len(cs) > MaxListCases {
-		cs, out.Note = cs[:MaxListCases], fmt.Sprintf("only the newest %d cases are looked at", MaxListCases)
-	}
-	if asksWork(every) || v.Scope == "held" {
-		if err := l.loadWork(ctx, q.App); err != nil {
+	out.left, out.Note = l.left, l.note
+	searching, find := strings.TrimSpace(v.Q) != "", ParseSearch(v.Q)
+	whole := kept // the list as it is before the reader narrows it
+	if (band && v.Summary.Of == "" || asks) && (len(in.More) > 0 || strings.TrimSpace(own) != strings.TrimSpace(v.Q)) {
+		if whole, err = l.whole(ctx, &v, own, app, in.Year); err != nil {
 			return nil, err
 		}
 	}
-	org := ""
-	if v.Scope == "org" {
-		org = s.orgOf(ctx, by.ID)
+	if asks {
+		out.Asks = l.questions(ctx, &v, types, whole)
 	}
-	rank := map[string]int{}
-	kept := cs[:0]
-	for _, c := range cs {
-		// the organisations below belong to it too; whether the person may see such a case is asked next
-		if v.Scope == "org" && !s.orgReaches(ctx, org, c.Organization, true) ||
-			v.Scope == "held" && !slices.ContainsFunc(l.work[c.ID], func(w store.WorkHead) bool { return w.Assignee == by.ID }) {
-			continue
-		}
-		acc := g.access(ctx, s, by, c)
-		if !acc.Can("view") || !l.all(ctx, c, rules) {
-			continue
-		}
-		if searching {
-			r := l.finds(ctx, c, find)
-			if r < 0 {
-				continue
+	if band {
+		all, of := whole, types
+		if v.Summary.Of != "" {
+			if all, of, err = l.counted(ctx, &v, app, in.Year); err != nil {
+				return nil, err
 			}
-			rank[c.ID] = r
 		}
-		if in.right != "" && !acc.May(in.right) {
-			out.left++
-			continue
+		if all != nil {
+			out.Band = l.band(ctx, v.Summary, of, all)
+			if v.Scope == "org" {
+				out.Band.Org = l.orgName(ctx, s.orgOf(ctx, by.ID))
+			}
 		}
-		kept = append(kept, c)
 	}
 	out.Total = len(kept)
-	if searching && l.deep > maxDeepLooks && out.Note == "" {
-		out.Note = "not every remark and file could be searched: add a word"
+	decimals := map[string]int{}
+	for _, c := range out.Columns {
+		decimals[c.Key] = c.decimals()
 	}
-
 	add := func(sums map[string]float64, c *store.Case) {
 		for _, k := range totals {
 			if f, ok := num(l.value(ctx, c, k)); ok {
@@ -724,7 +841,7 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 	}
 	tidy := func(sums map[string]float64) {
 		for k, f := range sums {
-			sums[k] = round(f)
+			sums[k] = roundTo(f, decimals[k])
 		}
 	}
 	if len(totals) > 0 {
@@ -786,7 +903,7 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 		}
 	}
 	slices.SortStableFunc(kept, func(a, b *store.Case) int {
-		return cmp.Or(place[a.ID]-place[b.ID], before(sorts[a.ID], sorts[b.ID], v.SortDesc), rank[a.ID]-rank[b.ID],
+		return cmp.Or(place[a.ID]-place[b.ID], before(sorts[a.ID], sorts[b.ID], v.SortDesc), l.rank[a.ID]-l.rank[b.ID],
 			b.CreatedAt.Compare(a.CreatedAt), strings.Compare(b.ID, a.ID))
 	})
 	if last := max(1, (len(kept)+out.Size-1)/out.Size); out.Page > last {
@@ -794,21 +911,22 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 	}
 	from := (out.Page - 1) * out.Size
 	page := kept[from:min(from+out.Size, len(kept))]
-	if l.work == nil {
+	if l.work == nil || act {
 		if err := l.workOfPage(ctx, page); err != nil {
 			return nil, err
 		}
 	}
 	for _, c := range page {
 		r := ListRow{ID: c.ID, Number: c.Number, Title: c.Title, Status: c.Status, Type: l.words.names[c.ProcessKey], Late: l.late(c), Group: place[c.ID], Cells: make([]any, len(out.Columns))}
-		for i, col := range out.Columns {
-			r.Cells[i] = l.shown(ctx, c, col.Key)
-			if r.Cells[i] != nil && (col.Key == "stage" || col.Type == "text" && strings.HasPrefix(col.Key, "data.")) {
-				if tone := l.words.tones[c.ProcessKey+"|"+col.Key+"|"+strOf(l.value(ctx, c, col.Key))]; tone != "" {
-					if r.Tones == nil {
-						r.Tones = map[string]string{}
-					}
-					r.Tones[col.Key] = tone
+		cell := func(col CaseColumn) any {
+			x := l.shown(ctx, c, col.Key)
+			if col.Key == summaryKey && x != nil {
+				if m, _ := l.mark(ctx, l.sum, c); m.Color != "" {
+					toned(&r, col.Key, m.Color)
+				}
+			} else if x != nil && (col.Key == "stage" || col.Type == "text" && strings.HasPrefix(col.Key, "data.")) {
+				if tone := l.words.tones[c.ProcessKey+"|"+col.Key+"|"+strOf(l.value(ctx, c, col.Key))]; tone != "" && !(col.Key == "stage" && c.Status == "cancelled") {
+					toned(&r, col.Key, tone)
 				}
 			}
 			if of := v.Bars[col.Key]; of != "" || col.Type == "progress" {
@@ -819,6 +937,37 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 					r.Bars[col.Key] = p
 				}
 			}
+			return x
+		}
+		for i, col := range out.Columns {
+			r.Cells[i] = cell(col)
+		}
+		if len(out.Parts) > 0 {
+			r.Parts = map[string]any{}
+			for _, col := range out.Parts {
+				if x := cell(col); x != nil {
+					r.Parts[col.Key] = x
+				}
+			}
+		}
+		if out.Card != nil {
+			if d := out.Card.Date; strings.HasPrefix(d, "data.") && r.Parts[d] == nil {
+				r.Day = c.CreatedAt.In(time.Local).Format(time.DateOnly)
+			}
+			if k := out.Card.Tile; k != "" {
+				w, ok := out.Card.TileWords[strOf(l.value(ctx, c, k))]
+				if !ok {
+					w = out.Card.TileWords[strOf(r.Parts[k])]
+				}
+				r.Tile = w
+			}
+			if out.Card.State == "summary" {
+				m, _ := l.mark(ctx, v.Summary, c)
+				r.State = &m
+			}
+		}
+		if act {
+			r.Act = l.todo(ctx, c)
 		}
 		for _, h := range v.Highlight { // the first rule that fits, of the row and of each cell
 			if len(h.When) == 0 || !l.all(ctx, c, h.When) {
@@ -841,6 +990,13 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 	return out, nil
 }
 
+func toned(r *ListRow, column, tone string) {
+	if r.Tones == nil {
+		r.Tones = map[string]string{}
+	}
+	r.Tones[column] = tone
+}
+
 // percent is how full a bar is: a number of 100, or of another column.
 func (l *lister) percent(ctx context.Context, c *store.Case, key, of string) (float64, bool) {
 	x, ok := num(l.value(ctx, c, key))
@@ -856,6 +1012,57 @@ func (l *lister) percent(ctx context.Context, c *store.Case, key, of string) (fl
 	return max(0, min(100, math.Round(x/whole*100))), true
 }
 
+// points is the score out of 100 the reader gave, also while others still
+// answer; of several groups that of the last.
+func (l *lister) points(ctx context.Context, c *store.Case) any {
+	p, _, err := l.s.Process(ctx, c.VersionID)
+	if err != nil || c.Instance == nil || l.by.ID == "" {
+		return nil
+	}
+	var out any
+	at := ""
+	for id := range p.Nodes {
+		pn := scorePanel(p, id)
+		if pn == nil {
+			continue
+		}
+		rows, _ := c.Instance.Vars[pn.Result].([]any)
+		for _, x := range rows {
+			r, _ := x.(map[string]any)
+			if f, ok := toFloat(r["total"]); ok && r["by"] == l.by.ID && strOf(r["at"]) >= at {
+				out, at = f, strOf(r["at"])
+			}
+		}
+	}
+	return out
+}
+
+// answered are the cases in whose group, one that votes or gives points, the
+// reader has said something.
+func (l *lister) answered(ctx context.Context) (map[string][]string, error) {
+	ws, err := l.s.S.WorkOf(ctx, l.by.ID, nil)
+	out := map[string][]string{}
+	for _, w := range ws {
+		if w.CompletedBy == l.by.ID && w.Status == store.WorkDone {
+			out[w.CaseID] = append(out[w.CaseID], w.Node)
+		}
+	}
+	return out, err
+}
+
+func (l *lister) inGroup(ctx context.Context, c *store.Case, nodes []string) bool {
+	if len(nodes) == 0 {
+		return false
+	}
+	p, _, err := l.s.Process(ctx, c.VersionID)
+	return err == nil && slices.ContainsFunc(nodes, func(id string) bool { return inGroupStep(p, id) })
+}
+
+func inGroupStep(p *bpmn.Process, id string) bool {
+	pn, err := engine.PanelOf(p.Nodes[id])
+	return err == nil && pn != nil && pn.Kind != "levels"
+}
+
 func (l *lister) loadWork(ctx context.Context, app string) error {
 	ws, err := l.s.S.OpenWorkHeads(ctx, app)
 	l.work = map[string][]store.WorkHead{}
@@ -866,7 +1073,7 @@ func (l *lister) loadWork(ctx context.Context, app string) error {
 }
 
 func (l *lister) workOfPage(ctx context.Context, cs []*store.Case) error {
-	l.work = map[string][]store.WorkHead{}
+	l.work, l.open = map[string][]store.WorkHead{}, map[string]*store.Work{}
 	if len(cs) == 0 {
 		return nil
 	}
@@ -877,9 +1084,11 @@ func (l *lister) workOfPage(ctx context.Context, cs []*store.Case) error {
 	for i, c := range cs {
 		ids[i] = c.ID
 	}
+	l.g.page = ids
 	ws, err := l.s.S.ListWork(ctx, store.WorkFilter{CaseIDs: ids, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
 	for _, w := range ws {
-		l.work[w.CaseID] = append(l.work[w.CaseID], store.WorkHead{CaseID: w.CaseID, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, Status: w.Status, DueAt: w.DueAt})
+		l.open[w.ID] = w
+		l.work[w.CaseID] = append(l.work[w.CaseID], store.WorkHead{ID: w.ID, CaseID: w.CaseID, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, Status: w.Status, DueAt: w.DueAt})
 	}
 	return err
 }
@@ -1033,7 +1242,7 @@ func (s *Service) ExportList(ctx context.Context, by Actor, in ListAsk, format s
 	if format != "pdf" && format != "xlsx" {
 		return nil, invalid("format must be pdf or xlsx")
 	}
-	in.Page, in.Only, in.Hits, in.Size, in.right = 1, false, false, MaxExportRows, rightOf(format)
+	in.Page, in.Only, in.Hits, in.Band, in.Size, in.right = 1, false, false, false, MaxExportRows, rightOf(format)
 	a, err := s.caseTable(ctx, by, in, MaxExportRows)
 	if err != nil {
 		return nil, err
@@ -1046,7 +1255,7 @@ func (s *Service) ExportList(ctx context.Context, by Actor, in ListAsk, format s
 		return nil, err
 	}
 	t := a.table(p)
-	if err := s.audit(ctx, by, "export.cases", "export", "", map[string]any{"format": format, "list": a.View.Name, "columns": a.View.Columns,
+	if err := s.audit(ctx, by, "export.cases", "export", "", map[string]any{"format": format, "list": a.View.Name, "columns": a.View.Keys(),
 		"filters": slices.Concat(a.View.Filters, in.More), "q": a.View.Q, "rows": len(a.Rows)}); err != nil {
 		return nil, err
 	}
@@ -1055,10 +1264,15 @@ func (s *Service) ExportList(ctx context.Context, by Actor, in ListAsk, format s
 
 // table is the list for print; a group has a line of its own above its cases.
 func (a *ListAnswer) table(p ListPrint) *report.Table {
-	t := &report.Table{Title: firstNonEmpty(p.Title, a.View.Name, "Cases"), Money: map[int]bool{}}
+	t := &report.Table{Title: firstNonEmpty(p.Title, a.View.Name, "Cases"), Money: map[int]bool{}, Decimals: map[int]int{}}
 	for i, c := range a.Columns {
 		if len(p.Heads) == len(a.Columns) && p.Heads[i] != "" {
 			c.Label = p.Heads[i]
+		} else {
+			c.Label = labelUnit(store.DataField{Label: c.Label, Type: c.Type, Unit: c.Unit})
+		}
+		if c.Decimals != nil {
+			t.Decimals[i] = *c.Decimals
 		}
 		t.Columns = append(t.Columns, c.Label)
 		t.Money[i] = c.Type == "money"

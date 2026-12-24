@@ -18,7 +18,8 @@ export const NEW_BLOCKS = new Set(["hero", "services", "figures", "beside", "log
 /** A notice with buttons of its own is a call to do something; the others stay the bar across the page. */
 export const drawnAs = (w: Widget) => (w.widget === "banner" && w.look === "call" ? "call" : w.widget);
 export const isSection = (r: PageRow) => !!(r.ground || r.width || r.space) || r.cols.some((c) => NEW_BLOCKS.has(c.widget));
-export const isDrawn = (w: Widget) => drawnAs(w) in DRAWN;
+/** Plain steps are a card with a list, in a section as on any page. */
+export const isDrawn = (w: Widget) => drawnAs(w) in DRAWN && !(w.widget === "steps" && w.look === "plain");
 
 export function Drawn({ w }: { w: Widget }) {
   const X = DRAWN[drawnAs(w)];

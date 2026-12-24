@@ -1,9 +1,10 @@
 "use client";
 // Widgets for persona home pages (portal screens).
+import { dueFirst, workCounts } from "@/lib/worklist";
 import RoundLine, { useRounds } from "@/components/RoundLine";
 import Link from "@/components/TLink";
 import { useEffect } from "react";
-import { api, Case, ProcessDef, Work, WORK_CHANGED } from "@/lib/api";
+import { api, Case, ProcessDef, WORK_CHANGED } from "@/lib/api";
 import { canCreate, useMyAccess } from "@/lib/access";
 import { useSession } from "@/lib/useSession";
 import { dt, loopLabel, overdue } from "@lowcode/core/format";
@@ -18,6 +19,8 @@ import { NewsCards } from "./News";
 import Icon from "@lowcode/ui/Icon";
 import Picture from "@lowcode/ui/Picture";
 import RichText from "@lowcode/ui/RichText";
+import { useAround } from "./blocks/around";
+import { Buttons, hasButtons } from "./blocks/parts";
 import { DashboardView } from "./DashboardView";
 
 type Item = NonNullable<Widget["items"]>[number];
@@ -49,18 +52,21 @@ export function NewsBlock({ w }: { w: Widget }) {
   return <div><h3>{pick(w, "title") || t("News")}</h3><NewsCards items={now.slice(0, w.count || 3)} />{l!.items.length > (w.count || 3) && <Link className="link" href="/news">{t("All news")} →</Link>}</div>;
 }
 
-export const DashboardBlock = ({ w, c, vars }: { w: Widget; c?: Case; vars?: Record<string, unknown> }) => (w.ref ? <DashboardView id={w.ref} match={w.match} c={c} vars={vars} /> : null);
+export function DashboardBlock({ w, c, vars }: { w: Widget; c?: Case; vars?: Record<string, unknown> }) {
+  const { outside } = useAround();
+  return w.ref ? <DashboardView id={w.ref} match={w.match} c={c} vars={vars} panel={w.panel} title={pick(w, "title")} lines={w.look === "lines"} buttons={hasButtons(w, outside) ? <Buttons w={w} quiet /> : undefined} /> : null;
+}
 
 export function MyWork() {
   const s = useSession();
-  const { data, reload } = useLoad(() => api.get<Work[]>("/api/work"), [s?.id]);
+  const { data, error, reload } = useLoad(async () => ({ mine: await dueFirst(8, "mine"), queue: await dueFirst(8, "queue") }), [s?.id]);
   useEffect(() => { window.addEventListener(WORK_CHANGED, reload); return () => window.removeEventListener(WORK_CHANGED, reload); }, [reload]);
   // same split as the work list: assigned to me, and waiting in my role queues
-  const mine = (data ?? []).filter((w) => w.assignee === s?.id);
-  const queued = (data ?? []).filter((w) => !w.assignee);
+  const mine = data?.mine.work ?? [], queued = data?.queue.work ?? [], n = data?.mine.counts;
+  if (!data && error) return <div className="err tf-lost" role="alert"><span>{t("The work waiting for you could not be read")}</span><button type="button" className="btn-o" onClick={reload}>{t("Try again")}</button></div>;
   return (
     <div>
-      {(mine.length > 0 || !queued.length) && <h3>{t("My work")} <span className="muted small">({mine.length})</span></h3>}
+      {(mine.length > 0 || !queued.length) && <h3>{t("My work")} <span className="muted small">({n?.mine ?? 0})</span></h3>}
       {mine.length ? (
         <table className="tbl"><tbody>{mine.slice(0, 8).map((w) => (
           <tr key={w.id} className={overdue(w.dueAt) ? "late" : ""}>
@@ -70,8 +76,8 @@ export function MyWork() {
         ))}</tbody></table>
       ) : data && !queued.length && <div className="muted small">{t("No work assigned to you")}</div>}
       {queued.length > 0 && <>
-        {mine.length ? <h4 className="pw-h">{t("Waiting for someone in your team")} <span className="muted small">({queued.length})</span></h4>
-          : <h3>{t("Waiting for someone in your team")} <span className="muted small">({queued.length})</span></h3>}
+        {mine.length ? <h4 className="pw-h">{t("Waiting for someone in your team")} <span className="muted small">({n?.queue ?? 0})</span></h4>
+          : <h3>{t("Waiting for someone in your team")} <span className="muted small">({n?.queue ?? 0})</span></h3>}
         <table className="tbl"><tbody>{queued.slice(0, mine.length ? 4 : 8).map((w) => (
           <tr key={w.id} className={overdue(w.dueAt) ? "late" : ""}>
             <td><Link href={`/work/${w.id}`}>{w.name}</Link>{loopLabel(w.input)}<div className="small muted">{w.caseTitle || w.caseNumber}</div></td>
@@ -81,7 +87,7 @@ export function MyWork() {
       </>}
       <div className="bar">
         <Link href="/work" className="link">{t("All my work")} →</Link>
-        {queued.length > 0 && <Link href="/work?view=queue" className="link">{t("All waiting work")} ({queued.length}) →</Link>}
+        {queued.length > 0 && <Link href="/work?view=queue" className="link">{t("All waiting work")} ({n?.queue ?? 0}) →</Link>}
       </div>
     </div>
   );
@@ -118,15 +124,12 @@ export function NewCase() {
 }
 
 export function KPIs() {
-  const { data } = useLoad(() => api.get<Work[]>("/api/work"));
-  const w = data ?? [];
-  const late = w.filter((x) => overdue(x.dueAt)).length;
-  const today = w.filter((x) => x.dueAt && new Date(x.dueAt).toDateString() === new Date().toDateString()).length;
+  const { data: n } = useLoad(workCounts);
   return (
     <table className="tbl"><tbody>
-      <tr><td>{t("Open work")}</td><td className="r">{w.length}</td></tr>
-      <tr><td>{t("Due today")}</td><td className="r">{today}</td></tr>
-      <tr><td>{t("Overdue")}</td><td className={"r" + (late ? " late-t" : "")}>{late}</td></tr>
+      <tr><td>{t("Open work")}</td><td className="r">{n?.all ?? ""}</td></tr>
+      <tr><td>{t("Due today")}</td><td className="r">{n?.today ?? ""}</td></tr>
+      <tr><td>{t("Overdue")}</td><td className={"r" + (n?.late ? " late-t" : "")}>{n?.late ?? ""}</td></tr>
     </tbody></table>
   );
 }

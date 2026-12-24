@@ -3,6 +3,7 @@
 // role, step through the flow and its sub-cases with the same form people get,
 // and watch stage and data change.
 // Test cases never appear in real work lists or reports.
+import { stageLabel } from "@lowcode/core/tones";
 import { useParams } from "@/lib/nav";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, BackStep, Case, DataFieldDef, Form, GroupState, Lifecycle, StageView, Step, Version, Work } from "@/lib/api";
@@ -127,7 +128,7 @@ export default function TestRun() {
               <div className="case-head">
                 <div className="kv1"><span>{t("Case")}</span><span>{c.number}</span></div>
                 <div className="kv1"><span>{t("Status")}</span><Status s={c.status} /></div>
-                <div className="kv1"><span>{t("Stage")}</span><span>{(view?.stages ?? []).find((x) => x.key === c.stage)?.name ?? c.stage ?? "-"}</span></div>
+                <div className="kv1"><span>{t("Stage")}</span><span>{(() => { const x = (view?.stages ?? []).find((y) => y.key === c.stage); return x ? stageLabel(x) : c.stage ?? "-"; })()}</span></div>
               </div>
               <StageBar stages={view?.stages ?? []} />
               {all.flatMap((x) => (x.incidents ?? []).filter((i) => i.status === "open").map((i, k) => <div key={x.case.id + k} className="err">{[whose(x), i.nodeName, i.message].filter(Boolean).join(": ")}</div>))}

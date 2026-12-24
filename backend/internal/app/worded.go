@@ -409,6 +409,7 @@ func (x *sayer) model(a, b *store.CaseModel) {
 	x.area = "Stages"
 	each(x, a.Stages, b.Stages, func(s store.Stage) string { return s.Key }, func(s store.Stage) string { return s.Name }, "Stage", func(on string, o, n store.Stage) {
 		x.differ(on, "Name", o.Name, n.Name, "")
+		x.differ(on, "Name in English", o.NameEn, n.NameEn, "")
 		x.differ(on, "Name shown to the applicant", firstNonEmpty(o.PublicName.Th, o.PublicName.En), firstNonEmpty(n.PublicName.Th, n.PublicName.En), "")
 		x.other(on, "Colour", o.Color, n.Color)
 		x.other(on, "Steps of the stage", o.Steps, n.Steps)
@@ -434,6 +435,10 @@ func (x *sayer) model(a, b *store.CaseModel) {
 		return m.TitleFrom
 	}
 	x.differ("", "Name of a case is taken from", called(a), called(b), "")
+	each(x, a.Offers, b.Offers, func(d store.Offer) string { return d.Key }, func(d store.Offer) string { return d.Label.String() }, "Kind of request", func(on string, o, n store.Offer) { x.other(on, "Settings of the kind of request", o, n) })
+	x.area = "Page of a case"
+	x.other("", "What stands at the top", a.Head, b.Head)
+	x.other("", "Tabs and who has them", a.Tabs, b.Tabs)
 	x.area = "Rules"
 	x.other("", "Checks across the case data", a.Rules, b.Rules)
 	each(x, a.Decisions, b.Decisions, func(d store.DecisionTable) string { return d.Key }, func(d store.DecisionTable) string { return d.Name }, "Decision table", func(on string, o, n store.DecisionTable) { x.other(on, "Lines of the decision table", o, n) })

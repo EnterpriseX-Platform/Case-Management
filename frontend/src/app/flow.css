@@ -75,6 +75,20 @@
 .fl-pts-r label.on { background: var(--cds-highlight); color: var(--cds-link); border-color: var(--cds-interactive); } .fl-pts-r input { width: auto; margin: 0; accent-color: currentColor; } .fl-pts-r label:focus-within { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
 .fl-pts-n input { width: 110px; } .fl-score-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; } .fl-score-h .fl-tag { margin: 0; } .fl-score-r .tbl .r { text-align: right; } .fl-said-l { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 
+.fl-score-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 8px; } .fl-score-top h3 { margin: 0; } .fl-score-top .btn { margin-left: auto; }
+/* criteria under each other, a mark per point; narrow: a block per criterion */
+.fl-mt { container-type: inline-size; padding: 16px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-card-r, var(--cm-radius, 0)); } .fl-mt > p { margin: 0 0 12px; } .fl-mt > p.fl-lg { margin: 8px 0 0; }
+.fl-mt table { width: 100%; border-collapse: collapse; } .fl-mt :is(th, td) { padding: 4px 8px; border-bottom: 1px solid var(--cds-border-subtle); text-align: left; font-weight: 400; vertical-align: middle; } .fl-mt thead th { font-size: 13px; font-weight: 600; color: var(--cds-text-secondary); }
+.fl-mt :is(th, td).r { width: 88px; text-align: right; white-space: nowrap; } .fl-mt :is(th, td).m { width: 52px; padding: 0; text-align: center; } .fl-mt tbody th { overflow-wrap: anywhere; } .fl-mt tbody th > span:first-child { margin-right: 8px; } .fl-mt tbody th small { display: block; }
+.fl-mt .fl-tag { margin: 2px 0; background: var(--cds-highlight); border-color: transparent; color: var(--cds-link); } .fl-mt .m label { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; cursor: pointer; } .fl-mt .m span { display: none; }
+.fl-mt .m input { width: 20px; height: 20px; margin: 0; accent-color: var(--cds-interactive); cursor: pointer; } .fl-mt .m label:hover { background: var(--cds-layer-hover); } .fl-mt .m input:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 2px; } .fl-mt .n { white-space: nowrap; } .fl-mt .n input { width: 96px; }
+.fl-mt .ferr { display: block; } .fl-mt tfoot :is(th, td) { padding-block: 10px; border-bottom: 0; background: var(--cds-layer-02); font-weight: 600; } .fl-mt tfoot td { text-align: right; }
+@container (max-width: 620px) {
+  .fl-mt thead { display: none; } .fl-mt :is(table, tbody, tfoot) { display: block; } .fl-mt tr { display: flex; flex-wrap: wrap; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--cds-border-subtle); } .fl-mt :is(tbody, tfoot) :is(th, td) { padding: 0; border: 0; }
+  .fl-mt tbody th { flex: 1 1 calc(100% - 64px); min-width: 0; max-width: calc(100% - 64px); } .fl-mt tbody td.r { flex: 0 0 64px; width: 64px; } .fl-mt tbody td.m { flex: 1 1 44px; min-width: 44px; width: auto; margin-top: 8px; } .fl-mt .m span { display: inline; } .fl-mt .n { flex: 1 1 100%; margin-top: 8px; }
+  .fl-mt tfoot tr { justify-content: space-between; padding: 10px 12px; border-bottom: 0; background: var(--cds-layer-02); } .fl-mt tfoot td { width: auto; }
+}
+
 /* ---- deciding several at once */
 .fl-many { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; margin-bottom: 8px; background: var(--cds-layer-01); }
 .fl-many-l { max-height: 40vh; overflow: auto; margin-bottom: 12px; } .tbl .fl-tick { width: 40px; padding-right: 0; } .fl-tick input { width: 18px; height: 18px; margin: 0; vertical-align: middle; }
@@ -104,6 +118,7 @@
 .fl-tp-l { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; width: 184px; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); box-shadow: 0 2px 6px rgb(0 0 0 / .3); }
 .fl-lane-t { display: flex; align-items: center; gap: 4px; } .fl-lane-t input { min-width: 0; flex: 1; } .fl-lane-t .fl-tp-l, td .fl-tp-l { right: auto; left: 0; }
 .fb-orow { grid-template-columns: minmax(0, 1fr) minmax(0, 96px) 28px 28px; } body:not(.dev) .fb-orow { grid-template-columns: minmax(0, 1fr) 28px 28px; }
+.fl-en { font-size: 13px; margin-top: 4px; } .st-w td { vertical-align: middle; } .st-w .bk-h { margin-bottom: 12px; } .st-w .fl-en { margin: 0; font-size: 14px; } .lane-head input.fl-en { font-size: 14px; font-weight: 400; border-bottom-color: var(--cds-border-strong); }
 .fl-pub label { display: grid; gap: 2px; margin-top: 4px; } .fl-pub input { min-width: 0; } .lane-head .fl-pub input { border-bottom-color: var(--cds-border-strong); font-size: 14px; font-weight: 400; }
 
 /* ---- what changed, in words */

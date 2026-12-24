@@ -9,7 +9,10 @@ import { api, Widget } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
 import { Toggle } from "@lowcode/ui/Toggle";
+import CaseBlockProps, { OF_CASE } from "./CaseBlockProps";
 import MoreProps, { ShowTo } from "./MoreProps";
+import { Seg } from "./PagePicks";
+import type { Dash, Widget as Panel } from "@lowcode/dashboards/model";
 import { dashFields, Subject } from "@lowcode/ui/RuleList";
 import { FolderChoice } from "@/components/Documents";
 import { type DocType } from "@/lib/documents";
@@ -22,12 +25,12 @@ const ITEMS: Record<string, { title: string; text: string; url?: string; add: st
   steps: { title: "Step", text: "In short", url: "https:// or /work", add: "Add a step" },
   contact: { title: "What", text: "Shown as", url: "tel:, mailto: or https://", add: "Add a line" },
 };
-const TITLE = new Set(["heading", "links", "faq", "contact", "news", "documents", "activities", "iframe", "list", "tile", "banner", "button", "steps", "greeting"]), TEXT = new Set(["heading", "markdown", "image", "tile", "banner", "button", "greeting"]);
+const TITLE = new Set(["heading", "links", "faq", "contact", "news", "documents", "activities", "iframe", "dashboard", "list", "tile", "banner", "button", "steps", "greeting", "fields", "parts", "amount", "series", "attachments", "history", "similar"]), TEXT = new Set(["heading", "markdown", "image", "tile", "banner", "button", "greeting"]);
 
 /** ofCase: the page stands beside a case; process: of this type. */
 export default function BlockProps({ w, set, ofCase, process }: { w: Widget; set: (p: Partial<Widget>) => void; ofCase?: boolean; process?: string }) {
   const [lang, setLang] = useState<"th" | "en">("th");
-  const { data: dashboards } = useLoad(() => (w.widget === "dashboard" ? api.get<{ id: string; name: string }[]>("/api/dashboards") : Promise.resolve([])), [w.widget]);
+  const { data: dashboards } = useLoad(() => (w.widget === "dashboard" ? api.get<Dash[]>("/api/dashboards") : Promise.resolve([])), [w.widget]);
   const en = lang === "en", list = ITEMS[w.widget], items = w.items ?? [];
   const put = (i: number, p: Partial<Item>) => set({ items: items.map((x, n) => (n === i ? { ...x, ...p } : x)) });
   const swap = (i: number, by: number) => { const x = items.slice(); [x[i], x[i + by]] = [x[i + by], x[i]]; set({ items: x }); };
@@ -41,7 +44,8 @@ export default function BlockProps({ w, set, ofCase, process }: { w: Widget; set
       <label className="fb-prop"><span>{t("What the picture shows")}</span><input value={w.alt ?? ""} onChange={(x) => set({ alt: x.target.value || undefined })} /></label>
       <p className="small muted">{t("Read aloud to people who cannot see it. Leave empty when it is only decoration.")}</p></>}
     {w.widget === "iframe" && <label className="fb-prop"><span>{t("Address")}</span><input placeholder="https://" value={w.url ?? ""} onChange={(x) => set({ url: x.target.value })} /></label>}
-    {w.widget === "dashboard" && <div className="fb-prop"><span>{t("Dashboard")}</span><Dropdown options={(dashboards ?? []).map((d) => ({ value: d.id, label: d.name }))} value={w.ref ?? ""} onChange={(v) => set({ ref: v })} /></div>}
+    {w.widget === "dashboard" && <div className="fb-prop"><span>{t("Dashboard")}</span><Dropdown options={(dashboards ?? []).map((d) => ({ value: d.id!, label: d.name }))} value={w.ref ?? ""} onChange={(v) => set({ ref: v, panel: undefined, look: undefined })} /></div>}
+    {w.widget === "dashboard" && w.ref && <OnePanel w={w} set={set} panels={(dashboards ?? []).find((d) => d.id === w.ref)?.widgets ?? []} />}
     {w.widget === "dashboard" && w.ref && ofCase && <OnlyCase w={w} set={set} process={process} />}
     {w.widget === "documents" && <DocFolders w={w} set={set} />}
     {w.widget === "activities" && <WhichCalendar w={w} set={set} />}
@@ -55,8 +59,18 @@ export default function BlockProps({ w, set, ofCase, process }: { w: Widget; set
       <div className="pk-add"><button type="button" className="link" disabled={!i} onClick={() => swap(i, -1)}>{t("Up")}</button><button type="button" className="link" disabled={i >= items.length - 1} onClick={() => swap(i, 1)}>{t("Down")}</button>
         <button type="button" className="link danger" onClick={() => set({ items: items.filter((_, n) => n !== i) })}>{t("Remove")}</button></div></div>)}
       <button type="button" className="btn-s" onClick={() => set({ items: [...items, {}] })}>{t(list.add)}</button></div>}
-    <MoreProps w={w} set={set} />
+    {OF_CASE.has(w.widget) && <CaseBlockProps w={w} set={set} lang={lang} process={process} />}
+    <MoreProps w={w} set={set} lang={lang} />
     <ShowTo w={w} set={set} />
+  </>;
+}
+
+/** The whole dashboard, or one panel of it: drawn as there, or its figures one under the other. */
+function OnePanel({ w, set, panels }: { w: Widget; set: (p: Partial<Widget>) => void; panels: Panel[] }) {
+  const own = panels.filter((p) => p.id && p.type !== "query" && !p.row), one = own.find((p) => p.id === w.panel);
+  return <>
+    <div className="fb-prop"><span>{t("What is shown")}</span><Dropdown options={[{ value: "", label: t("The whole dashboard") }, ...own.map((p) => ({ value: p.id!, label: p.title || t("Panel") }))]} value={w.panel ?? ""} onChange={(v) => set({ panel: v || undefined, look: undefined })} /></div>
+    {one && ["figures", "chart"].includes(one.type) && !one.splitBy && <Seg label="How it looks" of={[["", "As on the dashboard"], ["lines", "Lines of figures"]] as const} value={w.look === "lines" ? "lines" : ""} onChange={(k) => set({ look: k || undefined })} />}
   </>;
 }
 

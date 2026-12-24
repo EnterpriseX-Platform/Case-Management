@@ -10,6 +10,8 @@ import { Err, Field } from "@/components/ui";
 import { Toggle } from "@lowcode/ui/Toggle";
 import { api } from "@/lib/api";
 import { tx } from "@/lib/app";
+import CaseCards from "@lowcode/tables/CaseCards";
+import ListBand from "@lowcode/tables/ListBand";
 import { DEFAULT_COLUMNS, type Answer, type CaseView, type SavedList } from "@lowcode/tables/caselist";
 import { fiscal, t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
@@ -26,7 +28,7 @@ export function ListsCard({ c, edit, readOnly }: Shared) {
   const put = (id: string, x: Partial<CaseView>) => edit((n) => ({ ...n, lists: (n.lists ?? []).map((l) => (l.id === id ? { ...l, ...x } : l)) }));
   const add = (v: CaseView) => { const id = `lst-${Date.now().toString(36)}`; edit((n) => ({ ...n, lists: [...(n.lists ?? []), { ...v, id, kind: "cases" }] })); setAt(id); };
   const used = (id: string) => (c.menu ?? []).some((m) => (m.kind === "list" && m.ref === id) || m.count === id);
-  const words = (v: CaseView) => [v.scope === "mine" ? t("Opened by the person") : v.scope === "org" ? t("Of the person's organisation") : v.scope === "held" ? t("The person has work in") : "", v.q ? `“${v.q}”` : "", ...(v.filters ?? []).map((r) => ruleWords(r, fields.rules))].filter(Boolean).join(", ") || t("All cases of the app");
+  const words = (v: CaseView) => [v.scope === "mine" ? t("Opened by the person") : v.scope === "org" ? t("Of the person's organisation") : v.scope === "held" ? t("The person has work in") : "", v.answered ? t("The person has given points or a vote") : "", v.q ? `“${v.q}”` : "", ...(v.filters ?? []).map((r) => ruleWords(r, fields.rules))].filter(Boolean).join(", ") || t("All cases of the app");
   return (
     <section className="card" id="lists">
       <h3>{t("Lists of cases")}</h3>
@@ -40,22 +42,22 @@ export function ListsCard({ c, edit, readOnly }: Shared) {
             <div className="row2"><Field label={`${t("Name of the list")} (ไทย)`}><input value={v.name} onChange={(x) => put(v.id!, { name: x.target.value })} /></Field><Field label={`${t("Name of the list")} (English)`}><input value={v.nameEn ?? ""} onChange={(x) => put(v.id!, { nameEn: x.target.value || undefined })} /></Field></div>
             <div className="row2"><div className="fld"><span className="fld-l">{t("Who sees it")}</span><Dropdown multiple disabled={readOnly} placeholder="Everyone in the app" value={v.roles ?? []} options={roles} onChange={(x: string[]) => put(v.id!, { roles: x.length ? x : undefined })} /></div>
               <div className="fld"><span className="fld-l">&nbsp;</span><Toggle label={t("Opens first for them")} on={!!v.default} disabled={readOnly} set={(x) => put(v.id!, { default: x || undefined })} /></div></div>
-            <CaseListSettings v={v} set={(x) => put(v.id!, x)} subjects={subjects} />
+            <CaseListSettings v={v} set={(x) => put(v.id!, x)} subjects={subjects} lists={lists.filter((l) => l.id !== v.id)} />
             <Sample v={v} process={subjects.map((x) => x.key)} />
           </fieldset>}
         </div>))}
       {!lists.length && <p className="empty muted">{t("No list yet. The case list then shows all cases with the usual columns.")}</p>}
       {!readOnly && <div className="cx-add2"><button type="button" className="link" onClick={() => add({ name: t("New list"), columns: DEFAULT_COLUMNS })}>+ {t("List")}</button>
-        {!!shared?.length && <Dropdown placeholder={t("Copy a list made in the case list")} value="" options={shared.map((x) => ({ value: x.id, label: x.name }))} onChange={(id) => { const x = shared.find((y) => y.id === id); if (x) add({ name: x.name, columns: x.columns, filters: x.filters, scope: x.scope, q: x.q, groupBy: x.groupBy, sortBy: x.sortBy, sortDesc: x.sortDesc, density: x.density, highlight: x.highlight, totals: x.totals, bars: x.bars, size: x.size }); }} />}</div>}
+        {!!shared?.length && <Dropdown placeholder={t("Copy a list made in the case list")} value="" options={shared.map((x) => ({ value: x.id, label: x.name }))} onChange={(id) => { const x = shared.find((y) => y.id === id); if (x) { const { id: _i, owner: _o, from: _f, mayEdit: _m, shared: _s, default: _d, roles: _r, nameEn: _n, set: _t, ...look } = x; add(look); } }} />}</div>}
     </section>
   );
 }
 
 /** The list with cases there are now, as the builder sees them. */
 function Sample({ v, process }: { v: CaseView; process: string[] }) {
-  const body = JSON.stringify({ ...v, id: undefined, name: v.name || "x", size: 5, more: process.length ? [{ field: "processKey", op: "in", value: process.join(",") }] : [] });
+  const body = JSON.stringify({ ...v, id: undefined, name: v.name || "x", size: 5, band: true, more: process.length ? [{ field: "processKey", op: "in", value: process.join(",") }] : [] });
   const { data: a, error } = useLoad(() => api.post<Answer>("/api/case-lists/cases", JSON.parse(body)), [body]);
-  return <div className="cx-sample"><span className="fld-l">{t("What it shows now")}</span><Err e={error} /><Note text={a?.note} />{a && (a.total ? <><CaseTable a={a} dense /><div className="small muted">{a.total.toLocaleString()} {t("cases")}</div></> : <p className="muted small">{t("No case fits yet. It can still be published.")}</p>)}</div>;
+  return <div className="cx-sample"><span className="fld-l">{t("What it shows now")}</span><Err e={error} /><Note text={a?.note} />{a?.band && v.summary && <ListBand b={a.band} s={v.summary} />}{a && (a.total ? <>{v.look === "cards" && a.card ? <CaseCards a={a} /> : <CaseTable a={a} dense />}<div className="small muted">{a.total.toLocaleString()} {t("cases")}</div></> : <p className="muted small">{t("No case fits yet. It can still be published.")}</p>)}</div>;
 }
 
 export function PeriodCard({ c, edit, readOnly }: Shared) {

@@ -63,7 +63,7 @@ func (s *Server) listRoutes(m *http.ServeMux, h route) {
 		if err := decode(r, &q); err != nil {
 			return nil, err
 		}
-		return s.S.Choices(r.Context(), r.PathValue("key"), q)
+		return s.S.Choices(r.Context(), actor(r), r.PathValue("key"), q)
 	})
 
 	// the body is the file, its name stands in the address

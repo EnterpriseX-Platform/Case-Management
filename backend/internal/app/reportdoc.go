@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -225,6 +226,11 @@ func yearOfCase(w store.Widget) store.Widget {
 // RunReportDoc works a report out. in are the answers; what is missing is
 // what the builder chose.
 func (s *Service) RunReportDoc(ctx context.Context, by Actor, t *store.ReportTemplate, in map[string]string) (*ReportDoc, error) {
+	return s.runReportDoc(ctx, by, t, in, nil)
+}
+
+// runReportDoc works a report out, of: about this one case (casereport.go).
+func (s *Service) runReportDoc(ctx context.Context, by Actor, t *store.ReportTemplate, in map[string]string, of *reportCase) (*ReportDoc, error) {
 	ans, err := s.reportAnswers(ctx, by, t, in)
 	if err != nil {
 		return nil, err
@@ -232,6 +238,10 @@ func (s *Service) RunReportDoc(ctx context.Context, by Actor, t *store.ReportTem
 	f, free, w, err := s.reportFilters(ctx, t, ans)
 	if err != nil {
 		return nil, err
+	}
+	if of != nil {
+		f.Match = append(f.Match, store.ViewRule{Field: "number", Op: "eq", Value: of.number})
+		free, w.ofCase = f, true // its own figures, whenever it was opened
 	}
 	words := s.docWords(ctx, t.Lang)
 	out := &ReportDoc{ID: t.ID, Name: t.Name, Lang: words.lang, Wide: t.Wide, Answers: ans, Asked: []LetterValue{}, Blocks: []DocBlock{}, At: s.Now()}
@@ -271,6 +281,10 @@ func (s *Service) RunReportDoc(ctx context.Context, by Actor, t *store.ReportTem
 		out.Values["year"] = words.year(budgetYear(w.to.Add(-time.Nanosecond)))
 	}
 	s.reportValues(ctx, by, t, f, w, words, out.Values)
+	if of != nil {
+		out.Period = of.number
+		maps.Copy(out.Values, of.values)
+	}
 	for _, b := range t.Blocks {
 		x := DocBlock{ID: b.ID, Type: b.Type}
 		switch b.Type {
@@ -278,6 +292,10 @@ func (s *Service) RunReportDoc(ctx context.Context, by Actor, t *store.ReportTem
 			x.Title = letterSlot.ReplaceAllStringFunc(b.Text, out.fill)
 		case "text":
 			x.Text = b.Text
+			if tb := of.table(b.Text); tb != nil {
+				x = *tb
+				x.ID = b.ID
+			}
 		case "sign":
 			x.Sign = b.Sign
 		case "data":
@@ -287,7 +305,8 @@ func (s *Service) RunReportDoc(ctx context.Context, by Actor, t *store.ReportTem
 			with, wd := f, *b.Data
 			if b.Free {
 				with = free
-			} else if w.ofCase {
+			}
+			if w.ofCase && (!b.Free || of != nil) {
 				wd = yearOfCase(wd)
 			}
 			if wd.Type == "cases" && wd.Limit <= 0 {

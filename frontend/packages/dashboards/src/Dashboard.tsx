@@ -19,7 +19,7 @@ import { firstChoices, focusOn, type Reader } from "./reader";
 import { chipWords, FilterSettings, ReaderChips, ReaderFilters } from "./ReaderBar";
 import TextPanel from "./TextPanel";
 import WidgetView from "./WidgetView";
-import { periodName } from "./words";
+import { periodName, periodNote } from "./words";
 
 const PERIODS: [number, string][] = [[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [365, "Last 12 months"]];
 export type DashboardProps = {
@@ -80,7 +80,7 @@ export default function Dashboard({ value, subjects = [], onSave, tick = 0 }: Da
             return (
               <section key={w.id ?? i} className={"db-w" + (sel === i ? " sel" : "")} style={{ gridColumn: `${pos.x + 1} / span ${pos.w}`, gridRow: `${pos.y + 1} / span ${pos.h}` }} onClick={on}>
                 <h4 className={edit ? "db-drag" : ""} onPointerDown={(ev) => { if (edit && !(ev.target as HTMLElement).closest("button")) grab(i, "move", pos)(ev); }}>
-                  <span>{w.title}</span>{w.help && <Help title={w.title} text={w.help} />}
+                  <span>{w.title}{periodNote(w) && <small className="db-any"> {periodNote(w)}</small>}</span>{w.help && <Help title={w.title} text={w.help} />}
                   {!edit && <button type="button" className="btn-s db-pedit db-noprint" aria-label={`${t("Enlarge")}: ${w.title}`} onClick={() => setLarge({ at: slides.findIndex((x) => x.key === (w.id ?? String(i))), all: false })}>{t("Enlarge")}</button>}
                 </h4>
                 <div className="db-wbody" data-room>{show(w)}</div>

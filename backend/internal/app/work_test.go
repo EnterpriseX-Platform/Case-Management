@@ -195,14 +195,38 @@ func TestSaveDraft(t *testing.T) {
 	if _, err := s.SaveDraft(ctx, app.Actor{ID: "x", Roles: []string{"other"}}, w.ID, nil); err == nil {
 		t.Fatal("someone without the work saved a draft")
 	}
+	// a second page that goes on from an older draft does not write over a newer one
+	stamp := got.DraftAt.Format(time.RFC3339Nano)
+	if got, err = s.SaveDraft(ctx, clerk, w.ID, map[string]any{"amount": 5.0}, app.DraftFrom{On: stamp}); err != nil || got.DraftBy != "ann" {
+		t.Fatal(got, err)
+	}
+	newer := got.DraftAt.Format(time.RFC3339Nano)
+	for _, old := range []string{stamp, "", "x"} {
+		if old == newer {
+			continue // the clock of the test stands still
+		}
+		if _, err := s.SaveDraft(ctx, clerk, w.ID, map[string]any{"amount": 7.0}, app.DraftFrom{On: old, Page: "p2"}); !errors.Is(err, app.ErrConflict) {
+			t.Fatalf("%q: a newer draft was written over: %v", old, err)
+		}
+	}
+	if _, err := s.SaveDraft(ctx, clerk, w.ID, map[string]any{"amount": 5.0}, app.DraftFrom{Page: "p1"}); err != nil { // sent again, as its answer got lost
+		t.Fatal(err)
+	}
+	// the reply to that save got lost as well, and the same page goes on typing
+	if _, err := s.SaveDraft(ctx, clerk, w.ID, map[string]any{"amount": 5.0, "note": "a"}, app.DraftFrom{Page: "p1"}); err != nil {
+		t.Fatalf("one's own draft counts as that of another page: %v", err)
+	}
+	if _, err := s.Complete(ctx, clerk, w.ID, map[string]any{"amount": 7.0}, app.DraftFrom{On: "x", Page: "p2"}); !errors.Is(err, app.ErrConflict) {
+		t.Fatalf("sent in over a newer draft: %v", err)
+	}
 	// a draft that arrives late must not open the step again
 	if got, _ := s.S.GetWork(ctx, w.ID); got.Draft["amount"] != 5.0 {
 		t.Fatalf("draft not kept: %+v", got.Draft)
 	}
-	if _, err := s.Complete(ctx, clerk, w.ID, map[string]any{"amount": 5.0}); err != nil {
+	if _, err := s.Complete(ctx, clerk, w.ID, map[string]any{"amount": 5.0}, app.DraftFrom{Page: "p1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.S.PutWorkDraft(ctx, w.ID, map[string]any{"amount": 9.0}, time.Now()); !errors.Is(err, store.ErrNotFound) {
+	if err := s.S.PutWorkDraft(ctx, w.ID, map[string]any{"amount": 9.0}, "ann", "", time.Now()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("late draft: %v", err)
 	}
 	if got, _ := s.S.GetWork(ctx, w.ID); got.Status != store.WorkDone || got.Draft != nil {

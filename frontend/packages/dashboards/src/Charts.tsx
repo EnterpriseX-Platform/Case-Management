@@ -173,6 +173,8 @@ export function Lines({ data, series, height = 180, fill, xLabel, onPick }: {
   const x = (i: number) => padL + 4 + i * gx;
   const y = (v: number) => padT + (H - padT - padB) * ((top - v) / (top - low));
   const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor((W - padL) / 76))));
+  // the first and the last name stay in the picture
+  const within = (at: number, half: number) => Math.max(half + 1, Math.min(at, W - half - 1));
   const tall = series.length > 1 ? 32 : 16, places = direct ? apart(series.map((s) => y(at(last!, s))), tall, padT + 8, H - padB - (series.length > 1 ? 14 : 0)) : [];
   return (
     <div className="chart">
@@ -186,14 +188,14 @@ export function Lines({ data, series, height = 180, fill, xLabel, onPick }: {
           ))}
           <line x1={padL} x2={W - padR} y1={y(0)} y2={y(0)} className="base" />
           {/* one point makes no line: it is shown as a point with its value */}
-          {data.length === 1 && !direct && series.filter((s) => !s.goal).map((s) => <g key={s.key}><circle cx={x(0)} cy={y(at(data[0], s))} r={5} fill={s.color} opacity={s.earlier ? PALE : 1} /><text x={x(0) + 12} y={y(at(data[0], s)) + 4} className="val">{say(at(data[0], s))}</text></g>)}
+          {data.length === 1 && !direct && series.filter((s) => !s.goal).map((s) => <g key={s.key}><circle cx={x(0)} cy={y(at(data[0], s))} r={5} fill={s.color} opacity={s.earlier ? PALE : 1} /><text x={x(0) + 12} y={y(at(data[0], s)) + 4} className="val">{said(data[0].values[s.key] ?? 0, s)}</text></g>)}
           {direct && series.map((s, j) => <g key={s.key}>
             <circle cx={x(data.length - 1)} cy={y(at(last!, s))} r={3.5} fill={s.color} opacity={s.earlier ? PALE : 1} />
             <text x={W - padR + 10} y={places[j] + 4} className="val">{ends[j].val}</text>{ends[j].name && <text x={W - padR + 10} y={places[j] + 18} className="axis">{ends[j].name}</text>}</g>)}
           {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={padT} y2={H - padB} className="grid" />}
           {data.map((d, i) => (
             <g key={i} {...picks(i, d, series, xLabel, setHover, onPick)}>
-              {i % every === 0 && <text x={x(i)} y={H - 6} textAnchor={i && i === data.length - 1 ? "end" : "middle"} className="tick">{xLabel(d.x)}</text>}
+              {i % every === 0 && <text x={within(x(i), wide(xLabel(d.x)) / 2)} y={H - 6} textAnchor="middle" className="tick">{xLabel(d.x)}</text>}
               <rect x={x(i) - gx / 2} y={padT} width={Math.max(gx, 8)} height={H - padT - padB} fill="transparent" onMouseEnter={() => setHover(i)} />
               {hover === i && series.map((s, j) => s.goal ? null : <circle key={s.key} onClick={onPick && ((ev) => { ev.stopPropagation(); onPick(i, j); })} cx={x(i)} cy={y(at(d, s))} r={4} fill={s.color} stroke="var(--cds-layer-01)" strokeWidth={2} />)}
             </g>

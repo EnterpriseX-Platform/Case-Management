@@ -56,12 +56,13 @@ export function ServiceIconPick({ value, usual, onChange, label }: { value?: str
 
 const WHERE = [["services", "All services"], ["service", "One service"], ["track", "Following a request"], ["news", "News"], ["page", "Another page"], ["work", "My work"], ["cases", "Cases one may see"], ["link", "An address on the web"]] as const;
 /** The buttons of a block: their words are written on the page, where they lead is chosen here. */
-export function ButtonsEdit({ list = [], set, lang, most = 2 }: { list?: PageButton[]; set: (x?: PageButton[]) => void; lang: Lang; most?: number }) {
+export function ButtonsEdit({ list = [], set, lang, most = 2, words }: { list?: PageButton[]; set: (x?: PageButton[]) => void; lang: Lang; most?: number; /** the words are written here: they cannot be on the page itself */ words?: boolean }) {
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes").catch(() => [] as ProcessDef[]));
   const { data: pages } = useLoad(() => api.get<Screen[]>("/api/screens").catch(() => [] as Screen[]));
   const put = (i: number, p: Partial<PageButton>) => set(inList.set(list, i, p));
   return <Prop label="Buttons"><div className="bp-items">{list.map((b, i) => <div key={i} className="bp-item">
     <div className="pd-it"><b>{say(b, "title", lang) || t("Button")}</b><Moves i={i} n={list.length} move={(by) => set(inList.move(list, i, by))} drop={() => { const x = inList.drop(list, i); set(x.length ? x : undefined); }} name={say(b, "title", lang) || t("Button")} /></div>
+    {words && <input aria-label={t("Text of the button")} placeholder={t("Text of the button")} value={(lang === "en" ? b.titleEn : b.title) ?? ""} onChange={(x) => put(i, lang === "en" ? { titleEn: x.target.value || undefined } : { title: x.target.value || undefined })} />}
     <Dropdown placeholder={t("Where does it lead?")} value={b.to ?? (b.url ? "link" : "")} options={WHERE.map(([value, l]) => ({ value, label: t(l) }))} onChange={(v) => put(i, { to: (v || undefined) as PageButton["to"], ref: undefined, url: undefined })} />
     {b.to === "service" && <Dropdown placeholder={t("Choose a service")} value={b.ref ?? ""} options={(procs ?? []).map((p) => ({ value: p.key, label: p.name }))} onChange={(v) => put(i, { ref: v || undefined })} />}
     {b.to === "page" && <Dropdown placeholder={t("Choose a page")} value={b.ref ?? ""} options={(pages ?? []).filter((p) => p.kind === "portal").map((p) => ({ value: p.key, label: p.name }))} onChange={(v) => put(i, { ref: v || undefined })} />}

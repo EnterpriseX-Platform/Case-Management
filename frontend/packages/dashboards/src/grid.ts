@@ -14,7 +14,7 @@ export function rowsFor(w: Widget, width: number): number {
     const ms = (w.measures ?? []).filter((m) => !m.hide), n = ms.length || 1, first = n > 2 ? 1 : 0, places = n + first, rows = Math.ceil(places / Math.max(1, Math.min(places, Math.floor(px / 150)))); // the first of several stands larger
     return Math.min(10, Math.ceil((title + rows * (ms.some((m) => m.goal || m.goalFrom) ? (w.compare ? 128 : 112) : w.compare ? 92 : 64) + first * 14 + 8) / (ROW_H + 8)));
   }
-  return 8;
+  return w.type === "chart" && w.chart === "gauge" && !w.groupBy ? 5 : 8;
 }
 
 /** Gives older widgets (width in twelfths) a place on the 24-column grid; panels side by side are of one height. */

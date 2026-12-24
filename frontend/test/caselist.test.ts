@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asList, daysLeft, inTime, nextSort, readAsk, ruleOf, ruleWord, pagesNear, span, withQuick, writeAsk, yearDays } from "../packages/tables/src/caselist.ts";
+import { arcs, asList, daysLeft, fileColumns, inTime, nextSort, readAsk, ruleOf, ruleWord, pagesNear, share, sortWord, span, tabsOf, withoutGroups, hasGroups, leadLine, withQuick, writeAsk, yearDays } from "../packages/tables/src/caselist.ts";
 
 test("a list in the address comes back as it was", () => {
   const a = { list: "l1", q: "ถนน หลวง", rules: [{ field: "data.amount", op: "gte", value: "1000" }, { field: "status", op: "in", value: "running,failed" }, { field: "data.note", op: "eq", value: "a~b&c=d" }, { field: "dueAt", op: "empty" }], sort: "data.amount", desc: true, page: 3 };
@@ -57,4 +57,49 @@ test("page numbers: the ends and the neighbours, a gap only where more than one 
   assert.deepEqual(pagesNear(1, 3), [1, 2, 3]);
   assert.deepEqual(pagesNear(4, 9), [1, 2, 3, 4, 5, 0, 9]);
   assert.deepEqual(pagesNear(9, 9), [1, 0, 8, 9]);
+});
+
+test("lists of one set stand together, the others as always", () => {
+  const l = (id: string, set?: string) => ({ id, name: id, columns: [], set }), all = [l("a"), l("b", "x"), l("c", "x"), l("d", "-")];
+  const ids = (now?: ReturnType<typeof l>) => tabsOf(all, now).map((x) => x.id);
+  assert.deepEqual(ids(), []); // one alone needs no tab
+  all.push(l("e"));
+  assert.deepEqual(ids(), ["a", "e"]);
+  assert.deepEqual(ids(all[0]), ["a", "e"]);
+  assert.deepEqual(ids(all[2]), ["b", "c"]);
+  assert.deepEqual(ids(all[3]), []);
+});
+
+test("a file has what stands under a value as columns of their own, once", () => {
+  const c = (key: string, under?: string[]) => ({ key, label: key, type: "text", under });
+  assert.deepEqual(fileColumns({ columns: [c("title", ["number", "org"]), c("sum", ["org"]), c("number")], parts: [c("number"), c("org")] }).map((x) => x.key), ["title", "org", "sum", "number"]);
+  assert.deepEqual(fileColumns({ columns: [c("title")] }).map((x) => x.key), ["title"]);
+});
+
+test("the ring of a summary closes", () => {
+  const g = (count: number, color?: string) => ({ count, sum: 0, color });
+  assert.equal(arcs([g(1, "1"), g(3)], 4), "var(--fl-1-mark) 0.00% 25.00%, var(--fl-8-mark) 25.00% 100.00%");
+  assert.equal(share(1, 0), 0);
+  assert.equal(sortWord("data.sum", true), "data.sum:desc");
+  assert.equal(sortWord(), "");
+});
+
+test("a summary that loses its groups takes them out of the list", () => {
+  const v = { id: "x", name: "x", columns: ["title", { key: "data.sum", under: ["summary", "number"] }, "summary"], asks: ["summary", "stage"], sortBy: "summary", groupBy: "stage", labels: { summary: "State", title: "Name" },
+    filters: [{ field: "summary", op: "eq", value: "1" }, { field: "stage", op: "eq", value: "a" }], card: { state: "summary", under: ["summary"] } }, n = { ...v, ...withoutGroups(v) };
+  assert.ok(!JSON.stringify(n).includes("summary"), JSON.stringify(n));
+  assert.deepEqual(n.columns, ["title", { key: "data.sum", under: ["number"] }]);
+  assert.equal(n.card!.state, "stage");
+  assert.equal(n.groupBy, "stage");
+  assert.deepEqual(withoutGroups({ id: "y", name: "y", columns: ["summary"] }).columns, ["title"]);
+  assert.ok(hasGroups({ by: "stage" }) && hasGroups({ groups: [{ label: "a", where: [] }] }) && !hasGroups({}) && !hasGroups());
+});
+
+test("the line under the title says whose cases, how many and how much", () => {
+  const v = { id: "x", name: "x", scope: "all", columns: ["title"], lead: {}, summary: { count: "requests", label: "Asked for" } }, sum = (n: number) => n.toFixed(2);
+  const b = { count: 1200, sum: 3.456, figure: { key: "data.sum", label: "Sum", type: "money", unit: "MB" } };
+  assert.equal(leadLine(v, b, sum, "Everybody"), "Everybody · 1,200 requests · Asked for 3.46 MB");
+  assert.equal(leadLine({ ...v, scope: "org", lead: { figure: "In all" } }, { ...b, org: "Office A" }, sum, "Everybody"), "Office A · 1,200 requests · In all 3.46 MB");
+  assert.equal(leadLine({ ...v, scope: "mine" }, { ...b, figure: undefined }, sum, "Everybody"), "1,200 requests");
+  assert.equal(leadLine({ ...v, lead: undefined }, b, sum, ""), "");
 });

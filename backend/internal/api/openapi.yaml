@@ -268,10 +268,10 @@ paths:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post: { tags: [Work], x-access: [case, system], summary: Claim a work item, responses: { "200": { description: Work } } }
   /api/work/{id}/complete:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: on, in: query, description: "draftAt of the draft that is sent in, as when a draft is kept", schema: { type: string } }, { name: page, in: query, description: "A mark of the open page, at most 40 characters: a draft with the same mark is its own and not newer", schema: { type: string } }]
     post: { tags: [Work], x-access: [case, system], summary: Complete a work item with form data, requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: Case } } }
   /api/work/{id}/draft:
-    parameters: [{ $ref: "#/components/parameters/id" }]
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: on, in: query, description: "draftAt of the draft this one goes on from, empty when there was none: refused with 409 when a newer one was saved since", schema: { type: string } }, { name: page, in: query, description: "A mark of the open page, at most 40 characters: a draft with the same mark is its own and not newer", schema: { type: string } }]
     put: { tags: [Work], x-access: [case, system], summary: "Keep what is filled in so far; only for who holds the work", requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: Work } } }
     post: { tags: [Work], x-access: [case, system], summary: "The same as PUT, for a page that is being closed", requestBody: { content: { application/json: { schema: { type: object } } } }, responses: { "200": { description: "The work" } } }
   /api/work/{id}/take:
@@ -503,7 +503,29 @@ paths:
   /api/work/steps:
     get: { tags: [Work], x-access: [member], summary: "Steps of all case types in use", responses: { "200": { description: "Steps" } } }
   /api/worklist:
-    get: { tags: [Work], x-access: [member], summary: "One's work with the fields of a view", parameters: [{ name: all, in: query, schema: { type: string } }, { name: held, in: query, schema: { type: string } }, { name: fields, in: query, schema: { type: string } }], responses: { "200": { description: "{work, held}" } } }
+    get: { tags: [Work], x-access: [member], summary: "One's work with the fields of a view", parameters: [{ name: all, in: query, schema: { type: string } }, { name: held, in: query, schema: { type: string } }, { name: fields, in: query, schema: { type: string } }], responses: { "200": { description: "{work, held}, the first 200" } } }
+    post:
+      tags: [Work]
+      x-access: [member]
+      summary: "A page of one's work: filtered, sorted, grouped and counted over all of it"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope: { type: string, enum: ["", mine, queue, held, all] }
+                case: { type: string }
+                fields: { type: array, items: { type: string } }
+                filters: { type: array, items: { type: object, properties: { field: { type: string }, op: { type: string, enum: [eq, ne, contains, gt, lt, empty, filled] }, value: { type: string } } } }
+                q: { type: string }
+                sortBy: { type: string }
+                sortDesc: { type: boolean }
+                groupBy: { type: string }
+                page: { type: integer }
+                size: { type: integer }
+                only: { type: boolean }
+      responses: { "200": { description: "{rows, total, page, size, counts, groups, groupBy, around}" } }
   /api/webhooks:
     get: { tags: [Events], x-access: [admin], summary: "Webhooks", responses: { "200": { description: "Webhooks, without their secrets" } } }
   /api/webhooks/{id}:
@@ -665,6 +687,9 @@ paths:
   /api/versions/{id}/title:
     parameters: [{ $ref: "#/components/parameters/id" }]
     put: { tags: [Design], x-access: [designer], summary: "Choose the answer that names a case; empty: whoever opens it writes the name. Drafts only", requestBody: { content: { application/json: { schema: { type: object, properties: { field: { type: string } } } } } }, responses: { "200": { description: Version } } }
+  /api/versions/{id}/offers:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put: { tags: [Design], x-access: [designer], summary: "The kinds of request shown where a case is opened, each with the values the case begins with. Drafts only", requestBody: { content: { application/json: { schema: { type: object, properties: { offers: { type: array, items: { type: object, properties: { key: { type: string }, label: { type: object }, text: { type: object }, tag: { type: object }, go: { type: object, description: "The word on its link" }, vars: { type: object, additionalProperties: true }, roles: { type: array, items: { type: string } }, round: { type: string } } } } } } } } }, responses: { "200": { description: Version } } }
   /api/role-titles:
     get: { tags: [Operations], x-access: [member], summary: "The names the organisation gave its roles, by key", responses: { "200": { description: "{key: {th, en}}" } } }
     put: { tags: [Operations], x-access: [admin], summary: "Set these names (administrators); a role that is left out is read by its key again", requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: "The names as they are kept" } } }
@@ -737,7 +762,7 @@ paths:
     get: { tags: [Work], x-access: [member], summary: "Views of work: one's own and shared ones", responses: { "200": { description: "Views" } } }
   /api/views/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
-    put: { tags: [Work], x-access: [member], summary: "Save a view (its owner)", requestBody: { content: { application/json: { schema: { type: object, properties: { id: { type: string }, name: { type: string }, owner: { type: string }, shared: { type: boolean }, roles: { type: array, items: { type: string } }, default: { type: boolean }, scope: { type: string }, columns: { type: array, items: { type: string } }, filters: { type: array, items: { type: object } }, groupBy: { type: string }, sortBy: { type: string }, sortDesc: { type: boolean }, density: { type: string }, highlight: { type: array, items: { type: object } }, openIn: { type: string }, updatedAt: { type: string }, kind: { type: string }, app: { type: string }, nameEn: { type: string }, q: { type: string }, totals: { type: array, items: { type: string } }, bars: { type: object }, size: { type: integer } } } } } }, responses: { "200": { description: "The view" } } }
+    put: { tags: [Work], x-access: [member], summary: "Save a view (its owner)", requestBody: { content: { application/json: { schema: { type: object, properties: { id: { type: string }, name: { type: string }, owner: { type: string }, shared: { type: boolean }, roles: { type: array, items: { type: string } }, default: { type: boolean }, scope: { type: string }, answered: { type: string }, columns: { type: array, items: { type: string } }, filters: { type: array, items: { type: object } }, groupBy: { type: string }, sortBy: { type: string }, sortDesc: { type: boolean }, density: { type: string }, highlight: { type: array, items: { type: object } }, openIn: { type: string }, updatedAt: { type: string }, kind: { type: string }, app: { type: string }, nameEn: { type: string }, q: { type: string }, totals: { type: array, items: { type: string } }, bars: { type: object }, size: { type: integer } } } } } }, responses: { "200": { description: "The view" } } }
     delete: { tags: [Work], x-access: [member], summary: "Delete a view (its owner)", responses: { "200": { description: "Done" } } }
   /api/auth/forgot:
     post: { tags: [Cases], x-access: [anyone], summary: "Ask for a link to choose a new password. The answer is the same whether the address is known or not", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { email: { type: string } } } } } }, responses: { "200": { description: "Accepted" } } }
@@ -839,6 +864,12 @@ paths:
   /api/cases/{id}/print:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Cases], x-access: [case, system], summary: "The forms of a case with what the person may see, to print; recorded in the audit trail", responses: { "200": { description: "{number, title, forms, vars}" } } }
+  /api/cases/{id}/parts:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: step, in: query, schema: { type: string } }]
+    get: { tags: [Cases], x-access: [case, system], summary: "The parts of the form of one step (step = its id; else the first with a form): what is filled in and what is missing", responses: { "200": { description: "{name, parts, draft}; draft = what the reader wrote on the open step and has not sent" } } }
+  /api/cases/{id}/report:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Cases], x-access: [case, system], summary: "The document its case type names, made of this case; recorded in the audit trail", responses: { "200": { description: "A PDF file" } } }
   /api/cases/{id}/letters:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Cases], x-access: [case, system], summary: "Letters issued in a case, and the templates that can be issued now with what is still missing", responses: { "200": { description: "{issued, offer}" } } }
@@ -875,9 +906,9 @@ paths:
   /api/case-lists/choices:
     get: { tags: [Design], x-access: [designer], summary: "Lists a menu can point to", responses: { "200": { description: "Lists" } } }
   /api/case-lists/cases:
-    post: { tags: [Cases], x-access: [member], summary: "The rows of a list of cases, with conditions, order and page", requestBody: { content: { application/json: { schema: { type: object, properties: { id: { type: string }, name: { type: string }, owner: { type: string }, shared: { type: boolean }, roles: { type: array, items: { type: string } }, default: { type: boolean }, scope: { type: string }, columns: { type: array, items: { type: string } }, filters: { type: array, items: { type: object } }, groupBy: { type: string }, sortBy: { type: string }, sortDesc: { type: boolean }, density: { type: string }, highlight: { type: array, items: { type: object } }, openIn: { type: string }, updatedAt: { type: string }, kind: { type: string }, app: { type: string }, nameEn: { type: string }, q: { type: string }, totals: { type: array, items: { type: string } }, bars: { type: object }, size: { type: integer }, list: { type: string }, more: { type: array, items: { type: object } }, year: { type: integer }, page: { type: integer }, only: { type: boolean }, hits: { type: boolean }, sum: { type: string } } } } } }, responses: { "200": { description: "{rows, more}" } } }
+    post: { tags: [Cases], x-access: [member], summary: "The rows of a list of cases, with conditions, order and page", requestBody: { content: { application/json: { schema: { type: object, properties: { id: { type: string }, name: { type: string }, owner: { type: string }, shared: { type: boolean }, roles: { type: array, items: { type: string } }, default: { type: boolean }, scope: { type: string }, answered: { type: string }, columns: { type: array, items: { type: string } }, filters: { type: array, items: { type: object } }, groupBy: { type: string }, sortBy: { type: string }, sortDesc: { type: boolean }, density: { type: string }, highlight: { type: array, items: { type: object } }, openIn: { type: string }, updatedAt: { type: string }, kind: { type: string }, app: { type: string }, nameEn: { type: string }, q: { type: string }, totals: { type: array, items: { type: string } }, bars: { type: object }, size: { type: integer }, list: { type: string }, more: { type: array, items: { type: object } }, year: { type: integer }, page: { type: integer }, only: { type: boolean }, hits: { type: boolean }, sum: { type: string } } } } } }, responses: { "200": { description: "{rows, more}" } } }
   /api/case-lists/export:
-    post: { tags: [Cases], x-access: [member], summary: "A list of cases as a file", parameters: [{ name: format, in: query, schema: { type: string } }], requestBody: { content: { application/json: { schema: { type: object, properties: { id: { type: string }, name: { type: string }, owner: { type: string }, shared: { type: boolean }, roles: { type: array, items: { type: string } }, default: { type: boolean }, scope: { type: string }, columns: { type: array, items: { type: string } }, filters: { type: array, items: { type: object } }, groupBy: { type: string }, sortBy: { type: string }, sortDesc: { type: boolean }, density: { type: string }, highlight: { type: array, items: { type: object } }, openIn: { type: string }, updatedAt: { type: string }, kind: { type: string }, app: { type: string }, nameEn: { type: string }, q: { type: string }, totals: { type: array, items: { type: string } }, bars: { type: object }, size: { type: integer }, list: { type: string }, more: { type: array, items: { type: object } }, year: { type: integer }, page: { type: integer }, only: { type: boolean }, hits: { type: boolean }, sum: { type: string }, print: { type: object } } } } } }, responses: { "200": { description: "An Excel or CSV file" } } }
+    post: { tags: [Cases], x-access: [member], summary: "A list of cases as a file", parameters: [{ name: format, in: query, schema: { type: string } }], requestBody: { content: { application/json: { schema: { type: object, properties: { id: { type: string }, name: { type: string }, owner: { type: string }, shared: { type: boolean }, roles: { type: array, items: { type: string } }, default: { type: boolean }, scope: { type: string }, answered: { type: string }, columns: { type: array, items: { type: string } }, filters: { type: array, items: { type: object } }, groupBy: { type: string }, sortBy: { type: string }, sortDesc: { type: boolean }, density: { type: string }, highlight: { type: array, items: { type: object } }, openIn: { type: string }, updatedAt: { type: string }, kind: { type: string }, app: { type: string }, nameEn: { type: string }, q: { type: string }, totals: { type: array, items: { type: string } }, bars: { type: object }, size: { type: integer }, list: { type: string }, more: { type: array, items: { type: object } }, year: { type: integer }, page: { type: integer }, only: { type: boolean }, hits: { type: boolean }, sum: { type: string }, print: { type: object } } } } } }, responses: { "200": { description: "An Excel or CSV file" } } }
   /api/public/letter:
     post: { tags: [Public], x-access: [anyone], summary: "Is a letter real? Asked with the code on it", security: [], requestBody: { content: { application/json: { schema: { type: object, properties: { code: { type: string } } } } } }, responses: { "200": { description: "{no, name, office, at, ended, shows}" }, "404": { description: "No letter has the code" } } }
   /api/public/lists/{key}/choices:
@@ -939,7 +970,7 @@ paths:
   /api/platform/me:
     get: { tags: [Platform], x-access: [member], summary: "Whether one looks after the platform", responses: { "200": { description: "{admin}" } } }
   /api/pick-asks:
-    get: { tags: [Cases], x-access: [member], summary: "Questions that decide which version a new case uses", parameters: [{ name: type, in: query, schema: { type: string } }], responses: { "200": { description: "{kind, amount, years}" } } }
+    get: { tags: [Cases], x-access: [member], summary: "Questions that decide which version a new case uses", parameters: [{ name: type, in: query, schema: { type: string } }], responses: { "200": { description: "{kind, amount, years, titled, offered, offers, again}. offered without offers: there is no kind this person may open" } } }
   /api/me/site:
     get: { tags: [Public accounts], x-access: [outsider], summary: "The requests and begun forms of the account that is signed in on the site", responses: { "200": { description: "{name, email, requests, drafts}" } } }
     put: { tags: [Public accounts], x-access: [outsider], summary: "Change the name", requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: string } } } } } }, responses: { "200": { description: "Account" } } }
@@ -1247,6 +1278,7 @@ components:
         vars: { type: object, additionalProperties: true }
         parentId: { type: string }
         test: { type: boolean, description: Studio test run }
+        offer: { type: string, description: Key of the kind of request chosen; its values and its round are used }
       required: [processKey]
     Case:
       type: object

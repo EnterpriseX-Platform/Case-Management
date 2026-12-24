@@ -287,8 +287,10 @@ func (s *Service) putForm(ctx context.Context, by Actor, f store.Form, note stri
 //	                         { "width":4, "widget":"caseInfo" } ] },
 //	            { "cols": [ { "width":12, "widget":"history" } ] } ] }
 //
-// Widgets of a work page: form, caseInfo, history, attachments, relatedCases,
-// subCases, flow, talk (the discussion); of other pages: worklist, myCases, newCase, kpi, news,
+// Widgets of a work page and of the page of a case: form, caseInfo, history(count),
+// attachments(fields), relatedCases, subCases, flow, talk (the discussion), fields(fields, look),
+// parts(step), amount(field, parts, top), series(groups, series: a chart of a table or of
+// fields; checkCaseBlock); of other pages: worklist, myCases, newCase, kpi, news,
 // dashboard(ref), documents(docs), activities(ref, count), image(image, text), links(items), faq(items),
 // contact(items), heading(text), list(ref), tile(source, ref), banner(tone),
 // button(url), steps(items), greeting(text), hero(buttons, search), services(items: which, with
@@ -300,7 +302,7 @@ var widgets = map[string]bool{"form": true, "caseInfo": true, "history": true, "
 	"relatedCases": true, "subCases": true, "comments": true, "talk": true, "iframe": true, "markdown": true,
 	"kpi": true, "worklist": true, "chart": true, "flow": true, "myCases": true, "newCase": true,
 	"news": true, "dashboard": true, "image": true, "links": true, "faq": true, "contact": true, "heading": true,
-	"similar": true, "chain": true, "list": true, "tile": true, "banner": true, "button": true, "steps": true, "greeting": true,
+	"similar": true, "chain": true, "fields": true, "parts": true, "amount": true, "series": true, "list": true, "tile": true, "banner": true, "button": true, "steps": true, "greeting": true,
 	"documents": true, "activities": true,
 	"hero": true, "services": true, "figures": true, "beside": true, "logos": true, "files": true, "codebox": true}
 

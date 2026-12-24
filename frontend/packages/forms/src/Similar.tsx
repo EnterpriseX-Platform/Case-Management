@@ -45,10 +45,19 @@ export function SimilarHint({ f, v }: { f: Field; v: unknown }) {
   </div>;
 }
 
+/** The same as a table, for a page that shows them at length. */
+function Table({ cases }: { cases: SimilarCase[] }) {
+  useOrgNames();
+  return <div className="ro-scroll" tabIndex={0} role="group" aria-label={t("Cases that look alike")}><table className="tbl sim-t"><thead><tr><th>{t("Case no.")}</th><th>{t("Name")}</th><th>{t("Organisation")}</th><th>{t("Fiscal year")}</th><th className="r">{t("Likeness")}</th></tr></thead>
+    <tbody>{cases.map((x) => <tr key={x.number}><td className="nw">{x.id ? <Record id={x.id} target="_blank">{x.number}</Record> : x.number}</td><td>{x.name}</td><td>{x.organization ? orgNames[x.organization] ?? x.organization : "-"}</td><td>{x.year ? fiscal(x.year) : "-"}</td><td className="r nw"><b className={x.exact ? "sim-same" : ""}>{x.exact ? t("Same") : `${x.percent}%`}</b></td></tr>)}</tbody></table></div>;
+}
+
 /** The block of a page: every compared answer of the case. */
-export default function SimilarBlock({ caseId }: { caseId?: string }) {
+export default function SimilarBlock({ caseId, table, title }: { caseId?: string; /** with how many there are in the heading */ table?: boolean; title?: string }) {
   const { data, error } = useLoad(() => Promise.resolve(caseId ? similarOf()?.of(caseId) : undefined), [caseId]);
-  return <div><h3>{t("Cases that look alike")}</h3>
+  const n = (data ?? []).reduce((a, x) => a + x.cases.length, 0);
+  if (table && n) return <div className="sim-b sim-full"><h3>{title || t("Cases that look alike")} {n} {t("items")}</h3>{data!.filter((x) => x.cases.length).map((x) => <section key={x.field}>{data!.length > 1 && <div className="small muted">{x.label}</div>}<Table cases={x.cases} /></section>)}</div>;
+  return <div><h3>{title || t("Cases that look alike")}</h3>
     {error ? <div className="muted">{error}</div> : !data ? <div className="muted">{caseId ? "" : t("Cases with a like text are listed here.")}</div>
       : !data.length ? <div className="muted">{t("Nothing in this case is compared with others.")}</div>
         : data.map((x) => <section key={x.field} className="sim-f"><div className="small muted">{x.label}: {x.text}</div>{x.cases.length ? <List cases={x.cases} /> : <p>{t("No case looks alike")}</p>}</section>)}

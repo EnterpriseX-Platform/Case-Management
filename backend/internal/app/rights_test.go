@@ -192,7 +192,7 @@ func TestRightsHoldForTablesAndForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	clerk := r.as("cl", "clerk")
-	ask := app.ListAsk{WorkView: store.WorkView{Columns: []string{"number"}}}
+	ask := app.ListAsk{WorkView: store.WorkView{Columns: store.Cols("number")}}
 	check := func(xlsx, pdf bool) {
 		t.Helper()
 		for f, may := range map[string]bool{"xlsx": xlsx, "pdf": pdf} {
@@ -223,7 +223,7 @@ func TestRightsCannotBeWrittenAround(t *testing.T) {
 	clerk := r.as("cl", "clerk")
 	r.policy("clerk", store.AccessEntry{Level: "work", Without: []string{"print"}})
 	for _, f := range []string{"PDF", "x", ""} {
-		if _, err := r.s.ExportList(r.ctx, clerk, app.ListAsk{WorkView: store.WorkView{Columns: []string{"number"}}}, f, app.ListPrint{}); !errors.Is(err, app.ErrInvalid) {
+		if _, err := r.s.ExportList(r.ctx, clerk, app.ListAsk{WorkView: store.WorkView{Columns: store.Cols("number")}}, f, app.ListPrint{}); !errors.Is(err, app.ErrInvalid) {
 			t.Errorf("a list as %q: %v", f, err)
 		}
 	}

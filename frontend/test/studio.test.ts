@@ -77,6 +77,7 @@ test("every problem is told in words", () => {
   assert.equal(problemText({ level: "error", code: "role-empty", node: "a", step: "Sign", args: { role: "head" } }), "Sign: nobody has the role “head” yet");
   assert.equal(problemText({ level: "error", code: "flow", args: { why: "bpmn: process p has no start event" } }), "The flow has no start");
   assert.equal(problemText({ level: "error", code: "panel", step: "Vote", args: { why: "level 2 has nobody responsible" } }), "Vote: level 2 has nobody responsible");
+  assert.equal(problemText({ level: "error", code: "offer", args: { offer: "New", why: "Kind: \"zz\" is not in the list" } }), "The kind of request “New”: Kind: “zz” is not in the list");
   assert.equal(problemText({ level: "error", code: "something-new" }), "Something-new");
   assert.equal(whyText("invalid request: choose who takes part"), "choose who takes part");
   assert.deepEqual(problemsOf(new Error("x")), []);

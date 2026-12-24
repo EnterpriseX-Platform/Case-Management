@@ -14,7 +14,7 @@ import { Err, Status } from "@/components/ui";
 
 const SECTIONS: { k: string; label: string; dev?: boolean }[] = [
   { k: "lifecycle", label: "Stages" }, { k: "data", label: "Data" }, { k: "screens", label: "Screens & routing" },
-  { k: "decisions", label: "Rules" }, { k: "connectors", label: "Integrations" }, { k: "actions", label: "Actions" }, { k: "letters", label: "Letters" }, { k: "messages", label: "Messages" }, { k: "opening", label: "Opening cases" },
+  { k: "decisions", label: "Rules" }, { k: "connectors", label: "Integrations" }, { k: "actions", label: "Actions" }, { k: "letters", label: "Letters" }, { k: "messages", label: "Messages" }, { k: "opening", label: "Opening cases" }, { k: "casepage", label: "Page of a case" },
   { k: "test", label: "Test run" }, { k: "flow", label: "BPMN flow", dev: true },
 ];
 /** What stands in the way of a change of status; each leads to where it is put right. */

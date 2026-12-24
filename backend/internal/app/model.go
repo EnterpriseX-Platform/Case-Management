@@ -54,6 +54,9 @@ func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 			return invalid("stage %q is duplicated", st.Key)
 		}
 		seen[st.Key] = true
+		if len([]rune(st.NameEn)) > 200 {
+			return invalid("stage %s: the name is too long", st.Key)
+		}
 		if !validTone(st.Color) {
 			return invalid("stage %s: unknown colour %q", st.Key, st.Color)
 		}
@@ -144,6 +147,12 @@ func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 		default:
 			return invalid("action %s: kind must be update, stage or child", a.Key)
 		}
+	}
+	if err := checkHead(m, seen); err != nil {
+		return err
+	}
+	if err := checkOffers(m); err != nil {
+		return err
 	}
 	return validLetters(m, seen, p)
 }
@@ -482,7 +491,7 @@ type StageView struct {
 	Left    *time.Time `json:"left,omitempty"`
 	DueAt   *time.Time `json:"dueAt,omitempty"`
 	Color   string     `json:"color,omitempty"`
-	NameEn  string     `json:"nameEn,omitempty"` // only of a name made for who applied
+	NameEn  string     `json:"nameEn,omitempty"`
 }
 
 // ActionView is an action the caller may run now.
@@ -524,7 +533,7 @@ func (s *Service) CaseOverview(ctx context.Context, by Actor, c *store.Case) ([]
 		}
 	}
 	for i, st := range m.Stages {
-		x := StageView{Key: st.Key, Name: st.Name, Kind: st.Kind, State: "upcoming", Color: st.Color}
+		x := StageView{Key: st.Key, Name: st.Name, Kind: st.Kind, State: "upcoming", Color: st.Color, NameEn: st.NameEn}
 		if h := visited[st.Key]; h != nil {
 			x.Entered, x.Left = h.Entered, h.Left
 			x.State = "done"

@@ -143,6 +143,13 @@ func (x *starter) of(start string) string {
 // first value.
 func (x *starter) first(fd map[string]any) (any, bool) {
 	if start, _ := fd["first"].(string); start != "" {
+		if key, ok := strings.CutPrefix(start, "case.data:"); ok {
+			switch v := x.vars[key].(type) {
+			case string, float64, bool:
+				return v, v != ""
+			}
+			return nil, false
+		}
 		v := x.of(start)
 		if t := fd["type"]; v != "" && (t == "number" || t == "money") {
 			n, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", ""), 64)
@@ -178,6 +185,9 @@ func checkFirst(fd map[string]any, depth int) error {
 		return nil
 	}
 	kind, what, _ := strings.Cut(start, ".")
+	if key, ok := strings.CutPrefix(what, "data:"); ok && kind == "case" && key != "" && depth == 0 {
+		return nil // what the case holds under a key
+	}
 	if depth > 0 || !contains(startKinds[kind], what) && !(kind != "case" && strings.HasPrefix(what, "attr:")) {
 		return invalid("%s: choose again where its first value comes from", fmt.Sprint(fd["label"]))
 	}

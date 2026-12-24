@@ -149,6 +149,9 @@ type caseCtx struct {
 }
 
 func (s *Service) newCaseCtx(ctx context.Context, by Actor, lang string, needVars bool) *caseCtx {
+	if lang != "" { // the words of a file are those it is asked in
+		ctx = WithLang(ctx, lang)
+	}
 	cc := &caseCtx{s: s, by: by, lang: lang, now: s.Now(), names: s.peopleNames(ctx, s.listNames(ctx, s.processNames(ctx))),
 		work: map[string][]*store.Work{}, users: map[string]string{}, needVars: needVars}
 	if ws, err := s.reader().ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}}); err == nil {
@@ -222,6 +225,9 @@ func (cc *caseCtx) value(ctx context.Context, r *caseRec, key string) any {
 	case "caseType", "processKey":
 		return firstNonEmpty(cc.names[c.ProcessKey], c.ProcessKey)
 	case "stage":
+		if c.Status == "cancelled" { // it stands at a stage it did not reach
+			return cc.names[cancelledWord]
+		}
 		return cc.names.label(c.ProcessKey, "stage", c.Stage)
 	case "createdAt":
 		return c.CreatedAt

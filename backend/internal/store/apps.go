@@ -108,6 +108,7 @@ type AppDuty struct {
 
 type AppContent struct {
 	Name        Text             `json:"name"`
+	Short       Text             `json:"short,omitzero"` // in the bar at the top, when the name is long
 	Description string           `json:"description,omitempty"`
 	Parts       []AppPart        `json:"parts,omitempty"`
 	Roles       []AppRole        `json:"roles,omitempty"`

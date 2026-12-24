@@ -139,3 +139,159 @@ func TestScoring(t *testing.T) {
 	k.ok(err)
 	k.one(c, "ask")
 }
+
+// A committee whose members read each other once they have answered, and a
+// chair who writes down the meeting beside the outcome.
+func TestScoringOpenAfterTheOwn(t *testing.T) {
+	k := newKit(t, map[string][]string{"c1": {"clerk"}, "a": {"board"}, "b": {"board"}, "d": {"board"}, "sec": {"secretary"}, "col": {"clerk"}, "top": {"clerk"}})
+	k.ok(k.s.S.PutOrg(k.ctx, &store.Organization{Code: "min", Name: "Ministry", Active: true}))
+	k.ok(k.s.S.PutOrg(k.ctx, &store.Organization{Code: "ag", Name: "Agency", Active: true, Parent: "min"}))
+	for id, org := range map[string]string{"c1": "ag", "col": "ag", "top": "min", "a": "hq"} {
+		u, _ := k.s.S.GetUser(k.ctx, id)
+		u.Organization = org
+		k.ok(k.s.S.PutUser(k.ctx, u))
+	}
+	k.form("grant", `[{"key":"title","label":"Title","type":"text"}]`)
+	k.form("say", `[{"key":"view","label":"Opinion","type":"radio","required":true,"options":[{"value":"p","label":"Pass it"},{"value":"n","label":"Turn it down"}]},{"key":"advice","label":"Advice","type":"textarea"},{"key":"sum","label":"Sum","type":"money"},{"key":"near","label":"Conflict","type":"checkbox"},{"key":"day","label":"Day","type":"date"}]`)
+	k.form("minutes", `[{"key":"meeting","label":"Meeting","type":"text","required":true}]`)
+	k.form("fin", `[{"key":"res","label":"Result","type":"text","first":"case.data:result","readOnly":true}]`)
+	if _, err := k.s.PutForm(k.ctx, designer, store.Form{Key: "x", Name: "x", Schema: map[string]any{"fields": []any{map[string]any{"key": "a", "label": "A", "type": "text", "first": "case.data:"}}}}); !errors.Is(err, app.ErrInvalid) {
+		t.Fatal("a first value from nowhere was taken", err)
+	}
+	two := 2.0
+	pn := &engine.Panel{Kind: "score", Role: "board", After: true, TellRequester: true, ChairForm: "minutes", ScoreRules: engine.ScoreRules{Scale: 5, Low: 1, Look: "table", Pass: 70, Quorum: 2, Chair: "secretary",
+		ScoreField: "points", OutcomeField: "result", OutcomeAs: map[string]string{"pass": "ok"}, Criteria: []engine.Criterion{{Key: "need", Name: "Need", Weight: 60}, {Key: "cost", Name: "Cost", Weight: 40, Min: &two}}}}
+	l := &app.Lifecycle{Stages: []store.LCStage{
+		{Key: "in", Name: "Request", Kind: "primary", Steps: []store.LCStep{{Key: "ask", Name: "Ask", Kind: "task", Role: "clerk", Form: "grant"}, {Key: "rate", Name: "Rate", Kind: "task", Form: "say", Group: pn}}},
+		{Key: "do", Name: "Do", Kind: "primary", Steps: []store.LCStep{{Key: "carry", Name: "Carry out", Kind: "task", Role: "secretary", Form: "fin"}}},
+	}}
+	_, err := k.s.CreateProcess(k.ctx, designer, store.ProcessDef{Key: "rate", Name: "Rate"})
+	k.ok(err)
+	xml, m, binds, err := app.GenerateBPMN("rate", "Rate", l)
+	k.ok(err)
+	v, _, err := k.s.CreateDraft(k.ctx, designer, "rate", xml, "", 0)
+	k.ok(err)
+	m.Data = []store.DataField{{Key: "title", Label: "Title", Type: "text"}, {Key: "points", Label: "Points", Type: "number"}, {Key: "meeting", Label: "Meeting", Type: "text"}, {Key: "result", Label: "Result", Type: "text"}, {Key: "res", Label: "Result", Type: "text"}}
+	_, err = k.s.PutModel(k.ctx, designer, v.ID, m)
+	k.ok(err)
+	k.ok(k.s.PutBindings(k.ctx, designer, v.ID, binds))
+	publish(t, k.s, k.ctx, v.ID)
+	kept, err := k.s.S.GetVersion(k.ctx, v.ID)
+	k.ok(err)
+	if kept.FormRevs["minutes"] == 0 {
+		t.Fatal("the form of the chair is not kept with the version")
+	}
+
+	who := func(id, role string) app.Actor { return app.Actor{ID: id, Roles: []string{role}} }
+	c := k.start(clerk, "rate", nil).ID
+	k.must(clerk, c, "ask", map[string]any{"title": "Servers"})
+	of := func(user string) *store.Work {
+		ws, err := k.s.S.ListWork(k.ctx, store.WorkFilter{CaseID: c, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+		k.ok(err)
+		for _, w := range ws {
+			if w.Node == "rate" && w.Assignee == user {
+				return w
+			}
+		}
+		return nil
+	}
+	give := func(user string, need float64, view, advice string) error {
+		_, err := k.s.Complete(k.ctx, who(user, "board"), of(user).ID, map[string]any{engine.ScoresKey: map[string]any{"need": need, "cost": 3.0}, "view": view, "advice": advice, "sum": 1200.0, "near": true, "day": "2026-12-01"})
+		return err
+	}
+	seen := func(user, role string) *app.GroupState {
+		t.Helper()
+		x := k.get(c)
+		vars, fv := k.s.RedactVars(k.ctx, who(user, role), x, x.Instance.Vars, "")
+		if vars["rate_answers"] != nil && of("d") != nil {
+			t.Fatalf("%s reads the answers in the data of the case while others still answer", user)
+		}
+		gs := k.s.CaseScores(k.ctx, who(user, role), x, fv)
+		if len(gs) == 0 {
+			return nil
+		}
+		return gs[0]
+	}
+	first := of("a")
+	if err := give("a", 0, "p", ""); !errors.Is(err, app.ErrInvalid) {
+		t.Fatal("points below the least were taken", err)
+	}
+	k.ok(give("a", 5, "p", "well made"))
+	if _, err := k.s.Complete(k.ctx, who("a", "board"), first.ID, map[string]any{engine.ScoresKey: map[string]any{"need": 1.0, "cost": 1.0}, "view": "n"}); err == nil {
+		t.Fatal("points were changed after they were sent")
+	}
+	// who has answered reads the group, who has not only counts it
+	g := seen("a", "board")
+	if g == nil || g.Done || g.Answered != 1 || g.Total != 3 || g.Score.Tally == nil || len(g.Score.Rows) != 1 || len(g.Score.Waiting) != 2 || g.Score.Result != "" {
+		t.Fatalf("%+v", g)
+	}
+	if s := g.Score.Rows[0].Said; len(s) != 5 || s[0].Label != "Opinion" || s[0].Text != "Pass it" || s[1].Text != "well made" || s[2].Text != "1,200" || s[3].Text != "ใช่" || s[4].Text != "1 ธ.ค. 2569" {
+		t.Fatalf("%+v", s)
+	}
+	if g = seen("b", "board"); g == nil || g.Answered != 1 || g.Score.Tally != nil || len(g.Score.Rows)+len(g.Score.Waiting) != 0 {
+		t.Fatalf("a member reads the others before answering: %+v", g)
+	}
+	if seen("col", "clerk") != nil || seen("sec", "secretary") != nil && seen("sec", "secretary").Score.Tally != nil {
+		t.Fatal("told before it is over")
+	}
+	// the lists of a member: what still waits for them, and what they answered
+	cases := func(user string, v store.WorkView) *app.ListAnswer {
+		t.Helper()
+		v.Columns = store.Cols("title", "myPoints")
+		x, err := k.s.CaseTable(k.ctx, who(user, "board"), app.ListAsk{WorkView: v})
+		k.ok(err)
+		return x
+	}
+	if x := cases("a", store.WorkView{Answered: "me"}); x.Total != 1 || x.Rows[0].Cells[1] != 84.0 {
+		t.Fatalf("%+v", x.Rows)
+	}
+	if x := cases("b", store.WorkView{Answered: "me"}); x.Total != 0 {
+		t.Fatalf("%+v", x.Rows)
+	}
+	if x := cases("b", store.WorkView{Scope: "held"}); x.Total != 1 || x.Rows[0].Cells[1] != nil {
+		t.Fatalf("%+v", x.Rows)
+	}
+	if x := cases("a", store.WorkView{Scope: "held"}); x.Total != 0 {
+		t.Fatalf("%+v", x.Rows)
+	}
+	k.ok(give("b", 3, "n", "too dear"))
+	if g = seen("sec", "secretary"); g == nil || g.Score.Tally == nil || len(g.Score.Rows) != 2 {
+		t.Fatalf("the chair was asked and cannot read: %+v", g)
+	}
+	// the chair hands in the form of the chair, not that of the members
+	chair := of("")
+	if chair == nil || chair.FormKey != "minutes" {
+		t.Fatalf("%+v", chair)
+	}
+	sec := who("sec", "secretary")
+	if _, err := k.s.Complete(k.ctx, sec, chair.ID, map[string]any{engine.OutcomeKey: "pass"}); !errors.Is(err, app.ErrInvalid) {
+		t.Fatal("no meeting was asked for", err)
+	}
+	_, err = k.s.Complete(k.ctx, sec, chair.ID, map[string]any{engine.OutcomeKey: "pass", "meeting": "1/2570"})
+	k.ok(err)
+	x := k.get(c)
+	if x.Instance.Vars["meeting"] != "1/2570" || x.Instance.Vars["rate_answersOutcome"] != "pass" || x.Instance.Vars["view"] != nil || x.Instance.Vars[engine.OutcomeKey] != nil {
+		t.Fatal(x.Instance.Vars)
+	}
+	// afterwards: members read all, the agency only how it ended
+	if g = seen("b", "board"); g == nil || !g.Done || g.Score.View != "all" || len(g.Score.Rows) != 2 {
+		t.Fatalf("%+v", g)
+	}
+	for _, id := range []string{"c1", "col", "top"} {
+		g = seen(id, "clerk")
+		raw, _ := json.Marshal(g)
+		if g == nil || g.Score.Result != "pass" || len(g.Score.Rows) != 0 || len(g.Score.Criteria) != 0 || strings.Contains(string(raw), "dear") {
+			t.Fatal(id, string(raw))
+		}
+	}
+	// a later step starts with what the group came to
+	k.must(sec, c, "carry", nil)
+	if x = k.get(c); x.Instance.Vars["result"] != "ok" || x.Instance.Vars["res"] != "ok" {
+		t.Fatal(x.Instance.Vars)
+	}
+	p, err := k.s.CasePrint(k.ctx, sysAdmin, c)
+	k.ok(err)
+	if len(p.Forms) != 3 || p.Forms[1].Name != "minutes" {
+		t.Fatalf("%+v", p.Forms)
+	}
+}

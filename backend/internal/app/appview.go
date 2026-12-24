@@ -17,6 +17,7 @@ import (
 type AppView struct {
 	Key         string           `json:"key"`
 	Name        store.Text       `json:"name"`
+	Short       store.Text       `json:"short,omitzero"`
 	Description string           `json:"description,omitempty"`
 	Release     int              `json:"release"`
 	Preview     bool             `json:"preview,omitempty"`
@@ -30,7 +31,9 @@ type AppView struct {
 	MayEdit     bool             `json:"mayEdit,omitempty"`
 	AllRoles    []store.AppRole  `json:"allRoles,omitempty"` // every role by name, for labels and for looking at a preview as one
 	All         bool             `json:"all,omitempty"`      // sees the entries and blocks of every role
-	Period      *PeriodView      `json:"period,omitempty"`
+	// Counted is what the number beside an entry counts, where it is another list than the entry opens.
+	Counted map[string]store.Text `json:"counted,omitempty"`
+	Period  *PeriodView           `json:"period,omitempty"`
 }
 
 type AppPartView struct {
@@ -79,7 +82,7 @@ func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, err
 	c := la.content
 	mine := s.rolesHere(ctx, by, la, as)
 	all := len(as) == 0 && (superuser(by) || by.duty(la.app, "owner")) // sees every entry
-	v := &AppView{Key: la.app.Key, Name: c.Name, Description: c.Description, Release: la.app.Live, Preview: preview, Paused: la.app.Status == "paused",
+	v := &AppView{Key: la.app.Key, Name: c.Name, Short: c.Short, Description: c.Description, Release: la.app.Live, Preview: preview, Paused: la.app.Status == "paused",
 		Theme: c.Theme, Notice: c.Notice, Menu: []store.AppMenu{}, Parts: []AppPartView{}, Roles: []store.AppRole{}, MayEdit: s.mayDesign(by, la.app), All: all}
 	if c.Period != nil {
 		v.Period = s.periodView(ctx, by, la.app.Key, c.Period)
@@ -110,6 +113,12 @@ func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, err
 			continue
 		}
 		v.Menu = append(v.Menu, m)
+		if i := slices.IndexFunc(c.Lists, func(l store.WorkView) bool { return l.ID == m.Count && l.ID != m.Ref }); i >= 0 {
+			if v.Counted == nil {
+				v.Counted = map[string]store.Text{}
+			}
+			v.Counted[m.Key] = store.Text{Th: c.Lists[i].Name, En: c.Lists[i].NameEn}
+		}
 	}
 	for _, h := range c.Homes {
 		if len(h.Roles) == 0 || intersects(h.Roles, mine) {

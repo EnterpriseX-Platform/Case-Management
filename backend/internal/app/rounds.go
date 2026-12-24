@@ -55,6 +55,7 @@ type OpenRound struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	FiscalYear int        `json:"fiscalYear,omitempty"`
+	From       time.Time  `json:"from"`
 	Until      time.Time  `json:"until"`
 	LastSend   *time.Time `json:"lastSend,omitempty"`
 	Own        bool       `json:"own,omitempty"` // later than for the others
@@ -110,7 +111,7 @@ func (p *RoundPlan) state(now time.Time, user, org string) *RoundState {
 				out.Opens, out.Next = &r.From, r.Name
 			}
 		case now.Before(end):
-			out.Open = append(out.Open, OpenRound{ID: r.ID, Name: r.Name, FiscalYear: r.FiscalYear, Until: end, LastSend: last, Own: end.After(r.To)})
+			out.Open = append(out.Open, OpenRound{ID: r.ID, Name: r.Name, FiscalYear: r.FiscalYear, From: r.From, Until: end, LastSend: last, Own: end.After(r.To)})
 		case out.Closed == nil || end.After(*out.Closed):
 			out.Closed = &end
 		}

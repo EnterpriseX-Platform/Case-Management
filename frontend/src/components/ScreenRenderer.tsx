@@ -8,8 +8,10 @@ import { fiscal, t } from "@/lib/i18n";
 import { useOrgNames } from "@lowcode/core/orgs";
 import Link from "@/components/TLink";
 import { useApp } from "@/lib/app";
-import { Case, DataFieldDef, Screen, Widget, Audit, Version } from "@/lib/api";
+import { Case, DataFieldDef, EventRec, Screen, Widget, Audit, Version } from "@/lib/api";
+import { AmountBlock, FieldsBlock, LastBlock, PapersBlock, PartsBlock, SeriesBlock, type ToPart } from "./CaseBlocks";
 import CaseData from "./CaseData";
+import { stageLabel } from "@lowcode/core/tones";
 import { dt, fieldValue } from "@lowcode/core/format";
 import { Viewer } from "@lowcode/flow/Bpmn";
 import { fileSize, openFile } from "@lowcode/forms/Files";
@@ -23,6 +25,8 @@ import { isSection, SectionRow } from "./blocks/Sections";
 import { siteNow } from "@/lib/tenant";
 import { Banner, ButtonBlock, Greeting, ListBlock, shows, Steps, Tile } from "./PageBlocks";
 import Talk from "./Talk";
+import { usePeriod } from "@/lib/period";
+import { withYear } from "@/lib/tile";
 
 export type Ctx = {
   form?: React.ReactNode;          // the rendered task form (or external screen)
@@ -33,6 +37,8 @@ export type Ctx = {
   vars?: Record<string, unknown>;
   fields?: DataFieldDef[] | null;  // case data labels (model, or step forms without a model)
   people?: Record<string, string>; // user id -> name
+  events?: EventRec[];
+  toPart?: ToPart;                 // opens a part of a form where the data of the case is
 };
 
 export const DEFAULT_TASK: Screen = { key: "_default", name: "", kind: "task", layout: { rows: [
@@ -46,6 +52,7 @@ export const DEFAULT_TASK: Screen = { key: "_default", name: "", kind: "task", l
 export const WIDGETS: { value: string; label: string; for?: "task" | "portal" }[] = [
   { value: "form", label: "Step form", for: "task" }, { value: "caseInfo", label: "Case details", for: "task" },
   { value: "history", label: "History", for: "task" }, { value: "flow", label: "Flow diagram with current position", for: "task" },
+  { value: "fields", label: "Some answers", for: "task" }, { value: "parts", label: "Parts of a form", for: "task" }, { value: "amount", label: "An amount and what it is made of", for: "task" }, { value: "series", label: "Chart of a case", for: "task" },
   { value: "attachments", label: "Attachments", for: "task" }, { value: "subCases", label: "Sub-cases", for: "task" },
   { value: "relatedCases", label: "Related cases", for: "task" }, { value: "chain", label: "Year by year", for: "task" }, { value: "similar", label: "Cases that look alike", for: "task" }, { value: "talk", label: "Discussion", for: "task" },
   { value: "worklist", label: "My work", for: "portal" }, { value: "myCases", label: "My cases", for: "portal" },
@@ -62,7 +69,7 @@ export const WIDGETS: { value: string; label: string; for?: "task" | "portal" }[
 export const widgetLabel = (k: string) => t(WIDGETS.find((x) => x.value === k)?.label ?? k);
 
 // widgets that only inform; on a work page they wait folded below the form
-const INFORMS = new Set(["caseInfo", "history", "flow", "subCases", "relatedCases", "attachments", "talk"]);
+const INFORMS = new Set(["caseInfo", "history", "flow", "subCases", "relatedCases", "attachments", "talk", "fields", "parts", "amount", "series"]);
 
 /** Whether nothing but words about the case stands with the form: these wait folded when one decides, so that reading and answering have the page. */
 export const formLeads = (screen?: Screen | null) => {
@@ -76,16 +83,16 @@ function hasContent(w: Widget, ctx: Ctx) {
     case "subCases": return !!ctx.children?.length;
     case "relatedCases": return !!ctx.c?.parentId;
     case "history": return !!ctx.audit?.length;
-    case "attachments": return caseFiles(ctx.c, ctx.vars).length > 0;
+    case "attachments": return !!w.fields?.length || caseFiles(ctx.c, ctx.vars).length > 0;
     default: return true;
   }
 }
 
 export default function ScreenRenderer({ screen, ctx, fold, lead, wide }: { screen?: Screen; ctx: Ctx; fold?: boolean; /** the form has the width of the page, whatever only informs is folded */ lead?: boolean; /** sections from edge to edge, as on a site */ wide?: boolean }) {
   useOrgNames();
-  const { app } = useApp(), all = screen ?? DEFAULT_TASK;
+  const { app } = useApp(), period = usePeriod(), year = period && (period.year ? fiscal(period.year) : t("Every year")), all = screen ?? DEFAULT_TASK;
   // the server leaves out what is not for the person; the builder's preview and that of an app do it here
-  const sc = { ...all, layout: { ...all.layout, rows: all.layout.rows.map((r) => ({ ...r, cols: r.cols.filter((c) => shows(c, app)) })).filter((r) => r.cols.length) } };
+  const sc = { ...all, layout: { ...all.layout, rows: all.layout.rows.map((r) => ({ ...r, cols: r.cols.filter((c) => shows(c, app)).map((c) => withYear(c, year)) })).filter((r) => r.cols.length) } };
   if (fold) {
     // a widget beside the form stays where its designer put it; the ones
     // under the form are folded, and left out when empty
@@ -96,7 +103,7 @@ export default function ScreenRenderer({ screen, ctx, fold, lead, wide }: { scre
       <div className="screen">
         {rows.map((r, i) => <Row key={i} cols={r.cols} ctx={ctx} />)}
         {below.filter((c) => hasContent(c, ctx)).map((c, i) => (
-          <details key={i} className="more"><summary>{widgetLabel(c.widget)}</summary><div className="more-b"><W w={c} ctx={ctx} /></div></details>
+          <details key={i} className="more"><summary>{pick(c, "title") || widgetLabel(c.widget)}</summary><div className="more-b"><W w={c} ctx={ctx} /></div></details>
         ))}
       </div>
     );
@@ -139,12 +146,20 @@ function caseFiles(c?: Case, vars?: Record<string, unknown>): FileVal[] {
 }
 
 /** What the history needs to say things in words, as on the page of a case (lib/story.ts). */
-const teller = (ctx: Ctx): Teller => ({ fields: ctx.fields ?? ctx.version?.model?.data ?? [], people: ctx.people ?? {}, steps: stepNames(ctx.version?.bpmn), work: {}, role: roleWords, stage: (k) => ctx.version?.model?.stages?.find((x) => x.key === k)?.name ?? "", value: fieldValue });
+const teller = (ctx: Ctx): Teller => ({ fields: ctx.fields ?? ctx.version?.model?.data ?? [], people: ctx.people ?? {}, steps: stepNames(ctx.version?.bpmn), work: {}, role: roleWords, stage: (k) => { const x = ctx.version?.model?.stages?.find((y) => y.key === k); return x ? stageLabel(x) : ""; }, value: fieldValue });
 
 /** One block, as it was drawn before there were sections. */
 export function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
-  const c = ctx.c;
+  const c = ctx.c, own = { w, fields: ctx.fields ?? ctx.version?.model?.data ?? [], vars: ctx.vars ?? c?.instance.vars ?? {}, caseId: c?.id };
   switch (w.widget) {
+    case "fields":
+      return <FieldsBlock {...own} />;
+    case "parts":
+      return <PartsBlock {...own} toPart={ctx.toPart} />;
+    case "amount":
+      return <AmountBlock {...own} />;
+    case "series":
+      return <SeriesBlock {...own} />;
     case "form":
       return <>{ctx.form}</>;
     case "caseInfo":
@@ -164,6 +179,7 @@ export function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
         </div>
       ) : null;
     case "history":
+      if (w.count) return <LastBlock w={w} audit={ctx.audit ?? []} events={ctx.events ?? []} tell={teller(ctx)} who={(u) => ctx.people?.[u] ?? ""} />;
       return (
         <div>
           <h3>{t("History")}</h3>
@@ -202,10 +218,11 @@ export function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
     case "chain":
       return <CaseChain caseId={c?.id} />;
     case "similar":
-      return <SimilarBlock caseId={c?.id} />;
+      return <SimilarBlock caseId={c?.id} table={w.look === "table"} title={pick(w, "title")} />;
     case "relatedCases":
       return <div><h3>{t("Related cases")}</h3><div className="muted">{c?.parentId ? <Link href={`/cases/${c.parentId}`}>{t("Parent case")}</Link> : "-"}</div></div>;
     case "attachments": {
+      if (w.fields?.length) return <PapersBlock {...own} />;
       const files = caseFiles(c, ctx.vars);
       return <div><h3>{t("Attachments")}</h3>{files.length ? <ul className="file-refs">{files.map((f, i) => (
         <li key={(f.id ?? "") + i}>{f.id ? <button type="button" className="link" onClick={() => openFile({ id: f.id!, name: f.name }, c?.id).catch(() => {})}>{f.name}</button> : f.name}{f.size ? <span className="muted small"> {fileSize(f.size)}</span> : null}</li>

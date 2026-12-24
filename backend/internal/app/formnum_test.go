@@ -25,6 +25,9 @@ func TestRoundingLikeThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, x := range xs {
+		if got := roundFigure(x.V, x.D); got != x.Want { // a dashboard and a list never differ
+			t.Errorf("figure %v %d: %v", x.V, x.D, got)
+		}
 		if got := roundTo(x.V, x.D); got != x.Want {
 			t.Errorf("%v to %d: %v, want %v", x.V, x.D, got, x.Want)
 		}

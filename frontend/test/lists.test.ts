@@ -44,6 +44,8 @@ test("first values from the person, the organisation and the case", () => {
   assert.equal(firstOf({ first: "person.name", type: "text" }, { "person.name": "A" }), "A");
   assert.equal(firstOf({ first: "person.name", type: "text" }, undefined), undefined);
   assert.equal(firstOf({ first: "case.number", type: "text" }, {}, { caseNumber: "X-1" }), "X-1");
+  assert.equal(firstOf({ first: "case.data:result", type: "radio" }, {}, { result: "ok" }), "ok");
+  assert.equal(firstOf({ first: "case.data:gone", type: "text" }, {}, {}), undefined);
   assert.equal(firstOf({ first: "case.fiscalYear", type: "number" }, {}, { fiscalYear: 2027 }), 2570);
   assert.equal(firstOf({ first: "case.fiscalYear", type: "text" }, {}, { fiscalYear: 2570 }), "2570");
 });

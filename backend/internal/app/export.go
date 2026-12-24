@@ -113,7 +113,7 @@ func (p *packer) process(ctx context.Context, key, vid string, variant ...string
 	}
 	if x, _, err := s.Process(ctx, vid); err == nil {
 		for _, n := range x.Nodes {
-			if f := n.Ext["form"]; f != "" {
+			for _, f := range stepForms(n) {
 				forms[f] = true
 			}
 		}
@@ -220,7 +220,10 @@ func (p *packer) process(ctx context.Context, key, vid string, variant ...string
 
 // renameForm lets the steps of a flow ask another form.
 func renameForm(flow, was, now string) string {
-	return regexp.MustCompile(`(:form\s*=\s*["'])`+regexp.QuoteMeta(xmlText.Replace(was))+`(["'])`).ReplaceAllString(flow, "${1}"+strings.ReplaceAll(xmlText.Replace(now), "$", "$$")+"${2}")
+	key, to := regexp.QuoteMeta(xmlText.Replace(was)), "${1}"+strings.ReplaceAll(xmlText.Replace(now), "$", "$$")+"${2}"
+	flow = regexp.MustCompile(`(:form\s*=\s*["'])`+key+`(["'])`).ReplaceAllString(flow, to)
+	const q = `(?:"|&quot;|&#34;)` // the settings of a group are JSON in an attribute
+	return regexp.MustCompile(`(`+q+`chairForm`+q+`\s*:\s*`+q+`)`+key+`(`+q+`)`).ReplaceAllString(flow, to)
 }
 
 var xmlText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
@@ -329,7 +332,7 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 			return nil, "", err
 		}
 	}
-	c.Lists = slices.Concat(c.Lists, c.Views) // shared views its pages show become lists of the app
+	c.Lists = s.packLists(ctx, slices.Concat(c.Lists, c.Views)) // shared views its pages show become lists of the app
 	c.Screens, c.Dashboards, c.Reports, c.Views = nil, nil, nil, nil
 	if err := p.put("app.json", AppFile{Key: key, Content: c}); err != nil {
 		return nil, "", err
@@ -345,6 +348,31 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 		return nil, "", err
 	}
 	return p.buf.Bytes(), key + ".cmpack", nil
+}
+
+// packLists adds the shared lists whose cases a band of these counts. A list
+// that counts one no longer there stands without its band, else the pack could
+// not be imported.
+func (s *Service) packLists(ctx context.Context, vs []store.WorkView) []store.WorkView {
+	for i := 0; i < len(vs); i++ { // those added may count others themselves
+		if vs[i].Summary == nil || vs[i].Summary.Of == "" {
+			continue
+		}
+		of := vs[i].Summary.Of
+		if slices.ContainsFunc(vs, func(v store.WorkView) bool { return v.ID == of }) {
+			continue
+		}
+		if v := s.sharedList(ctx, of); v != nil {
+			vs = append(vs, *v)
+			continue
+		}
+		if vs[i].Summary = nil; vs[i].Card != nil && vs[i].Card.State == "summary" {
+			card := *vs[i].Card
+			card.State = "stage"
+			vs[i].Card = &card
+		}
+	}
+	return vs
 }
 
 // ImportAppDraft puts an app from a pack into the draft of the app at its

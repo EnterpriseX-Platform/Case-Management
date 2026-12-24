@@ -15,6 +15,7 @@ export type Panel = ScoreRules & {
   kind: "vote" | "levels" | "score"; rule?: string; role?: string; field?: string; /** the column of field that names the person, when it is a table */ column?: string; amount?: string;
   levels?: { name?: string; role: string; upTo?: number }[]; decision?: string; result?: string; waitAll?: boolean; notRequester?: boolean;
   /** of a group that gives points: roles that read them by name, and whether who opened the case hears the result */ seenBy?: string[]; tellRequester?: boolean;
+  /** who has answered reads the others from then on */ after?: boolean; /** the form the chair fills in beside the outcome */ chairForm?: string;
 };
 export type Routing = { mode?: string; queue?: string; user?: string; skill?: string; expr?: string; related?: string; fallbackQueue?: string; fallbackRole?: string; notSame?: string[] };
 export type Escalation = { at: "goal" | "deadline"; do: "notify" | "urgency" | "reassign" | "queue"; target?: string; amount?: number; /** a reminder: so long before or after, then again and again */ wait?: string; before?: boolean; every?: string; times?: number };

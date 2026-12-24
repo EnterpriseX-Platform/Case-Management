@@ -49,6 +49,7 @@ export function nothing(w: Widget, a: Around): boolean {
     case "faq": case "steps": return !items.some((x) => say(x, "title"));
     case "figures": return !w.values?.some((n) => !!n); // a new service has nothing to show yet: a row of noughts tells nobody anything
     case "image": return !w.image && !w.motif;
+    case "banner": return !!w.round && !!a.rounds && !a.rounds[w.round]?.open.length;
     case "contact": { const c = a.contact; return !items.length && !(c && (tx(c.address) || c.phone || c.email || tx(c.hours))); }
     default: return false;
   }
@@ -78,7 +79,7 @@ export function Figures({ w }: B) {
 export function StepsRow({ w }: B) {
   const e = useEdit(), items = w.items ?? [];
   return <div><Lead w={w} ph="How it works" /><ol className={"stx stx-" + Math.min(items.length, 5)}>{items.map((x, i) => <li key={i}><i aria-hidden>{i + 1}</i><div><b><Words of={x} k="title" at={{ list: "items", i }} ph="Step" /></b>{(e || say(x, "text")) && <p><Words of={x} k="text" at={{ list: "items", i }} ph="In short (may stay empty)" /></p>}
-    {x.url && !e && <Go url={x.url} className="pb-a">{t("Open")}</Go>}</div></li>)}</ol></div>;
+    {x.url && !e && <Go url={x.url} className="pb-a">{t("Open")}</Go>}</div></li>)}</ol><Buttons w={w} /></div>;
 }
 
 export function NewsRow({ w }: B) {

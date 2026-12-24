@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Dropdown from "@lowcode/ui/Dropdown";
 import DropZone from "@lowcode/ui/DropZone";
 import { type KeptLook as Kept, looksOf, pageOf } from "./sources";
+import { TONES } from "@lowcode/core/tones";
 import { BASE, Choice, CHOICES, Design, designVars, LOOK_KEYS, over, remarks, StartLook, STARTS } from "./design";
 import { t } from "@lowcode/core/i18n";
 import { contrast, FONTS, isHex, onColor, Theme } from "./theme";
@@ -22,6 +23,9 @@ const SCREENS = [{ key: "computer", label: "Computer", w: 1366, h: 768 }, { key:
 const USUAL: Partial<Record<Choice, string>> = { nav: "side", mark: "bar", icons: "off", head: "plain", sheet: "parts", width: "full", gap: "normal", labels: "top", field: "line", form: "sections" };
 const lean = <T extends object>(x: T): T => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined && v !== "")) as T;
 const styleOf = (th: Theme) => lean(Object.fromEntries(LOOK_KEYS.map((k) => [k, th[k]]))) as Theme;
+
+/** The marks of the eight colours as they are without a choice (flow.css). */
+const USUAL_STATES = ["#0f62fe", "#007d79", "#198038", "#8e6a00", "#ba4e00", "#da1e28", "#8a3ffc", "#6f6f6f"];
 
 export function LookStudio({ value, base: given, under, pages, frame, readOnly, logo = true, footer, me, admin, onChange, onError, children }: {
   value: Theme; /** the look it stands on, all together */ base: Theme;
@@ -105,6 +109,8 @@ export function LookStudio({ value, base: given, under, pages, frame, readOnly, 
               <h4>{t("Charts")}{d.charts && <Back on={() => setD({ charts: undefined })} />}</h4>
               <div className="ls-ch">{[0, 1, 2, 3, 4].map((i) => { const cs = ad.charts ?? ["#0f62fe", "#ba4e00", "#009d9a", "#9f1853", "#8a3ffc"];
                 return <input key={i} type="color" aria-label={`${t("Chart colour")} ${i + 1}`} value={cs[i] ?? "#6b7c93"} onChange={(x) => setD({ charts: [0, 1, 2, 3, 4].map((j) => (j === i ? x.target.value : cs[j] ?? "#6b7c93")) })} />; })}</div>
+              <h4>{t("Stages and choices")}{d.states && <Back on={() => setD({ states: undefined })} />}</h4>
+              <div className="ls-ch">{TONES.map((x, i) => <input key={x.value} type="color" aria-label={`${t("Stages and choices")}: ${t(x.label)}`} title={t(x.label)} value={ad.states?.[i] || USUAL_STATES[i]} onChange={(e) => setD({ states: TONES.map((_, j) => (j === i ? e.target.value : ad.states?.[j] ?? "")) })} />)}</div>
               {says.length ? says.map((x) => <p key={x} className="ls-say">{t(x)}</p>) : <p className="small muted">{t("Every text can be read on its ground (WCAG AA).")} {t("On the buttons")}: {contrast(accent, onColor(accent)).toFixed(1)} : 1</p>}
             </Fold>
             <Fold name="Lettering">
@@ -118,7 +124,7 @@ export function LookStudio({ value, base: given, under, pages, frame, readOnly, 
             <Fold name="Parts">
               {nums("Corners of buttons and fields", [0, 4, 8, 12, 16], all.radius ?? 0, (n) => set({ radius: n }), value.radius !== undefined)}
               {nums("Corners of cards", [0, 4, 8, 12, 18, 24], ad.cardRadius ?? all.radius ?? 0, (n) => setD({ cardRadius: n }), d.cardRadius !== undefined)}
-              {(["button", "field", "labels", "card", "table"] as Choice[]).map(seg)}
+              {(["button", "field", "labels", "card", "table", "state"] as Choice[]).map(seg)}
               <Rows v={all.density ?? "normal"} own={value.density !== undefined} set={(x) => set({ density: x })} />
             </Fold>
             <Fold name="Page and menu">

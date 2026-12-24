@@ -11,7 +11,7 @@ import { iconFor } from "@/components/blocks/icons";
 import type { Service } from "@/components/blocks/around";
 import { say, type Item, type Lang } from "@/components/blocks/Words";
 import BlockProps from "./BlockProps";
-import { ShowTo } from "./MoreProps";
+import { ShowTo, StepsLook } from "./MoreProps";
 import { inList } from "./edit";
 import { ButtonsEdit, Moves, PictureOrDrawing, Prop, Seg, ServiceIconPick } from "./PagePicks";
 
@@ -58,7 +58,7 @@ function Own({ w, set, lang, services, section, setSection }: P) {
     case "figures": return <><Prop label="Figures">{rows("Add a figure", (x, i) => <><Dropdown placeholder={t("Choose a service")} value={x.ref ?? ""} options={services.map((s) => ({ value: s.key, label: s.title }))} onChange={(v) => put(i, { ref: v || undefined })} />
       <Dropdown value={x.count ?? "received"} options={FIGURES.map(([value, l]) => ({ value, label: t(l) }))} onChange={(v) => put(i, { count: v as Item["count"] })} /></>, { count: "received", ref: services[0]?.key })}</Prop>
       <p className="small muted">{t("They are counted by the system for everybody to see. A usual time is shown once there are enough finished requests.")}</p></>;
-    case "steps": return <Prop label="Steps">{rows("Add a step", (x, i) => line("Address (may stay empty)", x.url, (url) => put(i, { url })))}</Prop>;
+    case "steps": return <><StepsLook w={w} set={set} /><Prop label="Steps">{rows("Add a step", (x, i) => line("Address (may stay empty)", x.url, (url) => put(i, { url })))}</Prop>{buttons}</>;
     case "faq": return <Prop label="Questions">{rows("Add a question")}</Prop>;
     case "beside": return <><Seg label="The picture stands" of={[["left", "At the left"], ["right", "At the right"]] as const} value={w.look === "left" ? "left" : "right"} onChange={(look) => set({ look })} /><PictureOrDrawing w={w} set={set} none="people" />{buttons}</>;
     case "image": return <PictureOrDrawing w={w} set={set} />;

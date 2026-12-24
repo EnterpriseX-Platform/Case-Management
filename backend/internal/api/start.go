@@ -69,6 +69,17 @@ func (s *Server) startRoutes(h route) {
 		}
 		return v.Model.Normalized(), nil
 	})
+	h("PUT /api/versions/{id}/offers", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Offers []store.Offer }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		v, err := s.S.SaveOffers(r.Context(), actor(r), r.PathValue("id"), in.Offers)
+		if err != nil {
+			return nil, err
+		}
+		return v.Model.Normalized(), nil
+	})
 	h("POST /api/continuable", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
 			Type string

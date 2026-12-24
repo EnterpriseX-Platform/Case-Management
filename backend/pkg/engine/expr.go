@@ -3,11 +3,13 @@ package engine
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/vm"
 )
 
 // unwrap strips JUEL-style ${...} / #{...} wrappers used by most BPMN tools.
@@ -20,18 +22,50 @@ func unwrap(s string) string {
 }
 
 func evalAny(src string, vars map[string]any) (any, error) {
-	src = unwrap(src)
+	return (&Formula{Src: src}).Eval(vars)
+}
+
+// Formula is an expression worked out many times over, for one case after the
+// other. Reading it takes far longer than working it out, and depends on the
+// kinds of the values only: it is read once for each set of kinds. Not for
+// use by several at once.
+type Formula struct {
+	Src  string
+	read map[string]readFormula
+}
+
+type readFormula struct {
+	prog *vm.Program
+	err  error
+}
+
+// Eval works the formula out with these values.
+func (f *Formula) Eval(vars map[string]any) (any, error) {
+	src := unwrap(f.Src)
 	how, env := speaks(src), map[string]any{}
+	kinds := make([]string, 0, len(vars))
 	for k, v := range vars {
 		if v != nil && !how.calls[k] { // an empty field is the same as one that was never filled in
 			env[k] = v
+			kinds = append(kinds, fmt.Sprintf("%s %T", k, v))
 		}
 	}
-	prog, err := expr.Compile(src, append(compileOptions(env), how.fields...)...)
-	if err != nil {
-		return nil, fmt.Errorf("expression %q: %w", src, err)
+	slices.Sort(kinds)
+	at := strings.Join(kinds, ",")
+	r, ok := f.read[at]
+	if !ok {
+		if r.prog, r.err = expr.Compile(src, append(compileOptions(env), how.fields...)...); r.err != nil {
+			r.err = fmt.Errorf("expression %q: %w", src, r.err)
+		}
+		if f.read == nil {
+			f.read = map[string]readFormula{}
+		}
+		f.read[at] = r
 	}
-	return expr.Run(prog, env)
+	if r.err != nil {
+		return nil, r.err
+	}
+	return expr.Run(r.prog, env)
 }
 
 func evalBool(src string, vars map[string]any) (bool, error) {

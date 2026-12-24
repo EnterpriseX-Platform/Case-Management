@@ -2,6 +2,7 @@
 // The frame of every page: a bar that says which app one is in and leads to
 // the others (AppSwitch), and at the side the few entries of that app. People
 // only see the apps their roles open (lib/menus.ts).
+import { workCounts } from "@/lib/worklist";
 import { currentLang, setLang, t } from "@/lib/i18n";
 import SubTabs from "./SubTabs";
 import PublicShell from "./PublicShell";
@@ -23,7 +24,7 @@ import AppSwitch, { hrefOf } from "./AppSwitch";
 import Link from "@/components/TLink";
 import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
-import { api, Incident, Notification, Work, WORK_CHANGED } from "@/lib/api";
+import { api, Incident, Notification, WORK_CHANGED } from "@/lib/api";
 import { signOut } from "@/lib/oidc";
 import { useSession } from "@/lib/useSession";
 import { setInstall } from "@/lib/install";
@@ -48,7 +49,7 @@ function Bell() {
     return () => { dead = true; clearInterval(id); };
   }, []);
   const say = n ? `${t("Notifications")} (${n} ${t("not read")})` : t("Notifications");
-  return <Link href="/notifications" className="hdr-i" aria-label={say} title={say}><Icon name="bell" size={22} />{n > 0 && <b className="hdr-n">{n > 99 ? "99+" : n}</b>}</Link>;
+  return <Link href="/notifications" className="hdr-i" aria-label={say} title={say}><Icon name="bell" size={22} />{n > 0 && <b className="hdr-n">{n > 9 ? "9+" : n}</b>}</Link>;
 }
 
 /** Light or dark, for this person on this device. */
@@ -103,7 +104,7 @@ function useCounts(ws: string, me?: string) {
     if (!me) return;
     // everything the person can act on now: theirs, and what waits for their team
     const f = () => {
-      if (ws === "workspace") api.get<Work[]>("/api/work").then((x) => setC({ work: (x ?? []).length })).catch(() => {});
+      if (ws === "workspace") workCounts().then((x) => setC({ work: x.all })).catch(() => {});
       if (ws === "operations") api.get<Incident[]>("/api/incidents?status=open").then((x) => setC({ incidents: (x ?? []).length })).catch(() => {});
     };
     f();
@@ -207,7 +208,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <header className="hdr">
         <button className="hdr-menu" aria-label={t(nav || (!off && !inApp) ? "Put the menu away" : "Menu")} aria-expanded={inApp ? nav : nav || !off} aria-controls="side" onClick={fold}><Icon name={nav ? "close" : "menu"} size={22} /></button>
         {!withApp && <Link href="/home" className="hdr-brand" aria-label={theme.product || "Case Management"}>{brand}</Link>}
-        <AppSwitch name={withApp ? first || (appError ? t("Choose an app") : "") : t(ws.name)} sign={sign} here={withApp ? `/${appKey()}` : ws.key} apps={apps} mine={mine} first={(a) => entriesOf(a)[0]} accent={theme.accent} />
+        <AppSwitch short={withApp ? tx(app?.short) : undefined} name={withApp ? first || (appError ? t("Choose an app") : "") : t(ws.name)} sign={sign} here={withApp ? `/${appKey()}` : ws.key} apps={apps} mine={mine} first={(a) => entriesOf(a)[0]} accent={theme.accent} />
         {theme.org && <span className="hdr-org">{theme.org}</span>}
         <HeaderSearch entries={entries} me={s.id} />
         <Link href="/search" className="hdr-i hdr-small" aria-label={t("Search")}><Icon name="search" size={22} /></Link>

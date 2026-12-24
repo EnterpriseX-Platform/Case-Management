@@ -27,6 +27,20 @@ test("whatever colours are picked, text stays readable", () => {
   }
 });
 
+test("colours of stages are read on their ground and seen on the page", () => {
+  const own = ["#34498C", "#ffff00", "", "#ffffff", "#000000", "#B91C1C", "", "#5B6270"];
+  for (const surface of ["#ffffff", "#101418"]) for (const dark of [false, true]) {
+    const v = designVars({ design: { surface, state: "dot", states: own } }, dark), sf = v["--cds-layer-01"];
+    own.forEach((c, i) => {
+      const k = `--fl-${i + 1}`;
+      if (!c) return assert.equal(v[k], undefined); // the usual one
+      assert.ok(contrast(v[k + "-ink"], v[k]) >= 4.5, `${c} on ${v[k]} ${dark}`);
+      assert.ok(contrast(v[k + "-mark"], sf) >= 4.5, `${c} on the page ${dark}`);
+    });
+  }
+  assert.equal(designMarks({ state: "dot" }).state, "dot");
+});
+
 test("one look on another, part by part", () => {
   const x = over(over({ accent: "#111111", font: "Sarabun" }, { accent: "#222222", design: { button: "pill", card: "line" } }), { design: { card: "shadow", nav: undefined } });
   assert.deepEqual(x, { accent: "#222222", font: "Sarabun", design: { button: "pill", card: "shadow" } });

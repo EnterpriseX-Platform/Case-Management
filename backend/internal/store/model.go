@@ -31,6 +31,80 @@ type CaseModel struct {
 	// PublicTalk: who sent a case in from the web reads the open messages of
 	// its discussion and may answer.
 	PublicTalk bool `json:"publicTalk,omitempty"`
+
+	// Head and Tabs say what stands on the page of a case; without them the
+	// page is as it always was.
+	Head *CaseHead `json:"head,omitempty"`
+	Tabs []CaseTab `json:"tabs,omitempty"`
+
+	// Offers are the kinds of request the page that opens a case shows.
+	Offers []Offer `json:"offers,omitempty"`
+}
+
+// CaseHead is the top of the page of a case. A field is named like a column of
+// a list: "number", "organisation" ..., or a field of the case data, with or
+// without "data." before it.
+type CaseHead struct {
+	Tags  []HeadTag   `json:"tags,omitempty"`  // beside the state
+	Facts []string    `json:"facts,omitempty"` // columns: name above value
+	Cards []HeadCard  `json:"cards,omitempty"`
+	Strip []HeadGroup `json:"strip,omitempty"` // the way of the case in named groups of stages
+	// Actions: the work of the reader, printing and the document stand as
+	// buttons beside the title, instead of the box that says what happens now.
+	Actions bool       `json:"actions,omitempty"`
+	Print   *HeadPrint `json:"print,omitempty"`
+}
+
+// HeadTag is a small word; Text may hold {} for the value.
+type HeadTag struct {
+	Field string `json:"field"`
+	Text  Text   `json:"text,omitzero"`
+}
+
+// HeadCard is one figure: a field, two days, or the time between two days.
+type HeadCard struct {
+	Field string   `json:"field,omitempty"`
+	From  string   `json:"from,omitempty"`
+	To    string   `json:"to,omitempty"`
+	Span  []string `json:"span,omitempty"`
+	Label Text     `json:"label,omitzero"`
+	Icon  string   `json:"icon,omitempty"`
+	Tone  string   `json:"tone,omitempty"` // "1".."8"
+}
+
+type HeadGroup struct {
+	Label  Text     `json:"label"`
+	Stages []string `json:"stages"`
+}
+
+// HeadPrint is a report written as a document that is made of this one case.
+type HeadPrint struct {
+	Report string `json:"report"`
+	Label  Text   `json:"label,omitzero"`
+}
+
+// CaseTab is a tab of the page of a case, for some roles or in some stages
+// only. This orders the page and is no right: files, messages and history can
+// still be read in other places. What somebody may not see is set where it
+// belongs (field rights, who may open a file, who a message is for). Only the
+// points of a scoring step are kept back together with their tab.
+type CaseTab struct {
+	Key    string   `json:"key"`
+	Label  Text     `json:"label,omitzero"`
+	Roles  []string `json:"roles,omitempty"`
+	Stages []string `json:"stages,omitempty"`
+}
+
+// Offer is one kind of request: the case begins with its values.
+type Offer struct {
+	Key   string         `json:"key"`
+	Label Text           `json:"label"`
+	Text  Text           `json:"text,omitzero"`
+	Tag   Text           `json:"tag,omitzero"` // the word above the name
+	Go    Text           `json:"go,omitzero"`  // the word on its link; "Fill in the form" when empty
+	Vars  map[string]any `json:"vars,omitempty"`
+	Roles []string       `json:"roles,omitempty"` // who it is offered to; nobody named = everybody who opens such cases
+	Round string         `json:"round,omitempty"` // only while this round is open, by its id or name
 }
 
 // Continue lets a person begin a new case from an earlier, finished one.
@@ -96,12 +170,17 @@ type Stage struct {
 	StageLook
 }
 
-// StageLook is how a stage is shown: one of the eight colours "1".."8", and
-// its name for who applied, when the office calls it something else.
+// StageLook is how a stage is shown: its name on English screens, one of the
+// eight colours "1".."8", and its name for who applied, when the office calls
+// it something else.
 type StageLook struct {
+	NameEn     string `json:"nameEn,omitempty"`
 	Color      string `json:"color,omitempty"`
 	PublicName Text   `json:"publicName,omitzero"`
 }
+
+// In is the name of the stage in a language, or in the other when it has none.
+func (s Stage) In(lang string) string { return Text{Th: s.Name, En: s.NameEn}.In(lang) }
 
 type Option struct {
 	Value string `json:"value"`

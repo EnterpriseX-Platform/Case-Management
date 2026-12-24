@@ -27,24 +27,46 @@ func (s *Service) barred(ctx context.Context, user string, w *store.Work, c *sto
 	}
 	if c == nil {
 		var err error
-		if c, err = s.S.GetCase(ctx, w.CaseID); err != nil {
+		if c, err = s.glanced(ctx, w.CaseID); err != nil {
 			return false
 		}
 	}
-	p, _, err := s.Process(ctx, c.VersionID)
+	a := s.apartOf(ctx, c.VersionID, w.Node)
+	return a.requester && user == requesterOf(c) || a.route != nil && s.excludedPeople(ctx, a.route, c, w.Node)[user]
+}
+
+// apart says whom a step is kept from; the zero value: nobody.
+type apart struct {
+	requester bool           // of a decision by several people
+	route     *store.Routing // else whom the step itself names
+}
+
+func (s *Service) apartOf(ctx context.Context, versionID, node string) (a apart) {
+	if g, k := glanceOf(ctx), versionID+"|"+node; g != nil {
+		if x, ok := g.apart[k]; ok {
+			return x
+		}
+		defer func() {
+			if g.apart == nil {
+				g.apart = map[string]apart{}
+			}
+			g.apart[k] = a
+		}()
+	}
+	p, _, err := s.Process(ctx, versionID)
 	if err != nil {
-		return false
+		return a
 	}
-	if pn, err := engine.PanelOf(p.Nodes[w.Node]); err != nil {
-		return false
+	if pn, err := engine.PanelOf(p.Nodes[node]); err != nil {
+		return a
 	} else if pn != nil {
-		return pn.NotRequester && user == requesterOf(c)
+		a.requester = pn.NotRequester
+		return a
 	}
-	b := s.bindingOf(ctx, c.VersionID, w.Node)
-	if b == nil || b.Route == nil || len(b.Route.NotSame) == 0 {
-		return false
+	if b := s.bindingOf(ctx, versionID, node); b != nil && b.Route != nil && len(b.Route.NotSame) > 0 {
+		a.route = b.Route
 	}
-	return s.excludedPeople(ctx, b.Route, c, w.Node)[user]
+	return a
 }
 
 // requesterOf is who the case is for: a sub-case keeps the one of its parent.
@@ -196,7 +218,7 @@ func (s *Service) handOver(ctx context.Context, user string) (int, error) {
 			if err := s.audit(ctx, SystemActor("leave"), "work.standin", "case", w.CaseID, map[string]any{"work": w.ID, "from": w.DelegatedFrom, "to": w.Assignee}); err != nil {
 				return err
 			}
-			if err := s.S.PutWork(ctx, w); err != nil {
+			if err := s.putWork(ctx, w); err != nil {
 				return err
 			}
 			if !w.Test {

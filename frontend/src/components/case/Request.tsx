@@ -2,7 +2,7 @@
 // Above an answer stands what is being decided: the amount and the leading
 // facts, then the request as it was filled in, to read, folded by section.
 import { useState } from "react";
-import { api, ApiError, DataFieldDef, Work } from "@/lib/api";
+import { api, DataFieldDef, Work } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { HandedIn, leading, valuesOf } from "@/lib/request";
 import { dt } from "@lowcode/core/format";
@@ -22,8 +22,10 @@ const filled = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Ar
  */
 export function useHandedIn(work?: Work): { sent?: HandedIn; error?: string; again: () => void } {
   const id = work?.id;
-  const x = useLoad(() => (id ? waitFor(api.get<HandedIn>(`/api/work/${id}/handed-in`)).then((y) => ({ id, forms: y.forms ?? [], vars: y.vars ?? {} }))
-    .catch((e) => { if (e instanceof ApiError && e.status === 404) return { id, forms: [], vars: {} }; throw e; }) : Promise.resolve(undefined)), [id]);
+  const x = useLoad(() => (id ? waitFor(api.get<HandedIn>(`/api/work/${id}/handed-in`)).then((y) => {
+    if (!Array.isArray(y?.forms)) throw new Error("not a request"); // something between here and the server answered
+    return { id, forms: y.forms, vars: y.vars ?? {} };
+  }) : Promise.resolve(undefined)), [id]);
   return { sent: x.data?.id === id ? x.data : undefined, error: x.error, again: x.reload };
 }
 
@@ -35,7 +37,7 @@ export default function Request({ title, fields, vars, sent, skip, asked, decidi
 }) {
   useOrgNames();
   const { amount, facts } = leading(fields, vars, sent?.forms, asked);
-  const parts = (sent?.forms ?? []).map((f) => {
+  const parts = (sent?.forms ?? []).filter((f) => !f.lost).map((f) => {
     const all = valuesOf(f, sent!.vars), pages = activePages(f.schema.pages, all), own = f.schema.fields.filter((x) => !skip.has(x.key));
     return { f, all, parts: partsOf(pages.length ? pages : [{ key: "", title: f.name }], own, all, f.schema.pages?.[0]?.key ?? "").filter((p) => p.fields.some((x) => filled(all[x.key]))) };
   }).filter((x) => x.parts.length);

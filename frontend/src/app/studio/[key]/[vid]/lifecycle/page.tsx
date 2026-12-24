@@ -19,7 +19,7 @@ import { useLoad } from "@lowcode/core/useLoad";
 import Dropdown from "@lowcode/ui/Dropdown";
 import DurPicker from "@lowcode/ui/DurPicker";
 import { Viewer } from "@lowcode/flow/Bpmn";
-import { PublicStage } from "@/components/PublicStage";
+import { PublicStage, StageEn } from "@/components/PublicStage";
 import { TonePick } from "@lowcode/ui/Tone";
 import { CondPicker, pickFields } from "@lowcode/ui/Pickers";
 import { panelWords } from "@lowcode/flow/panel";
@@ -29,6 +29,7 @@ import { commentField, decidersWords, doerName, doerOptions, mayRepeat, ownForm,
 import { peopleOptions, usePeople } from "@lowcode/core/people";
 import AutoLetters from "./AutoLetters";
 import RepeatStep from "./RepeatStep";
+import StageWords from "./StageWords";
 import { useUnsaved } from "@lowcode/ui/useUnsaved";
 import { Err, Field } from "@/components/ui";
 
@@ -236,6 +237,7 @@ export default function LifecyclePage() {
                   {draft && !simple && st.kind !== "resolution" && ([[-1, "‹", "Move the stage to the left"], [1, "›", "Move the stage to the right"]] as const).map(([d, sign, word]) => <button key={d} type="button" className="fb-x" disabled={l.stages[si + d]?.kind !== st.kind} aria-label={`${t(word)}: ${st.name}`} title={t(word)} onClick={() => slide(si, d)}>{sign}</button>)}</div>
                 <div className="small muted">{t(st.kind === "primary" ? "Primary" : st.kind === "alternate" ? "Alternate" : "Resolution")}
                   {st.sla ? `, SLA ${dur(st.sla)}` : ""}</div>
+                {!simple && <StageEn value={st.nameEn} name={st.name} disabled={!draft} onChange={(nameEn) => setStage(si, { nameEn })} />}
                 {(draft || part(st.publicName, "th") || part(st.publicName, "en")) && !simple && <PublicStage value={st.publicName} name={st.name} disabled={!draft} onChange={(publicName) => setStage(si, { publicName })} />}
                 {draft && st.kind !== "resolution" && (
                   <div className="row2">
@@ -266,6 +268,7 @@ export default function LifecyclePage() {
           {draft && !simple && <div className="lane fl-lane-new"><button className="add-step" onClick={() => addStage("primary")}>+ {t("Add stage")}</button>
             <button className="add-step" onClick={() => addStage("alternate")}>+ {t("Add alternate stage")}</button></div>}
         </div>
+      {v && model && l.stages.length === 0 && (model.stages ?? []).length > 0 && <StageWords vid={vid} model={model} draft={v.status === "draft"} onSaved={reloadModel} />}
       {v && <section className="card mt"><h3>{t("Generated flow")}</h3><Viewer xml={v.bpmn} active={step ? [step.key.replace(/-/g, "_")] : []} /></section>}
         </div>
 
@@ -283,7 +286,7 @@ export default function LifecyclePage() {
                 </>}
                 {!step.url && <label className="chk"><input type="checkbox" checked={!!step.confirm} disabled={!draft} onChange={(x) => setStep({ confirm: x.target.checked || undefined })} /><span>{t("Ask who sends it to confirm again that it is them")}</span></label>}
                 {!step.multi && !step.repeat && <div className="fld"><div className="fld-l">{t("How it is decided")}</div>
-                <GroupStep key={step.key} id={bid(step.key)} panel={step.group} sendBack={step.sendBack} roles={roleOpts} fields={picks} people={peopleFields(model, usedForms)} amounts={amountFields(model)} disabled={!draft}
+                <GroupStep key={step.key} id={bid(step.key)} panel={step.group} sendBack={step.sendBack} roles={roleOpts} fields={picks} people={peopleFields(model, usedForms)} amounts={amountFields(model)} forms={forms?.map((f) => ({ value: f.key, label: f.name }))} disabled={!draft}
                   outcome={step.kind === "approval" ? step.decisionField || `${bid(step.key)}_approved` : undefined}
                   earlier={l.stages.flatMap((x) => x.steps).filter((x) => x.key !== step.key && people(x.kind) && !x.group && !x.multi && !x.repeat).map((x) => ({ value: x.key, label: x.name }))}
                   onPanel={(group) => setStep({ group, ...(group ? { notSame: undefined, doer: undefined } : {}) })} onSendBack={(sendBack) => setStep({ sendBack })} /></div>}

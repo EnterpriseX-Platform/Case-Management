@@ -9,7 +9,7 @@ import type { FileLimits, FileMeta, Form, Named, Purpose } from "./types";
 
 export type Person = { id: string; name?: string; active?: boolean; /** what tells people of one name apart */ same?: string };
 export type ColType = "text" | "number" | "date" | "choice";
-export type ListColumn = { key: string; name: string; type: ColType; options?: string[] };
+export type ListColumn = { key: string; name: string; type: ColType; options?: string[]; /** a form may bring it along */ give?: boolean };
 /** A list whose entries can be the choices of a field. */
 export type ChoiceList = { key: string; name: string; columns: ListColumn[]; count: number; parent?: string; parentName?: string };
 export type Ask = { q?: string; within?: boolean; in?: string[]; only?: string[]; codes?: string[]; names?: string[]; cols?: string[]; year?: number; limit?: number };
@@ -24,7 +24,7 @@ export type Host = {
   Link?: ComponentType<LinkProps>;
   useGo?: () => (href: string) => void;
   /** The address of something kept elsewhere; undefined: no link is offered. */
-  href?: (what: "record" | "lists" | "list" | "form", key?: string) => string | undefined;
+  href?: (what: "record" | "work" | "lists" | "list" | "form", key?: string) => string | undefined;
 
   /** What stands at the head of a printed page. Called while drawing, so it may use hooks. */
   useBrand?: () => { logo?: string; name?: string };

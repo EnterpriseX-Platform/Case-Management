@@ -2,7 +2,7 @@
 // how next year's are made from this year's.
 import { fiscal, locale, t } from "./i18n.ts";
 
-export type OpenRound = { id: string; name: string; fiscalYear?: number; until: string; lastSend?: string; own?: boolean };
+export type OpenRound = { id: string; name: string; fiscalYear?: number; /** missing from an older server */ from?: string; until: string; lastSend?: string; own?: boolean };
 export type RoundState = { open: OpenRound[]; next?: string; opens?: string; closed?: string; message?: string };
 export type RoundExcept = { org?: string; user?: string; until: string };
 export type Round = { id: string; name: string; fiscalYear?: number; from: string; to: string; lastSend?: string; except?: RoundExcept[] };
@@ -26,6 +26,10 @@ export function roundText(s: RoundState, now = Date.now(), at?: string): { tone:
   if (s.opens) return { tone: "soon", text: put("Opens on {when}", { when: when(s.opens) }) };
   return { tone: "closed", text: s.closed ? put("Closed since {when}", { when: when(s.closed) }) : t("Closed") };
 }
+
+const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: "medium" });
+/** The days an open round takes new cases on. One that ends at midnight ends with the day before. */
+export const roundDays = (r: Pick<OpenRound, "from" | "until">) => put(r.from ? "Taking requests {from} – {to}" : "Taking requests until {to}", { from: r.from ? day(+new Date(r.from)) : "", to: day(+new Date(r.until) - 1) });
 
 /** One year later on the same day and time; 29 February becomes the 28th. */
 export function yearOn(iso: string): string {

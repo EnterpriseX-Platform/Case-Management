@@ -43,6 +43,7 @@ export function MenuTab(s: Shared) {
       <div className="row2">
         <Field label={`${t("Name of the app")} (ไทย)`}><input disabled={readOnly} value={part(c.name, "th")} onChange={(x) => edit({ ...c, name: withPart(c.name, "th", x.target.value) })} /></Field>
         <Field label={`${t("Name of the app")} (English)`}><input disabled={readOnly} value={part(c.name, "en")} onChange={(x) => edit({ ...c, name: withPart(c.name, "en", x.target.value) })} /></Field>
+        {(["th", "en"] as const).map((l) => <Field key={l} label={`${t("Short name, for the bar at the top")} (${l === "th" ? "ไทย" : "English"})`}><input disabled={readOnly} maxLength={40} value={part(c.short, l)} onChange={(x) => { const n = withPart(c.short, l, x.target.value); edit({ ...c, short: part(n, "th") || part(n, "en") ? n : undefined }); }} /></Field>)}
       </div>
       <Field label={t("In one line, what it is for")}><input disabled={readOnly} value={c.description ?? ""} onChange={(x) => edit({ ...c, description: x.target.value || undefined })} /></Field>
     </section>

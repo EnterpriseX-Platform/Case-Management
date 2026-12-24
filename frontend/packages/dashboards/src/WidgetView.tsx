@@ -9,7 +9,7 @@ import ChartBody, { colOf, formatOf } from "./ChartBody";
 import Drill, { CaseTable, DashFilter, Place } from "./Drill";
 import GroupTable from "./GroupTable";
 import { Result, Rule, TOTAL, Widget } from "./model";
-import { limitCss, plainFormat, say, write } from "./figures";
+import { limitCss, plainFormat, say, toneCss, write } from "./figures";
 import { focusRules, ownSide, Side, switched } from "./reader";
 import { beforeWord, colName, groupName } from "./words";
 
@@ -68,7 +68,7 @@ function Figures({ w, res, still, show }: { w: Widget; res: Result; still?: bool
     const c = res.cols?.[i] ?? { measure: i }, pc = c.format === "percent", f = formatOf(w, c), plain = plainFormat(f), at = { row: String(r[0]), measure: c.measure };
     const cur = Number(r[1]), prev = r.length > 2 && r[2] != null ? Number(r[2]) : NaN, goal = c.goal, x = r[1] == null ? undefined : write(cur, f, pc);
     const delta = r[1] == null || isNaN(prev) || !prev ? null : pc ? cur - prev : Math.round(((cur - prev) / Math.abs(prev)) * 100);
-    const reached = goal && goal > 0 ? Math.round((cur / goal) * 100) : null, css = limitCss(x?.color);
+    const reached = goal && goal > 0 ? Math.round((cur / goal) * 100) : null, css = limitCss(x?.color) ?? toneCss(w.measures?.[c.measure]?.tone);
     return (
       <div key={i} className="kf-i">
         <button type="button" tabIndex={still ? -1 : undefined} className={css ? "kf-lim" : undefined} style={css ? { "--lim": css } as React.CSSProperties : undefined} onClick={() => show(at, String(r[0]))}>

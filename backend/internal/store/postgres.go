@@ -402,12 +402,12 @@ func (p *Postgres) PutWork(ctx context.Context, w *Work) error {
 		p.tenant(ctx), w.ID, w.CaseID, w.Role, w.Assignee, w.Status, w.DueAt, w.CreatedAt, w.GoalAt, sla, js(w))
 }
 
-func (p *Postgres) PutWorkDraft(ctx context.Context, id string, draft map[string]any, at time.Time) error {
+func (p *Postgres) PutWorkDraft(ctx context.Context, id string, draft map[string]any, by, page string, at time.Time) error {
 	if draft == nil {
 		draft = map[string]any{}
 	}
-	ct, err := p.q(ctx).Exec(ctx, `UPDATE cm_work SET data = data || jsonb_build_object('draft', $3::jsonb, 'draftAt', $4::text)
-		WHERE tenant_id=$1 AND id=$2 AND status IN ('open','claimed')`, p.tenant(ctx), id, js(draft), at.Format(time.RFC3339Nano))
+	ct, err := p.q(ctx).Exec(ctx, `UPDATE cm_work SET data = data || jsonb_build_object('draft', $3::jsonb, 'draftAt', $4::text, 'draftBy', $5::text, 'draftPage', $6::text)
+		WHERE tenant_id=$1 AND id=$2 AND status IN ('open','claimed')`, p.tenant(ctx), id, js(draft), at.Format(time.RFC3339Nano), by, page)
 	if err != nil {
 		return err
 	}

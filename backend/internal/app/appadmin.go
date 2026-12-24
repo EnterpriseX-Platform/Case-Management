@@ -304,6 +304,9 @@ func cleanContent(c *store.AppContent) error {
 	if strings.TrimSpace(c.Name.String()) == "" {
 		return invalid("an app needs a name")
 	}
+	if len([]rune(c.Short.Th)) > 40 || len([]rune(c.Short.En)) > 40 {
+		return invalid("the short name of an app has at most 40 letters")
+	}
 	if err := cleanLists(c); err != nil {
 		return err
 	}
@@ -971,7 +974,7 @@ func (s *Service) freeze(ctx context.Context, c store.AppContent) (store.AppCont
 			c.Dashboards = append(c.Dashboards, *d)
 		}
 	}
-	if c.Reports, err = s.frozenReports(ctx, c.Menu); err != nil {
+	if c.Reports, err = s.frozenReports(ctx, c.Menu, c.Parts); err != nil {
 		return c, err
 	}
 	return c, nil

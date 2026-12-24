@@ -5,7 +5,7 @@ import { drawnAs, lacks, lineMeasure, suggest, tiles, withKind } from "../packag
 import type { Dash, Measure, Rule, Widget } from "../packages/dashboards/src/model.ts";
 import { colorOf, plainFormat, say, tidy, write } from "../packages/dashboards/src/figures.ts";
 import { firstChoices, focusOn, focusRules, forFile, GROUP, ownSide, readReader, setFilter, switched, writeReader } from "../packages/dashboards/src/reader.ts";
-import { colName, groupName } from "../packages/dashboards/src/words.ts";
+import { colName, groupName, headName, periodNote } from "../packages/dashboards/src/words.ts";
 
 const w = (p: Partial<Widget>): Widget => ({ type: "chart", title: "", w: 6, ...p });
 const m = (p: Partial<Measure>): Measure => ({ label: "", agg: "count", ...p });
@@ -105,4 +105,13 @@ test("a dashboard from a file with other names", () => {
   assert.deepEqual([r.dashboard.widgets.map((y) => y.title), r.dashboard.where], [["A", "B"], []]);
   const less = ready(d, answer(x, d, office, LEAVE)).dashboard.widgets.map((y) => y.title);
   assert.deepEqual(less, ["B"]);
+});
+
+test("a table says what its groups are, a panel when the period does not hold for it", () => {
+  assert.equal(headName(w({ groupBy: "data.org" }), { by: "Office" }), "Office");
+  assert.equal(headName(w({ groupBy: "data.org" })), "");
+  assert.equal(periodNote(w({ dateField: "any" })) !== "", true);
+  assert.equal(periodNote(w({ measures: [m({ dateField: "any" }), m({})] })), ""); // one figure of the panel follows the page
+  assert.equal(periodNote(w({ measures: [m({ dateField: "any" }), m({ agg: "calc" })] })) !== "", true);
+  assert.equal(periodNote(w({ type: "text", dateField: "any" })), "");
 });

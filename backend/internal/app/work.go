@@ -50,8 +50,7 @@ func (s *Service) TouchUser(ctx context.Context, a Actor) {
 // effectiveRoles = IAM roles + queue memberships.
 func (s *Service) effectiveRoles(ctx context.Context, a Actor) []string {
 	roles := append([]string(nil), a.Roles...)
-	qs, _ := s.S.ListQueues(ctx)
-	for _, q := range qs {
+	for _, q := range s.queuesOf(ctx) {
 		if s.inQueue(q, a.ID, a.Roles) {
 			roles = append(roles, queuePrefix+q.Key)
 		}
@@ -295,8 +294,7 @@ func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store
 		case "requester":
 			out[c.CreatedBy], out[requesterOf(c)] = true, true
 		case "previous":
-			ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
-			for _, w := range ws {
+			for _, w := range s.workDone(ctx, c.ID) {
 				if w.CompletedBy != "" && w.Node != node {
 					out[w.CompletedBy] = true
 				}
@@ -628,11 +626,16 @@ func sortWork(ws []*store.Work) {
 		di, dj := ws[i].DueAt, ws[j].DueAt
 		switch {
 		case di != nil && dj != nil:
-			return di.Before(*dj)
+			if !di.Equal(*dj) {
+				return di.Before(*dj)
+			}
 		case di != nil:
 			return true
 		case dj != nil:
 			return false
+		}
+		if ws[i].CreatedAt.Equal(ws[j].CreatedAt) {
+			return ws[i].ID < ws[j].ID // the same order on every page
 		}
 		return ws[i].CreatedAt.Before(ws[j].CreatedAt)
 	})
@@ -708,7 +711,7 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 				return err
 			}
 			n++
-			return s.S.PutWork(ctx, w)
+			return s.putWork(ctx, w)
 		})
 		if err != nil {
 			return n, err
@@ -718,6 +721,19 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 }
 
 // ---------------------------------------------------------------- notifications
+
+// putWork keeps a piece of work that changed hands or is over, and with it
+// what people were told: once somebody has it, nobody else need look for it.
+func (s *Service) putWork(ctx context.Context, w *store.Work) error {
+	if err := s.S.PutWork(ctx, w); err != nil || w.Test || w.Status == store.WorkOpen {
+		return err
+	}
+	kinds := []string{"queue"}
+	if w.Status != store.WorkClaimed {
+		kinds = append(kinds, "assigned")
+	}
+	return s.S.SettleNotifications(ctx, workLink(w), kinds)
+}
 
 func (s *Service) notify(ctx context.Context, user, kind, title, link string) {
 	if user == "" {

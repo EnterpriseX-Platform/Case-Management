@@ -6,7 +6,7 @@ import Link from "@/components/TLink";
 import { useParams, useRouter } from "@/lib/nav";
 import { useEffect, useMemo, useState } from "react";
 import { useAbout } from "@/lib/app";
-import { api, Audit, BackStep, Can, Case, DataFieldDef, DataRuleDef, Form, GroupState, Repeated, Screen, Version, Work, workChanged } from "@/lib/api";
+import { api, ApiError, Audit, BackStep, Can, Case, DataFieldDef, DataRuleDef, Form, GroupState, Repeated, Screen, Version, Work, workChanged } from "@/lib/api";
 import { useDialog } from "@lowcode/ui/useDialog";
 import CaseData from "@/components/CaseData";
 import { dt, loopLabel, overdue } from "@lowcode/core/format";
@@ -32,15 +32,17 @@ export default function TaskPage() {
   const r = useRouter();
   const s = useSession();
   const { data, error, reload } = useLoad(() => api.get<WorkView>(`/api/work/${id}`), [id]);
-  const [cv, setCv] = useState<CaseView>();
   const [flash, setFlash] = useState("");
   const [e, setE] = useState<string>();
   const dlg = useDialog();
-  useAbout(cv?.case.processKey);
   useEffect(() => { try { setFlash(sessionStorage.getItem("cm.flash") ?? ""); sessionStorage.removeItem("cm.flash"); } catch { /* storage blocked */ } }, [id]);
   const caseId = data?.work.caseId;
-  useEffect(() => { if (caseId) api.get<CaseView>(`/api/cases/${caseId}`).then(setCv).catch(() => {}); }, [caseId]);
-  const { sent, error: unread, again } = useHandedIn(data?.work), take = useMyAccess();
+  const { data: readCv, error: noCase, reload: readCase } = useLoad(() => (caseId ? api.get<CaseView>(`/api/cases/${caseId}`).catch((x) => { if (x instanceof ApiError && (x.status === 403 || x.status === 404)) return undefined; throw x; }) : Promise.resolve(undefined)), [caseId]);
+  const cv = readCv?.case.id === caseId ? readCv : undefined, lostCase = !!noCase && !cv; // not that of the work before
+  useAbout(cv?.case.processKey);
+  const { sent, error: unsent, again: readSent } = useHandedIn(data?.work), take = useMyAccess();
+  // a form that was sent and is gone counts as not read: nobody decides on half a request
+  const unread = unsent || (sent?.forms.some((f) => f.lost) ? "lost" : ""), again = () => { readSent(); reload(); };
   const here = useMemo(() => shownHere(data?.form?.schema.fields, data?.others), [data?.form, data?.others]);
   // the form shows these itself
   const asked = useMemo(() => new Set((data?.form?.schema.fields ?? []).filter((f) => !f.readOnly).map((f) => f.key)), [data?.form]);
@@ -78,13 +80,16 @@ export default function TaskPage() {
   const deciding = !!w.decision || voting || ownRead || (short && (!!sent?.forms.length || !!unread));
   // read on the left and answer on the right, unless the designer put a figure or an outside page beside the form
   const may = !done && !taken && w.ui !== "external" && formLeads(data.screen), waits = may && (!!w.decision || voting || ownRead || short) && !sent && !unread;
-  const beside = may && deciding && (bare || ownRead || !!unread || !!sent?.forms.length);
+  // a table of marks needs the whole width: what is decided on stands above it
+  const wide = data.group?.score?.look === "table" && !data.group.done && !data.group.score.chairs;
+  const beside = may && !wide && deciding && (bare || ownRead || !!unread || !!sent?.forms.length);
   const request = (
     <>
       <Request title={w.caseTitle} fields={data.fields} vars={data.vars} sent={sent} skip={here} asked={asked} deciding={deciding && !(beside && ownRead)} beside={beside}>
-        {data.group && !done && <GroupLine g={data.group} at={Number((w.input as any)?.loopCounter ?? 0)} />}
+        {data.group && (!done || data.group.score?.after) && <GroupLine g={data.group} at={Number((w.input as any)?.loopCounter ?? 0)} />}
       </Request>
       {unread && <div className="err tf-lost" role="alert"><span>{t("What was handed in could not be read")}</span><button type="button" className="btn-o" onClick={again}>{t("Try again")}</button></div>}
+      {lostCase && <div className="err tf-lost" role="alert"><span>{t("The case could not be read")}</span><button type="button" className="btn-o" onClick={readCase}>{t("Try again")}</button></div>}
       {bare && w.ui !== "external" && <CaseData fields={data.fields} vars={data.vars} />}
     </>
   );
@@ -102,7 +107,7 @@ export default function TaskPage() {
     );
   } else {
     body = (
-        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.own ? { ...data.vars, ...data.own } : data.vars} rules={data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined} reasons={data.reasons} points={data.points} corrected={data.corrected} group={data.group ?? undefined} others={data.others} mayPrint={data.can?.print ?? mayTake(take, "print", cv?.case.processKey)} read={beside ? request : undefined} unread={!!unread && deciding}
+        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.own ? { ...data.vars, ...data.own } : data.vars} rules={data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined} reasons={data.reasons} points={data.points} corrected={data.corrected} group={data.group ?? undefined} others={data.others} mayPrint={data.can?.print ?? mayTake(take, "print", cv?.case.processKey)} read={beside ? request : undefined} unread={(!!unread || lostCase) && deciding}
           onHeld={(mine) => { if (!mine) r.push(queue ? "/work" : "/home"); }} onDone={(m) => finished(`${w.caseTitle || w.caseNumber}, ${m}`)} />
     );
   }
@@ -132,6 +137,8 @@ export default function TaskPage() {
 function GroupLine({ g, at }: { g: GroupState; at: number }) {
   const said = (g.before ?? []).map((a, i) => <div key={i} className="small"><b>{a.level ?? a.who}</b> {a.level && a.level !== a.who ? a.who : ""}, {t(a.approved === false ? "Rejected" : "Approved")}{a.text ? `, “${a.text}”` : ""}{a.at ? <span className="muted">, {dt(a.at)}</span> : null}</div>);
   if (g.score && g.done) return <div className="tf-group"><b>{g.step}</b><ScoreResult s={g.score} /></div>;
+  if (g.score?.tally && !g.score.chairs) return <div className="tf-group"><b>{g.step ?? t("Committee")}</b> {t("Answered")} {g.answered}/{g.total}<ScoreResult s={g.score} going /></div>;
+  if (g.score?.after && !g.score.chairs) return <div className="tf-group"><b>{t("Committee")}</b> {t("Answered")} {g.answered}/{g.total}</div>;
   if (g.kind === "score") return g.score?.chairs ? null : <div className="tf-group"><b>{t("Committee")}</b> {t("Answered")} {g.answered}/{g.total}<span className="small muted">{t("Nobody sees your points until the scoring is over.")}</span></div>;
   if (g.done) return <div className="tf-group"><b>{g.step}</b> {t("Approved")} {(g.before ?? []).filter((a) => a.approved !== false).length}/{g.total}{said}</div>;
   if (g.kind === "vote") return <div className="tf-group"><b>{t("Committee")}</b> {t("Answered")} {g.answered}/{g.total}<span className="small muted">{t("Nobody sees your answer until the vote is over.")}</span></div>;

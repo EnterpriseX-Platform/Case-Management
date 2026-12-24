@@ -72,6 +72,9 @@ func TestRoundsOfACaseType(t *testing.T) {
 	}
 	// during
 	*w.now = at(12)
+	if st, _ := s.RoundsNow(ctx, b); len(st["ask"].Open) != 1 || !st["ask"].Open[0].From.Equal(at(10)) || !st["ask"].Open[0].Until.Equal(at(22)) {
+		t.Fatalf("a round is told with its days: %+v", st["ask"])
+	}
 	refused(a, app.StartInput{FiscalYear: 2027}, "another fiscal year")
 	c, err := open(a, app.StartInput{})
 	if err != nil || c.FiscalYear != 2028 || c.Round != p.Rounds[0].ID || !strings.Contains(c.Number, "-2028-") {

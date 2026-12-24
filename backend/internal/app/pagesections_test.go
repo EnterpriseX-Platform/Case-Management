@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -43,5 +44,57 @@ func TestPageSections(t *testing.T) {
 	row := s.pageFor(t.Context(), Actor{}, nil, sc).Layout["rows"].([]any)[0].(map[string]any)
 	if row["ground"] != "tint" || len(row["cols"].([]any)) != 1 {
 		t.Errorf("section after leaving out: %v", row)
+	}
+}
+
+// The list a block leads to is one of the lists of the page.
+func TestPageLeadsToLists(t *testing.T) {
+	refs := listRefs(map[string]any{"rows": []any{map[string]any{"cols": []any{map[string]any{"widget": "list", "ref": "few", "all": "many"},
+		map[string]any{"widget": "tile", "source": "list", "ref": "count", "all": "nothing"}, map[string]any{"widget": "list", "ref": "few"}}}}})
+	if strings.Join(refs, " ") != "few many count" {
+		t.Fatal(refs)
+	}
+}
+
+// Blocks may look otherwise and hold more; what nobody could show is refused.
+func TestPageBlockSettings(t *testing.T) {
+	check := func(b map[string]any) error {
+		return checkLayout(map[string]any{"rows": []any{map[string]any{"cols": []any{b}}}})
+	}
+	for _, b := range []map[string]any{
+		{"widget": "tile", "look": "figure", "tone": "teal", "also": map[string]any{"figure": "data.amount", "label": map[string]any{"th": "วงเงิน", "en": "Amount"}, "decimals": 2.0}},
+		{"widget": "tile", "also": map[string]any{}},
+		{"widget": "banner", "round": "request", "look": "call"},
+		{"widget": "dashboard", "ref": "d", "panel": "year", "look": "lines", "buttons": []any{map[string]any{"to": "work"}}},
+		{"widget": "list", "empty": map[string]any{"th": "ไม่มีงาน"}}, {"widget": "list", "empty": "ไม่มีงาน"},
+		{"widget": "steps", "look": "plain"}, {"widget": "list", "look": "plain"}, {"widget": "banner", "look": "slim"},
+		{"widget": "greeting", "look": "plain"}, {"widget": "list", "ref": "a", "all": "b"},
+		{"widget": "hero", "look": "search"}, // of a section: not looked at here
+	} {
+		if err := check(b); err != nil {
+			t.Errorf("%v: %v", b, err)
+		}
+	}
+	for name, b := range map[string]map[string]any{
+		"tone":           {"widget": "tile", "tone": "pink"},
+		"look":           {"widget": "tile", "look": "plain"},
+		"look of steps":  {"widget": "steps", "look": "figure"},
+		"look of notice": {"widget": "banner", "look": "figure"},
+		"look, no text":  {"widget": "dashboard", "look": 1.0},
+		"round":          {"widget": "banner", "round": true},
+		"all":            {"widget": "list", "all": true},
+		"greeting":       {"widget": "greeting", "look": "slim"},
+		"panel":          {"widget": "dashboard", "panel": []any{"a"}},
+		"words":          {"widget": "list", "empty": 1.0},
+		"language":       {"widget": "list", "empty": map[string]any{"fr": "rien"}},
+		"second of list": {"widget": "list", "also": map[string]any{"figure": "data.amount"}},
+		"second figure":  {"widget": "tile", "also": "data.amount"},
+		"label":          {"widget": "tile", "also": map[string]any{"figure": "a", "label": []any{"Amount"}}},
+		"decimals":       {"widget": "tile", "also": map[string]any{"figure": "a", "decimals": 1.5}},
+		"many decimals":  {"widget": "tile", "also": map[string]any{"figure": "a", "decimals": 9.0}},
+	} {
+		if check(b) == nil {
+			t.Errorf("a wrong %s was taken", name)
+		}
 	}
 }

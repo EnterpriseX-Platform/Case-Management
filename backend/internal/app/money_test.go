@@ -80,7 +80,7 @@ func TestMoneyIsWrittenAlike(t *testing.T) {
 		}
 	}
 
-	f, err := r.s.ExportList(r.ctx, dashBoss, app.ListAsk{WorkView: store.WorkView{Columns: []string{"number", "data.amount"}, SortBy: "number"}}, "xlsx", app.ListPrint{Title: "L"})
+	f, err := r.s.ExportList(r.ctx, dashBoss, app.ListAsk{WorkView: store.WorkView{Columns: store.Cols("number", "data.amount"), SortBy: "number"}}, "xlsx", app.ListPrint{Title: "L"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -70,6 +70,7 @@ type GroupState struct {
 	// Done: the group of an earlier step, named Step, has decided.
 	Done bool   `json:"done,omitempty"`
 	Step string `json:"step,omitempty"`
+	Node string `json:"node,omitempty"` // of the step, on the page of the case
 }
 
 // Answer is what an earlier level of approval said.
@@ -117,7 +118,13 @@ func (s *Service) WorkExtras(ctx context.Context, by Actor, w *store.Work, c *st
 					if engine.Chairs(w.Input) {
 						view = pointsAll
 					}
-					group.Score = s.scoreSheet(ctx, by, pn, c, hidden, view)
+					if w.Status == store.WorkDone && w.CompletedBy == by.ID && !engine.Chairs(w.Input) { // looks at what they sent
+						if v := s.pointsFor(ctx, by, c)[w.Node]; s.mayFollow(ctx, by, pn, c, t, v) {
+							group = s.following(ctx, by, n, c, t, hidden, v)
+							continue
+						}
+					}
+					group.Score = s.scoreSheet(ctx, by, n, c, hidden, view)
 					group.Score.Chair, group.Score.Result, group.Score.Why, group.Score.By = view != "", "", "", ""
 				}
 				for i := 0; pn.Kind == "levels" && i < len(t.MIItems) && i < len(pn.Levels); i++ {
@@ -155,7 +162,7 @@ func (s *Service) decided(ctx context.Context, by Actor, p *bpmn.Process, c *sto
 		rows, _ := c.Instance.Vars[pn.Result].([]any)
 		g := &GroupState{Kind: pn.Kind, Rule: pn.Rule, Step: firstNonEmpty(n.Name, n.ID), Done: true, Answered: len(rows), Total: len(rows)}
 		if pn.Kind == "score" {
-			g.Score = s.scoreSheet(ctx, by, pn, c, hidden, views[id])
+			g.Score = s.scoreSheet(ctx, by, n, c, hidden, views[id])
 			if views[id] == pointsTold {
 				g.Answered, g.Total = 0, 0
 			}

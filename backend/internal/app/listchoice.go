@@ -28,6 +28,7 @@ import (
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // choiceFrom reads where a form field takes its choices from.
@@ -95,8 +96,77 @@ type ChoicePage struct {
 	More  bool     `json:"more,omitempty"`
 }
 
-// Choices are the entries of a list a person can choose now.
-func (s *Service) Choices(ctx context.Context, key string, q ChoiceAsk) (*ChoicePage, error) {
+// Choices are the entries of a list a person can choose now, with those
+// columns the list gives to forms.
+func (s *Service) Choices(ctx context.Context, by Actor, key string, q ChoiceAsk) (*ChoicePage, error) {
+	l, _, err := s.list(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if !maySeeList(by, l) {
+		if l.Open != nil && !*l.Open && !s.meetsList(ctx, by, key) {
+			return nil, ErrForbidden
+		}
+		if slices.ContainsFunc(l.Columns, func(c ListColumn) bool { return c.Give }) {
+			q.Cols = slices.DeleteFunc(slices.Clone(q.Cols), func(k string) bool {
+				return !slices.ContainsFunc(l.Columns, func(c ListColumn) bool { return c.Key == k && c.Give })
+			})
+		}
+	}
+	return s.choices(ctx, key, q)
+}
+
+// meetsList: a form or the case data of a case type the person may open asks
+// for the list, or that of a step they are to do. A yes is remembered for a
+// moment: a box asks again with every letter.
+func (s *Service) meetsList(ctx context.Context, by Actor, key string) bool {
+	k := s.tkey(ctx, strings.Join([]string{"list", key, engine.AppOf(ctx), by.ID, strings.Join(by.Roles, ",")}, "|"))
+	if n, ok := s.counters.get(k, s.Now()); ok && n > 0 {
+		return true
+	}
+	if !s.asksFor(ctx, by, key) {
+		return false
+	}
+	s.counters.put(k, s.Now(), 1)
+	return true
+}
+
+func (s *Service) asksFor(ctx context.Context, by Actor, key string) bool {
+	uses := func(version string) bool {
+		x := s.choicesIn(ctx, version)
+		return x != nil && x.uses[key]
+	}
+	ps, err := s.S.ListProcesses(ctx)
+	if err != nil {
+		return false
+	}
+	for _, p := range ps {
+		if !s.TypeAccess(ctx, by, p.Key).Can("view") {
+			continue
+		}
+		vs, err := s.S.ListVersions(ctx, p.Key)
+		if err != nil {
+			return false
+		}
+		if slices.ContainsFunc(vs, func(v *store.Version) bool { return v.Status != store.Draft && uses(v.ID) }) {
+			return true
+		}
+	}
+	// who is given a step has its form in front of them, whatever else they may open
+	ws, err := s.Inbox(ctx, by, false)
+	if err != nil {
+		return false
+	}
+	cs, err := s.casesOf(ctx, ws, nil)
+	for _, c := range cs {
+		if err == nil && uses(c.VersionID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) choices(ctx context.Context, key string, q ChoiceAsk) (*ChoicePage, error) {
 	l, d, err := s.list(ctx, key)
 	if err != nil {
 		return nil, err
@@ -489,6 +559,7 @@ func fitting(v any, typ string) any {
 // versionChoices are the fields of a version that take choices from a list.
 type versionChoices struct {
 	fed  map[string]string      // path -> list
+	uses map[string]bool        // every list: two forms can have a field of one name with different ones
 	open map[string]*openChoice // the lists in forms filled in by whoever opened the case
 }
 
@@ -519,8 +590,8 @@ func (s *Service) choicesIn(ctx context.Context, versionID string) *versionChoic
 	if err != nil {
 		return nil
 	}
-	x = &versionChoices{fed: map[string]string{}, open: map[string]*openChoice{}}
-	take := func(path, _ string, c store.ChoiceFrom) { x.fed[path] = c.List }
+	x = &versionChoices{fed: map[string]string{}, uses: map[string]bool{}, open: map[string]*openChoice{}}
+	take := func(path, _ string, c store.ChoiceFrom) { x.fed[path], x.uses[c.List] = c.List, true }
 	theirs := map[string]bool{} // forms of the person who opened the case
 	for _, n := range p.Nodes {
 		if strings.Contains(n.Ext["assignee"], "initiator") {
@@ -608,7 +679,7 @@ func (s *Service) PublicChoices(ctx context.Context, key string, q ChoiceAsk) (*
 					q.Limit = -1
 				}
 			}
-			return s.Choices(ctx, key, q)
+			return s.choices(ctx, key, q)
 		}
 	}
 	return nil, ErrForbidden
@@ -618,7 +689,9 @@ func (s *Service) PublicChoices(ctx context.Context, key string, q ChoiceAsk) (*
 func (s *Service) formKeys(ctx context.Context, p *bpmn.Process, v *store.Version) []string {
 	set := map[string]bool{}
 	for _, n := range p.Nodes {
-		set[n.Ext["form"]] = true
+		for _, k := range stepForms(n) {
+			set[k] = true
+		}
 	}
 	if bs, err := s.S.GetBindings(ctx, v.ID); err == nil {
 		for _, b := range bs {

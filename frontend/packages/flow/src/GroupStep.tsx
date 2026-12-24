@@ -20,10 +20,12 @@ type Props = {
   own?: string;
   /** Fields that name people, and the numbers of the case data. */
   people: (Opt & { column?: string })[]; amounts: Opt[];
+  /** Forms a chair can fill in beside the outcome. */
+  forms?: Opt[];
   disabled?: boolean; outcome?: string; /* the yes/no field, when the page around decides it */ onPanel: (p?: Panel) => void; onSendBack: (x?: string) => void;
 };
 
-export default function GroupStep({ id, panel: p, sendBack, roles, fields, people, amounts, earlier, disabled, outcome, own = outcomeKey(id), onPanel, onSendBack }: Props) {
+export default function GroupStep({ id, panel: p, sendBack, roles, fields, people, amounts, forms, earlier, disabled, outcome, own = outcomeKey(id), onPanel, onSendBack }: Props) {
   const role: Opt[] = roles.map((r) => (typeof r === "string" ? { value: r, label: r } : r)), named = (k: string) => role.find((r) => r.value === k)?.label ?? k;
   const kind = p?.kind ?? "one";
   const set = (x: Partial<Panel>) => onPanel({ ...p!, ...x });
@@ -48,7 +50,7 @@ export default function GroupStep({ id, panel: p, sendBack, roles, fields, peopl
         <Dropdown disabled={disabled} options={[...role.map((r) => ({ value: "r:" + r.value, label: `${t("Everyone with the role")} ${r.label}`, hint: r.hint })), ...people.map((f) => ({ value: "f:" + f.value, label: `${t("People chosen in")} ${f.label}` }))]}
           fmt={(x) => (x[0] === "f" ? `${t("People chosen in")} ${fields.find((f) => f.value === x.slice(2))?.label ?? x.slice(2)}` : named(x.slice(2)))} value={p.field ? "f:" + p.field : p.role ? "r:" + p.role : undefined} onChange={(x: string) => set({ role: x?.[0] === "r" ? x.slice(2) : undefined, field: x?.[0] === "f" ? x.slice(2) : undefined, column: x?.[0] === "f" ? people.find((f) => f.value === x.slice(2))?.column : undefined })} />
         {!people.length && <div className="small muted">{t("To name people in each request, add a person, or a table with a person in each row, to the case data.")}</div>}
-        {p.kind === "score" ? <ScoreSetup p={p} set={set} roles={role} fields={fields} amounts={amounts} disabled={disabled} /> : <>
+        {p.kind === "score" ? <ScoreSetup p={p} set={set} roles={role} fields={fields} amounts={amounts} forms={forms} disabled={disabled} /> : <>
         <div className="lbl">{t("Approved when")}</div>
         <Dropdown disabled={disabled} options={[{ value: "majority", label: t("More than half agree") }, { value: "all", label: t("Everyone agrees") }, { value: "1", label: t("One person agrees") }, { value: "n", label: t("A number of people agree") }, { value: "first", label: t("The first answer decides") }]}
           value={some ? "n" : p.rule || "all"} onChange={(x: string) => { setSome(x === "n"); set({ rule: x === "n" ? "2" : x || "all" }); }} />

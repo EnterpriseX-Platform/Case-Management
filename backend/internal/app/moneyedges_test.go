@@ -50,7 +50,7 @@ func TestPlainNumbersAreNoMoney(t *testing.T) {
 		t.Errorf("a report of lengths: %v", run.Money)
 	}
 	for process, kind := range map[string]string{"road": "number", "bud": "money"} {
-		l, err := r.s.CaseTable(r.ctx, dashBoss, app.ListAsk{WorkView: store.WorkView{Columns: []string{"data.amount"}, Filters: []store.ViewRule{{Field: "caseType", Op: "eq", Value: process}}}})
+		l, err := r.s.CaseTable(r.ctx, dashBoss, app.ListAsk{WorkView: store.WorkView{Columns: store.Cols("data.amount"), Filters: []store.ViewRule{{Field: "caseType", Op: "eq", Value: process}}}})
 		if err != nil {
 			t.Fatal(err)
 		}

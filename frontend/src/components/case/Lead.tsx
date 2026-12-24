@@ -20,7 +20,7 @@ export function Due({ at }: { at?: string }) {
 type P = {
   c: Case; open: Work[]; /** the steps of these that the reader does */ mine: Work[]; who: (u?: string) => string; /** a role in words, "" when it has none */ role: (r?: string) => string; stages: StageView[]; actions: ActionView[];
   /** what goes on by itself, and when */ waits: CaseWait[]; /** steps that come back by the calendar */ rounds?: Repeated[]; /** sub-cases still running */ kids: number; why?: string; ended?: string;
-  onAct: (a: ActionView) => void; onTalk: () => void;
+  onAct: (a: ActionView) => void; /** not there when the case type has no discussion */ onTalk?: () => void;
 };
 
 export default function Lead({ c, open, mine, who, role, stages, actions, waits, rounds, kids, why, ended, onAct, onTalk }: P) {
@@ -53,7 +53,7 @@ export default function Lead({ c, open, mine, who, role, stages, actions, waits,
         <div className="cl-do">
           {me && <Link className="btn" href={`/work/${first.id}`}>{t("Do this step")}</Link>}
           {acts.map((a) => <button key={a.key} type="button" className="btn-o" onClick={() => onAct(a)}>{a.label}</button>)}
-          {running && first && !me && <button type="button" className={acts.length ? "btn-s" : "btn-o"} onClick={onTalk}>{t("Write to those who work on it")}</button>}
+          {running && first && !me && onTalk && <button type="button" className={acts.length ? "btn-s" : "btn-o"} onClick={onTalk}>{t("Write to those who work on it")}</button>}
         </div>
       </div>
       {running && rest.length > 0 && <ul className="cl-more" aria-label={t("Going on at the same time")}>

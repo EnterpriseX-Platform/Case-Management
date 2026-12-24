@@ -26,7 +26,7 @@ configure({
   Link: TLink,
   useGo: () => useRouter().push,
   useBrand: () => { const x = useTheme(); return { logo: x.logo, name: x.org || x.product }; },
-  href: (what, key) => (what === "record" ? `/cases/${key}` : what === "form" ? `/designer/forms/${key}` : withTenant(what === "list" ? `/admin/lists/${key}` : "/admin/lists")),
+  href: (what, key) => (what === "record" ? `/cases/${key}` : what === "work" ? `/work/${key}` : what === "form" ? `/designer/forms/${key}` : withTenant(what === "list" ? `/admin/lists/${key}` : "/admin/lists")),
   signedOut: (x) => (x as { status?: number })?.status === 401 && sessionEnded(),
   back: (f) => { window.addEventListener(SESSION_BACK, f); return () => window.removeEventListener(SESSION_BACK, f); },
 

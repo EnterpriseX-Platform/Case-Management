@@ -13,5 +13,8 @@ func publicStage(st *store.Stage, name string) (th, en string) {
 		return name, ""
 	}
 	x := st.PublicName
+	if x == (store.Text{}) {
+		return name, st.NameEn
+	}
 	return firstNonEmpty(x.Th, x.En, name), x.En
 }

@@ -7,6 +7,7 @@ export type Measure = {
   /** calc: worked out from the measures with the ids a and b */ op?: string; a?: string; b?: string;
   /** the measure that is the target */ goalFrom?: string; hide?: boolean;
   /** where it differs from the panel */ groupBy?: string; dateField?: string; format?: NumberFormat;
+  /** the colour it is drawn in: "1".."8" of the stages, or their word */ tone?: string;
 };
 /** How a figure is written, on screen, in print and in Excel. */
 export type NumberFormat = { scale?: string; unit?: string; decimals?: number; limits?: { from: number; color: string }[]; words?: { value: number; text: string }[] };
@@ -34,8 +35,8 @@ export type Dash = {
 /** A change of an official dashboard that people do not see yet. */
 export type DashDraft = { content: Dash; status: "draft" | "sent" | "returned"; by: string; at: string; note?: string; reason?: string };
 export type Report = { enabled: boolean; every: string; at?: string; weekday?: number; day?: number; emails: string[]; subject?: string; formats?: string[]; lastSent?: string };
-export type Result = { columns: string[]; rows: (string | number | null)[][]; note?: string; total?: number; cols?: Col[] | null; skipped?: { field: string; type: string }[] | null;
-  /** the total row */ foot?: (string | number | null)[] | null; /** groups that are not listed */ more?: number; /** the field of each column of a list */ fields?: string[] | null; /** those of them that hold amounts */ money?: string[] | null };
+export type Result = { /** what the groups are of, in words */ by?: string; columns: string[]; rows: (string | number | null)[][]; note?: string; total?: number; cols?: Col[] | null; skipped?: { field: string; type: string }[] | null;
+  /** the total row */ foot?: (string | number | null)[] | null; /** groups that are not listed */ more?: number; /** the field of each column of a list */ fields?: string[] | null; /** those of them that hold amounts */ money?: string[] | null; /** how many decimals they were given */ decimals?: Record<string, number> | null };
 /** What a column after the first holds (key figures: a row). */
 export type Col = { measure: number; kind?: "" | "prev" | "goal" | "diff" | "change" | "share" | "total"; format?: string; goal?: number | null; /** it holds amounts */ money?: boolean };
 
@@ -43,9 +44,18 @@ export const WIDGET_TYPES = [
   { value: "chart", label: "Chart" }, { value: "figures", label: "Key figures table" }, { value: "pivot", label: "Pivot (rows × columns)" },
   { value: "cases", label: "Table of cases" }, { value: "work", label: "Table of open work" }, { value: "sla", label: "SLA bar" }, { value: "text", label: "Text" },
 ];
+const LONG = ["longtext", "richtext", "textarea"];
+export const isLong = (type: string) => LONG.includes(type);
+/** The fields a way of counting can be of: what is counted once can be any field (an organisation, a person, a choice), the others are of numbers. */
+export const fieldsOf = <F extends { type: string }>(agg: string, all: F[]) => all.filter((f) => (agg === "distinct" ? !isLong(f.type) : f.type === "number"));
+/** The field to begin with: the one there is when it still fits, else the first figure of the case. */
+export const fieldFor = (agg: string, field: string | undefined, of: { value: string }[]): string | undefined => (agg === "count" ? undefined
+  : of.some((f) => f.value === field) ? field : (agg === "distinct" ? undefined : of.find((f) => f.value.startsWith("data."))?.value) ?? of[0]?.value);
+
 export const AGGS = [
   { value: "count", label: "Count" }, { value: "sum", label: "Sum" }, { value: "avg", label: "Average" }, { value: "median", label: "Median" },
   { value: "p90", label: "90th percentile" }, { value: "min", label: "Minimum" }, { value: "max", label: "Maximum" },
+  { value: "distinct", label: "Different values" },
 ];
 
 export const STATUS = [{ value: "running", label: "In progress" }, { value: "completed", label: "Completed" }, { value: "cancelled", label: "Cancelled" }, { value: "failed", label: "Stopped by an error" }];
@@ -113,7 +123,7 @@ export function usable(ms: Measure[], i: number): Measure[] {
 }
 /** Whether a measure counts money, as the server says of a result (dashmoney.go): what is added up from amounts, or an amount divided by a number. */
 export function countsMoney(ms: Measure[], m: Measure | undefined, amount: (field: string) => boolean, deep = 0): boolean {
-  if (!m || m.agg === "count" || deep > ms.length) return false;
+  if (!m || m.agg === "count" || m.agg === "distinct" || deep > ms.length) return false;
   if (m.agg !== "calc") return !!m.field && amount(m.field);
   const [a, b] = [m.a, m.b].map((id) => countsMoney(ms, id ? ms.find((x) => x.id === id) : undefined, amount, deep + 1));
   return m.op === "plus" || m.op === "minus" ? a || b : m.op === "divide" && a && !b;

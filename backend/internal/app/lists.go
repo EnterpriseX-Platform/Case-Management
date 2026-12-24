@@ -41,7 +41,11 @@ type List struct {
 	// "date" or "year" (budget years).
 	Valid string `json:"valid,omitempty"`
 	// Parent is the list whose entries those of this one belong to.
-	Parent  string    `json:"parent,omitempty"`
+	Parent string `json:"parent,omitempty"`
+	// Open says who may ask for its choices: everybody who is signed in (true),
+	// or only through a form or a list of cases they may open (false). Not said:
+	// everybody, as lists were before this could be said.
+	Open    *bool     `json:"open,omitempty"`
 	Keepers []string  `json:"keepers,omitempty"` // people who look after the entries
 	Rev     string    `json:"rev"`
 	Count   int       `json:"count"`
@@ -56,6 +60,9 @@ type ListColumn struct {
 	Name    string   `json:"name"`
 	Type    string   `json:"type"` // text | number | date | choice
 	Options []string `json:"options,omitempty"`
+	// Give: a form may bring it along with a choice. As soon as one column says
+	// so, the others are read only by who looks after the list.
+	Give bool `json:"give,omitempty"`
 }
 
 // ListEntry is one line. Its code never changes: cases hold it.
@@ -265,6 +272,9 @@ func (s *Service) SaveList(ctx context.Context, by Actor, key, rev string, in Li
 			if !by.Has(RoleAdmin) && !contains(in.Keepers, by.ID) {
 				in.Keepers = append(in.Keepers, by.ID) // who builds it looks after it
 			}
+			if in.Open == nil {
+				in.Open = new(bool) // a new list is read only where it is asked for
+			}
 		case err != nil:
 			return err
 		case rev == "":
@@ -282,7 +292,7 @@ func (s *Service) SaveList(ctx context.Context, by Actor, key, rev string, in Li
 			return err
 		}
 		out = &in
-		return s.audit(ctx, by, "list.save", "list", listRef(key), map[string]any{"name": in.Name, "columns": len(in.Columns), "parent": in.Parent, "valid": in.Valid, "keepers": in.Keepers, "new": was == nil})
+		return s.audit(ctx, by, "list.save", "list", listRef(key), map[string]any{"name": in.Name, "columns": len(in.Columns), "parent": in.Parent, "valid": in.Valid, "keepers": in.Keepers, "open": in.Open, "new": was == nil})
 	})
 	if err != nil {
 		return nil, err

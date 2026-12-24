@@ -451,7 +451,7 @@ func TestLiveOddNames(t *testing.T) {
 	}
 }
 
-type levelless struct{ store.Store }
+type levelless struct{ *store.Memory }
 
 func (levelless) SchemaLevel(context.Context) (int, error) {
 	return 0, errors.New("the database is away")
@@ -474,7 +474,7 @@ func TestRuntimeRollbackNotKnown(t *testing.T) {
 	if c, _, b := k.do("boss", "POST", path, in); c != 409 {
 		t.Errorf("somebody changed it meanwhile: %d %s", c, b)
 	}
-	k.s.S = levelless{k.s.S}
+	k.s.S = levelless{k.s.S.(*store.Memory)}
 	if c, _, b := k.do("boss", "GET", path+"?to=1", nil); c != 500 {
 		t.Errorf("the level is not known: %d %s", c, b)
 	}

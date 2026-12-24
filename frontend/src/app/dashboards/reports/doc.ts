@@ -75,6 +75,8 @@ export function withOrgFields(r: ReportTemplate, subjects: Subject[]): ReportTem
 
 /** Places every text may have besides its own figures. */
 export const PLACES: [string, string][] = [["period", "Period of the report"], ["year", "Budget year"], ["organisation", "Organisation chosen"], ["status", "Status chosen"], ["today", "Day it is made"], ["by", "Who makes it"], ["office", "Name of our organisation"]];
+/** What every case has, for a report made of one case. */
+export const CASE_PLACES: [string, string][] = [["case.number", "Case no."], ["case.title", "Title of a case"], ["case.organisation", "Organisation"], ["case.stage", "Stage"], ["case.status", "Status"], ["case.created", "Opened"], ["case.by", "Opened by"]];
 
 /** A name for the next figure that no text uses yet. */
 export function nextValue(r: ReportTemplate): string {

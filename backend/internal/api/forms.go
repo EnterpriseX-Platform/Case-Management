@@ -18,6 +18,17 @@ func (s *Server) formRoutes(h route) {
 	h("GET /api/cases/{id}/print", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.CasePrint(r.Context(), actor(r), r.PathValue("id"))
 	})
+	h("GET /api/cases/{id}/parts", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return s.S.CaseParts(r.Context(), actor(r), r.PathValue("id"), r.URL.Query().Get("step"))
+	})
+	h("GET /api/cases/{id}/report", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		f, err := s.S.CaseReport(r.Context(), actor(r), r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		writeFile(w, f)
+		return nil, nil
+	})
 	h("GET /api/form-parts", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.FormParts(r.Context(), actor(r))
 	})

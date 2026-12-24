@@ -36,6 +36,8 @@ type Panel struct {
 	NotRequester  bool         `json:"notRequester,omitempty"`  // the person who submitted the case does not take part
 	SeenBy        []string     `json:"seenBy,omitempty"`        // score: roles that read everybody's points by name, besides who manages the case
 	TellRequester bool         `json:"tellRequester,omitempty"` // score: who opened the case is told the result
+	After         bool         `json:"after,omitempty"`         // score: who has answered reads the answers of the others from then on
+	ChairForm     string       `json:"chairForm,omitempty"`     // score: the form the chair fills in beside the outcome
 	ScoreRules
 }
 

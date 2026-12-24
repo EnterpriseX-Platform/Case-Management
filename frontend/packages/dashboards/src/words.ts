@@ -36,6 +36,11 @@ export function colName(w: Widget, res: Result, j: number): string {
   return c?.kind === "prev" ? `${label} · ${beforeWord(w)}` : c?.kind ? `${t(KIND[c.kind] ?? c.kind)} · ${label}` : label;
 }
 /** The word over the groups: a date says which one. */
-export const headName = (w: Widget): string => { const time = timeOf(w.groupBy), d = time && DATES.find((x) => x.value === time.date); return d ? t(d.label) : ""; };
+export const headName = (w: Widget, res?: Pick<Result, "by">): string => { const time = timeOf(w.groupBy), d = time && DATES.find((x) => x.value === time.date); return d ? t(d.label) : res?.by ?? ""; };
+/** Said beside the title of a panel whose cases are those of every year: the period of the page does not hold there. */
+export const periodNote = (w: Pick<Widget, "type" | "dateField" | "measures">): string => {
+  const ms = (w.measures ?? []).filter((m) => m.agg !== "calc"), all = ms.length ? ms.every((m) => (m.dateField || w.dateField) === "any") : w.dateField === "any";
+  return all && !["text", "query", "work", "sla"].includes(w.type) ? t("All periods") : "";
+};
 /** From when to when, as people of the language write dates. */
 export const periodName = (from: Date, to: Date): string => [from, to].map((x) => x.toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" })).join(" – ");

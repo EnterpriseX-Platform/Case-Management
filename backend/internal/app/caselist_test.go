@@ -34,7 +34,7 @@ func listed(a *app.ListAnswer) string {
 }
 
 func list(columns string) store.WorkView {
-	return store.WorkView{Name: "x", Columns: strings.Fields(columns)}
+	return store.WorkView{Name: "x", Columns: store.Cols(strings.Fields(columns)...)}
 }
 
 func TestCaseListFiltersSortsAddsUp(t *testing.T) {

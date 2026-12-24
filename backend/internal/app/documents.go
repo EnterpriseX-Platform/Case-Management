@@ -154,6 +154,7 @@ func (s *Service) documents(ctx context.Context, by Actor, q DocQuery) ([]DocFil
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	ctx, _ = withGlance(ctx)
 	words, view, now := s.docWords(ctx, ""), s.Viewer(by), s.Now()
 	type place struct {
 		c           *store.Case

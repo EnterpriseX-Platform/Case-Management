@@ -62,3 +62,16 @@ func TestSharedExpressions(t *testing.T) {
 		}
 	}
 }
+
+// A formula kept for many cases gives what it would give read anew, also when
+// a field is empty or of another kind in the next one.
+func TestFormulaOverManyCases(t *testing.T) {
+	f := &Formula{Src: `(a ?? 0) + (b ?? 0)`}
+	for _, vars := range []map[string]any{{"a": 1.0, "b": 2.0}, {"a": 5.0, "b": 2.5}, {"a": 1.0}, {"b": nil}, {"a": "x", "b": "y"}, {"a": "x", "b": 1.0}, {"a": "x", "b": 2.0}, {"a": 3.0, "b": 4.0}} {
+		got, err := f.Eval(vars)
+		want, wrong := EvalAny(f.Src, vars)
+		if !reflect.DeepEqual(got, want) || (err == nil) != (wrong == nil) {
+			t.Errorf("%v: %v (%v), want %v (%v)", vars, got, err, want, wrong)
+		}
+	}
+}

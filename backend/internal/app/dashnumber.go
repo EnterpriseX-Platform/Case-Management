@@ -48,8 +48,7 @@ func roundFigure(v any, n int) any {
 	if !ok {
 		return v
 	}
-	p := math.Pow(10, float64(n))
-	return math.Round(f*p) / p
+	return roundTo(f, n) // as the lists and the cases round
 }
 
 func scaleOf(f *store.NumberFormat) float64 {

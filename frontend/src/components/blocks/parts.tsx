@@ -30,12 +30,15 @@ export function Go({ url, className, children, ...rest }: { url?: string; classN
     : <a href={url} className={className} {...rest} {...(/^https?:/i.test(url) ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{children}</a>;
 }
 
-/** The buttons of a block: the first is the main one. One that leads nowhere is seen only by who writes the page. */
-export function Buttons({ w }: { w: Widget }) {
+/** Whether people see a button of the block: one with words that leads somewhere. */
+export const hasButtons = (w: Widget, outside: boolean) => (w.buttons ?? []).some((b) => leadsTo(b, outside) && say(b, "title"));
+
+/** The buttons of a block: the first is the main one, unless they are quiet. One that leads nowhere is seen only by who writes the page. */
+export function Buttons({ w, quiet }: { w: Widget; quiet?: boolean }) {
   const { outside } = useAround(), e = useEdit();
   const all = (w.buttons ?? []).map((b, i) => ({ b, i, url: leadsTo(b, outside) })).filter((x) => e || (x.url && say(x.b, "title")));
   if (!all.length) return null;
-  return <div className="pb-bt">{all.map(({ b, i, url }) => <Go key={i} url={url} className={(i ? "btn-o" : "btn") + (e && !url ? " nowhere" : "")}><Words of={b} k="title" at={{ list: "buttons", i }} ph="Text of the button" /></Go>)}</div>;
+  return <div className="pb-bt">{all.map(({ b, i, url }) => <Go key={i} url={url} className={(i || quiet ? "btn-o" : "btn") + (e && !url ? " nowhere" : "")}><Words of={b} k="title" at={{ list: "buttons", i }} ph="Text of the button" /></Go>)}</div>;
 }
 
 /** Heading and lead of a section. */

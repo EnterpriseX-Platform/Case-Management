@@ -38,12 +38,13 @@ func TestLooks(t *testing.T) {
 	for name, d := range map[string]store.Design{
 		"word": {Button: "round"}, "colour": {Ground: "red"}, "chart": {Charts: []string{"#0f62fe", "url(x)"}}, "many": {Charts: make([]string, 6)},
 		"font": {Heading: "Comic Sans"}, "size": {HeadingSize: 90}, "corner": {CardRadius: n(99)}, "sign": {Sign: "<svg>"}, "form": {Form: "wizard"},
+		"state": {State: "star"}, "state colour": {States: []string{"", "blue"}}, "many states": {States: make([]string, 9)},
 	} {
 		if _, err := s.KeepLook(ctx, maker, name, store.Theme{Design: &d}); err == nil {
 			t.Fatal("taken:", name)
 		}
 	}
-	l, err := s.KeepLook(ctx, maker, " Budget ", store.Theme{Accent: "#1d4f91", Logo: "data:image/png;base64,AA", Footer: "f", Design: &store.Design{Button: "pill", Nav: "rail", Sign: "coins", Form: "aside", Title: "main"}})
+	l, err := s.KeepLook(ctx, maker, " Budget ", store.Theme{Accent: "#1d4f91", Logo: "data:image/png;base64,AA", Footer: "f", Design: &store.Design{Button: "pill", Nav: "rail", Sign: "coins", Form: "aside", Title: "main", State: "dot", States: []string{"#34498c", "", "#15803d"}}})
 	if err != nil || l.Name != "Budget" || l.Theme.Logo != "" || l.Theme.Footer != "" {
 		t.Fatal(l, err)
 	}

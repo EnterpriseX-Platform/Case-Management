@@ -28,7 +28,15 @@ import (
 const MaxDashboardCases = 50000
 
 var widgetTypes = map[string]bool{"chart": true, "figures": true, "pivot": true, "cases": true, "work": true, "sla": true, "text": true, "query": true}
-var aggs = map[string]bool{"count": true, "sum": true, "avg": true, "median": true, "p90": true, "min": true, "max": true, Calc: true}
+var aggs = map[string]bool{"count": true, "sum": true, "avg": true, "median": true, "p90": true, "min": true, "max": true, Distinct: true, Calc: true}
+
+// Distinct is the agg of a measure that counts how many different values a
+// field has: organisations that sent something in, rather than what they sent.
+const Distinct = "distinct"
+
+// measureTones are the colours a measure can have: those of stages, by place
+// or by word.
+var measureTones = []string{"", "1", "2", "3", "4", "5", "6", "7", "8", "blue", "teal", "green", "yellow", "orange", "red", "purple", "grey"}
 
 // ---- storage and sharing
 
@@ -133,6 +141,12 @@ func checkMeasures(w *store.Widget) error {
 			return invalid("%s: two measures are named %q", title, m.ID)
 		}
 		seen[m.ID] = true
+		if !contains(measureTones, m.Tone) {
+			return invalid("%s: unknown colour %q", title, m.Tone)
+		}
+		if m.Agg == Distinct && m.Field == "" {
+			return invalid("%s: choose what %q counts", title, m.Label)
+		}
 		if err := checkFormat(title, m.Format); err != nil {
 			return err
 		}
@@ -298,7 +312,10 @@ type Result struct {
 	More    int      `json:"more,omitempty"`   // groups over the limit that are not listed
 	Fields  []string `json:"fields,omitempty"` // of a list: the field of each column
 	Money   []string `json:"money,omitempty"`  // of a list: the fields that hold amounts
-	Cols    []Column `json:"cols,omitempty"`   // what each column after the first holds; of key figures each row
+	// Decimals are those the fields of a list were given in the case type.
+	Decimals map[string]int `json:"decimals,omitempty"`
+	Cols     []Column       `json:"cols,omitempty"` // what each column after the first holds; of key figures each row
+	By       string         `json:"by,omitempty"`   // what the groups are of: the word of the field
 	// Skipped are filters of the page that some case types have no field for.
 	Skipped []SkippedFilter `json:"skipped,omitempty"`
 }
@@ -367,10 +384,12 @@ func (s *Service) loadCases(ctx context.Context, by Actor, w store.Widget, page 
 	if len(cs) > MaxDashboardCases {
 		cs, note = cs[:MaxDashboardCases], fmt.Sprintf("only the newest %d cases are counted", MaxDashboardCases)
 	}
+	ctx, _ = withGlance(ctx) // the versions of the cases are read once, not for every value
 	now := s.Now()
 	user, _ := s.S.GetUser(ctx, by.ID)
 	types := map[string]CaseAccess{}
 	view := s.Viewer(by)
+	view.whole = true
 	var out []caseRow
 	for _, c := range cs {
 		if c.Test || !s.reportSees(ctx, by, user, c, types) {
@@ -432,9 +451,9 @@ func (v *Viewer) caseField(ctx context.Context, c *store.Case, field string, now
 			return nil
 		}
 		if table, col, inner := strings.Cut(k, "."); inner {
-			return columnTotal(v.Field(ctx, c, table), col)
+			return exactTotal(v.Field(ctx, c, table), col, v.decimals(ctx, c, k))
 		}
-		return v.Field(ctx, c, k)
+		return v.data(ctx, c, k)
 	}
 	return caseField(c, field, now)
 }
@@ -442,7 +461,10 @@ func (v *Viewer) caseField(ctx context.Context, c *store.Case, field string, now
 // columnTotal is the total of a column of a table, or its number of rows
 // ("#"). A table inside a table is reached as "<column>.<column>". A column no
 // row has is nothing, not zero.
-func columnTotal(v any, col string) any {
+func columnTotal(v any, col string) any { return exactTotal(v, col, 2) }
+
+// exactTotal is columnTotal with as many decimals as the column was given.
+func exactTotal(v any, col string, decimals int) any {
 	rows, ok := v.([]any)
 	if !ok {
 		return nil
@@ -456,7 +478,7 @@ func columnTotal(v any, col string) any {
 		m, _ := r.(map[string]any)
 		x, has := m[inner]
 		if deeper {
-			x = columnTotal(x, rest)
+			x = exactTotal(x, rest, decimals)
 			has = x != nil
 		}
 		found = found || has
@@ -467,7 +489,7 @@ func columnTotal(v any, col string) any {
 	if !found {
 		return nil
 	}
-	return round(t)
+	return roundTo(t, decimals)
 }
 
 func caseField(c *store.Case, field string, now time.Time) any {
@@ -562,13 +584,15 @@ func counts(m store.Measure, get getter) bool {
 // aggregate computes one measure over rows.
 func aggregate(m store.Measure, rows []getter) any {
 	var vals []float64
-	n := 0
+	n, different := 0, map[string]bool{}
 	for _, get := range rows {
 		if !counts(m, get) {
 			continue
 		}
 		n++
-		if m.Agg != "count" {
+		if m.Agg == Distinct {
+			eachValue(get(m.Field), func(v any) { different[groupKey(v)] = true })
+		} else if m.Agg != "count" {
 			if f, ok := num(get(m.Field)); ok {
 				vals = append(vals, f)
 			}
@@ -577,6 +601,8 @@ func aggregate(m store.Measure, rows []getter) any {
 	switch m.Agg {
 	case "count":
 		return n
+	case Distinct:
+		return len(different)
 	case "sum":
 		t := 0.0
 		for _, v := range vals {
@@ -608,6 +634,18 @@ func aggregate(m store.Measure, rows []getter) any {
 }
 
 func round(f float64) float64 { return math.Round(f*100) / 100 }
+
+// eachValue calls do for a value, or for each one of a list; what is empty is
+// no value.
+func eachValue(v any, do func(any)) {
+	if xs, ok := v.([]any); ok {
+		for _, x := range xs {
+			eachValue(x, do)
+		}
+	} else if v != nil && fmt.Sprint(v) != "" {
+		do(v)
+	}
+}
 
 func groupKey(v any) string {
 	if v == nil || fmt.Sprint(v) == "" {
@@ -826,6 +864,9 @@ func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFil
 			before = within(rows, dates, pf, pt)
 		}
 		r = groupTable(gets, before, was, move, w, note, names)
+		if w.GroupBy != "" {
+			r.By = columnWordIn(names, w.GroupBy, firstNonEmpty(langOf(ctx), "th"))
+		}
 	}
 	r.Skipped = page.left()
 	names.markMoney(r, w, f.Process)
@@ -868,6 +909,9 @@ func (names dashNames) of(g getter, field string) string {
 	return names.label(process, field, g(field))
 }
 
+// cancelledWord is what a cancelled case shows for its stage in a table.
+const cancelledWord = "word:cancelled"
+
 func (names dashNames) label(process, field string, v any) string {
 	k := groupKey(v)
 	if (field == "processKey" || field == "caseType") && names[k] != "" {
@@ -900,8 +944,11 @@ func (names dashNames) people(ids string) string {
 	return strings.Join(xs, ", ")
 }
 
+// processNames are the words of the case types, in the language of the reader
+// where a word has one.
 func (s *Service) processNames(ctx context.Context) dashNames {
-	out := dashNames{}
+	out, lang := dashNames{}, langOf(ctx)
+	out[cancelledWord] = markWord(ctx, ListMark{Key: "cancelled"})
 	put := func(k, v string) { // versions come newest first: their words win
 		if out[k] == "" {
 			out[k] = v
@@ -921,9 +968,10 @@ func (s *Service) processNames(ctx context.Context) dashNames {
 					fs = s.CaseFields(ctx, v)
 				}
 				for _, st := range stages {
-					put(p.Key+"|stage:"+st.Key, st.Name)
-					put(p.Key+"|move.from:"+st.Key, st.Name)
-					put(p.Key+"|move.to:"+st.Key, st.Name)
+					n := st.In(lang)
+					put(p.Key+"|stage:"+st.Key, n)
+					put(p.Key+"|move.from:"+st.Key, n)
+					put(p.Key+"|move.to:"+st.Key, n)
 				}
 				for _, f := range fs {
 					if v.Status != store.Draft { // no case holds anything of it yet
@@ -1033,6 +1081,14 @@ func casesTable(gets []getter, w store.Widget, most int, note string, names dash
 		r.Columns = append(r.Columns, columnWord(names, c))
 	}
 	r.Columns = append(r.Columns, "_id")
+	for _, c := range r.Fields {
+		if n, ok := names.decimals(w.Process, c); ok {
+			if r.Decimals == nil {
+				r.Decimals = map[string]int{}
+			}
+			r.Decimals[c] = n
+		}
+	}
 	for i, g := range gets {
 		if i >= limit {
 			break
@@ -1041,9 +1097,17 @@ func casesTable(gets []getter, w store.Widget, most int, note string, names dash
 		for _, c := range cols {
 			v := g(c)
 			if n, ok := v.(float64); ok {
-				v = round(n)
+				process, _ := g("processKey").(string)
+				if d, ok := names.decimals(process, c); ok {
+					v = roundTo(n, d)
+				} else {
+					v = round(n)
+				}
 			} else if v != nil {
 				v = names.of(g, c)
+			}
+			if c == "stage" && g("status") == "cancelled" { // it stands at a stage it did not reach
+				v = names[cancelledWord]
 			}
 			row = append(row, v)
 		}
@@ -1063,8 +1127,10 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 	}
 	now := s.Now()
 	cases := map[string]*store.Case{}
+	ctx, _ = withGlance(ctx)
 	types := map[string]CaseAccess{}
 	view := s.Viewer(by)
+	view.whole = true
 	user, _ := s.S.GetUser(ctx, by.ID)
 	var gets []getter
 	var items []*store.Work

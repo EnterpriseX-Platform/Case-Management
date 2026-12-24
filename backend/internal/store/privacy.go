@@ -66,7 +66,8 @@ func (m *Memory) EraseCopies(ctx context.Context, id string) error {
 	for k, w := range m.work {
 		if w.CaseID == id {
 			c := cp(w)
-			c.CaseTitle, c.Draft, c.DraftAt, c.Input = "", nil, nil, nil
+			c.CaseTitle, c.Input = "", nil
+			c.DropDraft()
 			m.work[k] = c
 		}
 	}

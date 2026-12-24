@@ -10,6 +10,7 @@ export type Design = {
   icons?: "off" | "on"; heading?: string; headingSize?: number; nav?: "side" | "rail" | "top"; /** a drawing beside the name, where there is no logo */ sign?: string; mark?: "bar" | "tint" | "fill"; head?: "plain" | "band"; /** what a page stands on */ sheet?: "parts" | "whole";
   button?: "corner" | "pill"; field?: "line" | "box" | "fill"; labels?: "top" | "side"; card?: "flat" | "line" | "shadow"; cardRadius?: number;
   table?: "head" | "lines" | "stripes"; gap?: "tight" | "normal" | "wide"; width?: "full" | "middle"; /** of forms that do not say it themselves */ form?: "sections" | "steps" | "aside"; charts?: string[];
+  /** a stage or a coloured choice: on a tinted ground, or a dot before the word */ state?: "fill" | "dot"; /** of the eight colours of stages and choices; "" is the usual one */ states?: string[];
 };
 
 /** The choices with words, and what each one is called in the designer. */
@@ -27,6 +28,7 @@ export const CHOICES = {
   labels: { label: "Names of fields", of: [["top", "Above"], ["side", "At the left"]] },
   card: { label: "Cards", of: [["flat", "Flat"], ["line", "Outlined"], ["shadow", "With a shadow"]] },
   table: { label: "Tables", of: [["head", "Tinted head"], ["lines", "Lines only"], ["stripes", "Striped"]] },
+  state: { label: "Stages and choices", of: [["fill", "Tinted ground"], ["dot", "Dot before the word"]] },
 } as const;
 export type Choice = keyof typeof CHOICES;
 
@@ -94,7 +96,7 @@ export function paper(d: Design | undefined, dark: boolean) {
 
 /** The same look on white paper: colours of a page that is dark by itself are left out. */
 export const forPaper = <T extends Theme>(t: T): T => (t.design && isDark(paper(t.design, false).surface)
-  ? { ...t, design: { ...t.design, ground: undefined, surface: undefined, ink: undefined, title: undefined, link: undefined, charts: undefined } } : t);
+  ? { ...t, design: { ...t.design, ground: undefined, surface: undefined, ink: undefined, title: undefined, link: undefined, charts: undefined, states: undefined } } : t);
 
 /** CSS custom properties of a design; colours that cannot be read are moved until they can. */
 export function designVars(t: Theme, dark: boolean): Record<string, string> {
@@ -131,6 +133,12 @@ export function designVars(t: Theme, dark: boolean): Record<string, string> {
   if (d.headingSize) v["--cm-h1"] = `${d.headingSize}px`;
   if (d.cardRadius !== undefined) v["--cm-card-r"] = `${d.cardRadius}px`;
   (d.charts ?? []).slice(0, 5).forEach((c, i) => { if (isHex(c)) v[`--series-${i + 1}`] = seen(c, surface, ink); });
+  // a stage or a choice in a colour of its own: its ground, the text on it, and a dot or a line on the page
+  (d.states ?? []).slice(0, 8).forEach((c, i) => {
+    if (!isHex(c)) return;
+    const on = mix(surface, c, night ? 0.3 : 0.14);
+    Object.assign(v, { [`--fl-${i + 1}`]: on, [`--fl-${i + 1}-ink`]: readable(c, [on], night), [`--fl-${i + 1}-mark`]: readable(c, [surface], night) });
+  });
   return v;
 }
 

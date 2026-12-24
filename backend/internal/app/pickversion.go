@@ -135,6 +135,11 @@ type PickAsk struct {
 	Amount *PickQuestion `json:"amount,omitempty"`
 	Years  []int         `json:"years,omitempty"`
 	Titled bool          `json:"titled,omitempty"` // an answer names the case: no title is asked for
+	Offers []OfferCard   `json:"offers,omitempty"` // the kinds of request to choose from
+	Again  bool          `json:"again,omitempty"`  // a case can begin from an earlier one
+	// Offered: there are kinds of request to choose from. With none in Offers
+	// there is nothing this person may open.
+	Offered bool `json:"offered,omitempty"`
 }
 
 type PickQuestion struct {
@@ -153,7 +158,11 @@ func (s *Service) PickAsks(ctx context.Context, by Actor, key string) (*PickAsk,
 		out = s.pickAsks(ctx, p)
 	}
 	if v, err := s.versionFor(ctx, key, 0, nil); err == nil && v.Model != nil {
-		out.Titled = v.Model.TitleFrom != ""
+		out.Titled, out.Again = v.Model.TitleFrom != "", continueOf(v) != nil
+		out.Offered = len(v.Model.Offers) > 0
+		if out.Offers, err = s.offerCards(ctx, by, key, v); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

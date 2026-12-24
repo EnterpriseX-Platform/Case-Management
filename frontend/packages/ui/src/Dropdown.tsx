@@ -13,6 +13,10 @@ type Props = {
   multiple?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  /** One of them is always chosen: there is no row for none. */
+  required?: boolean;
+  /** Stands before what is chosen, not before the choices. */
+  prefix?: string;
   allowCustom?: boolean;
   /** Shows values that are not in options (custom entries) in words. */
   fmt?: (v: string) => string;
@@ -30,7 +34,7 @@ const ddAria = (a?: Record<string, any>) => {
   return x;
 };
 
-export default function Dropdown({ options, value, onChange, multiple, placeholder = "Select", disabled, allowCustom, fmt, a, server }: Props) {
+export default function Dropdown({ options, value, onChange, multiple, placeholder = "Select", disabled, required, prefix, allowCustom, fmt, a, server }: Props) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const told = useRef(server);
@@ -61,7 +65,9 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
       const below = H - b.bottom, up = below < 300 && b.top > below;
       const w = Math.min(Math.max(b.width, 280), W - 16);
       el.style.width = `${w}px`;
-      el.style.left = `${Math.max(8, Math.min(b.left, W - w - 8))}px`;
+      // a list wider than its button ends where the button does, where it would stand out at the right
+      const left = b.left + w > W - 16 ? b.left + b.width - w : b.left;
+      el.style.left = `${Math.max(8, Math.min(left, W - w - 8))}px`;
       el.style.top = up ? "auto" : `${b.bottom}px`;
       el.style.bottom = up ? `${H - b.top}px` : "auto";
       el.style.setProperty("--dd-max", `${Math.max(120, Math.min(264, (up ? b.top : below) - 56))}px`);
@@ -102,7 +108,7 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
       <button {...ddAria(a)} type="button" className="dd-btn" disabled={disabled} onClick={() => { if (!open) setHi(Math.max(0, options.findIndex((o) => o.value === sel[0]))); setOpen(!open); }}
         aria-haspopup="listbox" aria-expanded={open}>
         <span className={sel.length ? "" : "muted"}>
-          {sel.length ? sel.map(label).join(", ") : t(placeholder)}
+          {sel.length ? (prefix ? `${prefix}: ` : "") + sel.map(label).join(", ") : t(placeholder)}
         </span>
         <span className="dd-caret">▾</span>
       </button>
@@ -120,7 +126,7 @@ export default function Dropdown({ options, value, onChange, multiple, placehold
               } else if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
             }} />
           <div className="dd-list" id={lid} role="listbox" aria-multiselectable={multiple || undefined}>
-            {!multiple && sel.length > 0 && (
+            {!multiple && !required && sel.length > 0 && !options.some((o) => o.value === "") && (
               <div className="dd-opt muted" role="option" aria-selected={false} onMouseDown={stay} onClick={() => { onChange(""); setOpen(false); }}>{t("— None —")}</div>
             )}
             {list.map((o, i) => (

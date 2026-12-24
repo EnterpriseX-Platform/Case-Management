@@ -2,6 +2,7 @@
 // for values - the same as dashnumber.go writes it in print and in Excel.
 import { currentLang, locale, t } from "@lowcode/core/i18n";
 import { amountText } from "@lowcode/core/numbers";
+import { TONES } from "@lowcode/core/tones";
 import type { NumberFormat as Chosen } from "./model.ts";
 
 /** What the builder chose, and whether the figure is an amount: that is known only with the result. */
@@ -14,6 +15,10 @@ export const LIMIT_COLORS = [
   { value: "green", label: "Green", css: "var(--status-good)" }, { value: "blue", label: "Blue", css: "var(--series-1)" },
 ];
 export const limitCss = (c?: string) => LIMIT_COLORS.find((x) => x.value === c)?.css;
+/** The place of the colour a measure was given among the eight of the stages: by number or by word ("teal"). */
+export const toneOf = (c?: string) => TONES.find((x) => x.value === c || x.label.toLowerCase() === c)?.value;
+/** The same as a colour to draw with; undefined: it takes its turn among the colours of charts. */
+export const toneCss = (c?: string) => { const n = toneOf(c); return n && `var(--fl-${n}-mark)`; };
 export const scaleOf = (f?: NumberFormat) => (f?.scale === "thousand" ? 1e3 : f?.scale === "million" ? 1e6 : 1);
 
 /** The unit with its scale: "million baht", "ล้านบาท". */

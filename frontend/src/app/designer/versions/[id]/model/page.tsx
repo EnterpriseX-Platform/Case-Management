@@ -14,7 +14,7 @@ import Dropdown from "@lowcode/ui/Dropdown";
 import DurPicker from "@lowcode/ui/DurPicker";
 import LetterEditor from "@/components/LetterEditor";
 import { Viewer } from "@lowcode/flow/Bpmn";
-import { PublicStage } from "@/components/PublicStage";
+import { PublicStage, StageEn } from "@/components/PublicStage";
 import { TonePick } from "@lowcode/ui/Tone";
 import DataFields, { DataRules } from "@/components/DataFields";
 import { pickFields } from "@lowcode/ui/Pickers";
@@ -119,7 +119,8 @@ export default function ModelDesigner() {
               <tbody>
                 {m.stages.map((s, i) => (
                   <tr key={i} onMouseEnter={() => setFocus(s.key)}>
-                    <td><input value={s.name} disabled={!draft} onChange={(x) => setStage(i, { name: x.target.value, ...(s.key && !/^stage(-\d+)?$/.test(s.key) ? {} : { key: slugKey(x.target.value, "stage", m.stages.filter((_, j) => j !== i).map((y) => y.key)) }) })} /></td>
+                    <td><input value={s.name} disabled={!draft} onChange={(x) => setStage(i, { name: x.target.value, ...(s.key && !/^stage(-\d+)?$/.test(s.key) ? {} : { key: slugKey(x.target.value, "stage", m.stages.filter((_, j) => j !== i).map((y) => y.key)) }) })} />
+                      <StageEn value={s.nameEn} name={s.name} disabled={!draft} onChange={(nameEn) => setStage(i, { nameEn })} /></td>
                     <td><TonePick value={s.color} label={s.name} disabled={!draft} onChange={(color) => setStage(i, { color })} /></td>
                     <td><PublicStage value={s.publicName} name={s.name} disabled={!draft} onChange={(publicName) => setStage(i, { publicName })} /></td>
                     <td className="dev-only"><input value={s.key} disabled={!draft} onChange={(x) => setStage(i, { key: slug(x.target.value) })} /></td>

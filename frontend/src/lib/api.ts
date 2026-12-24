@@ -1,6 +1,7 @@
 import type { FileMeta, FileRef, FileLimits, CondRule, Cond, ChoiceFrom, Field, StartRow, SimilarRule, FormPage, Form, Schema, SignLine, Choice, DataFieldDef, DataRuleDef, BackStep } from "@lowcode/core/types";
 import type { Panel, Escalation, Routing } from "@lowcode/flow/types";
 import type { NumberFormat } from "./casenumber";
+import type { AmountOf, CaseHead, CaseTab, SeriesOf } from "./casehead";
 import { explain } from "./say";
 import { siteNow, stripTenant, tenant, tkey, tp } from "./tenant";
 import type { ScoreRules, ScoreSheet } from "@lowcode/flow/scores";
@@ -213,12 +214,17 @@ export type Widget = {
   width: number; widget: string; url?: string; text?: string; textEn?: string;
   title?: string; titleEn?: string; ref?: string; /** dashboard: only where its field is that of the case */ match?: { field: string; from: string }[]; image?: FileRef; alt?: string; count?: number; /** documents: of which case types, in which folders */ docs?: { types?: string[]; by?: string[] };
   items?: { title?: string; titleEn?: string; text?: string; textEn?: string; url?: string; icon?: string; image?: FileRef; /** services, figures: which service */ ref?: string; /** services: this one is left out */ hide?: boolean; /** which figure of it */ count?: "received" | "finished" | "days"; /** files */ file?: FileRef; /** contact */ phone?: string; email?: string }[];
-  /** blocks of sections (components/blocks): the composition, the drawing, a search over the services, the buttons */ look?: string; motif?: string; search?: boolean; buttons?: PageButton[];
+  /** blocks of sections (components/blocks): the composition; tile "figure", steps, greeting and list "plain", dashboard "lines": the drawing, a search over the services, the buttons */ look?: string; motif?: string; search?: boolean; buttons?: PageButton[];
   /** figures, filled in by the server: one for each item */ values?: (number | null)[];
   /** who sees the block, and from which day until which */ roles?: string[]; from?: string; until?: string;
   tone?: string; icon?: string; /** banner: the day it is about */ due?: string;
-  /** tile: a list or a dashboard, which figure of it */ source?: "list" | "dashboard"; panel?: string; figure?: string;
-};
+  /** tile: a list or a dashboard, which figure of it */ source?: "list" | "dashboard"; /** a dashboard as a block shows only this panel, too */ panel?: string; figure?: string;
+  /** tile: a second figure under the first; "" counts the cases */ also?: { figure?: string; label?: Text; decimals?: number };
+  /** banner: tells of the open round of this case type, and is not there without one */ round?: string;
+  /** list: said when there is nothing in it */ empty?: Text; /** list: the one "Show all" opens, when it is another */ all?: string;
+  /** fields, attachments: these answers of the case; under: smaller, below the value */ fields?: BlockField[]; /** parts: the step whose form it is */ step?: string;
+} & AmountOf & SeriesOf;
+export type BlockField = string | { key: string; under?: string[] };
 /** A button of a page: to a place of the site or the app, or to an address. */
 export type PageButton = { title?: string; titleEn?: string; to?: "services" | "service" | "track" | "news" | "work" | "cases" | "page" | "link"; ref?: string; url?: string };
 /** How a row of a page is drawn. Without any of it: as pages were before there were sections. */
@@ -243,7 +249,7 @@ export type Work = {
   input?: Record<string, unknown>; sla?: string; dueAt?: string; caseId: string; caseNumber: string; caseTitle: string;
   status: string; createdAt: string; completedBy?: string; completedAt?: string;
   queue?: string; urgency?: number; goalAt?: string; delegatedFrom?: string;
-  draft?: Record<string, unknown>; draftAt?: string;
+  draft?: Record<string, unknown>; draftAt?: string; draftBy?: string;
   note?: string; noteBy?: string; fixed?: boolean; // sent back: what must be changed, and who asked
 };
 /** How far a step answered by several people is. */
@@ -251,19 +257,20 @@ export type GroupState = {
   kind: "vote" | "levels" | "score"; score?: ScoreSheet; rule?: string; answered: number; total: number; levels?: string[];
   before?: { level?: string; who: string; at?: string; approved?: boolean; text?: string }[];
   /** The group of the earlier step named step has decided. */
-  done?: boolean; step?: string;
+  done?: boolean; step?: string; node?: string;
 };
 export type Audit = { seq?: number; app?: string; ip?: string; denied?: boolean; at: string; actor: string; action: string; entity: string; ref: string; data?: Record<string, unknown> };
 
 // ---- case model ----
 export type StageDef = { key: string; name: string; kind: "primary" | "alternate" | "resolution"; steps: string[]; entry?: string; sla?: string } & StageLook;
 /** One of the colours "1".."8" (lib/tones.ts), and the name for who applied. */
-export type StageLook = { color?: string; publicName?: Text };
+export type StageLook = { color?: string; /** where people read English */ nameEn?: string; publicName?: Text };
 export type ActionDef = {
   key: string; label: string; kind: "update" | "stage" | "child"; target?: string; formKey?: string;
   stages?: string[]; roles?: string[]; pass?: string[]; confirm?: boolean;
 };
-export type CaseModel = { stages: StageDef[]; data: DataFieldDef[]; rules?: DataRuleDef[]; actions: ActionDef[]; lifecycle?: Lifecycle; decisions?: DecisionTable[]; connectors?: Connector[]; letters?: LetterDef[]; continue?: Continue; /** the answer that names a case */ titleFrom?: string; /** to choose from when work is sent back */ reasons?: string[]; notices?: Notice[]; /** the requester is not told by themselves how it ended */ quietResult?: boolean; /** who sent a case in from the web takes part in its discussion */ publicTalk?: boolean };
+export type CaseModel = { stages: StageDef[]; data: DataFieldDef[]; rules?: DataRuleDef[]; actions: ActionDef[]; lifecycle?: Lifecycle; decisions?: DecisionTable[]; connectors?: Connector[]; letters?: LetterDef[]; continue?: Continue; /** the answer that names a case */ titleFrom?: string; /** to choose from when work is sent back */ reasons?: string[]; notices?: Notice[]; /** the requester is not told by themselves how it ended */ quietResult?: boolean; /** who sent a case in from the web takes part in its discussion */ publicTalk?: boolean; /** what stands on the page of a case; without them as always */ head?: CaseHead; tabs?: CaseTab[]; /** kinds of request shown where a case is opened */ offers?: Offer[] };
+export type Offer = { key: string; label: Text; text?: Text; tag?: Text; /** the word on its link */ go?: Text; vars?: Record<string, unknown>; roles?: string[]; /** only while this round is open, by id or name */ round?: string };
 /** A new case may begin from an earlier one: of these types too, without these answers. */
 export type Continue = { from?: string[]; skip?: string[]; columns?: string[] };
 export type NoticeTo = { kind: "requester" | "role" | "field" | "org" | "step"; value?: string; role?: string };

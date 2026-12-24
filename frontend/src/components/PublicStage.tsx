@@ -1,5 +1,5 @@
 "use client";
-// The name of a stage as who applied reads it, in both languages.
+// The name of a stage in English, and as who applied reads it in both languages.
 import { t } from "@/lib/i18n";
 import { part, Text, withPart } from "@lowcode/core/text";
 
@@ -13,3 +13,7 @@ export function PublicStage({ value, name, onChange, disabled }: { value?: Text;
     </details>
   );
 }
+
+/** The name of a stage on the pages of who reads English; without it the name it has. */
+export const StageEn = ({ value, name, onChange, disabled }: { value?: string; name: string; onChange: (x?: string) => void; disabled?: boolean }) => (disabled && !value ? null
+  : <input className="fl-en" value={value ?? ""} disabled={disabled} maxLength={200} placeholder={t("Name in English")} aria-label={`${t("Name in English")}: ${name}`} onChange={(x) => onChange(x.target.value || undefined)} />);

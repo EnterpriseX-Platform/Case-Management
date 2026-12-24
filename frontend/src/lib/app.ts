@@ -26,15 +26,15 @@ export type AppPart = { process: string; versionId: string; versionNo?: number; 
 /** A micro app offered on the web to people without an account. */
 export type PublicService = { title: Text; intro: Text; days?: number; email?: string; name?: string };
 export type AppContent = {
-  name: Text; description?: string; parts?: AppPart[]; roles?: AppRole[]; menu?: AppMenu[]; homes?: AppHome[]; theme?: Theme; notice?: AppNotice; /** what other systems and the public read */ datasets?: Dataset[];
+  name: Text; /** for the bar at the top, where the name does not fit */ short?: Text; description?: string; parts?: AppPart[]; roles?: AppRole[]; menu?: AppMenu[]; homes?: AppHome[]; theme?: Theme; notice?: AppNotice; /** what other systems and the public read */ datasets?: Dataset[];
   /** in a release: the copies it runs with */ screens?: Screen[]; dashboards?: Dash[];
   /** lists of cases of the app */ lists?: CaseView[];
   /** the app works by year */ period?: { by: string; ahead?: number };
   /** its site on the web, for everyone */ site?: SiteSettings;
 };
 export type AppView = {
-  key: string; name: Text; description?: string; release: number; preview?: boolean; paused?: boolean; menu: AppMenu[]; home?: AppHome;
-  parts: { process: string; name: string; create?: boolean; theme?: Theme }[]; roles: AppRole[]; theme?: Theme; notice?: AppNotice; mayEdit?: boolean; allRoles?: AppRole[]; /** sees what is for every role */ all?: boolean; period?: Period;
+  key: string; name: Text; short?: Text; description?: string; release: number; preview?: boolean; paused?: boolean; menu: AppMenu[]; home?: AppHome;
+  parts: { process: string; name: string; create?: boolean; theme?: Theme }[]; roles: AppRole[]; theme?: Theme; notice?: AppNotice; mayEdit?: boolean; allRoles?: AppRole[]; /** sees what is for every role */ all?: boolean; period?: Period; /** by entry of the menu: what its number counts, where that is another list */ counted?: Record<string, Text>;
 };
 export type MyApp = { key: string; name: Text; description?: string; theme?: Theme; work: number; duties?: string[] };
 
@@ -100,7 +100,9 @@ export function roleText(role?: string): string {
   if (!role) return "";
   const m = /^a:([^:]+):(.+)$/.exec(role);
   const key = m ? m[2] : role;
-  return (m ? state.app?.key === m[1] && tx(state.app.allRoles?.find((r) => r.key === key)?.name) : orgRoleName(role)) || key;
+  // a role of the organisation that it gave no name goes by the one the app has for it
+  const here = !m || state.app?.key === m[1] ? tx(state.app?.allRoles?.find((r) => r.key === key)?.name) : "";
+  return (m ? here : orgRoleName(role) || here) || key;
 }
 
 /** Says which case type a page is about, so that the micro app's own look is shown while the page stands. */

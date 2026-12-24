@@ -111,7 +111,7 @@ export function Donut({ parts, total }: { parts: Part[]; total: string }) {
   const all = parts.reduce((a, p) => a + Math.max(0, p.value), 0);
   let a0 = -Math.PI / 2;
   const at = (a: number, r: number) => `${70 + r * Math.cos(a)},${70 + r * Math.sin(a)}`;
-  return <div className="ck-donut">
+  return <div className="ck-donut-c"><div className="ck-donut">
     <svg viewBox="0 0 140 140" role="img" aria-label={parts.map((p) => `${p.label} ${p.said}`).join(", ")}>
       {parts.map((p, i) => {
         const v = Math.max(0, p.value), a1 = a0 + (all ? v / all : 0) * Math.PI * 2, big = a1 - a0 > Math.PI ? 1 : 0;
@@ -121,9 +121,9 @@ export function Donut({ parts, total }: { parts: Part[]; total: string }) {
       })}
       <text x={70} y={74} textAnchor="middle" className="ck-mid" textLength={total.length > 10 ? 70 : undefined} lengthAdjust="spacingAndGlyphs">{total}</text>
     </svg>
-    <ul>{parts.map((p, i) => { const inner = <><i style={{ background: p.color }} /><span>{p.label}</span><b>{p.said}</b><small>{pct(Math.max(0, p.value), all)}</small></>;
+    <ul>{parts.map((p, i) => { const inner = <><i style={{ background: p.color }} /><span title={p.label}>{p.label}</span><b>{p.said}</b><small>{pct(Math.max(0, p.value), all)}</small></>;
       return <li key={i} onMouseEnter={() => setHv(i)} onMouseLeave={() => setHv(null)}>{p.go && p.value ? <button type="button" onClick={p.go}>{inner}</button> : <div>{inner}</div>}</li>; })}</ul>
-  </div>;
+  </div></div>;
 }
 
 /** Parts of a whole as boxes: the larger, the more. The words stand on a pale ground, so they are read on every colour. */
@@ -141,14 +141,14 @@ export function Boxes({ parts }: { parts: Part[] }) {
 
 export type Dial = { label: string; value: number | null; said: string; goal?: number; goalSaid?: string; color?: string; go?: () => void };
 /** Half a circle that is full when the target is reached; past it a mark shows where the target was. */
-export function Gauges({ dials }: { dials: Dial[] }) {
+export function Gauges({ dials, title }: { dials: Dial[]; /** of the panel: not said again under the figure */ title?: string }) {
   return <div className="ck-gauges">{dials.map((d, i) => {
     const v = Math.max(0, d.value ?? 0), goal = d.goal && d.goal > 0 ? d.goal : 0, top = Math.max(goal, v) || 1, reached = goal ? Math.round((v / goal) * 100) : null;
     const arc = (a: number, b: number) => { const p = (x: number) => `${60 - 48 * Math.cos(Math.PI * x)},${60 - 48 * Math.sin(Math.PI * x)}`; return `M${p(a)}A48,48 0 0 1 ${p(b)}`; };
     const inner = <>
       <svg viewBox="0 0 120 68" aria-hidden><path d={arc(0, 1)} className="ck-g0" /><path d={arc(0, Math.max(0.004, v / top))} className="ck-g1" style={{ stroke: d.color ?? "var(--series-1)" }} />
         {goal > 0 && v > goal && <line x1={60 - 38 * Math.cos((Math.PI * goal) / top)} y1={60 - 38 * Math.sin((Math.PI * goal) / top)} x2={60 - 58 * Math.cos((Math.PI * goal) / top)} y2={60 - 58 * Math.sin((Math.PI * goal) / top)} className="ck-g2" />}</svg>
-      <b>{d.said}</b><span>{d.label}</span>{goal > 0 && <small>{t("Aim")} {d.goalSaid}{reached !== null && `, ${reached}%`}</small>}</>;
+      <b>{d.said}</b>{(dials.length > 1 || d.label !== title) && <span>{d.label}</span>}{goal > 0 && <small>{t("Aim")} {d.goalSaid}{reached !== null && `${reached}%` !== d.said && `, ${reached}%`}</small>}</>;
     return d.go ? <button type="button" key={i} onClick={d.go}>{inner}</button> : <div key={i}>{inner}</div>;
   })}</div>;
 }

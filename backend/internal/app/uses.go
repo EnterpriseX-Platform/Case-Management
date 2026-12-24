@@ -296,6 +296,13 @@ func (s *Service) versionUses(ctx context.Context, kind, key string, add func(Us
 			if v.Model != nil && kind == "form" {
 				in = in || slices.ContainsFunc(v.Model.Actions, func(a store.CaseAction) bool { return a.FormKey == key })
 			}
+			if !in && kind == "form" { // of the chair of a group: only the drawing names it
+				if p, _, err := s.Process(ctx, v.ID); err == nil {
+					for _, n := range p.Nodes {
+						in = in || panelForm(n) == key
+					}
+				}
+			}
 			if in {
 				add(Use{Kind: "version", Key: p.Key + "/" + v.ID, Name: p.Name, Part: strconv.Itoa(v.No)})
 			}

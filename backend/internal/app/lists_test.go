@@ -54,7 +54,7 @@ func TestListRegister(t *testing.T) {
 	if ls, err := s.Lists(other, sysAdmin); err != nil || len(ls) != 0 {
 		t.Fatalf("another organisation sees the lists: %v %v", ls, err)
 	}
-	if _, err := s.Choices(other, "province", app.ChoiceAsk{}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.Choices(other, designer, "province", app.ChoiceAsk{}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("another organisation gets the choices: %v", err)
 	}
 	// who may do what
@@ -113,13 +113,13 @@ func TestListRegister(t *testing.T) {
 	if _, err := s.OrderEntries(ctx, sysAdmin, "province", "", "90", "10"); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := s.Choices(ctx, "province", app.ChoiceAsk{}); c.Items[0].Code != "90" {
+	if c, _ := s.Choices(ctx, designer, "province", app.ChoiceAsk{}); c.Items[0].Code != "90" {
 		t.Errorf("order: %+v", c.Items)
 	}
 	if _, err := s.OrderEntries(ctx, sysAdmin, "province", "label", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := s.Choices(ctx, "province", app.ChoiceAsk{}); c.Items[0].Code != "10" || c.Items[1].Code != "50" { // เ counts after ช
+	if c, _ := s.Choices(ctx, designer, "province", app.ChoiceAsk{}); c.Items[0].Code != "10" || c.Items[1].Code != "50" { // เ counts after ช
 		t.Errorf("Thai order: %+v", c.Items)
 	}
 	if as, _, err := s.ListChanges(ctx, sysAdmin, "province"); err != nil || len(as) < 5 {
@@ -236,10 +236,10 @@ func TestChoicesFromLists(t *testing.T) {
 	_ = s.S.PutOrg(ctx, &store.Organization{Code: "D", Name: "กรม", Active: true, Parent: "M", Attrs: map[string]string{"region": "เหนือ"}})
 	_ = s.S.PutUser(ctx, &store.UserProfile{ID: clerk.ID, Name: "สมชาย", Active: true, Organization: "D"})
 
-	if c, _ := s.Choices(ctx, "district", app.ChoiceAsk{Within: true, In: []string{"50"}, Cols: []string{"budget"}}); len(c.Items) != 1 || c.Items[0].Code != "5001" {
+	if c, _ := s.Choices(ctx, designer, "district", app.ChoiceAsk{Within: true, In: []string{"50"}, Cols: []string{"budget"}}); len(c.Items) != 1 || c.Items[0].Code != "5001" {
 		t.Fatalf("offered: %+v", c)
 	}
-	if c, _ := s.Choices(ctx, "district", app.ChoiceAsk{Within: true}); len(c.Items) != 0 {
+	if c, _ := s.Choices(ctx, designer, "district", app.ChoiceAsk{Within: true}); len(c.Items) != 0 {
 		t.Fatalf("offered before anything was chosen above: %+v", c)
 	}
 	if v := s.FirstValues(ctx, clerk, []string{"person.name", "org.parentName", "org.attr:region", "person.phone"}); len(v) != 3 || v["org.parentName"] != "กระทรวง" {
@@ -350,7 +350,7 @@ func TestLongListsAreQuick(t *testing.T) {
 	}
 	at := time.Now()
 	for i := range 50 {
-		c, err := s.Choices(ctx, "long", app.ChoiceAsk{Q: fmt.Sprint("entry 1499", i%10)})
+		c, err := s.Choices(ctx, designer, "long", app.ChoiceAsk{Q: fmt.Sprint("entry 1499", i%10)})
 		if err != nil || len(c.Items) != 1 {
 			t.Fatalf("%+v %v", c, err)
 		}
@@ -358,7 +358,7 @@ func TestLongListsAreQuick(t *testing.T) {
 	if d := time.Since(at); d > 5*time.Second {
 		t.Errorf("50 searches took %v", d)
 	}
-	if c, _ := s.Choices(ctx, "long", app.ChoiceAsk{}); !c.More || len(c.Items) != 50 {
+	if c, _ := s.Choices(ctx, designer, "long", app.ChoiceAsk{}); !c.More || len(c.Items) != 50 {
 		t.Error("a long list is offered whole, or cut without saying so")
 	}
 }
@@ -368,7 +368,7 @@ func TestNamesFromExcel(t *testing.T) {
 	ctx := context.Background()
 	s := app.New(newStore(t), nil, []byte("x"))
 	twoLists(t, s, ctx)
-	p, err := s.Choices(ctx, "district", app.ChoiceAsk{Names: []string{" พระนคร ", "1002", "เก่าแล้ว", "ไม่มี"}, Limit: -1, Year: 2027})
+	p, err := s.Choices(ctx, designer, "district", app.ChoiceAsk{Names: []string{" พระนคร ", "1002", "เก่าแล้ว", "ไม่มี"}, Limit: -1, Year: 2027})
 	if err != nil || len(p.Items) != 0 {
 		t.Fatalf("%+v %v", p, err)
 	}
@@ -379,8 +379,93 @@ func TestNamesFromExcel(t *testing.T) {
 	if !slices.Equal(got, []string{"1001", "1002"}) { // not the one that ended, not what is no entry
 		t.Fatalf("%v", got)
 	}
-	p, _ = s.Choices(ctx, "district", app.ChoiceAsk{Names: []string{"พระนคร", "ดุสิต"}, Only: []string{"1002"}, Limit: -1})
+	p, _ = s.Choices(ctx, designer, "district", app.ChoiceAsk{Names: []string{"พระนคร", "ดุสิต"}, Only: []string{"1002"}, Limit: -1})
 	if len(p.Known) != 1 || p.Known[0].Code != "1002" {
 		t.Fatalf("the choices of the field are narrower: %+v", p.Known)
+	}
+}
+
+// Who may ask a list for its choices, and which columns come with them.
+func TestChoicesAreForWhoMeetsThem(t *testing.T) {
+	ctx := context.Background()
+	s := app.New(newStore(t), nil, []byte("x"))
+	twoLists(t, s, ctx)
+	listCase(t, s, ctx)
+	ask := app.ChoiceAsk{Codes: []string{"1001"}, Cols: []string{"budget"}, Limit: -1}
+	get := func(by app.Actor) (any, error) {
+		c, err := s.Choices(ctx, by, "district", ask)
+		if err != nil || len(c.Known) != 1 {
+			return nil, err
+		}
+		return c.Known[0].Values["budget"], nil
+	}
+	see := func(role string) {
+		t.Helper()
+		if _, err := s.SaveAccessPolicy(ctx, sysAdmin, &store.AccessPolicy{Role: role, Entries: []store.AccessEntry{{Target: "case:place", Level: "work"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	see("chief")
+	if _, err := get(clerk); !errors.Is(err, app.ErrForbidden) {
+		t.Fatal("no form they may open asks for it", err)
+	}
+	c, err := s.StartCase(ctx, app.Actor{ID: "adm", Roles: []string{app.RoleAdmin}}, app.StartInput{ProcessKey: "place"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+	given := *ws[0]
+	given.Assignee, given.Status = "helper", store.WorkClaimed
+	if err := s.S.PutWork(ctx, &given); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := get(app.Actor{ID: "helper", Roles: []string{"clerk"}}); err != nil || v == nil {
+		t.Fatal("a step given to them asks for it", v, err)
+	}
+	see("clerk")
+	if v, err := get(clerk); err != nil || v == nil {
+		t.Fatal("a form they may open asks for it", v, err)
+	}
+	if v, err := get(designer); err != nil || v == nil {
+		t.Fatal(v, err)
+	}
+	set := func(open *bool, give bool) {
+		t.Helper()
+		l, err := s.List(ctx, sysAdmin, "district")
+		if err != nil {
+			t.Fatal(err)
+		}
+		x := *l.List
+		x.Open, x.Columns = open, slices.Clone(x.Columns)
+		x.Columns = append(x.Columns, app.ListColumn{Key: "head", Name: "Head", Type: "text", Give: give})
+		if _, err := s.SaveList(ctx, sysAdmin, "district", l.Rev, x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yes := true
+	set(&yes, true) // open to all, and only another column is given away
+	if v, err := get(clerk); err != nil || v != nil {
+		t.Fatal(v, err)
+	}
+	if v, _ := get(designer); v == nil {
+		t.Fatal("who looks after the list reads it whole")
+	}
+}
+
+// Two forms of a case type can ask two lists under the same key: who fills
+// them in gets the choices of both.
+func TestListsUnderOneKey(t *testing.T) {
+	k := newKit(t, map[string][]string{"c1": {"clerk"}})
+	for _, l := range []string{"why1", "why2"} {
+		_, err := k.s.SaveList(k.ctx, sysAdmin, l, "", app.List{Name: l})
+		k.ok(err)
+	}
+	k.form("fa", `[{"key":"why","label":"Why","type":"select","from":{"list":"why1"}}]`)
+	k.form("fb", `[{"key":"why","label":"Why","type":"select","from":{"list":"why2"}}]`)
+	k.publish("two", payFlow, payModel(), store.Binding{NodeID: "ask", FormKey: "fa"}, store.Binding{NodeID: "look", FormKey: "fb"})
+	for _, l := range []string{"why1", "why2"} {
+		if _, err := k.s.Choices(k.ctx, clerk, l, app.ChoiceAsk{}); err != nil {
+			t.Error(l, err)
+		}
 	}
 }

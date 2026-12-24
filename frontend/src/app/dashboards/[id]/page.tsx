@@ -23,7 +23,7 @@ import Present, { Slide } from "@lowcode/dashboards/Present";
 import { FilterSettings, ReaderChips, ReaderFilters, chipWords } from "@lowcode/dashboards/ReaderBar";
 import { firstChoices, focusOn, forFile, Reader, readReader, writeReader, yearTurn } from "@lowcode/dashboards/reader";
 import TextPanel from "@lowcode/dashboards/TextPanel";
-import { periodName } from "@lowcode/dashboards/words";
+import { periodName, periodNote } from "@lowcode/dashboards/words";
 import { newPanel, PanelSide, useGridDrag } from "@lowcode/dashboards/panels";
 import { Err } from "@/components/ui";
 import { layout, ROW_H } from "@lowcode/dashboards/grid";
@@ -314,7 +314,7 @@ export default function DashboardPage() {
           ) : (
             <section key={key} className={"db-w" + (sel === i ? " sel" : "")} style={{ gridColumn: `${pos.x + 1} / span ${pos.w}`, gridRow: `${pos.y + 1} / span ${pos.h}` }} onClick={() => edit && setSel(i)}>
               <h4 className={edit ? "db-drag" : ""} onPointerDown={(ev) => { if (edit && !(ev.target as HTMLElement).closest("button")) grab(i, "move", w.pos ?? pos)(ev); }}>
-                <span>{interpolateText(w.title, vars)}</span>
+                <span>{interpolateText(w.title, vars)}{periodNote(w) && <small className="db-any"> {periodNote(w)}</small>}</span>
                 {w.help && <Help title={w.title} text={w.help} />}
                 {w.type === "query" && <PanelLinks p={w as QueryPanel} vars={vars} />}
                 {edit && w.type === "query" && <button className="btn-s db-pedit" onClick={() => setPanelEdit(i)}>{t("Edit")}</button>}

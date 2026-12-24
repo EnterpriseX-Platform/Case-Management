@@ -2,13 +2,16 @@
 // Work list with saved views: pick columns (including case data), filter,
 // group, sort, density and highlight rules. Views are personal, or shared by
 // a supervisor with roles (optionally as their default).
+import { askWork, WorkAsk, WorkRow, WorkRule } from "@/lib/worklist";
+import { groupsOf } from "@/lib/workgroups";
+import { Pages } from "@lowcode/tables/CaseTable";
 import { roleWords } from "@/lib/words";
 import { t } from "@/lib/i18n";
 import { useOrgNames } from "@lowcode/core/orgs";
 import Link from "@/components/TLink";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/nav";
-import { api, DataFieldDef, ProcessDef, Work, workChanged } from "@/lib/api";
+import { api, DataFieldDef, ProcessDef, Work } from "@/lib/api";
 import { dt, fieldValue, loopLabel, overdue } from "@lowcode/core/format";
 import { useLoad } from "@lowcode/core/useLoad";
 import { writeQueue } from "@/lib/workQueue";
@@ -21,13 +24,13 @@ import Nothing from "@/components/Nothing";
 import { dueWords } from "@/lib/when";
 import { Err, Status } from "@/components/ui";
 
-type Rule = { field: string; op: string; value?: string };
+type Rule = WorkRule;
 type View = {
   id?: string; name: string; owner?: string; shared?: boolean; roles?: string[]; default?: boolean; scope?: string;
   columns: string[]; filters?: Rule[]; groupBy?: string; sortBy?: string; sortDesc?: boolean; density?: string;
   highlight?: { when: Rule[]; color: string }[]; builtin?: boolean;
 };
-type Row = { work: Work; /** may be decided with others; may be sent back so */ many?: boolean; back?: boolean; who?: string; data: Record<string, any> | null };
+type Row = WorkRow;
 
 const COLS: { key: string; label: string; num?: boolean }[] = [
   { key: "urgency", label: "Urgency" }, { key: "caseNumber", label: "Case no." }, { key: "caseTitle", label: "Case" },
@@ -78,20 +81,26 @@ export default function Inbox() {
     setView(BUILTIN.find((b) => b.id === `builtin:${asked}`) ?? saved.find((v) => v.shared && v.default) ?? BUILTIN[0]);
   }, [saved, view]);
   const v = view ?? BUILTIN[0];
+  const [page, setPage] = useState(1), [words, setWords] = useState(""); // the words once the typing stops
+  useEffect(() => { const x = setTimeout(() => { setWords(q.trim()); setPage(1); }, q ? 300 : 0); return () => clearTimeout(x); }, [q]);
   // nothing of one's own: start with what waits for the team
   const chose = useRef(false);
   useEffect(() => {
-    if (chose.current || !view || !rows) return;
+    if (chose.current || !view || !data) return;
     chose.current = true;
     const asked = new URLSearchParams(location.search).get("view");
-    if (!asked && view.id === "builtin:mine" && !rows.some((x) => x.work.assignee === s?.id) && rows.some((x) => !x.work.assignee)) setView(BUILTIN.find((b) => b.id === "builtin:queue")!);
+    if (!asked && view.id === "builtin:mine" && !data.counts.mine && data.counts.queue) setView(BUILTIN.find((b) => b.id === "builtin:queue")!);
   });
   const dataCols = v.columns.filter((c) => c.startsWith("data.")).map((c) => c.slice(5));
   const filterData = (v.filters ?? []).map((f) => f.field).filter((f) => f.startsWith("data.")).map((f) => f.slice(5));
   const wantFields = Array.from(new Set([...dataCols, ...filterData, ...(v.highlight ?? []).flatMap((h) => h.when.map((w) => w.field)).filter((f) => f.startsWith("data.")).map((f) => f.slice(5))])).sort().join(",");
-  const { data: rows, error, reload } = useLoad(() => api.get<Row[]>(`/api/worklist?fields=${encodeURIComponent(wantFields)}${v.scope === "all" && sup ? "&all=1" : v.scope === "held" ? "&held=1" : ""}`), [s?.id, wantFields, v.scope]);
+  const ask: WorkAsk = { scope: v.scope, fields: wantFields ? wantFields.split(",") : [], filters: (v.filters ?? []).filter((f) => f.field), q: words, sortBy: v.sortBy, sortDesc: v.sortDesc, groupBy: v.groupBy, page };
+  const { data, error, reload } = useLoad(() => (view ? askWork(ask) : Promise.resolve(undefined)), [s?.id, !!view, JSON.stringify(ask)]);
+  const rows = data?.rows;
+  // decided or taken by others meanwhile: the last page may be gone
+  useEffect(() => { if (data && data.page !== page && data.page < page) setPage(data.page); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = (p: Partial<View>) => { setView({ ...v, ...p }); setDirty(true); setMsg(undefined); };
+  const set = (p: Partial<View>) => { setView({ ...v, ...p }); setDirty(true); setMsg(undefined); if (!("columns" in p || "density" in p)) setPage(1); };
   const fieldDef = (k: string) => dataFields?.find((f) => f.key === k);
   const procName = (k?: string) => procs?.find((p) => p.key === k)?.name ?? k ?? "";
   const colLabel = (c: string) => c.startsWith("data.") ? fieldDef(c.slice(5))?.label ?? c.slice(5) : t(COLS.find((x) => x.key === c)?.label ?? c);
@@ -130,28 +139,12 @@ export default function Inbox() {
     }
   };
 
-  const list = useMemo(() => {
-    let l = (rows ?? []).filter((row) => v.scope === "mine" ? row.work.assignee === s?.id : v.scope === "queue" ? !row.work.assignee : v.scope === "held" ? !!row.work.assignee && row.work.assignee !== s?.id : true);
-    l = l.filter((row) => (v.filters ?? []).every((f) => !f.field || test(row, f)));
-    if (q.trim()) { const n = q.toLowerCase(); l = l.filter((row) => [row.work.caseNumber, row.work.caseTitle, row.work.name, ...dataCols.map((c) => row.data?.[c])].some((x) => String(x ?? "").toLowerCase().includes(n))); }
-    if (v.sortBy) {
-      const k = v.sortBy, d = v.sortDesc ? -1 : 1;
-      l = l.slice().sort((a, b) => { const x = val(a, k), y = val(b, k); return (typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""))) * d; });
-    }
-    return l;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, v, q, s?.id, procs]);
-  const groups = useMemo(() => {
-    if (!v.groupBy) return [{ key: "", rows: list }];
-    const m = new Map<string, Row[]>();
-    for (const row of list) { const k = String(cell(v.groupBy, row) || "—"); m.set(k, [...(m.get(k) ?? []), row]); }
-    return Array.from(m, ([key, rows]) => ({ key, rows }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list, v.groupBy]);
+  const list = rows ?? [];
+  const groups = groupsOf(data, cell);
   // ticks only count for what is on the screen: nobody decides what they do not see
   const able = list.filter((x) => x.many).slice(0, 100), picked = able.filter((x) => ticked.includes(x.work.id)), cols = v.columns.length + (able.length ? 2 : 1);
   const tick = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]);
-  const keep = () => writeQueue(groups.flatMap((g) => g.rows.map((x) => x.work.id))); // the order the work page follows
+  const keep = () => writeQueue(data?.around ?? []); // the order the work page follows
   function cell(c: string, row: Row) {
     const x = val(row, c);
     if (c === "received" || c === "due") return dt(x || undefined);
@@ -198,8 +191,8 @@ export default function Inbox() {
   };
   const mineViews = (saved ?? []).filter((x) => !x.shared);
   const teamViews = (saved ?? []).filter((x) => x.shared);
-  const waiting = (rows ?? []).filter((row) => !row.work.assignee).length;
-  const count = (x: View) => !rows || (v.scope === "all" && sup) || v.scope === "held" ? undefined : x.id === "builtin:mine" ? rows.filter((row) => row.work.assignee === s?.id).length : x.id === "builtin:queue" ? waiting : undefined;
+  const waiting = data?.counts.queue ?? 0;
+  const count = (x: View) => (x.id === "builtin:mine" ? data?.counts.mine : x.id === "builtin:queue" ? data?.counts.queue : undefined);
   const canEdit = !v.builtin && (!v.shared || sup);
 
   return (
@@ -214,13 +207,14 @@ export default function Inbox() {
           {dirty && <button className="btn-o" onClick={() => save(true)}>{t("Save as new view")}</button>}
           <button className="btn" onClick={() => api.post<Work>("/api/work/next").then((w) => r.push(`/work/${w.id}`)).catch((x) => setE(x.status === 404 ? t("No work waiting in your queues") : x.message))}>{t("Get next work")}</button>
         </div>
-        <Err e={error ?? e} />
+        <Err e={e} />
+        {error && <div className="err tf-lost" role="alert"><span>{t("The work waiting for you could not be read")}</span><button type="button" className="btn-o" onClick={reload}>{t("Try again")}</button></div>}
 
         <div className="wq-nav">
           <div className="wq-views" role="tablist" aria-label={t("Views")}>
             {[...BUILTIN, ...mineViews, ...teamViews].map((x) => (
               <button key={x.id} role="tab" aria-selected={v.id === x.id} className={v.id === x.id ? "on" : ""} title={x.shared ? t("Team view") : undefined}
-                onClick={() => { setView(x); setDirty(false); setPanel(""); }}>{t(x.name)}{count(x) !== undefined && <span className="wq-n">{count(x)}</span>}</button>
+                onClick={() => { setView(x); setDirty(false); setPanel(""); setPage(1); }}>{t(x.name)}{count(x) !== undefined && <span className="wq-n">{count(x)}</span>}</button>
             ))}
           </div>
           <input className="wq-search" value={q} onChange={(x) => setQ(x.target.value)} placeholder={t("Search case no., title, step")} aria-label={t("Search")} />
@@ -302,7 +296,7 @@ export default function Inbox() {
                 </th>))}<th className="wq-act"><span className="sr">{t("Action")}</span></th></tr></thead>
               <tbody>
                 {groups.map((g) => [
-                  g.key ? <tr key={"g" + g.key} className="wq-g"><td colSpan={cols}>{g.key} ({g.rows.length})</td></tr> : null,
+                  g.key ? <tr key={"g" + g.id} className="wq-g"><td colSpan={cols}>{g.key} ({g.count.toLocaleString()})</td></tr> : null,
                   ...g.rows.map((row) => (
                     <tr key={row.work.id} className={rowClass(row)}>
                       {able.length > 0 && <td className="fl-tick">{able.includes(row) && <input type="checkbox" aria-label={`${t("Choose")} ${row.work.caseNumber} ${row.work.name}`} checked={ticked.includes(row.work.id)} onChange={() => tick(row.work.id)} />}</td>}
@@ -328,12 +322,12 @@ export default function Inbox() {
               </tbody>
             </table>
           </div>
-        ) : rows && (q || v.filters?.length
+        ) : rows && (words || v.filters?.length
           ? <Nothing title={t("No work fits")} actions={<button type="button" className="btn-o" onClick={() => { setQ(""); if (v.filters?.length) set({ filters: [] }); }}>{t("Show all")}</button>}>{t("Clear the search or some of the conditions to see more.")}</Nothing>
           : v.scope === "mine" && waiting
-          ? <Nothing title={t("Nothing is assigned to you")} actions={<button type="button" className="btn" onClick={() => setView(BUILTIN[1])}>{t("Look at what waits in my team")} ({waiting})</button>}>{t("Your team has work that nobody has taken yet.")}</Nothing>
+          ? <Nothing title={t("Nothing is assigned to you")} actions={<button type="button" className="btn" onClick={() => { setView(BUILTIN[1]); setPage(1); }}>{t("Look at what waits in my team")} ({waiting})</button>}>{t("Your team has work that nobody has taken yet.")}</Nothing>
           : <Nothing title={t(v.scope === "queue" ? "Nothing waits in your team" : v.scope === "held" ? "Nobody in your team holds work" : "Nothing is waiting for you")} actions={<Link className="btn-o" href="/cases">{t("Look at the cases")}</Link>}>{t("When somebody gives you a step or a case comes to your team, it stands here and you get a notification.")}</Nothing>)}
-        {list.length > 8 && <div className="small muted mt">{list.length} {t("items")}</div>}
+        {data && data.total > data.size ? <Pages a={data} onPage={(p) => { setPage(p); window.scrollTo(0, 0); }} /> : list.length > 8 && <div className="small muted mt">{list.length} {t("items")}</div>}
       </div>
     </div>
   );

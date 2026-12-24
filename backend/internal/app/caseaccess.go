@@ -25,8 +25,12 @@ type Viewer struct {
 	s     *Service
 	by    Actor
 	rules map[string]map[string]*fieldRule
-	as    map[string]Actor // the person inside each app
-	orgs  *caseOrgs        // read when a fact about an organisation is asked for
+	as    map[string]Actor            // the person inside each app
+	orgs  *caseOrgs                   // read when a fact about an organisation is asked for
+	nums  map[string]*numbersOf       // how the figures of a version are worked out
+	kinds map[string][]*store.Version // the versions of a case type, read once
+	whole bool                        // the cases come with all their data: what they do not hold yet may be worked out
+	calcs map[calcAt]calcIs           // what was worked out, a case is asked for the same field many times
 }
 
 func (v *Viewer) in(ctx context.Context, app string) Actor {
@@ -340,7 +344,7 @@ func (s *Service) OpenWork(ctx context.Context, by Actor, workID string) (w *sto
 	}
 	if !can && w.Draft != nil { // somebody else's unfinished answer
 		x := *w
-		x.Draft, x.DraftAt = nil, nil
+		x.DropDraft()
 		w = &x
 	}
 	return w, c, can, take, nil

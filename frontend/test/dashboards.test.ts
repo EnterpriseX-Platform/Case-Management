@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isUsed, limitTo, named, periodDate, regroup, starterDashboard, timeGroup, timeOf, usable, without, type Measure, type Widget } from "../packages/dashboards/src/model.ts";
+import { toneCss } from "../packages/dashboards/src/figures.ts";
+import { countsMoney, fieldFor, fieldsOf, isUsed, limitTo, named, periodDate, regroup, starterDashboard, timeGroup, timeOf, usable, without, type Measure, type Widget } from "../packages/dashboards/src/model.ts";
 import { colName, groupName } from "../packages/dashboards/src/words.ts";
 import { yearTurn } from "../packages/dashboards/src/reader.ts";
 import { begin, redo, step, taken, undo } from "../packages/core/src/steps.ts";
@@ -93,4 +94,23 @@ test("the year of the header sets the period when it changes, and not over a lin
   assert.equal(yearTurn(a(2026), a(0), false), "own"); // every year
   assert.equal(yearTurn(undefined, a(0), false), undefined);
   assert.equal(yearTurn(a(2026), { of: "b", year: 2026 }, false), "year");
+});
+
+test("a measure has a colour by place or by word, and counting different values is no amount", () => {
+  assert.equal(toneCss("2"), "var(--fl-2-mark)");
+  assert.equal(toneCss("teal"), "var(--fl-2-mark)");
+  assert.equal(toneCss("grey"), "var(--fl-8-mark)");
+  for (const x of [undefined, "", "9", "pink"]) assert.equal(toneCss(x), undefined);
+  assert.equal(countsMoney([], m({ agg: "distinct", field: "data.amount" }), () => true), false);
+  assert.equal(countsMoney([], m({ agg: "sum", field: "data.amount" }), () => true), true);
+});
+
+test("what is counted once can be any field, the other ways are of numbers", () => {
+  const all = [{ value: "ageDays", type: "number" }, { value: "org.code", type: "text" }, { value: "data.note", type: "longtext" }, { value: "data.amount", type: "number" }];
+  const names = (agg: string) => fieldsOf(agg, all).map((f) => f.value);
+  assert.deepEqual(names("distinct"), ["ageDays", "org.code", "data.amount"]);
+  assert.deepEqual(names("sum"), ["ageDays", "data.amount"]);
+  assert.equal(fieldFor("distinct", "org.code", fieldsOf("distinct", all)), "org.code");
+  assert.equal(fieldFor("sum", "org.code", fieldsOf("sum", all)), "data.amount"); // an organisation cannot be added up
+  assert.equal(fieldFor("count", "data.amount", all), undefined);
 });

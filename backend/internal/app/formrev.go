@@ -7,6 +7,7 @@ import (
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
 // A published version keeps the forms it was published with: changing a form
@@ -28,6 +29,28 @@ func (s *Service) FormOf(ctx context.Context, versionID, key string) (*store.For
 	return s.S.GetForm(ctx, key)
 }
 
+// stepForms are the forms the drawing names for a step: its own, and the one
+// the chair of a group fills in.
+func stepForms(n *bpmn.Node) (out []string) {
+	if n == nil {
+		return nil
+	}
+	if k := n.Ext["form"]; k != "" {
+		out = append(out, k)
+	}
+	if pn := panelForm(n); pn != "" {
+		out = append(out, pn)
+	}
+	return out
+}
+
+func panelForm(n *bpmn.Node) string {
+	if pn, err := engine.PanelOf(n); err == nil && pn != nil && pn.Kind == "score" && pn.Chair != "" {
+		return pn.ChairForm
+	}
+	return ""
+}
+
 // keepForms copies the forms a version uses; it runs when the version is published.
 func (s *Service) keepForms(ctx context.Context, v *store.Version, p *bpmn.Process) error {
 	keys := map[string]bool{}
@@ -39,7 +62,9 @@ func (s *Service) keepForms(ctx context.Context, v *store.Version, p *bpmn.Proce
 		keys[b.FormKey] = true
 	}
 	for _, n := range p.Nodes {
-		keys[n.Ext["form"]] = true
+		for _, k := range stepForms(n) {
+			keys[k] = true
+		}
 	}
 	if v.Model != nil {
 		for _, a := range v.Model.Actions {

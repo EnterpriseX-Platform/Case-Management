@@ -144,7 +144,11 @@ func (r *Result) printTable(w store.Widget, names dashNames, lang string) report
 				if x, ok := v.(string); ok && (field != "" || j > 1) {
 					out[j] = printGroup(field, x, lang)
 				} else {
-					out[j] = writeNumber(v, nil, false, field != "" && contains(r.Money, field), lang)
+					var f *store.NumberFormat
+					if n, ok := r.Decimals[field]; ok {
+						f = &store.NumberFormat{Decimals: &n}
+					}
+					out[j] = writeNumber(v, f, false, field != "" && contains(r.Money, field), lang)
 				}
 			}
 			t.Rows = append(t.Rows, out)

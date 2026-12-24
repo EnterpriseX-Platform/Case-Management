@@ -14,7 +14,7 @@ function Cases() {
   const opens = (procs ?? []).filter((p) => canCreate(acc, p.key));
   const usual = useMenuLabel("cases", undefined, t("All cases"));
   return <CaseList title={(list) => (list && tx(app?.menu.find((m) => m.kind === "list" && m.ref === list)?.label)) || usual}
-    actions={opens.length > 0 && <Link className="btn" href={opens.length === 1 ? `/cases/new?type=${encodeURIComponent(opens[0].key)}` : "/cases/new"}>{t("New case")}</Link>} />;
+    create={(label) => opens.length > 0 && <Link className="btn" href={opens.length === 1 ? `/cases/new?type=${encodeURIComponent(opens[0].key)}` : "/cases/new"}>{label || t("New case")}</Link>} />;
 }
 
 export default function Page() {

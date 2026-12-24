@@ -29,6 +29,9 @@ import (
 
 var httpRequests atomic.Int64
 
+// mostWork is what the plain lists of work hold; POST /api/worklist has pages.
+const mostWork = 200
+
 type Server struct {
 	S *app.Service
 	// Auth resolves the caller. The default trusts X-User / X-Roles headers,
@@ -46,6 +49,19 @@ type Server struct {
 
 	limOnce sync.Once
 	lim     *limiter
+}
+
+// draftFrom is what a page says of the draft it goes on from: ?on= and ?page=.
+func draftFrom(r *http.Request) []app.DraftFrom {
+	q := r.URL.Query()
+	if !q.Has("on") {
+		return nil
+	}
+	page := q.Get("page")
+	if len(page) > 40 {
+		page = ""
+	}
+	return []app.DraftFrom{{On: q.Get("on"), Page: page}}
 }
 
 // shown wraps a call that changes a case and returns it: the answer holds
@@ -705,7 +721,7 @@ func (s *Server) Handler() http.Handler {
 		for i, wk := range work { // an unfinished answer is only for who is writing it
 			if wk.Draft != nil && wk.Assignee != actor(r).ID {
 				x := *wk
-				x.Draft, x.DraftAt = nil, nil
+				x.DropDraft()
 				work[i] = &x
 			}
 		}
@@ -757,7 +773,21 @@ func (s *Server) Handler() http.Handler {
 		c.Labels = nil
 		repeats := s.S.CaseRepeats(ctx, c, fv)
 		roles := s.S.CaseWords(ctx, v, audit, ev, work)
-		return map[string]any{"copies": len(copies), "waits": s.S.CaseWaits(ctx, c), "talk": s.S.TalkCount(ctx, actor(r), c), "scores": s.S.CaseScores(ctx, actor(r), c, fv), "case": c, "work": work, "audit": audit, "version": v, "children": kids, "incidents": inc,
+		head, err := s.S.CaseHead(ctx, actor(r), c, v, c.Instance.Vars, fv)
+		if err != nil {
+			return nil, err
+		}
+		tabs, anyTab := s.S.CaseTabs(ctx, actor(r), c, v)
+		scores := s.S.CaseScores(ctx, actor(r), c, fv)
+		if s.S.ScoresAway(ctx, actor(r), c, v) {
+			scores = nil
+		}
+		if head != nil || tabs != nil { // they name fields and roles; the page has what is left of them
+			vc, mc := *v, *v.Model
+			mc.Head, mc.Tabs, vc.Model = nil, nil, &mc
+			v = &vc
+		}
+		return map[string]any{"copies": len(copies), "waits": s.S.CaseWaits(ctx, c), "talk": s.S.TalkCount(ctx, actor(r), c), "scores": scores, "head": head, "tabs": tabs, "anyTab": anyTab, "case": c, "work": work, "audit": audit, "version": v, "children": kids, "incidents": inc,
 			"fields": fields, "roles": roles, "people": s.S.People(ctx, ids...),
 			"stages": stages, "actions": actions, "missing": missing, "related": related, "parent": parent, "events": ev,
 			"can": s.S.CanDo(ctx, actor(r), c), "repeats": repeats, "mine": s.S.WorkableBy(ctx, actor(r), work), "public": s.S.PublicOf(ctx, c)}, nil
@@ -777,7 +807,15 @@ func (s *Server) Handler() http.Handler {
 
 	// work
 	h("GET /api/work", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		return s.S.Inbox(r.Context(), actor(r), r.URL.Query().Get("all") == "1")
+		ws, err := s.S.Inbox(r.Context(), actor(r), r.URL.Query().Get("all") == "1")
+		return ws[:min(len(ws), mostWork)], err
+	})
+	h("POST /api/worklist", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in app.WorkAsk
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return s.S.WorkList(r.Context(), actor(r), in)
 	})
 	// work list with selected case data fields, for saved views
 	h("GET /api/worklist", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -794,7 +832,7 @@ func (s *Server) Handler() http.Handler {
 				fields = append(fields, f)
 			}
 		}
-		return s.S.WithCaseData(r.Context(), actor(r), ws, fields), nil
+		return s.S.WithCaseData(r.Context(), actor(r), ws[:min(len(ws), mostWork)], fields), nil
 	})
 	h("GET /api/work/fields", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.WorkFields(r.Context()) })
 	h("GET /api/views", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Views(r.Context(), actor(r)) })
@@ -903,14 +941,14 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.SaveDraft(r.Context(), actor(r), r.PathValue("id"), in)
+		return s.S.SaveDraft(r.Context(), actor(r), r.PathValue("id"), in, draftFrom(r)...)
 	})
 	h("POST /api/work/{id}/draft", func(w http.ResponseWriter, r *http.Request) (any, error) { // for clients that cannot send PUT
 		var in map[string]any
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.S.SaveDraft(r.Context(), actor(r), r.PathValue("id"), in)
+		return s.S.SaveDraft(r.Context(), actor(r), r.PathValue("id"), in, draftFrom(r)...)
 	})
 	h("POST /api/work/{id}/confirm-code", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]bool{"sent": true}, s.S.ConfirmCode(r.Context(), actor(r), r.PathValue("id"))
@@ -931,7 +969,7 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.shown(r)(s.S.Complete(app.WithConfirm(r.Context(), r.Header.Get("X-Confirm")), actor(r), r.PathValue("id"), in))
+		return s.shown(r)(s.S.Complete(app.WithConfirm(r.Context(), r.Header.Get("X-Confirm")), actor(r), r.PathValue("id"), in, draftFrom(r)...))
 	})
 
 	// events

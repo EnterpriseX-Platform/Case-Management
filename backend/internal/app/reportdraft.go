@@ -153,7 +153,7 @@ func (s *Service) checkReportLive(ctx context.Context, t, was *store.ReportTempl
 	}
 	for i, b := range t.Blocks {
 		for _, k := range letterKeys(b.Text) {
-			if !contains(reportOwn, k) && !slices.ContainsFunc(t.Values, func(v store.ReportValue) bool { return v.ID == k }) {
+			if !contains(reportOwn, k) && !ofCaseSlot(k) && !slices.ContainsFunc(t.Values, func(v store.ReportValue) bool { return v.ID == k }) {
 				return invalid("part %d: there is no value {{%s}}", i+1, k)
 			}
 		}
@@ -360,9 +360,13 @@ func (s *Service) appReports(ctx context.Context, by Actor) ([]*store.ReportTemp
 	return out, nil
 }
 
-// frozenReports are the copies that go into a release.
-func (s *Service) frozenReports(ctx context.Context, menu []store.AppMenu) ([]store.ReportTemplate, error) {
+// frozenReports are the copies that go into a release: those of the menu, and
+// the documents its cases are made into.
+func (s *Service) frozenReports(ctx context.Context, menu []store.AppMenu, parts []store.AppPart) ([]store.ReportTemplate, error) {
 	refs := map[string]bool{}
+	for _, k := range s.headReports(ctx, parts) {
+		refs[k] = true
+	}
 	for _, m := range menu {
 		refs[m.Ref] = refs[m.Ref] || m.Kind == "report"
 	}

@@ -27,6 +27,42 @@ func TestRoleQueueWorkNotifiesMembers(t *testing.T) {
 	}
 }
 
+// Once somebody has the work, or it is over, nobody is told of it any more.
+func TestNoticesOfWorkThatIsTakenAreRead(t *testing.T) {
+	w := wmSetup(t, store.Binding{})
+	unread := func(user string) (n int) {
+		ns, _ := w.s.S.ListNotifications(w.ctx, user, 10)
+		for _, x := range ns {
+			if !x.Read {
+				n++
+			}
+		}
+		return
+	}
+	one, two := w.start(t), w.start(t)
+	if unread("u1") != 2 || unread("u2") != 2 {
+		t.Fatal(unread("u1"), unread("u2"))
+	}
+	if _, err := w.s.Claim(w.ctx, app.Actor{ID: "u1", Roles: []string{"clerk"}}, one.ID); err != nil {
+		t.Fatal(err)
+	}
+	if unread("u1") != 1 || unread("u2") != 1 {
+		t.Fatal("work somebody has taken is still told", unread("u1"), unread("u2"))
+	}
+	if _, err := w.s.Reassign(w.ctx, app.Actor{ID: "boss", Roles: []string{app.RoleSupervisor}}, two.ID, "u3", ""); err != nil {
+		t.Fatal(err)
+	}
+	if unread("u2") != 0 || unread("u3") != 1 { // u3 has it now and was told so
+		t.Fatal(unread("u2"), unread("u3"))
+	}
+	if _, err := w.s.Cancel(w.ctx, app.Actor{ID: "boss", Roles: []string{app.RoleSupervisor}}, two.CaseID, "no"); err != nil {
+		t.Fatal(err)
+	}
+	if unread("u3") != 0 {
+		t.Fatal("work that is over is still told")
+	}
+}
+
 // A step without its own deadline is due when its stage is; untitled cases get type name and date.
 func TestStepInheritsStageDeadlineAndDefaultTitle(t *testing.T) {
 	ctx := context.Background()
