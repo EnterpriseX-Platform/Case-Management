@@ -65,6 +65,9 @@ func (s *Service) checkForms(ctx context.Context, v *store.Version, mine, told m
 		if err != nil {
 			continue
 		}
+		if c := calcCircle(fields(f)); c != nil { // saved before this was looked at
+			say("warning", "form-circle", "", "form", f.Name, "formKey", k, "field", c[0], "fields", arrows(c))
+		}
 		pages, _ := f.Schema["pages"].([]any)
 		for _, x := range pages {
 			if pg, _ := x.(map[string]any); openCond(pg["skip"]) || openRe.MatchString(strOf(pg["skipIf"])) {

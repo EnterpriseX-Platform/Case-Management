@@ -81,6 +81,9 @@ func (s *Service) clockNote(ctx context.Context, process, rule string, change fu
 
 // RunClock opens the cases whose time has come. It says how many it tried.
 func (s *Service) RunClock(ctx context.Context) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	plans, err := docs[ClockPlan](ctx, s, clockKind, "")
 	if err != nil {
 		return 0, err

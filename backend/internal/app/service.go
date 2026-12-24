@@ -107,6 +107,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	cache     map[string]*bpmn.Process // published versions only (immutable)
+	hold      holdSeen
 	hooks     tenantCache[[]*store.Webhook]
 	rules     tenantCache[[]*store.AssignRule]
 	access    tenantCache[[]*store.AccessPolicy]
@@ -181,11 +182,15 @@ func (s *Service) readProcess(ctx context.Context, versionID string) (*bpmn.Proc
 		return p, v, nil
 	}
 	ps, err := bpmn.ParseString(v.BPMN)
+	kept := v.Status == store.Published || v.Status == store.Deprecated
+	if err != nil && kept { // it was good enough once, and cases run on it
+		ps, err = bpmn.ParseKept(v.BPMN)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	p = ps[0]
-	if v.Status == store.Published || v.Status == store.Deprecated {
+	if kept {
 		s.mu.Lock()
 		s.cache[v.ID+v.Checksum] = p
 		s.mu.Unlock()
@@ -222,9 +227,14 @@ type StartInput struct {
 	org        string         // the clock opens it for this unit
 	opener     string         // and for this person: whom the case counts for
 	clock      map[string]any // the rule it opens it by, for the history
+	Once       string         `json:"-"` // the key of the caller: asked again with it, the first case is the answer
 }
 
 func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*store.Case, error) {
+	if c, err := s.openedBefore(ctx, by, in); c != nil || err != nil {
+		return c, err // before anything is asked again: a round may have closed since
+	}
+	asked := in
 	// Allocate the case number in its own short statement: the per-type
 	// counter row would otherwise stay locked for the whole transaction and
 	// serialise every case creation of that type (numbers may skip on rollback).
@@ -288,9 +298,21 @@ func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*stor
 	}
 	var out *store.Case
 	err = s.tx(ctx, func(ctx context.Context) error {
+		if asked.Once != "" { // the first try may still be on its way
+			if err := s.S.Lock(ctx, "opened "+onceKey(by, asked.Once)); err != nil {
+				return err
+			}
+			if c, err := s.openedBefore(ctx, by, asked); c != nil || err != nil {
+				out = c
+				return err
+			}
+		}
 		c, err := s.startCase(ctx, by, in, "")
+		if err != nil {
+			return err
+		}
 		out = c
-		return err
+		return s.noteOpened(ctx, by, asked, c)
 	})
 	return out, err
 }
@@ -335,6 +357,7 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	if err := s.admit(ctx, by, v.ProcessKey, &in); err != nil {
 		return nil, err
 	}
+	sent := in.Vars
 	earlier, err := s.carry(ctx, by, v, &in)
 	if err != nil {
 		return nil, err
@@ -392,6 +415,12 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	}
 	if !in.fromParent && !isSystem(by) {
 		if in.Vars, err = s.dropWorkedOut(ctx, v.ID, in.Vars); err != nil {
+			return nil, err
+		}
+		if err := s.openedWith(ctx, by, p, v, sent); err != nil {
+			return nil, err
+		}
+		if err := s.dataKinds(ctx, p, v, in.Vars, func(k string) bool { _, ok := sent[k]; return ok }); err != nil {
 			return nil, err
 		}
 		if err := s.checkDataLists(ctx, v.Model, in.Vars, map[string]any{"fiscalYear": float64(fy)}); err != nil {
@@ -541,8 +570,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 		if rest := now.Add(timerRest); by.ID == SystemActor("timer").ID && !tm.DueAt.After(now) {
 			tm.DueAt = rest
 		}
-		tm.ID = id.New()
-		if err := s.S.PutTimer(ctx, &tm); err != nil {
+		if err := s.putClock(ctx, c, p, &tm); err != nil {
 			return nil, err
 		}
 	}
@@ -591,8 +619,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			w.Embed = b.Embed
 			w.Role = firstNonEmpty(b.Role, w.Role)
 			if b.SLA != "" && w.Input[engine.RoundOf] == nil {
-				if d, err := engine.ParseDuration(b.SLA); err == nil {
-					due := now.Add(d)
+				if due, err := s.calendar(ctx).Later(now, b.SLA); err == nil {
 					w.SLA, w.DueAt = b.SLA, &due
 				}
 			}
@@ -1144,6 +1171,11 @@ func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data m
 		if len(from) > 0 {
 			page = from[0].Page
 		}
+		if w.Extra == nil { // those of an added task come with its answer: before it, nobody could say whom they are hidden from
+			if err := s.placeFiles(ctx, by, w, data); err != nil {
+				return err
+			}
+		}
 		if err := s.S.PutWorkDraft(ctx, w.ID, data, by.ID, page, now); errors.Is(err, store.ErrNotFound) {
 			return conflict("work item was already completed")
 		} else if err != nil {
@@ -1255,12 +1287,16 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 			}
 		}
 		if asked == nil {
+			delete(data, beganKey)
 			if err := s.checkWritable(ctx, by, c, w.FormKey, data); err != nil {
 				return err
 			}
 			for k := range systemVars {
 				delete(data, k)
 			}
+		}
+		if err := s.theirFiles(ctx, by, c, []*store.Form{asked}, data, layer(c.Instance.Vars, w.Input)); err != nil {
+			return err
 		}
 		// an approval must say approve or reject; without it the case silently took the "no" path
 		if f := decision; f != "" {

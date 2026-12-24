@@ -36,7 +36,14 @@ func (x *xnode) child(local string) *xnode {
 }
 
 // Parse reads BPMN 2.0 XML and returns all processes found in definitions.
-func Parse(r io.Reader) ([]*Process, error) {
+func Parse(r io.Reader) ([]*Process, error) { return parse(r, false) }
+
+// ParseKept reads a drawing that was published before the reader became as
+// strict as it is: cases run on it. A step with no way on no longer spoils the
+// whole drawing; the case that comes there stops and says so (Lost).
+func ParseKept(s string) ([]*Process, error) { return parse(strings.NewReader(s), true) }
+
+func parse(r io.Reader, kept bool) ([]*Process, error) {
 	var root xnode
 	if err := xml.NewDecoder(r).Decode(&root); err != nil {
 		return nil, fmt.Errorf("bpmn: %w", err)
@@ -71,7 +78,7 @@ func Parse(r io.Reader) ([]*Process, error) {
 				t.Incoming = append(t.Incoming, f.ID)
 			}
 		}
-		if err := validate(p); err != nil {
+		if err := validate(p, kept); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -106,8 +113,10 @@ func walk(p *Process, parent *xnode, scope string) {
 			if ce := c.child("conditionExpression"); ce != nil {
 				f.Condition = strings.TrimSpace(ce.Text)
 			}
-			if p.Flows[f.ID] == nil {
+			if was := p.Flows[f.ID]; was == nil {
 				p.flows = append(p.flows, f.ID)
+			} else if was.Source != f.Source || was.Target != f.Target || was.Condition != f.Condition {
+				p.fault(f.Source, "two lines have the id %q: only the last one counts", f.ID)
 			}
 			p.Flows[f.ID] = f
 		case name == "laneSet":
@@ -158,6 +167,8 @@ func walk(p *Process, parent *xnode, scope string) {
 						mi.Completion = strings.TrimSpace(cc.Text)
 					}
 					n.MultiInstance = mi
+				case "standardLoopCharacteristics":
+					p.fault(n.ID, "the loop drawn at the step is not run: draw a line back to it")
 				case "extensionElements":
 					for _, e := range cc.Children {
 						if e.XMLName.Space == ExtNS {
@@ -191,6 +202,8 @@ func walk(p *Process, parent *xnode, scope string) {
 			}
 			if p.Nodes[n.ID] == nil {
 				p.nodes = append(p.nodes, n.ID)
+			} else {
+				p.fault(n.ID, "two steps have the id %q: only the last one counts", n.ID)
 			}
 			p.Nodes[n.ID] = n
 			if name == "subProcess" || name == "adHocSubProcess" || name == "transaction" {
@@ -198,6 +211,12 @@ func walk(p *Process, parent *xnode, scope string) {
 			}
 		}
 	}
+}
+
+// fault notes what the engine would do otherwise than drawn. It is no reason
+// not to read the drawing: cases may run on it.
+func (p *Process) fault(node, why string, args ...any) {
+	p.faults = append(p.faults, Fault{Node: node, Why: fmt.Sprintf(why, args...)})
 }
 
 func extAttr(x *xnode, local string) string {
@@ -220,7 +239,7 @@ func isFlowNode(local string) bool {
 	return false
 }
 
-func validate(p *Process) error {
+func validate(p *Process, kept bool) error {
 	if len(p.StartNodes("")) == 0 {
 		return fmt.Errorf("bpmn: process %s has no start event", p.ID)
 	}
@@ -232,6 +251,13 @@ func validate(p *Process) error {
 	for _, n := range p.Nodes {
 		if n.Type != EndEvent && n.Type != BoundaryEvent && len(n.Outgoing) == 0 &&
 			!(n.Type == SubProcess && n.Ext["eventSubProcess"] == "true") && n.Event != EvLink {
+			if kept {
+				if p.lost == nil {
+					p.lost = map[string]bool{}
+				}
+				p.lost[n.ID] = true
+				continue
+			}
 			return fmt.Errorf("bpmn: node %s (%s) has no outgoing flow", n.ID, n.Type)
 		}
 	}

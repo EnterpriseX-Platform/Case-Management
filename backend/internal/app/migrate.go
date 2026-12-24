@@ -105,6 +105,11 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 		return res, nil
 	}
 	res.JobID = id.New()
+	// said when it begins as well: a run that is cut off leaves its cases moved,
+	// and nothing that tells of the run
+	if err := s.audit(ctx, by, "migration.begin", "version", req.To, map[string]any{"job": res.JobID, "from": req.From, "cases": len(todo)}); err != nil {
+		return nil, err
+	}
 	for i := range todo {
 		if res.Cases[i].Error != "" {
 			res.Failed++
@@ -461,7 +466,7 @@ func (s *Service) keepClocks(ctx context.Context, c *store.Case, src, dst *bpmn.
 		take(func(a, b *bpmn.Node) bool { return a.TimerExpr == b.TimerExpr })
 		for _, a := range had {
 			for _, tm := range all {
-				if tm.TokenID != t.ID || tm.Node != a.ID {
+				if tm.TokenID != t.ID || tm.At() != a.ID {
 					continue
 				}
 				now := same[a.ID]
@@ -470,7 +475,7 @@ func (s *Service) keepClocks(ctx context.Context, c *store.Case, src, dst *bpmn.
 						return err
 					}
 				} else if now.ID != a.ID {
-					tm.Node = now.ID
+					tm.Move(now.ID)
 					if err := s.S.PutTimer(ctx, tm); err != nil {
 						return err
 					}
@@ -478,11 +483,8 @@ func (s *Service) keepClocks(ctx context.Context, c *store.Case, src, dst *bpmn.
 			}
 		}
 		for _, b := range is {
-			due, err := s.E.Due(ctx, dst, c.Instance, b.TimerExpr)
-			if err != nil {
-				continue // as when a step begins
-			}
-			if err := s.S.PutTimer(ctx, &engine.Timer{ID: id.New(), InstanceID: c.Instance.ID, TokenID: t.ID, Node: b.ID, DueAt: due}); err != nil {
+			tm := s.E.Clock(ctx, dst, c.Instance, t.ID, b)
+			if err := s.putClock(ctx, c, dst, &tm); err != nil {
 				return err
 			}
 		}

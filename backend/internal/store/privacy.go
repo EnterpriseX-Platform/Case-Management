@@ -117,8 +117,10 @@ func (m *Memory) StripWork(ctx context.Context, id string, keys []string) error 
 	for i, w := range m.work {
 		if w.CaseID == id {
 			c := cp(w)
+			began, _ := c.Draft["$began"].(map[string]any) // what the draft goes on from
 			for _, k := range keys {
 				delete(c.Draft, k)
+				delete(began, k)
 				delete(c.Input, k)
 			}
 			m.work[i] = c
@@ -129,9 +131,9 @@ func (m *Memory) StripWork(ctx context.Context, id string, keys []string) error 
 
 func (p *Postgres) StripWork(ctx context.Context, id string, keys []string) error {
 	for _, t := range []string{"cm_work", "cm_work_archive"} {
-		for _, part := range []string{"draft", "input"} {
-			if err := p.exec(ctx, `UPDATE `+t+` SET data=jsonb_set(data, '{`+part+`}', (data->'`+part+`') - $3::text[])
-				WHERE tenant_id=$1 AND case_id=$2 AND jsonb_typeof(data->'`+part+`')='object'`, p.tenant(ctx), id, keys); err != nil {
+		for _, part := range []string{"draft", "draft,$began", "input"} {
+			if err := p.exec(ctx, `UPDATE `+t+` SET data=jsonb_set(data, '{`+part+`}', (data#>'{`+part+`}') - $3::text[])
+				WHERE tenant_id=$1 AND case_id=$2 AND jsonb_typeof(data#>'{`+part+`}')='object'`, p.tenant(ctx), id, keys); err != nil {
 				return err
 			}
 		}
@@ -156,7 +158,7 @@ func (p *Postgres) RewriteCase(ctx context.Context, c *Case) error {
 	if err != nil || tag.RowsAffected() > 0 {
 		return err
 	}
-	return p.PutCase(ctx, c)
+	return p.putCase(ctx, c, true)
 }
 
 // extraLinks are the addresses of the added tasks of a case.
@@ -164,9 +166,13 @@ const extraLinks = `SELECT '/work/'||id AS link FROM cm_work WHERE tenant_id=$1 
 	UNION ALL SELECT '/work/'||id FROM cm_work_archive WHERE tenant_id=$1 AND case_id=$2 AND data ? 'extra'`
 
 func (p *Postgres) EraseCopies(ctx context.Context, id string) error {
+	for _, table := range []string{"cm_work", "cm_work_archive"} { // only what is known to hold nothing of the case
+		if err := p.exec(ctx, `UPDATE `+table+` SET data=(SELECT coalesce(jsonb_object_agg(key, value), '{}') FROM jsonb_each(data) WHERE key=ANY($3)) || '{"caseTitle":""}'
+			WHERE tenant_id=$1 AND case_id=$2`, p.tenant(ctx), id, workRemains); err != nil {
+			return err
+		}
+	}
 	for _, q := range []string{
-		`UPDATE cm_work SET data=(data - 'draft' - 'draftAt' - 'input') || '{"caseTitle":""}' WHERE tenant_id=$1 AND case_id=$2`,
-		`UPDATE cm_work_archive SET data=(data - 'draft' - 'draftAt' - 'input') || '{"caseTitle":""}' WHERE tenant_id=$1 AND case_id=$2`,
 		`UPDATE cm_work SET data=(data #- '{extra,ask}' #- '{extra,backWhy}') || '{"name":""}' WHERE tenant_id=$1 AND case_id=$2 AND data ? 'extra'`,
 		`UPDATE cm_work_archive SET data=(data #- '{extra,ask}' #- '{extra,backWhy}') || '{"name":""}' WHERE tenant_id=$1 AND case_id=$2 AND data ? 'extra'`,
 		`DELETE FROM cm_notification n USING (` + extraLinks + `) x WHERE n.tenant_id=$1 AND position(x.link IN n.data->>'link') > 0`, // the name of an added task was written by somebody

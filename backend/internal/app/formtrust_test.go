@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -88,12 +89,60 @@ func TestFormulasThatUseEachOther(t *testing.T) {
 	for i := range 12 {
 		fs = append(fs, fmt.Sprintf(`{"key":"f%d","label":"F%d","type":"number","calc":"(f%d ?? 0) + 1"}`, i, i, i+1))
 	}
-	k.form("f", "["+strings.Join(append(fs, `{"key":"f12","label":"N","type":"number"},{"key":"x","label":"X","type":"number","calc":"(y ?? 0) + 1"},{"key":"y","label":"Y","type":"number","calc":"(x ?? 0) + 1"}`), ",")+"]")
+	k.form("f", "["+strings.Join(append(fs, `{"key":"f12","label":"N","type":"number"},{"key":"x","label":"X","type":"number","calc":"(f12 ?? 0) + 1"},{"key":"y","label":"Y","type":"number","calc":"(x ?? 0) + 1"}`), ",")+"]")
+	round, err := k.s.S.GetForm(k.ctx, "f") // a circle, saved before that was refused
+	k.ok(err)
+	for _, x := range round.Schema["fields"].([]any) {
+		if fd := x.(map[string]any); fd["key"] == "x" {
+			fd["calc"] = "(y ?? 0) + 1"
+		}
+	}
+	k.ok(k.s.S.PutForm(k.ctx, round))
 	k.publish("p", flow(`<userTask id="one" cm:role="clerk" cm:form="f"/>`), nil)
 	c := k.start(annClerk, "p", nil)
 	k.ok(k.do(annClerk, c.ID, "one", obj{"f12": 100.0})) // x and y ask for each other: it still ends
 	if v := k.vars(c.ID); v["f0"] != 112.0 || v["f11"] != 101.0 {
 		t.Errorf("from 100, twelve times one more: %v, the nearest %v", v["f0"], v["f11"])
+	}
+}
+
+// Such a form is not saved, and whoever draws it reads which ones they are. What
+// only looks like a circle is none.
+func TestCirclesOfFormulasAreNamed(t *testing.T) {
+	try := func(fs string) string {
+		t.Helper()
+		var l []any
+		if err := json.Unmarshal([]byte(fs), &l); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.CheckFormSchema(&store.Form{Key: "f", Name: "F", Schema: map[string]any{"fields": l}}); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	f := func(key, calc string) string {
+		return fmt.Sprintf(`{"key":%q,"label":%q,"type":"number","calc":%q}`, key, strings.ToUpper(key), calc)
+	}
+	table := func(cols ...string) string {
+		return `{"key":"rows","label":"Rows","type":"table","columns":[` + strings.Join(cols, ",") + `]}`
+	}
+	for fs, want := range map[string]string{
+		f("x", "y + 1") + "," + f("y", "x + 1"): `"X" → "Y" → "X"`,
+		f("x", "(x ?? 0) + 1"):                  `"X" asks for its own result`,
+		f("free", "1") + "," + f("total", "sum(rows, .part)") + "," + table(f("part", "n / total")): `"TOTAL" → "PART" → "TOTAL"`,
+		table(f("a", "b"), f("b", "c"), f("c", "a")):                                                `"A" → "B" → "C" → "A"`,
+		// each row's share of a total of something else
+		f("total", "sum(rows, .n)") + "," + table(`{"key":"n","label":"N","type":"number"}`, f("part", "n / total")): "",
+		// the column has the name of the field, a text has it, a function has it
+		f("total", "sum(rows, .total)") + "," + table(f("total", "2 * 3")): "",
+		f("x", `y == "x" ? 1 : 2`) + "," + f("y", "3"):                     "",
+		f("sum", "sum(rows, .n)"):                                          "",
+		f("x", "{x: 1, y: 2}.y"):                                           "",
+		f("a", "b + c") + "," + f("b", "c") + "," + f("c", "1"):            "",
+	} {
+		if got := try("[" + fs + "]"); want == "" && got != "" || !strings.Contains(got, want) {
+			t.Errorf("%s: %q, want %q", fs, got, want)
+		}
 	}
 }
 
@@ -401,4 +450,27 @@ func TestCellsOfATableOnlyShown(t *testing.T) {
 	if v["code"] != 12.0 { // sent back as the case has it: a flow may ask for code == 12
 		t.Errorf("what nobody changed became %s", js(v["code"]))
 	}
+}
+
+// A question that is locked by an answer and empty was "required" at a box
+// nobody can type in; spaces were an answer; and a result that was too large
+// before stopped whoever came next, though none of its parts was theirs.
+func TestOnlyWhatCanBeAnsweredIsAskedFor(t *testing.T) {
+	k := newKit(t, map[string][]string{"ann": {"clerk"}})
+	k.form("f", `[{"key":"n","label":"N","type":"number"},{"key":"why","label":"Why","type":"text","required":true,"lock":{"rules":[{"field":"n","op":"gt","value":"3"}]}},
+	 {"key":"rows","label":"Rows","type":"table","columns":[{"key":"what","label":"What","type":"text","required":true}]}]`)
+	k.form("sum", `[{"key":"note","label":"Note","type":"text"},{"key":"cost","label":"Cost","type":"money","readOnly":true},{"key":"total","label":"Total","type":"money","max":10,"calc":"(cost ?? 0) + (extra ?? 0)"},
+	 {"key":"extra","label":"Extra","type":"money"}]`)
+	k.publish("p", flow(`<userTask id="one" cm:role="clerk" cm:form="f"/>`, `<userTask id="two" cm:role="clerk" cm:form="sum"/>`), nil)
+	c := k.start(annClerk, "p", obj{"cost": 50.0, "total": 50.0})
+	for want, data := range map[string]obj{"Why: required": {"n": 1.0, "why": "  "}, "Rows, row 1, What: required": {"n": 1.0, "why": "so", "rows": []any{obj{"what": " "}}}} {
+		if err := k.do(annClerk, c.ID, "one", data); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	k.ok(k.do(annClerk, c.ID, "one", obj{"n": 5.0}))
+	if err := k.do(annClerk, c.ID, "two", obj{"note": "seen", "extra": 1.0}); err == nil || !strings.Contains(err.Error(), "Total: must be ≤ 10, worked out from Cost, Extra") {
+		t.Error("a new result outside the limits:", err)
+	}
+	k.ok(k.do(annClerk, c.ID, "two", obj{"note": "seen"}))
 }

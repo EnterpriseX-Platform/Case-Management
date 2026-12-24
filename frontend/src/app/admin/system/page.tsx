@@ -5,12 +5,13 @@ import { useState } from "react";
 import { GroupedBars } from "@lowcode/dashboards/Charts";
 import Dropdown from "@lowcode/ui/Dropdown";
 import { SYSTEM_APPS } from "@/lib/menus";
-import { Err, Page } from "@/components/ui";
+import { Err, Field, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { tx } from "@/lib/app";
 import { date, dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { byPlace, PageUse, sizeOf } from "@/lib/pageuse";
+import { said } from "@lowcode/core/said";
 import { useLoad } from "@lowcode/core/useLoad";
 import Figures from "@/components/Figures";
 import Nothing from "@/components/Nothing";
@@ -18,6 +19,7 @@ import Nothing from "@/components/Nothing";
 type State = {
   at: string; since: string; cases: number; people: number; files: Record<string, { n: number; bytes: number }>; toScan: number;
   waiting: number; oldest?: string; failed: number; lastError?: string; mail: { ready: boolean; sender?: string; ok: boolean };
+  hold?: { why: string; by: string; at: string; mine: boolean };
   whole?: { database: number; version?: string; tenants: number; looked: boolean; backup?: { at: string; bytes: number }; drill?: { at: string; ok: boolean; backup: string } };
 };
 const PLACE: Record<string, string> = { db: "in the database", dir: "in a folder of the server", s3: "in the file store" };
@@ -28,14 +30,29 @@ function Line({ what, how, bad, children }: { what: string; how?: string; bad?: 
   return <tr><th scope="row">{what}</th>{how && <td><b className={bad ? "sy-bad" : "sy-ok"}>{how}</b></td>}<td colSpan={how ? 1 : 2}>{children}</td></tr>;
 }
 
+/** After a restore nothing leaves the system until somebody has looked. */
+function Held({ h, done }: { h: NonNullable<State["hold"]>; done: () => void }) {
+  const [why, setWhy] = useState(""), [busy, setBusy] = useState(false), [e, setE] = useState<string>();
+  const release = () => { setBusy(true); setE(undefined); api.put("/api/system-hold", { on: false, why }).then(done).catch((x) => setE(said(x))).finally(() => setBusy(false)); };
+  return <section className="card" role="status"><h3>{t("Calls, e-mails and deadlines are held")}</h3>
+    <p>{t("Nothing leaves the system and no deadline comes until somebody lets it run again. People can work.")}</p>
+    <p className="small muted">{t("Since")} {dt(h.at)}: {h.why}</p>
+    <Err e={e} />
+    {h.mine ? <><Field label={t("What was looked at")}><input value={why} onChange={(x) => setWhy(x.target.value)} /></Field>
+      <button type="button" className="btn" disabled={busy || !why.trim()} onClick={release}>{t("Let everything run again")}</button></>
+      : <p>{t("Who looks after the whole installation can let it run again.")}</p>}
+  </section>;
+}
+
 function StateTab() {
-  const { data: s, error } = useLoad(() => api.get<State>("/api/system-state"));
+  const { data: s, error, reload } = useLoad(() => api.get<State>("/api/system-state"));
   if (!s) return <Err e={error} />;
   const files = Object.entries(s.files ?? {}), w = s.whole, m = s.mail;
   const late = !!s.oldest && new Date(s.at).getTime() - new Date(s.oldest).getTime() > 3600_000;
   const old = !!w?.backup && new Date(s.at).getTime() - new Date(w.backup.at).getTime() > 2 * DAY;
   return <>
     <p className="small muted">{t("As of")} {dt(s.at)}. {t("This server works since")} {dt(s.since)}</p>
+    {s.hold && <Held h={s.hold} done={reload} />}
     <Figures label={t("How much there is")} list={[{ label: t("Cases"), value: s.cases.toLocaleString() }, { label: t("People with an account"), value: s.people.toLocaleString() },
       { label: t("E-mails waiting to be sent"), value: s.waiting.toLocaleString(), tone: late ? "warn" : undefined }, { label: t("Not delivered"), value: s.failed.toLocaleString(), tone: s.failed ? "bad" : undefined }]} />
     <section className="card"><h3>{t("E-mail")}</h3><table className="tbl sy"><tbody>

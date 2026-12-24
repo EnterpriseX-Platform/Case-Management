@@ -147,7 +147,7 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 		if err != nil {
 			return err
 		}
-		var timers map[string]bool
+		var timers map[string]*engine.Timer
 		for _, inc := range open {
 			if inc.Timer == "" || timers != nil {
 				continue
@@ -156,9 +156,14 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 			if err != nil {
 				return err
 			}
-			timers = map[string]bool{}
+			timers = map[string]*engine.Timer{}
 			for _, tm := range ts {
-				timers[tm.ID] = true
+				if tm.Unset != "" && in.Status == engine.Running { // perhaps the day is filled in by now
+					if _, err := s.setClock(ctx, c, p, tm); err != nil {
+						return err
+					}
+				}
+				timers[tm.ID] = tm
 			}
 		}
 		c.Incidents = 0
@@ -202,13 +207,14 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 
 // stands: the step still waits for somebody to help, or a letter is missing.
 // timers are those the case still has.
-func stands(in *engine.Instance, inc *store.IncidentRec, timers map[string]bool) bool {
+func stands(in *engine.Instance, inc *store.IncidentRec, timers map[string]*engine.Timer) bool {
 	if inc.Letter != "" {
 		return in.Status != engine.Cancelled
 	}
 	t := findToken(in, inc.TokenID)
 	if inc.Timer != "" { // the step waits on, its time could not be kept
-		return timers[inc.Timer] && in.Status == engine.Running
+		tm := timers[inc.Timer]
+		return tm != nil && (tm.Unset != "" || tm.Tries > 0) && in.Status == engine.Running
 	}
 	return t != nil && t.Wait == engine.WaitIncident
 }
@@ -279,6 +285,9 @@ func (s *Service) RunJobs(ctx context.Context, worker string, limit int) (int, e
 // RunQueues is RunJobs limited to some job queues (engine, integration), so
 // each kind of worker can be deployed and scaled separately.
 func (s *Service) RunQueues(ctx context.Context, worker string, queues []string, limit int) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	var failed error
 	began := time.Now()
 	for i := range limit {
@@ -333,6 +342,11 @@ func (s *Service) ours(ctx context.Context, j *store.JobRec) (bool, error) {
 // somebody is told.
 const jobTries = 5
 
+// jobDeaths is how often a step may take its worker along, by an answer too
+// large to hold for example, before nobody tries it again by themselves: every
+// other organisation waits while the server starts anew.
+const jobDeaths = 3
+
 // jobStopped keeps a job whose answer the case could not take for another
 // time; when that does not help it is an incident.
 func (s *Service) jobStopped(ctx context.Context, j *store.JobRec, why error) error {
@@ -377,7 +391,7 @@ func (s *Service) jobLater(ctx context.Context, j *store.JobRec, why error, wait
 			return err
 		}
 		x := *j // the lease is still needed when this is done over
-		x.Status, x.LastError, x.LeaseUntil = store.JobPending, why.Error(), nil
+		x.Status, x.LastError, x.LeaseUntil, x.Taken = store.JobPending, why.Error(), nil, 0
 		x.NextRunAt = s.Now().Add(backoff(wait))
 		return s.S.PutJob(ctx, &x)
 	})
@@ -440,14 +454,17 @@ func (s *Service) runJob(ctx context.Context, j *store.JobRec) (err error) {
 		}
 	}
 	out, callErr := j.Answer, error(nil)
-	if !j.Answered {
+	fatal := j.Taken >= jobDeaths
+	switch {
+	case fatal:
+		callErr = fmt.Errorf("the server stopped %d times while it was at this step", j.Taken)
+	case j.Refused != nil:
+		callErr = j.Refused
+	case !j.Answered:
 		out, callErr = s.call(WithIdempotencyKey(ctx, jobKey(j)), c, p.Nodes[j.Node], j)
 	}
-	if j.Refused != nil {
-		callErr = j.Refused
-	}
 	var be *engine.BPMNError
-	if callErr != nil && !errors.As(callErr, &be) && j.Attempts+1 < j.MaxAttempts {
+	if callErr != nil && !errors.As(callErr, &be) && !fatal && j.Attempts+1 < j.MaxAttempts {
 		j.Attempts++
 		Metrics.JobsRetried.Add(1)
 		return s.jobLater(ctx, j, callErr, j.Attempts)
@@ -466,6 +483,8 @@ func (s *Service) runJob(ctx context.Context, j *store.JobRec) (err error) {
 			fx, err = s.E.CompleteJob(ctx, p, c.Instance, j.TokenID, maps.Clone(out))
 		case be != nil:
 			fx, err = s.E.FailJob(ctx, p, c.Instance, j.TokenID, be)
+		case fatal:
+			fx, err = s.giveUp(ctx, c, p, j, callErr)
 		default:
 			fx, err = s.giveUp(ctx, c, p, j, fmt.Errorf("%w (after %d attempts)", callErr, j.Attempts+1))
 		}
@@ -552,6 +571,15 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 		return s.S.GetIncident(ctx, incidentID)
 	}
 	_, err = s.withCase(ctx, inc.CaseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+		// as it is beside this case: somebody else may have settled it since, and
+		// the step may wait again for another reason
+		inc, err := s.S.GetIncident(ctx, incidentID)
+		if err != nil {
+			return nil, err
+		}
+		if inc.Status != store.IncidentOpen {
+			return nil, conflict("incident is already %s", inc.Status)
+		}
 		if err := s.keepPlaces(ctx, c, vars); err != nil {
 			return nil, err
 		}
@@ -561,16 +589,21 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 		if err := s.audit(ctx, by, "incident."+action, "case", c.ID, map[string]any{"incident": inc.ID, "node": inc.Node, "to": toNode, "vars": vars, "note": note}); err != nil {
 			return nil, err
 		}
-		mark := func(res string) {
+		mark := func(res string) error {
 			now := s.Now()
 			inc.Status, inc.ResolvedAt, inc.ResolvedBy, inc.Resolution = store.IncidentResolved, &now, by.ID, res
-			_ = s.S.PutIncident(ctx, inc)
+			return s.S.PutIncident(ctx, inc)
 		}
 		switch action {
 		case "retry":
-			mark("retried")
 			if inc.Timer != "" {
-				return &engine.Effects{}, s.timerAgain(ctx, inc)
+				if err := s.timerAgain(ctx, c, p, inc); err != nil {
+					return nil, err
+				}
+				return &engine.Effects{}, mark("retried")
+			}
+			if err := mark("retried"); err != nil {
+				return nil, err
 			}
 			return s.E.Retry(ctx, p, c.Instance, inc.TokenID, by.ID)
 		case "move":
@@ -581,13 +614,17 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 					return nil, conflict("the step this was about is done")
 				}
 			}
-			mark("moved")
+			if err := mark("moved"); err != nil {
+				return nil, err
+			}
 			return s.moveTo(ctx, p, c, inc.TokenID, toNode, by)
 		case "cancel":
 			if err := cancellable(c); err != nil {
 				return nil, err
 			}
-			mark("cancelled")
+			if err := mark("cancelled"); err != nil {
+				return nil, err
+			}
 			return s.E.Cancel(ctx, p, c.Instance, by.ID), nil
 		}
 		return nil, invalid("unknown action %q", action)

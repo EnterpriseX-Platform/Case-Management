@@ -840,7 +840,11 @@ func (s *Service) TrackSend(ctx context.Context, code, workID string, data map[s
 	if err != nil {
 		return nil, err
 	}
+	began := data[beganKey]
 	data = onlyAsked(f, data)
+	data[beganKey] = began
+	leftAlone(data, c.Instance.Vars)
+	delete(data, beganKey)
 	if err := s.tx(in, func(ctx context.Context) error {
 		old := fileRefs(c.Instance.Vars)
 		fresh := map[string]any{}
@@ -852,7 +856,8 @@ func (s *Service) TrackSend(ctx context.Context, code, workID string, data map[s
 		if err := s.takeFiles(ctx, by, c.ID, fresh); err != nil {
 			return err
 		}
-		_, err := s.Complete(ctx, by, w.ID, data)
+		answer := layer(data, map[string]any{beganKey: began})
+		_, err := s.Complete(ctx, by, w.ID, answer)
 		return err
 	}); err != nil {
 		return nil, err

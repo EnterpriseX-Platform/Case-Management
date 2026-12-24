@@ -38,7 +38,7 @@ func (s *Service) CaseWaits(ctx context.Context, c *store.Case) []CaseWait {
 		w := CaseWait{Node: n.ID, Name: n.Name, Kind: kind}
 		for _, x := range ts {
 			// the time of the step itself, not one that hangs on its edge
-			if x.TokenID == t.ID && (x.Node == t.Node || t.Wait == engine.WaitEventGW) && (w.Until == nil || x.DueAt.Before(*w.Until)) {
+			if x.TokenID == t.ID && x.Unset == "" && (x.Node == t.Node || t.Wait == engine.WaitEventGW) && (w.Until == nil || x.DueAt.Before(*w.Until)) {
 				due := x.DueAt
 				w.Until = &due
 			}

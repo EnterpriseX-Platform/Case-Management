@@ -230,7 +230,9 @@ paths:
     post:
       tags: [Cases]
       x-access: [member, system]
-      summary: Start a case
+      summary: "Start a case. Sent again with the same Idempotency-Key within 7 days it opens no second one: the answer is the first case, as it is now"
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 200 }, description: "A name the caller gives this request, new for each case. The keys of others do not matter" }
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/StartInput" } } } }
       responses: { "200": { description: Case, content: { application/json: { schema: { $ref: "#/components/schemas/Case" } } } } }
   /api/cases/{id}:
@@ -281,7 +283,13 @@ paths:
     post: { tags: [Work], x-access: [case, system], summary: Claim a work item, responses: { "200": { description: Work } } }
   /api/work/{id}/complete:
     parameters: [{ $ref: "#/components/parameters/id" }, { name: on, in: query, description: "draftAt of the draft that is sent in, as when a draft is kept", schema: { type: string } }, { name: page, in: query, description: "A mark of the open page, at most 40 characters: a draft with the same mark is its own and not newer", schema: { type: string } }]
-    post: { tags: [Work], x-access: [case, system], summary: "Complete a work item with form data. An added task also takes _reply (text) and _files ([{id, name}])", requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: Case } } }
+    post:
+      tags: [Work]
+      x-access: [case, system]
+      summary: "Complete a work item with form data. An added task also takes _reply (text) and _files ([{id, name}])"
+      description: "The answers by the key of their question. A page may add `$began`: what its questions held when it was opened, by key. A question that still holds what it began with is left as the case has it now, and one that was changed here and by somebody else in the meantime is refused with 409; `meanwhile` then lists key, label and the value the case has. Without `$began` every answer that is sent counts."
+      requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+      responses: { "200": { description: Case }, "409": { description: "The work was done already, newer answers were saved, or somebody else answered the same question in the meantime" } }
   /api/work/{id}/draft:
     parameters: [{ $ref: "#/components/parameters/id" }, { name: on, in: query, description: "draftAt of the draft this one goes on from, empty when there was none: refused with 409 when a newer one was saved since", schema: { type: string } }, { name: page, in: query, description: "A mark of the open page, at most 40 characters: a draft with the same mark is its own and not newer", schema: { type: string } }]
     put: { tags: [Work], x-access: [case, system], summary: "Keep what is filled in so far; only for who holds the work", requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: Work } } }
@@ -1135,6 +1143,8 @@ paths:
     put: { tags: [Operations], x-access: [admin], summary: "Close an account, or open it again", requestBody: { content: { application/json: { schema: { type: object, properties: { active: { type: boolean } } } } } }, responses: { "200": { description: "Account" } } }
   /api/system-state:
     get: { tags: [Operations], x-access: [admin], summary: "State of the services, the database, mail and storage", responses: { "200": { description: "{parts, checked}" } } }
+  /api/system-hold:
+    put: { tags: [Operations], x-access: [admin], summary: "Hold everything the system does by itself towards the outside (calls, mail, timers, deadlines, reports), as after a restore, or let it run again: who looks after the whole installation", requestBody: { content: { application/json: { schema: { type: object, required: [on, why], properties: { on: { type: boolean }, why: { type: string } } } } } }, responses: { "200": { description: "{on}. GET /api/system-state says who holds it and why" } } }
   /api/system-roles:
     get: { tags: [Operations], x-access: [admin], summary: "Which roles of the organisation work as roles of the platform", responses: { "200": { description: "Roles by platform role" } } }
     put: { tags: [Operations], x-access: [admin], summary: "Save which roles work as roles of the platform", requestBody: { content: { application/json: { schema: { type: object } } } }, responses: { "200": { description: "Roles by platform role" } } }

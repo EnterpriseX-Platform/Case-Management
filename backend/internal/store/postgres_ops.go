@@ -13,8 +13,8 @@ func (p *Postgres) PutJob(ctx context.Context, j *JobRec) error {
 	return p.exec(ctx, `INSERT INTO cm_job(tenant_id,id,case_id,instance_id,token_id,status,next_run_at,lease_until,data,queue)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (tenant_id,id) DO UPDATE SET status=EXCLUDED.status, next_run_at=EXCLUDED.next_run_at,
-		lease_until=EXCLUDED.lease_until, data=EXCLUDED.data, queue=EXCLUDED.queue`,
-		p.tenant(ctx), j.ID, j.CaseID, j.InstanceID, j.TokenID, j.Status, j.NextRunAt, j.LeaseUntil, js(j), q)
+		lease_until=EXCLUDED.lease_until, data=(cm_job.data - $11::text[]) || EXCLUDED.data, queue=EXCLUDED.queue`,
+		p.tenant(ctx), j.ID, j.CaseID, j.InstanceID, j.TokenID, j.Status, j.NextRunAt, j.LeaseUntil, js(j), q, jobFields)
 }
 func (p *Postgres) GetJob(ctx context.Context, id string) (*JobRec, error) {
 	return one[JobRec](ctx, p.q(ctx), `SELECT data FROM cm_job WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id)
@@ -33,7 +33,8 @@ func (p *Postgres) LeaseJobs(ctx context.Context, worker string, queues []string
 		   AND (status='pending' OR (status='running' AND lease_until<$2))
 		  ORDER BY next_run_at LIMIT $3 FOR UPDATE SKIP LOCKED)
 		UPDATE cm_job j SET status='running', lease_until=$4,
-		  data = j.data || jsonb_build_object('status','running','leaseUntil',to_jsonb($4::timestamptz),'leasedBy',$5::text)
+		  data = j.data || jsonb_build_object('status','running','leaseUntil',to_jsonb($4::timestamptz),'leasedBy',$5::text,
+		   'taken', COALESCE((j.data->>'taken')::int, 0) + CASE WHEN j.status='running' THEN 1 ELSE 0 END)
 		FROM due WHERE j.tenant_id=$1 AND j.id=due.id RETURNING j.data`, p.tenant(ctx), now, limit, until, worker, queues)
 }
 func (p *Postgres) DeleteJob(ctx context.Context, id string) error {

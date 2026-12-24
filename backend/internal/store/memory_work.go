@@ -1,9 +1,11 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -165,14 +167,33 @@ func (m *Memory) SLADue(ctx context.Context, now time.Time, limit int) ([]*Work,
 		if w.Status != WorkOpen && w.Status != WorkClaimed {
 			continue
 		}
+		if w.LateRest != nil && w.LateRest.After(now) {
+			continue
+		}
 		if (w.GoalAt != nil && !w.GoalDone && !w.GoalAt.After(now)) || (w.DueAt != nil && !w.DeadlineDone && !w.DueAt.After(now)) || (w.RemindAt != nil && !w.RemindAt.After(now)) {
 			out = append(out, cp(w))
-			if len(out) >= limit {
-				break
-			}
 		}
 	}
-	return out, nil
+	first := func(w *Work) (t time.Time, ok bool) { // of the two, as the database puts them in order
+		for _, x := range []*time.Time{w.GoalAt, w.DueAt} {
+			if x != nil && (!ok || x.Before(t)) {
+				t, ok = *x, true
+			}
+		}
+		return t, ok
+	}
+	slices.SortFunc(out, func(a, b *Work) int {
+		x, has := first(a)
+		y, too := first(b)
+		if has != too { // who has neither comes last
+			if has {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(x.Compare(y), strings.Compare(a.ID, b.ID))
+	})
+	return out[:min(len(out), limit)], nil
 }
 func (m *Memory) OpenCounts(ctx context.Context) (map[string]int, error) {
 	m = m.at(ctx)

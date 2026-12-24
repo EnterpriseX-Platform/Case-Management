@@ -775,6 +775,7 @@ func (s *Server) Handler() http.Handler {
 		if err := s.S.Keys(r.Context(), store.KindProcess, &in.ProcessKey); err != nil {
 			return nil, err
 		}
+		in.Once = strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 		return s.shown(r)(s.S.StartCase(r.Context(), actor(r), in))
 	})
 	h("GET /api/cases/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -1872,6 +1873,9 @@ func writeErr(w http.ResponseWriter, err error) {
 	var ps *app.ProblemsError
 	if errors.As(err, &ps) {
 		out["problems"] = ps.List
+	}
+	if mw := (*app.MeanwhileError)(nil); errors.As(err, &mw) {
+		out["meanwhile"] = mw.List
 	}
 	writeJSON(w, code, out)
 }

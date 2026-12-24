@@ -154,14 +154,12 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 	}
 	cal := s.calendar(ctx)
 	if w.SLA != "" {
-		if d, err := engine.ParseDuration(w.SLA); err == nil {
-			due := cal.Add(now, d)
+		if due, err := cal.Later(now, w.SLA); err == nil {
 			w.DueAt = &due
 		}
 	}
 	if b != nil && b.Goal != "" {
-		if d, err := engine.ParseDuration(b.Goal); err == nil {
-			g := cal.Add(now, d)
+		if g, err := cal.Later(now, b.Goal); err == nil {
 			w.GoalAt = &g
 		}
 	}
@@ -415,8 +413,8 @@ func (b businessCal) Opening(t time.Time) time.Time {
 	at := t.In(b.loc)
 	for i := 0; i < 400; i++ {
 		day := time.Date(at.Year(), at.Month(), at.Day()+i, 0, 0, 0, 0, b.loc)
-		o := day.Add(time.Duration(open) * time.Minute)
-		if !b.working(day) || i == 0 && !at.Before(day.Add(time.Duration(end)*time.Minute)) {
+		o := time.Date(at.Year(), at.Month(), at.Day()+i, 0, open, 0, 0, b.loc)
+		if !b.working(day) || i == 0 && !at.Before(time.Date(at.Year(), at.Month(), at.Day(), 0, end, 0, 0, b.loc)) {
 			continue
 		}
 		if i == 0 && at.After(o) {
@@ -442,7 +440,7 @@ func (b businessCal) EndOf(from time.Time, n int) time.Time {
 			continue
 		}
 		if n--; n <= 0 {
-			return day.Add(time.Duration(end) * time.Minute)
+			return time.Date(day.Year(), day.Month(), day.Day(), 0, end, 0, 0, b.loc)
 		}
 	}
 	return from
@@ -471,11 +469,15 @@ func (b businessCal) Add(start time.Time, d time.Duration) time.Time {
 	working := func(t time.Time) bool {
 		return contains(intsToStr(b.c.Days), fmt.Sprint(int(t.Weekday()))) && !holidays[t.Format("2006-01-02")]
 	}
+	// on the wall, and not so long after midnight: the clocks may change that night
+	at := func(more, min int) time.Time {
+		return time.Date(t.Year(), t.Month(), t.Day()+more, 0, min, 0, 0, b.loc)
+	}
 	for i := 0; i < 3660 && remaining > 0; i++ {
-		dayStart := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, b.loc).Add(time.Duration(open) * time.Minute)
-		dayEnd := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, b.loc).Add(time.Duration(close) * time.Minute)
+		dayStart := at(0, open)
+		dayEnd := at(0, close)
 		if !working(t) || !t.Before(dayEnd) {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, b.loc).Add(time.Duration(open) * time.Minute)
+			t = at(1, open)
 			continue
 		}
 		if t.Before(dayStart) {
@@ -486,9 +488,37 @@ func (b businessCal) Add(start time.Time, d time.Duration) time.Time {
 			return t.Add(remaining)
 		}
 		remaining -= avail
-		t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, b.loc).Add(time.Duration(open) * time.Minute)
+		t = at(1, open)
 	}
 	return t
+}
+
+// Calendar is the time a written span after start, by the calendar on the
+// wall: a month is the same day of the next one.
+func (b businessCal) Calendar(start time.Time, span string) (time.Time, error) {
+	x, err := engine.ParseSpan(span)
+	return x.After(start.In(b.loc), 1).In(start.Location()), err
+}
+
+// Later is the time a written span after start, in working time when the
+// calendar is on. Months and years are those on the wall then too; what falls
+// outside the working hours is due when they begin.
+func (b businessCal) Later(start time.Time, span string) (time.Time, error) {
+	if !b.c.Enabled || len(b.c.Days) == 0 {
+		return b.Calendar(start, span)
+	}
+	x, err := engine.ParseSpan(span)
+	if err != nil {
+		return start, err
+	}
+	rest := time.Duration(x.Days)*24*time.Hour + x.Clock
+	if x.Months != 0 {
+		start = engine.Span{Months: x.Months}.After(start.In(b.loc), 1)
+		if rest == 0 {
+			return b.Opening(start), nil
+		}
+	}
+	return b.Add(start, rest), nil
 }
 
 func intsToStr(v []int) []string {
@@ -503,6 +533,9 @@ func intsToStr(v []int) []string {
 
 // RunSLA fires goal / deadline escalations of overdue work.
 func (s *Service) RunSLA(ctx context.Context) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	n, failed := s.remindRounds(ctx) // what fails here is no reason to forget the deadlines
 	m, err := s.mendLeftovers(ctx)
 	failed = errors.Join(failed, err)
@@ -519,15 +552,37 @@ func (s *Service) RunSLA(ctx context.Context) (int, error) {
 			return n, ctx.Err()
 		}
 		if err != nil { // one that cannot be done never holds up the others
-			slog.ErrorContext(ctx, "deadline", "case", w.CaseID, "step", w.Node, "err", err)
+			slog.ErrorContext(ctx, "deadline", "case", w.CaseID, "step", w.Node, "tries", w.LateTries+1, "err", err)
 			if failed == nil {
 				failed = err
+			}
+			if err := s.lateLater(ctx, w.ID); err != nil {
+				failed = errors.Join(failed, err)
 			}
 		} else if changed {
 			n++
 		}
 	}
 	return n, failed
+}
+
+// lateLater puts work whose deadline could not be handled off for a while: a
+// hundred of them, the oldest, would be found again each time, and the deadlines
+// of all the others never came.
+func (s *Service) lateLater(ctx context.Context, id string) error {
+	return s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		w.LateTries++
+		rest := s.Now().Add(backoff(min(w.LateTries+3, 10)))
+		w.LateRest = &rest
+		return s.S.PutWork(ctx, w)
+	})
 }
 
 // escalate looks at the work again first: since it was found late somebody may
@@ -608,6 +663,7 @@ func (s *Service) escalateHeld(ctx context.Context, w *store.Work) (bool, error)
 	if !changed {
 		return false, nil
 	}
+	w.LateTries, w.LateRest = 0, nil
 	return true, s.passOn(ctx, &was, w, "")
 }
 
@@ -913,6 +969,9 @@ const maxMailAttempts = 8
 // maxMailAttempts the message stays as failed for an operator to look at.
 // Without SMTP configured, messages are dropped (in-app notifications remain).
 func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	began := time.Now()
 	for i := range limit {
 		if time.Since(began) > queueTurn {

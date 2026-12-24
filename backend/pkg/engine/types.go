@@ -8,6 +8,7 @@ package engine
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -132,6 +133,26 @@ type Timer struct {
 	Tries int `json:"tries,omitempty"`
 	// Busy counts how often somebody else was changing the case at that moment.
 	Busy int `json:"busy,omitempty"`
+	// Again: it comes several times.
+	Again *Again `json:"again,omitempty"`
+	// Unset says why nobody knows when it comes: the day it is taken from is
+	// not filled in, or cannot be read. The step can be worked on all the same.
+	Unset string `json:"unset,omitempty"`
+}
+
+// unsetMark stands before the node of a timer that has no time yet. A server
+// of before this knows no such node, and does nothing if it is asked to.
+const unsetMark = "unset:"
+
+// At is the node the timer belongs to.
+func (t *Timer) At() string { return strings.TrimPrefix(t.Node, unsetMark) }
+
+// Move takes the timer to another node.
+func (t *Timer) Move(node string) {
+	if t.Unset != "" {
+		node = unsetMark + node
+	}
+	t.Node = node
 }
 
 type StartChild struct {

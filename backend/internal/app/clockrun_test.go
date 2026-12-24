@@ -671,3 +671,22 @@ func TestRulesOfTheClockInAPack(t *testing.T) {
 	_, err = there.s.SaveClock(there.ctx, all, "ask", *kept)
 	refusedAs(t, err, app.ErrInvalid, "choose at least one unit")
 }
+
+// After a restore nothing goes by itself, cases of the clock neither: some of
+// them may have been opened after the backup was made.
+func TestTheClockRestsWithTheSystem(t *testing.T) {
+	r := wmSetup(t, store.Binding{})
+	r.ask(t, nil)
+	r.clockRule(t, "ask", r.sites(t))
+	must(t, r.s.HoldAll(r.ctx, true, "restored the backup of last night"))
+	*r.now = afterTheFifth
+	r.tick(t)
+	if cs := r.clocked(t); len(cs) != 0 {
+		t.Fatal("opened while everything is held", len(cs))
+	}
+	must(t, r.s.HoldAll(r.ctx, false, "nothing is lost"))
+	r.tick(t)
+	if cs := r.clocked(t); len(cs) != 1 {
+		t.Fatal("not opened afterwards", len(cs))
+	}
+}

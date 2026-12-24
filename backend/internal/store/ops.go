@@ -45,6 +45,7 @@ type JobRec struct {
 	Refused  *engine.BPMNError `json:"refused,omitempty"` // the answer was no, in the words of the model
 	Stops    int               `json:"stops,omitempty"`   // how often the case could not take it
 	Busy     int               `json:"busy,omitempty"`    // how often somebody else was changing the case
+	Taken    int               `json:"taken,omitempty"`   // how often its worker was gone before it was done
 }
 
 type IncidentStatus string

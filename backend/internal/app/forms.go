@@ -55,6 +55,9 @@ func CheckFormSchema(f *store.Form) error {
 	if err := checkFields(fields(f), 0); err != nil {
 		return err
 	}
+	if err := checkCircle(fields(f)); err != nil {
+		return err
+	}
 	return checkSigns(f)
 }
 
@@ -156,7 +159,10 @@ func validateForm(f *store.Form, data, held map[string]any, shown []string) erro
 			continue
 		}
 		if req, _ := fd["required"].(bool); req && t != "display" {
-			if !present || emptyValue(v) {
+			if !present || saysNothing(v) {
+				if locked(fd, all) { // nobody can type anything there
+					continue
+				}
 				errs = append(errs, label+": required")
 				continue
 			}
@@ -196,6 +202,14 @@ func validateForm(f *store.Form, data, held map[string]any, shown []string) erro
 				continue
 			}
 			if e := outsideLimits(fd, n); e != "" {
+				if calc := strOf(fd["calc"]); strings.TrimSpace(calc) != "" {
+					if asJSON(held[k]) == asJSON(v) { // it was so before, and nothing here has changed it
+						continue
+					}
+					if of := calcParts(f, k, calc); of != "" {
+						e += ", worked out from " + of
+					}
+				}
 				errs = append(errs, label+": "+e)
 			}
 		case "select", "radio", "multiselect":
@@ -212,6 +226,19 @@ func validateForm(f *store.Form, data, held map[string]any, shown []string) erro
 		return invalid("%s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// calcParts are the labels of the questions a result is made of: whoever cannot
+// type in the result has to know where to look.
+func calcParts(f *store.Form, key, calc string) string {
+	words := wordsRe.FindAllString(calc, -1)
+	var out []string
+	for _, fd := range fields(f) {
+		if k := strOf(fd["key"]); k != key && contains(words, k) && !shownOnly(fd) {
+			out = append(out, firstNonEmpty(strOf(fd["label"]), k))
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // outsideLimits says when a number is under the least or over the most allowed.

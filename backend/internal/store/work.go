@@ -877,7 +877,8 @@ type WorkOps interface {
 	LeaseOutbox(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]*OutboxMsg, error)
 	DeleteOutbox(ctx context.Context, id string) error
 
-	// SLADue returns open work whose goal or deadline passed and was not yet handled.
+	// SLADue returns open work whose goal or deadline passed and was not yet
+	// handled, the earliest first; not what failed and rests until later.
 	SLADue(ctx context.Context, now time.Time, limit int) ([]*Work, error)
 	// OpenCounts returns open/claimed item counts per assignee.
 	OpenCounts(ctx context.Context) (map[string]int, error)

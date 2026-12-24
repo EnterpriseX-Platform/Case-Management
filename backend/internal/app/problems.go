@@ -66,6 +66,8 @@ func problemText(p Problem) string {
 		return fmt.Sprintf("the validation rule %q cannot be worked out: %s", p.Args["rule"], p.Args["why"])
 	case "form-open":
 		return fmt.Sprintf("form %q: the condition at %q is not finished", p.Args["form"], p.Args["field"])
+	case "form-circle":
+		return fmt.Sprintf("form %q: these are worked out from each other: %s", p.Args["form"], p.Args["fields"])
 	case "form-sample":
 		return fmt.Sprintf("form %q: %q still has the words it started with (%s)", p.Args["form"], p.Args["field"], p.Args["words"])
 	case "form-shared":
@@ -177,6 +179,9 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 	}
 	for _, u := range p.Unsupported() {
 		say("error", "flow", u.ID, "why", fmt.Sprintf("%s is not executable yet", u.Type))
+	}
+	for _, f := range p.Faults() {
+		say("error", "flow", f.Node, "why", f.Why)
 	}
 	binds, err := s.S.GetBindings(ctx, v.ID)
 	if err != nil {

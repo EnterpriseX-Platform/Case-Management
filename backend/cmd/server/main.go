@@ -51,6 +51,10 @@
 //	TZ             time of the office, e.g. Asia/Bangkok: days, reports and deadlines follow it.
 //	               Without it a machine that runs in UTC, as containers do, counts as +07.
 //	CM_ARCHIVE_AFTER_DAYS  move cases closed this many days ago to the archive (0 = off)
+//
+// Commands: "check-restore" looks at a restored copy (docs/SERVICES.md); "hold <why>"
+// holds calls, mail, timers and deadlines of every server on DATABASE_URL, and
+// "release <why>" lets them run again.
 package main
 
 import (
@@ -101,6 +105,14 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && (os.Args[1] == "hold" || os.Args[1] == "release") {
+		if err := setHold(ctx, os.Args[1] == "hold", strings.Join(os.Args[2:], " ")); err != nil {
+			fmt.Fprintln(os.Stderr, os.Args[1]+":", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	roles, err := parseMode(os.Getenv("MODE"))
 	if err != nil {
 		slog.Error("MODE", "err", err)
@@ -141,7 +153,17 @@ func main() {
 	calls := connector.New(os.Getenv("RULES_URL"), os.Getenv("RULES_TOKEN"))
 	calls.Allow = app.AllowedHost
 	svc := app.New(st, calls, []byte(secret))
-	defer svc.CloseSources() // after the last request
+	defer svc.CloseSources()      // after the last request
+	clock := svc.FollowClock(ctx) // before anything asks what time it is
+	go func() {
+		for t := time.NewTicker(time.Minute); ctx.Err() == nil; {
+			select {
+			case <-ctx.Done():
+			case <-t.C:
+				clock(ctx)
+			}
+		}
+	}()
 	svc.PlatformAdmins = strings.Split(envOr("PLATFORM_ADMINS", os.Getenv("ADMIN_EMAIL")), ",")
 	tenantKeys = svc.TenantKeys
 	svc.StartRuntime(ctx, os.Getenv("MODE")) // the cluster it runs in: docs/SERVICES.md
@@ -199,6 +221,11 @@ func main() {
 		go loop(ctx, 5*time.Second, "outbox", func(ctx context.Context) (int, error) { return svc.RunOutbox(ctx, 50) })
 	}
 	slog.Info("services", "mode", keys(roles), "worker", worker)
+	if h, err := svc.OnHold(ctx); err != nil {
+		slog.Error("whether calls and mail are held is not known", "err", err)
+	} else if h != nil {
+		slog.Warn("calls, mail, timers and deadlines are held until an administrator lets them run", "why", h.Why, "since", h.At)
+	}
 	if roles["identity"] {
 		serveIdentity(ctx, svc, st, []byte(secret))
 		return
@@ -211,6 +238,15 @@ func main() {
 		return
 	}
 
+	go func() { // beside everything else: there may be many
+		l, err := svc.DrawingProblems(ctx)
+		for _, x := range l {
+			slog.Warn(x)
+		}
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("not every published drawing was looked at", "err", err)
+		}
+	}()
 	for _, p := range append(svc.TenantProblems(ctx), svc.SecretProblems(ctx)...) {
 		slog.Warn(p)
 	}
@@ -337,7 +373,7 @@ func keys(m map[string]bool) string {
 func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 	run := func(ctx context.Context) {
 		slog.Info("scheduler: active")
-		done := make(chan struct{}, 14)
+		done := make(chan struct{}, 15)
 		go func() {
 			loop(ctx, 5*time.Second, "timers", func(ctx context.Context) (int, error) { return svc.RunTimers(ctx) })
 			done <- struct{}{}

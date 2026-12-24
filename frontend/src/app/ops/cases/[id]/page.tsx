@@ -27,7 +27,7 @@ type Token = { id: string; node: string; wait?: string; error?: string; miInner?
 type Insp = {
   case: Case & { instance: Case["instance"] & { tokens: Token[] | null } }; version: Version; work: Work[] | null;
   jobs: { id: string; node: string; status: string; attempts: number; maxAttempts: number; nextRunAt: string; lastError?: string }[] | null;
-  timers: { id: string; node: string; dueAt: string }[] | null;
+  timers: { id: string; node: string; dueAt: string; unset?: string }[] | null;
   incidents: { id: string; tokenId: string; timer?: string; nodeName: string; message: string; status: string; createdAt: string }[] | null;
   events: { seq: number; at: string; type: string; node?: string; by?: string }[] | null; steps: Record<string, string>; targets: string[] | null; fields?: DataFieldDef[] | null;
 };
@@ -146,7 +146,7 @@ export default function Inspector() {
             <table className="tbl"><tbody>
               {(d.work ?? []).filter((w) => w.status === "open" || w.status === "claimed").map((w) => <tr key={w.id}><td>{w.name}</td><td className="small">{w.assignee || (w.queue ? queueName(w.queue) : roleWords(w.role) || t("Those responsible for this step"))}</td><td className="small nw">{dt(w.dueAt)}</td></tr>)}
               {(d.jobs ?? []).map((j) => <tr key={j.id}><td>{d.steps[j.node]}</td><td className="small">{t("Attempt")} {j.attempts + 1}/{j.maxAttempts}{j.lastError && <div className="late-t">{j.lastError}</div>}</td><td className="small nw">{dt(j.nextRunAt)}</td></tr>)}
-              {(d.timers ?? []).map((x) => <tr key={x.id}><td>{d.steps[x.node]}</td><td className="small">{t("Timer")}</td><td className="small nw">{dt(x.dueAt)}</td></tr>)}
+              {(d.timers ?? []).map((x) => <tr key={x.id}><td>{d.steps[x.node]}</td><td className="small">{t("Timer")}</td><td className="small nw">{x.unset ? t("Not known") : dt(x.dueAt)}</td></tr>)}
             </tbody></table>
           </section>
           <section className="card mt">

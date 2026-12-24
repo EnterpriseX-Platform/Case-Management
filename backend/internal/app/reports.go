@@ -152,6 +152,9 @@ func (s *Service) ownerActor(ctx context.Context, uid string) Actor {
 
 // RunReports sends reports whose time has come. The scheduler calls it every minute.
 func (s *Service) RunReports(ctx context.Context) (int, error) {
+	if rest, err := s.resting(ctx); rest {
+		return 0, err
+	}
 	ds, err := s.S.ListDashboards(ctx)
 	if err != nil {
 		return 0, err

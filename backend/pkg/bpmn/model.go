@@ -5,6 +5,11 @@
 // engine can refuse to publish a version that relies on them.
 package bpmn
 
+import (
+	"fmt"
+	"slices"
+)
+
 // ElementType is the BPMN 2.0 local element name, e.g. "userTask".
 type ElementType string
 
@@ -117,6 +122,30 @@ type Process struct {
 	// ids in the order they are written: what a case does must not depend on
 	// the order a map happens to have in this process
 	nodes, flows []string
+	faults       []Fault
+	lost         map[string]bool
+}
+
+// Lost: the lines that lead on from this node are not in the drawing.
+func (p *Process) Lost(node string) bool { return p.lost[node] }
+
+// Fault is something in the drawing that is not carried out as it is drawn,
+// without anything else that would tell.
+type Fault struct{ Node, Why string }
+
+// Faults are those of the drawing, in the order they are written.
+func (p *Process) Faults() []Fault {
+	out := slices.Clone(p.faults)
+	for _, id := range p.nodes {
+		n := p.Nodes[id]
+		if n.Type != BoundaryEvent {
+			continue
+		}
+		if a := p.Nodes[n.AttachedTo]; a == nil || !IsActivity(a.Type) {
+			out = append(out, Fault{Node: id, Why: fmt.Sprintf("it is attached to %q, which is no step of the flow: it never comes", n.AttachedTo)})
+		}
+	}
+	return out
 }
 
 func (p *Process) StartNodes(parent string) []*Node {

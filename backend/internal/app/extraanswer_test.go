@@ -353,3 +353,22 @@ func TestTasksTravelWithTheirForms(t *testing.T) {
 		t.Fatalf("forms %v ask %v", keys, asks)
 	}
 }
+
+// A file named in a draft goes into the case, but not one of an added task:
+// until the answer is there, nobody could say whom it is hidden from.
+func TestADraftOfAnAddedTaskShowsNoFile(t *testing.T) {
+	k, c, _ := legalCase(t, nil)
+	w := k.task(officer, c.ID, app.ExtraIn{Ask: "Is she entitled?"})
+	loose, err := k.s.UploadFile(k.ctx, wanda, "", "loose.txt", []byte("a zebra"))
+	k.ok(err)
+	answer := map[string]any{"_reply": "See the file", "_files": []any{fileValue(loose)}}
+	k.ok(second(k.s.SaveDraft(k.ctx, wanda, w.ID, answer)))
+	for _, by := range []app.Actor{clerk, officer} {
+		fs, err := k.s.CaseFiles(k.ctx, by, c.ID, false)
+		k.ok(err)
+		if len(fs) != 0 {
+			t.Fatalf("%s sees %s before the answer is sent", by.ID, fs[0].Name)
+		}
+	}
+	k.ok(second(k.s.Complete(k.ctx, wanda, w.ID, answer)))
+}

@@ -211,6 +211,9 @@ func sentCopy(data map[string]any) map[string]any {
 // change what, what the form asks, the values worked out here, and the checks.
 func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.Form, data, input map[string]any, extra ...string) error {
 	whole, held := f, layer(c.Instance.Vars, input)
+	leftAlone(data, held)
+	began, _ := data[beganKey].(map[string]any)
+	delete(data, beganKey)
 	if !isSystem(by) {
 		if err := s.checkWritable(ctx, by, c, f.Key, data); err != nil {
 			return err
@@ -221,6 +224,9 @@ func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.F
 		}
 		// a field hidden from this person is neither asked nor missing
 		f = RedactForm(f, fv)
+		if err := meanwhile(f, data, held, began); err != nil {
+			return err
+		}
 	}
 	var shown []string
 	strip := func() {}
@@ -680,17 +686,9 @@ func (s *Service) fromCase(ctx context.Context, by Actor, fs []map[string]any, d
 		if n == "" {
 			continue
 		}
-		process, _ := fd["process"].(string)
-		cs, err := s.S.FindCases(ctx, store.CaseFilter{Number: n, ProcessKey: process, App: s.appWith(ctx, process), Limit: 1})
+		c, err := s.chosenCase(ctx, by, fd, n)
 		if err != nil {
 			return nil, err
-		}
-		if len(cs) == 0 {
-			return nil, invalid("%v: there is no case %s to choose", fd["label"], n)
-		}
-		c, err := s.viewCase(ctx, by, cs[0].ID)
-		if err != nil {
-			return nil, invalid("%v: there is no case %s to choose", fd["label"], n)
 		}
 		copies, _ := fd["copy"].(map[string]any)
 		if len(copies) == 0 || c.Instance == nil {
@@ -711,6 +709,23 @@ func (s *Service) fromCase(ctx context.Context, by Actor, fs []map[string]any, d
 		}
 	}
 	return out, nil
+}
+
+// chosenCase is the case somebody chose in a question for one, by its number.
+func (s *Service) chosenCase(ctx context.Context, by Actor, fd map[string]any, number string) (*store.Case, error) {
+	process, _ := fd["process"].(string)
+	cs, err := s.S.FindCases(ctx, store.CaseFilter{Number: number, ProcessKey: process, App: s.appWith(ctx, process), Limit: 1})
+	if err != nil {
+		return nil, err
+	}
+	if len(cs) == 0 {
+		return nil, invalid("%v: there is no case %s to choose", fd["label"], number)
+	}
+	c, err := s.viewCase(ctx, by, cs[0].ID)
+	if err != nil {
+		return nil, invalid("%v: there is no case %s to choose", fd["label"], number)
+	}
+	return c, nil
 }
 
 func fieldOf(fs []map[string]any, key string) map[string]any {

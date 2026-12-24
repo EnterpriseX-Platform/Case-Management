@@ -6,6 +6,7 @@
 import { firstOf } from "@lowcode/core/choice";
 import { evalCond } from "@lowcode/core/cond";
 import { visible } from "@lowcode/core/expr";
+import { today } from "@lowcode/core/dates";
 import type { Field, FormPage } from "@lowcode/core/types";
 import { computeForm, still } from "./formcalc.ts";
 import { startRows } from "./rows.ts";
@@ -21,9 +22,16 @@ const leftOut = (p: FormPage, data: Data) => !!p.skip?.rules?.length && evalCond
 /** The first value a field has on the form itself ("today" for dates). */
 export function fixedFirst(f: Field): unknown {
   if (f.default === undefined || f.default === "") return undefined;
-  return f.default === "today" ? new Date().toISOString().slice(0, 10)
+  return f.default === "today" ? today()
     : f.type === "number" || f.type === "money" ? Number(f.default) : f.type === "checkbox" ? f.default === "true" : f.default;
 }
+
+/** Nothing is filled in. */
+export const empty = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
+/** A question that must be answered and is not: spaces are no answer, and where the answers lock it nobody can type one. */
+export const missing = (f: Field, v: unknown, all: Data) => !!f.required && (empty(v) || (typeof v === "string" && !v.trim())) && !lockedNow(f, all);
+/** A result outside its limits that the case has already: nothing here has changed it, so nobody here is asked about it. */
+export const stood = (f: Field, v: unknown, above?: Data) => !!f.calc?.trim() && v !== undefined && above?.[f.key] === v;
 
 /** What stands where a question does not apply: what the case holds, else what the field begins with. */
 const instead = (f: Field, above: Data): unknown => above[f.key] ?? (f.first ? firstOf(f, undefined, above) : fixedFirst(f)) ?? (f.type === "table" ? startRows(f) : undefined);

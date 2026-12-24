@@ -1,10 +1,10 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +37,7 @@ type Formula struct {
 type readFormula struct {
 	prog *vm.Program
 	err  error
+	run  *stopwatch // nil when nothing in it goes through a list
 }
 
 // Eval works the formula out with these values.
@@ -45,6 +46,11 @@ func (f *Formula) Eval(vars map[string]any) (any, error) { return f.EvalIn(vars)
 // EvalIn is Eval with values that lie over each other: a row over its form
 // over the case. What a later one has counts.
 func (f *Formula) EvalIn(layers ...map[string]any) (any, error) {
+	return f.evalBy(time.Now().Add(exprTime), layers...)
+}
+
+// evalBy is EvalIn that must be done by a time.
+func (f *Formula) evalBy(until time.Time, layers ...map[string]any) (any, error) {
 	src := unwrap(f.Src)
 	how, want, env := speaks(src), asks(src), map[string]any{}
 	names := want.names
@@ -64,7 +70,12 @@ func (f *Formula) EvalIn(layers ...map[string]any) (any, error) {
 	at := kinds.String()
 	r, ok := f.read[at]
 	if !ok {
-		if r.prog, r.err = expr.Compile(src, append(compileOptions(env), how.fields...)...); r.err != nil {
+		opts := append(compileOptions(env), how.fields...)
+		if how.loops {
+			r.run = &stopwatch{}
+			opts = append(opts, r.run.options()...)
+		}
+		if r.prog, r.err = expr.Compile(src, opts...); r.err != nil {
 			r.err = fmt.Errorf("expression %q: %w", src, r.err)
 		}
 		if f.read == nil {
@@ -75,7 +86,18 @@ func (f *Formula) EvalIn(layers ...map[string]any) (any, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
+	if r.run != nil {
+		r.run.until, r.run.n = until, 0
+	}
 	v, err := expr.Run(r.prog, env)
+	if errors.Is(err, errTooSlow) {
+		return nil, fmt.Errorf("expression %q: %w", src, errTooSlow) // not where in it
+	}
+	if err == nil {
+		if err := tooLarge(v); err != nil {
+			return nil, fmt.Errorf("expression %q: %w", src, err)
+		}
+	}
 	if n, ok := v.(float64); ok && (math.IsInf(n, 0) || math.IsNaN(n)) {
 		return nil, err // divided by nothing: no number, and nothing that could be kept
 	}
@@ -101,6 +123,7 @@ func runScript(src string, vars map[string]any) (map[string]any, error) {
 	for k, v := range vars {
 		env[k] = v
 	}
+	until := time.Now().Add(exprTime)
 	for _, line := range strings.FieldsFunc(src, func(r rune) bool { return r == '\n' || r == ';' }) {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "//") {
@@ -111,7 +134,10 @@ func runScript(src string, vars map[string]any) (map[string]any, error) {
 		if !ok || !identRe.MatchString(name) || strings.HasPrefix(ex, "=") {
 			return nil, fmt.Errorf("script: want `name = expression`, got %q", line)
 		}
-		v, err := evalAny(ex, env)
+		if time.Now().After(until) {
+			return nil, fmt.Errorf("script: %w", errTooSlow)
+		}
+		v, err := (&Formula{Src: ex}).evalBy(until, env)
 		if err != nil {
 			return nil, err
 		}
@@ -121,23 +147,6 @@ func runScript(src string, vars map[string]any) (map[string]any, error) {
 }
 
 var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-var isoDur = regexp.MustCompile(`^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$`)
-
-// ParseDuration parses ISO-8601 durations such as P10D, PT4H, P1DT12H.
-// Years and months are approximated as 365 and 30 days.
-func ParseDuration(s string) (time.Duration, error) {
-	m := isoDur.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(s)))
-	if m == nil || s == "P" || s == "PT" {
-		return 0, fmt.Errorf("invalid ISO-8601 duration %q", s)
-	}
-	n := func(i int) float64 { f, _ := strconv.ParseFloat(m[i], 64); return f }
-	day := 24 * time.Hour
-	d := time.Duration(n(1)*365)*day + time.Duration(n(2)*30)*day + time.Duration(n(3)*7)*day +
-		time.Duration(n(4))*day + time.Duration(n(5))*time.Hour + time.Duration(n(6))*time.Minute +
-		time.Duration(n(7)*float64(time.Second))
-	return d, nil
-}
 
 // EvalAny evaluates an expression against case variables.
 func EvalAny(src string, vars map[string]any) (any, error) { return evalAny(src, vars) }

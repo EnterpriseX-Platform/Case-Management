@@ -78,3 +78,14 @@ func (p *Postgres) Lead(ctx context.Context, name string, fn func(ctx context.Co
 		return nil
 	}
 }
+
+// Clock is implemented by stores that have a clock of their own, one for all
+// servers that work on them.
+type Clock interface {
+	DatabaseTime(ctx context.Context) (time.Time, error)
+}
+
+func (p *Postgres) DatabaseTime(ctx context.Context) (t time.Time, err error) {
+	err = p.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&t)
+	return t, err
+}

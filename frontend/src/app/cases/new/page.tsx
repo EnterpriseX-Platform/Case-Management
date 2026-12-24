@@ -80,10 +80,14 @@ function NewForm({ asked, begin, procs }: { asked: string; begin?: string; procs
   const year = now?.fiscalYear ?? (Number(fy) || 0);
   const [starting, setStarting] = useState("");
   const [busy, setBusy] = useState(false), sending = useRef(false); // a second press in the same moment opens no second case
+  const once = useRef({ body: "", key: "" }); // pressed again after an answer that got lost, it is the same request
   const start = (o = offer) => {
     if (sending.current) return;
     sending.current = true; setBusy(true); setE(undefined);
-    api.post<Case>("/api/cases", { processKey: key, fiscalYear: yearOf(o) ?? (Number(fy) || 0), vars: o?.vars ? { ...vars, ...o.vars } : vars, title: title.trim(), round: o?.round ?? round?.id, continues: from?.id, offer: o?.key })
+    const request = { processKey: key, fiscalYear: yearOf(o) ?? (Number(fy) || 0), vars: o?.vars ? { ...vars, ...o.vars } : vars, title: title.trim(), round: o?.round ?? round?.id, continues: from?.id, offer: o?.key };
+    const body = JSON.stringify(request);
+    if (once.current.body !== body) once.current = { body, key: Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("") };
+    api.post<Case>("/api/cases", request, { "Idempotency-Key": once.current.key })
       // the first step is the person's own most of the time: open it at once
       .then(async (c) => {
         const mine = (await askWork({ case: c.id, size: 1 }).catch(() => undefined))?.rows[0]?.work;
