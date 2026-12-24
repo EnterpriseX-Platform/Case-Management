@@ -167,6 +167,7 @@ html .page-task .ro .ro-none.ro-none { margin: 8px 0 0; padding: 0; background: 
   html .page-task .tf-split.tf-two > .tf-side { position: sticky; top: auto; bottom: 0; z-index: 40; margin: 16px calc(-1 * var(--px)) 0; max-height: min(calc(var(--vh100) * .8), calc(var(--vh100) - var(--hdr) - 16px)); border: 0; border-top: 1px solid var(--cds-border-subtle); border-radius: 0; box-shadow: 0 -4px 16px rgb(0 0 0 / .12); }
   .tf-two > .tf-side:not(.on) > :not(.tf-open, .tf-said) { display: none; } .tf-two .tf-said { display: flex; margin: 8px var(--px) 0; min-height: 0; padding: 8px 12px; }
   .tf-two .tf-open { display: block; flex: none; height: 48px; margin: 8px var(--px); padding: 0 16px; border: 0; font: inherit; font-weight: 600; cursor: pointer; background: var(--cds-interactive); color: var(--cds-text-on-color, #fff); border-radius: var(--cm-radius, 0); }
+  html .page-task .tf-split.tf-two > .tf-side.on { position: fixed; left: 0; right: 0; margin: 0; } /* from the foot of the window, however long the answer is */
   .tf-two > .tf-side.on > .tf-open { height: 44px; margin: 0; background: none; color: var(--cds-link); border-bottom: 1px solid var(--cds-border-subtle); border-radius: 0; }
 }
 @media print { .tf-split { display: block; } .tf-split > .tf-side { position: static; max-height: none; box-shadow: none; } .tf-side-b { overflow: visible; } }
