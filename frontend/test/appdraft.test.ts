@@ -21,6 +21,12 @@ test("a micro app brings its roles and a way to open a case", () => {
   assert.deepEqual(removePart(c, "mon", [{ roles: ["agency", "dga"], children: ["mon"] }]).roles!.map((r) => r.key), ["agency", "dga"]);
 });
 
+test("a role that a linked table names stays when a micro app goes", () => {
+  const loans: Linked = { key: "loans", name: "Loans", need: "db", object: "public.loans", columns: [], rows: [{ roles: ["dga"], all: true }], ops: [] };
+  const c: AppContent = { ...addPart(empty, { process: "req", versionId: "v1", versionNo: 1, rules: [] }, "คำขอ", { roles: ["agency", "dga"], children: [] }), linked: [loans] };
+  assert.deepEqual(removePart(c, "req", []).roles!.map((r) => r.key), ["dga"]);
+});
+
 test("a rule that gives nothing is not kept; managing means seeing", () => {
   let p = setRule({ process: "x", versionId: "v" }, "a", { create: true });
   assert.equal(p.rules!.length, 1);

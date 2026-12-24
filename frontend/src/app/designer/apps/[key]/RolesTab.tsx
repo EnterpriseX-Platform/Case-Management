@@ -2,8 +2,9 @@
 import { versionsOf } from "@/lib/pick";
 import { useState } from "react";
 import { part, rename, withPart } from "@/lib/appdraft";
-import { AppNotice } from "@/lib/app";
+import { AppNotice, tx } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { rolesIn } from "@/lib/linked";
 import Dropdown from "@lowcode/ui/Dropdown";
 import Nothing from "@/components/Nothing";
 import { Field } from "@/components/ui";
@@ -18,7 +19,7 @@ import { personLabel } from "@lowcode/core/people";
 export function RolesTab({ d, c, edit, readOnly, users, orgRoles, needs, nameOf, access, save }: Shared) {
   const [name, setName] = useState(""), [en, setEn] = useState(false);
   const roles = c.roles ?? [];
-  const usedBy = (k: string) => (c.parts ?? []).filter((p) => versionsOf(p).some((v) => needs[v]?.roles.includes(k))).map((p) => nameOf(p.process));
+  const usedBy = (k: string) => (c.parts ?? []).filter((p) => versionsOf(p).some((v) => needs[v]?.roles.includes(k))).map((p) => nameOf(p.process)).concat((c.linked ?? []).filter((x) => rolesIn(x).includes(k)).map((x) => tx(x.name) || x.key));
   const members = access.members ?? [];
   const setPeople = (role: string, who: string[]) => {
     const rest = members.map((m) => ({ ...m, roles: (m.roles ?? []).filter((r) => r !== role) }));

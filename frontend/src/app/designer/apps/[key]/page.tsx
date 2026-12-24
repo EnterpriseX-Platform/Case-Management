@@ -50,7 +50,7 @@ export default function AppPage() {
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
   const { data: users } = useLoad(() => api.get<UserProfile[]>("/api/users").catch(() => [] as UserProfile[]));
   const { data: orgRoles } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
-  const { data: screens } = useLoad(() => api.get<Screen[]>("/api/screens"));
+  const { data: screens, reload: readScreens } = useLoad(() => api.get<Screen[]>("/api/screens"));
   const { data: reports } = useLoad(() => api.get<Shared["reports"]>("/api/report-templates").catch(() => []));
   const { data: dashboards } = useLoad(() => api.get<Shared["dashboards"]>("/api/dashboards").catch(() => []));
   const [c, setC] = useState<AppContent>();
@@ -116,7 +116,7 @@ export default function AppPage() {
       {st.conflict && <div className="bar"><button className="btn-s" onClick={again}>{t("Load it again")}</button><span className="small muted ap-side">{t("Your last change is not in it: make it again afterwards.")}</span></div>}
       {tab === "parts" && <PartsTab {...shared} />}
       {tab === "roles" && <RolesTab {...shared} />}
-      {tab === "linked" && <LinkedTab {...shared} />}
+      {tab === "linked" && <LinkedTab {...shared} refresh={() => { refresh().catch(() => {}); readScreens(); }} />}
       {tab === "menu" && <MenuTab {...shared} />}
       {tab === "look" && <LookTab {...shared} />}
       {tab === "site" && <SiteTab {...shared} />}<SiteAnswers {...shared} />
