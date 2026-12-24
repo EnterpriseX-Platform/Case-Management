@@ -40,4 +40,11 @@ export const REFUSALS_LINKED: Record<string, string> = {
   "this request was used for something else": "คำขอนี้ถูกใช้กับรายการอื่นไปแล้ว",
   "the action changed while you were reading: look at it again": "การกระทำนี้เปลี่ยนไประหว่างที่คุณอ่าน ตรวจดูอีกครั้ง",
   "this is settled already": "รายการนี้สรุปผลแล้ว",
+  "this is still being sent": "กำลังส่งข้อมูลอยู่",
+  "linked table {}: {} does not fit {}": "ตารางที่เชื่อม {}: ใช้ {} กับ {} ไม่ได้",
+  "a system needs a name": "ระบบต้องมีชื่อ",
+  "the database and the account are needed, without spaces or signs": "ใส่ชื่อฐานข้อมูลและบัญชี ไม่มีช่องว่างหรือเครื่องหมาย",
+  "this account or header cannot be used": "ใช้บัญชีหรือส่วนหัวนี้ไม่ได้",
+  "the password is empty": "ยังไม่ได้กรอกรหัสผ่าน",
+  "all connections to this system are in use: try again in a moment": "การเชื่อมต่อไปยังระบบนี้ถูกใช้อยู่ทั้งหมด ลองอีกครั้งในอีกสักครู่",
 };

@@ -88,7 +88,7 @@ tags:
   - name: Platform
 paths:
   /api/ids:
-    get: { tags: [Design], x-access: [member], summary: "The ids of what one may list, by kind and key; inside an app (X-App) only what belongs to it", responses: { "200": { description: "{process, form, screen, app, list, dashboard, report, queue, caselist}, each {key: id}; caselist are the saved lists of cases", content: { application/json: { schema: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } } } } } } }
+    get: { tags: [Design], x-access: [member], summary: "The ids of what one may list, by kind and key; inside an app (X-App) only what belongs to it", responses: { "200": { description: "{process, form, screen, app, list, dashboard, report, queue, caselist, source}, each {key: id}; caselist are the saved lists of cases, source the systems outside, for administrators", content: { application/json: { schema: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } } } } } } }
   /api/me:
     get: { tags: [Cases], x-access: [member, outsider], summary: Current user, responses: { "200": { description: Actor, content: { application/json: { schema: { $ref: "#/components/schemas/Actor" } } } } } }
   /api/me/email/confirm:
@@ -1250,7 +1250,7 @@ paths:
     get: { tags: [Platform], x-access: [platform], summary: "Which of the ready alert rules exist", responses: { "200": { description: "{rule: true or false}" } } }
     post: { tags: [Platform], x-access: [platform], summary: "Add the missing ones to the alert rules of the home organisation", responses: { "200": { description: "{rule: true}" } } }
   /api/sources:
-    get: { tags: [Outside systems], x-access: [admin], summary: "Systems outside that apps may work with, each with its state. Never with their secrets", responses: { "200": { description: "[SourceView]" } } }
+    get: { tags: [Outside systems], x-access: [admin], summary: "Systems outside that apps may work with, each with its state. Never with their secrets", responses: { "200": { description: "[SourceView]: the system with key, allowed, health, used and writes, the number of writes without a certain end; open are the apps it is open to" } } }
     post: { tags: [Outside systems], x-access: [admin], summary: "Write a system down", requestBody: { content: { application/json: { schema: { type: object, properties: { source: { type: object } } } } } }, responses: { "200": { description: "SourceView" } } }
   /api/sources/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
@@ -1264,10 +1264,10 @@ paths:
     post: { tags: [Outside systems], x-access: [admin], summary: "Try the stored system", requestBody: { content: { application/json: { schema: { type: object } } } }, responses: { "200": { description: "Report: {ok, ms, step, code, version, notes, reads, writes}" } } }
   /api/sources/{id}/objects:
     parameters: [{ $ref: "#/components/parameters/id" }]
-    post: { tags: [Outside systems], x-access: [admin], summary: "Tables and views of a database, at most 500", requestBody: { content: { application/json: { schema: { type: object, properties: { q: { type: string } } } } } }, responses: { "200": { description: "[{object, kind, about, read, write}]" } } }
+    post: { tags: [Outside systems], x-access: [admin], summary: "Tables and views of a database, at most 500", requestBody: { content: { application/json: { schema: { type: object, properties: { q: { type: string } } } } } }, responses: { "200": { description: "[{object, kind, about, read, write}]; {outcome, code, reference} when it cannot be asked" } } }
   /api/sources/{id}/shape:
     parameters: [{ $ref: "#/components/parameters/id" }]
-    post: { tags: [Outside systems], x-access: [admin], summary: "Columns of a table, to mark what is closed or personal", requestBody: { content: { application/json: { schema: { type: object, properties: { object: { type: string } } } } } }, responses: { "200": { description: "{columns, left}" } } }
+    post: { tags: [Outside systems], x-access: [admin], summary: "Columns of a table, to mark what is closed or personal", requestBody: { content: { application/json: { schema: { type: object, properties: { object: { type: string } } } } } }, responses: { "200": { description: "{columns: [{at, label, type, found}], left}; {outcome, code, reference} when it cannot be read" } } }
   /api/source-calls:
     get: { tags: [Outside systems], x-access: [admin], summary: "Writes to systems outside without a certain end, the newest first", parameters: [{ name: source, in: query, schema: { type: string } }], responses: { "200": { description: "[{id, at, app, op, does, source, person, name, state}]" } } }
   /api/source-calls/{request}/settle:
@@ -1281,13 +1281,13 @@ paths:
     put: { tags: [Outside systems], x-access: [app-team], summary: "Choose the system for a need of the app; empty takes it away", requestBody: { content: { application/json: { schema: { type: object, properties: { source: { type: string } } } } } }, responses: { "200": { description: "{fits, lacks}" } } }
   /api/apps/{key}/linked/objects:
     parameters: [{ $ref: "#/components/parameters/key" }]
-    post: { tags: [Outside systems], x-access: [app-team], summary: "Tables and views the app may use", requestBody: { content: { application/json: { schema: { type: object, properties: { source: { type: string }, q: { type: string } } } } } }, responses: { "200": { description: "[{object, kind, about, read, write}]" } } }
+    post: { tags: [Outside systems], x-access: [app-team], summary: "Tables and views the app may use", requestBody: { content: { application/json: { schema: { type: object, properties: { source: { type: string }, q: { type: string } } } } } }, responses: { "200": { description: "[{object, kind, about, read, write}]; {outcome, code, reference} when it cannot be asked" } } }
   /api/apps/{key}/linked/shape:
     parameters: [{ $ref: "#/components/parameters/key" }]
-    post: { tags: [Outside systems], x-access: [app-team], summary: "Columns of a table with some rows, read anew", requestBody: { content: { application/json: { schema: { type: object, properties: { source: { type: string }, object: { type: string } } } } } }, responses: { "200": { description: "{columns, id, title, may, left, along, rows}" } } }
+    post: { tags: [Outside systems], x-access: [app-team], summary: "Columns of a table with some rows, read anew", requestBody: { content: { application/json: { schema: { type: object, properties: { source: { type: string }, object: { type: string } } } } } }, responses: { "200": { description: "{columns, id, title, may, left, along, rows}; {outcome, code, reference} when it cannot be read" } } }
   /api/apps/{key}/linked/example:
     parameters: [{ $ref: "#/components/parameters/key" }]
-    post: { tags: [Outside systems], x-access: [app-team], summary: "One GET to an API, to choose columns from its answer", requestBody: { content: { application/json: { schema: { type: object, properties: { source: { type: string }, object: { type: string }, path: { type: string }, params: { type: array, items: { type: object } }, at: { type: array, items: { type: string } } } } } } }, responses: { "200": { description: "{status, ms, etag, lists, columns, rows}" } } }
+    post: { tags: [Outside systems], x-access: [app-team], summary: "One GET to an API, to choose columns from its answer", requestBody: { content: { application/json: { schema: { type: object, properties: { source: { type: string }, object: { type: string }, path: { type: string }, params: { type: array, items: { type: object } }, at: { type: array, items: { type: string } } } } } } }, responses: { "200": { description: "{status, ms, etag, lists, at, columns, rows}; {outcome, code, reference} when it cannot be called" } } }
   /api/apps/{key}/linked/approvals:
     parameters: [{ $ref: "#/components/parameters/key" }]
     post: { tags: [Outside systems], x-access: [app-approver], summary: "Approve an operation as it stands in a release, or end its approval", requestBody: { content: { application/json: { schema: { type: object, properties: { release: { type: integer }, op: { type: string }, sum: { type: string }, ok: { type: boolean }, note: { type: string } } } } } }, responses: { "200": { description: "The operation" } } }
@@ -1301,7 +1301,7 @@ paths:
     post: { tags: [Outside systems], x-access: [member], summary: "Read one record", requestBody: { content: { application/json: { schema: { type: object, properties: { ref: { type: string }, as: { type: string } } } } } }, responses: { "200": { description: "{outcome, at, row}" } } }
   /api/records/{op}/run:
     parameters: [{ name: op, in: path, required: true, schema: { type: string } }]
-    post: { tags: [Outside systems], x-access: [member], summary: "Add, change or remove a record over there. request is a UUID the page makes: the same one is never sent twice", requestBody: { content: { application/json: { schema: { type: object, properties: { request: { type: string }, ref: { type: string }, seen: { type: string }, values: { type: object }, sure: { type: boolean }, another: { type: boolean }, as: { type: string } } } } } }, responses: { "200": { description: "{outcome, row, fields, code, request, reference}" } } }
+    post: { tags: [Outside systems], x-access: [member], summary: "Add, change or remove a record over there. request is a UUID the page makes: the same one is never sent twice", requestBody: { content: { application/json: { schema: { type: object, properties: { request: { type: string }, ref: { type: string }, seen: { type: string }, values: { type: object }, sure: { type: boolean }, another: { type: boolean }, as: { type: string } } } } } }, responses: { "200": { description: "{outcome, at, row, again, fields, code, now, columns, request, state, reference}" } } }
   /api/records/calls/{request}/look:
     parameters: [{ name: request, in: path, required: true, schema: { type: string } }]
     post: { tags: [Outside systems], x-access: [member], summary: "Ask again what became of a write of one's own", requestBody: { content: { application/json: { schema: { type: object } } } }, responses: { "200": { description: "{outcome, at}" } } }

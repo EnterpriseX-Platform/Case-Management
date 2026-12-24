@@ -127,6 +127,7 @@ type Service struct {
 	orgsBelow tenantCache[orgParents]
 	figures   tenantCache[*serviceFigures] // of a service, for the pages of a site
 	domains   tenantCache[string]          // of an app: the domain its links use
+	sources   sourceRun                    // calls to systems outside: sources.go
 	runtime   runtimeState                 // the cluster the system runs in: runtime.go
 
 	// BuiltIn: people sign in here with an e-mail address and a password.

@@ -154,7 +154,8 @@ func (s *Service) ID(ctx context.Context, kind, key string) string {
 
 // IDTable are the ids of what the caller may list, by kind and key. The kinds
 // have the words of answers: process, form, screen, app, list, dashboard,
-// report, queue; caselist are the saved lists of cases (?list= of an address).
+// report, queue; caselist are the saved lists of cases (?list= of an address),
+// source the systems outside, told to administrators only.
 type IDTable map[string]map[string]string
 
 func (t IDTable) put(kind, key, x string) {
@@ -167,7 +168,7 @@ func (t IDTable) put(kind, key, x string) {
 // only what belongs to it.
 func (s *Service) IDTable(ctx context.Context, by Actor) (IDTable, error) {
 	out := IDTable{}
-	for _, k := range []string{"process", "form", "screen", "app", "list", "dashboard", "report", "queue", "caselist"} {
+	for _, k := range []string{"process", "form", "screen", "app", "list", "dashboard", "report", "queue", "caselist", "source"} {
 		out[k] = map[string]string{}
 	}
 	ps, err := s.Processes(ctx)
@@ -218,6 +219,15 @@ func (s *Service) IDTable(ctx context.Context, by Actor) (IDTable, error) {
 		x := live[a.Key]
 		if s.mayDesign(by, a) || s.mayDecide(by, a) || by.duty(a, "auditor", "dpo") || x != nil && x.app.Status == "live" && s.member(by, x) {
 			out.put("app", a.Key, a.ID)
+		}
+	}
+	if by.Has(RoleAdmin) {
+		srcs, err := docs[Source](ctx, s, "source", "")
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range srcs {
+			out.put("source", x.ID, x.ID) // it has no other key
 		}
 	}
 	// everybody who is signed in may list these
