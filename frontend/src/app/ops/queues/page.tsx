@@ -7,12 +7,15 @@ import { dt, loopLabel, overdue } from "@lowcode/core/format";
 import { useLoad } from "@lowcode/core/useLoad";
 import Dropdown from "@lowcode/ui/Dropdown";
 import { dueWords } from "@/lib/when";
+import { isPool } from "@/lib/extra";
 import { nameWords, roleWords } from "@/lib/words";
 import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
+import { useOrgNames } from "@lowcode/core/orgs";
 import { personLabel } from "@lowcode/core/people";
 
 export default function Queues() {
+  useOrgNames();
   const { data: work, error, reload } = useLoad(() => api.get<Work[]>("/api/work?all=1"));
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
@@ -33,7 +36,7 @@ export default function Queues() {
     return roleWords(r) || (step ? `${t("Those who do")} “${step}”` : "");
   };
   const named = (work ?? []).some((w) => w.queue || roleWords(w.role));
-  const roleOpts = Array.from(new Set((work ?? []).map((w) => w.role).filter((r): r is string => !!r && !r.startsWith("queue:")))).map((r) => ({ value: r, label: teamOf(r) || t("without a name") }));
+  const roleOpts = Array.from(new Set((work ?? []).map((w) => w.role).filter((r): r is string => !!r && !isPool(r)))).map((r) => ({ value: r, label: teamOf(r) || t("without a name") }));
   const list = (work ?? []).filter((w) => !only || (only === "late" ? overdue(w.dueAt) : w.role === only));
   return (
     <Page title={t("Work queues")}>

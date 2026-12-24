@@ -9,6 +9,7 @@ import Link from "@/components/TLink";
 import { useOrgNames } from "@lowcode/core/orgs";
 import { useParams } from "@/lib/nav";
 import { useEffect, useRef, useState } from "react";
+import { openedBy } from "@/lib/clock";
 import { story } from "@/lib/story";
 import { nameWords, roleWords } from "@/lib/words";
 import { api, ActionView, Audit, Can, Case, CaseModel, CaseWait, DataFieldDef, EventRec, Form, GroupState, ProcessDef, Repeated, Screen, StageView, Version, Work } from "@/lib/api";
@@ -23,9 +24,11 @@ import { has, useSession } from "@/lib/useSession";
 import Dropdown from "@lowcode/ui/Dropdown";
 import FormRenderer, { validate } from "@lowcode/forms/FormRenderer";
 import Modal from "@lowcode/ui/Modal";
+import Extra from "@/components/case/Extra";
 import Head from "@/components/case/Head";
 import Lead from "@/components/case/Lead";
 import Manage from "@/components/case/Manage";
+import Reopen from "@/components/case/Reopen";
 import Rounds from "@/components/case/Rounds";
 import Story from "@/components/case/Story";
 import Nothing from "@/components/Nothing";
@@ -152,7 +155,8 @@ export default function CasePage() {
         {!(data.stages ?? []).length && stageName(c.stage) && <div><dt>{t("Stage")}</dt><dd>{stageName(c.stage)}</dd></div>}
         {summary.filter((f) => filled(c.instance.vars[f.key])).map((f) => <div key={f.key} className={["number", "money"].includes(f.type) ? "n" : ""}><dt>{f.label}</dt><dd>{shown(c.instance.vars[f.key], f)}</dd></div>)}
         {typeName && <div><dt>{t("Case type")}</dt><dd>{typeName}</dd></div>}
-        <div><dt>{t("Opened by")}</dt><dd>{who(c.createdBy) || t("The system")}<span className="small muted">{dt(c.createdAt)}</span></dd></div>
+        <div><dt>{t("Opened by")}</dt><dd>{openedBy(c.createdBy, who(c.createdBy), data.audit)}{who(c.opener) && <span className="small">{t("For")} {who(c.opener)}</span>}<span className="small muted">{dt(c.createdAt)}</span></dd></div>
+        {(c.reopened ?? []).map((x) => <div key={x.at}><dt>{t("Opened again")}</dt><dd>{dt(x.at)}{who(x.by) && <span className="small">{who(x.by)}</span>}{x.reason && <span className="small muted">{x.reason}</span>}</dd></div>)}
         {data.public && <div><dt>{t("Sent in on the web")}</dt><dd>{dt(data.public.at)}{data.public.from !== data.public.at && <span className="small muted">{t("Counts from")} {dt(data.public.from)}</span>}
           {data.public.due && <span className={"small " + (running && overdue(data.public.due) ? "late-t" : "muted")}>{t("Answer by")} {dt(data.public.due)}</span>}</dd></div>}
         {data.parent && <div><dt>{t("Parent case")}</dt><dd><Link href={`/cases/${data.parent.id}`}>{data.parent.title || data.parent.number}</Link></dd></div>}
@@ -165,6 +169,7 @@ export default function CasePage() {
   const print = data.work.some((w) => w.formKey) && !c.erased && (data.can?.print ?? mayTake(mine, "print", c.processKey)) ? `/cases/${c.id}/print` : undefined;
   const buttons = <><PinCase id={c.id} me={s?.id} />{print && <Link className="btn-o" href={print}>{t("Print or save as PDF")}</Link>}</>;
   const report = () => { setMaking(true); api.download(`/api/cases/${c.id}/report`).then(() => setE(undefined)).catch((x) => setE(said(x))).finally(() => setMaking(false)); };
+  const again = !running && !c.erased && <Reopen c={c} may={data.can?.reopen} onDone={(ok) => { setMsg(ok); setE(undefined); reload(); }} />;
   // the steps the case type names stand for the bar of all stages
   const bar = head?.strip?.length ? [] : data.stages ?? [];
   // who looks after the case finds the tools although their tab is left out
@@ -185,11 +190,13 @@ export default function CasePage() {
       {c.erased && <div className="warn">{t("The data of this case was destroyed on")} {dt(c.erased.at)}: {c.erased.reason}</div>}
       {c.hold && <div className="warn">{t("Legal hold: this case must not be destroyed.")} {c.hold.reason}</div>}
 
-      {head && <Head h={head} c={c} stages={data.stages ?? []} fields={defs} mine={running ? mineNow : []} actions={data.actions ?? []} onAct={setAction} print={print} onReport={report} busy={making} tools={buttons} />}
+      {head && <Head h={head} c={c} stages={data.stages ?? []} fields={defs} mine={running ? mineNow : []} actions={data.actions ?? []} onAct={setAction} print={print} onReport={report} busy={making} tools={buttons} closed={again} />}
       {head?.actions && !running && c.status !== "completed" && last?.data?.reason ? <div className="warn">{t("This case was cancelled")} {dt(last.at)}: {String(last.data.reason)}</div> : null}
       {head?.actions ? bar.length > 0 && <section className="card"><StageBar stages={bar} /></section> : <Lead c={c} open={open} mine={mineNow} who={who} role={role} stages={bar} actions={data.actions ?? []} waits={data.waits ?? (waits ? [{ node: "", name: waits, kind: "system" }] : [])} rounds={data.repeats ?? []}
         kids={data.children.filter((k) => k.status === "running").length}
-        why={last?.data?.reason ? String(last.data.reason) : undefined} ended={running ? undefined : last?.at ?? c.updatedAt} onAct={setAction} onTalk={!may("talk") ? undefined : () => { setTab("talk"); requestAnimationFrame(() => document.querySelector(".tabs")?.scrollIntoView({ block: "start" })); }} />}
+        why={last?.data?.reason ? String(last.data.reason) : undefined} ended={running ? undefined : last?.at ?? c.updatedAt} onAct={setAction} closed={again} onTalk={!may("talk") ? undefined : () => { setTab("talk"); requestAnimationFrame(() => document.querySelector(".tabs")?.scrollIntoView({ block: "start" })); }} />}
+
+      {(data.can?.extra || data.work.some((w) => w.extra)) && <Extra caseId={c.id} at={c.updatedAt} onDone={(ok) => { setMsg(ok); setE(undefined); reload(); }} />}
 
       {!!data.repeats?.length && <Rounds list={data.repeats} mine={data.mine ?? []} />}
 

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const PLACE = /\/(?:a|site|p|s|studio|designer|public\/s|public\/data|admin\/lists|dashboards)\/|\/(?:cases\/new|admin\/rounds|ops\/cases|admin\/audit)\?/;
+const PLACE = /\/(?:a|site|p|s|studio|designer|public\/s|public\/data|admin\/lists|dashboards)\/|\/(?:cases\/new|admin\/rounds|admin\/clock|ops\/cases|admin\/audit)\?/;
 const SINK = /<a\s(?:[^<]*?\s)?href=|location\.href\s*=(?!=)|location\.(?:assign|replace)\(|(?:push|replace)State\(|window\.open\(/g;
 
 /** What stands in the bracket that opens at i, with it; else up to the end of the text or line. */

@@ -14,7 +14,7 @@ import { Err, Page } from "@/components/ui";
 type Hook = { id?: string; name: string; url: string; events: string[]; processKeys?: string[]; secret?: string; includeData?: boolean; active: boolean; lastAt?: string; lastStatus?: string; lastError?: string };
 type Msg = { id: string; kind: string; to: string; subject: string; status: string; attempts: number; nextRunAt: string; lastError?: string };
 const EVENT_LABEL: Record<string, string> = {
-  "case.started": "Case started", "case.stage_changed": "Stage changed", "case.completed": "Case completed", "case.cancelled": "Case cancelled",
+  "case.started": "Case started", "case.stage_changed": "Stage changed", "case.completed": "Case completed", "case.cancelled": "Case cancelled", "case.reopened": "Case opened again",
   "work.created": "Work created", "work.completed": "Work completed", "incident.raised": "Incident raised",
 };
 

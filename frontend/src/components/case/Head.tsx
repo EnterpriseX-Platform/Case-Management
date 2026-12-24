@@ -16,10 +16,10 @@ import { shown } from "@lowcode/ui/Tone";
 
 type P = {
   h: HeadView; c: Case; stages: StageView[]; fields: DataFieldDef[]; /** the steps the reader does */ mine: Work[]; actions: ActionView[];
-  onAct: (a: ActionView) => void; /** where the case is printed; not there without the right */ print?: string; onReport?: () => void; busy?: boolean; /** buttons of the page when the case type wants none here */ tools?: React.ReactNode;
+  onAct: (a: ActionView) => void; /** where the case is printed; not there without the right */ print?: string; onReport?: () => void; busy?: boolean; /** buttons of the page when the case type wants none here */ tools?: React.ReactNode; /** what can be done with a closed case */ closed?: React.ReactNode;
 };
 
-export default function Head({ h, c, stages, fields, mine, actions, onAct, print, onReport, busy, tools }: P) {
+export default function Head({ h, c, stages, fields, mine, actions, onAct, print, onReport, busy, tools, closed }: P) {
   const r = useRouter(), vars = c.instance.vars;
   usePeople(fields.some((f) => f.type === "user"));
   const def = (x: HeadValue) => (x.data ? fields.find((f) => f.key === x.key) : undefined);
@@ -40,6 +40,7 @@ export default function Head({ h, c, stages, fields, mine, actions, onAct, print
           {h.actions ? <>
             {mine.map((w, i) => <Link key={w.id} className={i ? "btn-o" : "btn"} href={`/work/${w.id}`}>{w.name}{loopLabel(w.input, w.assignee)}</Link>)}
             {actions.filter((a) => a.allowed).map((a) => <button key={a.key} type="button" className="btn-o" onClick={() => onAct(a)}>{a.label}</button>)}
+            {closed}
             {print && <Link className="btn-o" href={print}>{t("Print")}</Link>}
           </> : tools}
           {report}

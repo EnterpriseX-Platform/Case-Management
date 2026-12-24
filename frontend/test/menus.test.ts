@@ -34,7 +34,7 @@ test("roles beside the administrator keep what they had", () => {
   assert.deepEqual(menu(who(["cm:supervisor"]), "people"), ["/admin/users", "/admin/access"]);
   assert.deepEqual(apps(who([], { duties: ["dpo"] })), ["workspace", "checks"]);
   assert.deepEqual(menu(who([], { duties: ["dpo"] }), "checks"), ["/admin/audit", "/admin/privacy"]);
-  assert.deepEqual(menu(who([], { duties: ["owner"] }), "settings"), ["/admin/rounds"]);
+  assert.deepEqual(menu(who([], { duties: ["owner"] }), "settings"), ["/admin/rounds", "/admin/clock"]);
   const keeper = who([], { acc: { areas: { ...none, lists: "work" }, explore: false } as unknown as Wearer["acc"] });
   assert.deepEqual(apps(keeper), ["workspace", "data"]);
   assert.deepEqual(menu(keeper, "data"), ["/admin/lists"]);
@@ -64,6 +64,6 @@ test("a ready-made style taken before the white sheet keeps its open page", asyn
 });
 test("a page of an app the person does not have keeps the menu they had", () => {
   const mine = SYSTEM_APPS.filter((a) => ["workspace", "checks"].includes(a.key));
-  assert.equal(appOf("/admin/files", mine, "checks").key, "checks");
-  assert.equal(appOf("/admin/files", mine, null).key, "workspace");
+  assert.equal(appOf("/admin/mail", mine, "checks").key, "checks");
+  assert.equal(appOf("/admin/mail", mine, null).key, "workspace");
 });

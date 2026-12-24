@@ -10,6 +10,7 @@ import { why } from "@/lib/say";
 import { dt } from "@lowcode/core/format";
 import { useLoad } from "@lowcode/core/useLoad";
 import Dropdown from "@lowcode/ui/Dropdown";
+import ClockFailures, { clockRuns } from "@/components/ClockFailures";
 import Nothing from "@/components/Nothing";
 import { Err, Page, Status } from "@/components/ui";
 
@@ -23,6 +24,8 @@ const HOW: Record<string, string> = { retried: "Tried again", skipped: "Skipped"
 export default function Incidents() {
   const [st, setSt] = useState("open");
   const { data, error, reload } = useLoad(() => api.get<Incident[]>(`/api/incidents?status=${st}`), [st]);
+  const { data: clock, reload: again } = useLoad(clockRuns);
+  const unopened = (st !== "resolved" && clock) || [];
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   const [open, setOpen] = useState<string>();
@@ -81,8 +84,9 @@ export default function Incidents() {
             ))}
           </tbody>
         </table></div>
-      ) : data && (st === "open" ? <Nothing title={t("The system goes on with every case")}>{t("When an automatic step fails, the case stops and stands here with the reason. One can try again or put its data right.")}</Nothing>
+      ) : data && clock && !unopened.length && (st === "open" ? <Nothing title={t("The system goes on with every case")}>{t("When an automatic step fails, the case stops and stands here with the reason. One can try again or put its data right.")}</Nothing>
         : <Nothing title={t("Nothing here")}>{t("No case has stopped with this status.")}</Nothing>)}
+      {st !== "resolved" && clock && <ClockFailures runs={clock} reload={again} />}
     </Page>
   );
 }

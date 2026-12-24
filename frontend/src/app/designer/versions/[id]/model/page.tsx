@@ -12,6 +12,7 @@ import { t } from "@/lib/i18n";
 import { nodeType } from "@lowcode/core/format";
 import Dropdown from "@lowcode/ui/Dropdown";
 import DurPicker from "@lowcode/ui/DurPicker";
+import ExtraSettings from "@/components/ExtraSettings";
 import LetterEditor from "@/components/LetterEditor";
 import { Viewer } from "@lowcode/flow/Bpmn";
 import { PublicStage, StageEn } from "@/components/PublicStage";
@@ -165,7 +166,7 @@ export default function ModelDesigner() {
       {tab === "letters" && <LetterEditor letters={m.letters ?? []} fields={m.data} stages={stageOpts} disabled={!draft} onChange={(letters) => setM({ ...m, letters })}
         roles={[...new Set((bound ?? []).map((x) => x.binding.role).filter((x): x is string => !!x))]} />}
 
-      {tab === "actions" && (
+      {tab === "actions" && (<>
         <section className="card">
           <h3>{t("Actions")}</h3>
           <table className="tbl map">
@@ -190,7 +191,8 @@ export default function ModelDesigner() {
           </table>
           {draft && <div className="bar"><button className="btn-s" onClick={() => setM({ ...m, actions: [...m.actions, { key: "", label: "", kind: "update" }] })}>{t("Add action")}</button></div>}
         </section>
-      )}
+        <ExtraSettings value={m.extra} forms={forms ?? []} steps={(bound ?? []).filter((x) => x.human)} stages={stageOpts} disabled={!draft} onChange={(extra) => setM({ ...m, extra })} />
+      </>)}
     </Page>
   );
 }

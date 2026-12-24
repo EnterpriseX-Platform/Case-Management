@@ -74,7 +74,14 @@ html[data-lk-card] .cl.card { padding: 0; box-shadow: none; }
   /* the stages of a case as one line: only the one it is in is written out */
   .cl .stage { flex: 1 1 24px; min-width: 24px; } .cl .stage:not(.stage-current) :is(.stage-name, .stage-meta) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .cl .stage-current { flex: 1 0 180px; }
 }
-@media print { .cl-do, .cs-tools, .cs-h label { display: none; } }
+/* tasks added to a case */
+.xt { list-style: none; margin: 8px 0 0; padding: 0; }
+.xt > li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 14px; padding: 12px 0; border-top: 1px solid var(--cds-border-subtle); line-height: 1.6; } .xt > li > div:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.xt p { margin: 2px 0 0; } .xt b { font-weight: 600; } .xt details { margin-top: 4px; } .xt summary { cursor: pointer; min-height: 24px; color: var(--cds-link); font-size: 13px; }
+.xt-do { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.xt-a blockquote { margin: 6px 0 0; padding: 8px 12px; background: var(--cds-layer-02); white-space: pre-line; line-height: 1.6; overflow-wrap: anywhere; }
+@media (max-width: 671px) { .xt > li { grid-template-columns: 28px minmax(0, 1fr); } .xt-do { grid-column: 2; } }
+@media print { .cl-do, .cs-tools, .cs-h label, .xt-do { display: none; } }
 
 /* ---------- the first page ---------- */
 .hm-s { display: flex; flex-wrap: wrap; gap: 0 24px; margin: -12px 0 20px; line-height: 1.6; color: var(--cds-text-secondary); } .hm-s > span { color: var(--cds-text-primary); } .hm-s b { margin-left: 16px; font-weight: 600; }

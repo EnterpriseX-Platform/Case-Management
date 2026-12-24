@@ -15,8 +15,10 @@ import { useSession } from "@/lib/useSession";
 import ScreenRenderer, { formLeads } from "@/components/ScreenRenderer";
 import { ScoreResult } from "@/components/Scores";
 import TaskForm from "@/components/TaskForm";
+import { ExtraAnswer } from "@/components/case/Extra";
 import Rounds from "@/components/case/Rounds";
 import Request, { useHandedIn } from "@/components/case/Request";
+import type { ExtraAsked, HeldBy } from "@/lib/extra";
 import { shownHere } from "@/lib/request";
 import { mayTake, useMyAccess } from "@/lib/access";
 import { asksNothing, still } from "@lowcode/forms/formcalc";
@@ -24,7 +26,7 @@ import { Point, repeats } from "@lowcode/forms/differences";
 import { readQueue, writeQueue } from "@/lib/workQueue";
 import { Err, Page, Status } from "@/components/ui";
 
-type WorkView = { work: Work; sendBy?: string; canTake?: boolean; form?: Form; screen?: Screen; vars?: Record<string, any>; callback?: string; fields?: DataFieldDef[] | null; rules?: DataRuleDef[] | null; sendBack?: BackStep[] | null; group?: GroupState | null; reasons?: string[]; points?: Point[]; corrected?: Point[]; others?: string[]; /** finished: what was written here, where the case holds later words */ own?: Record<string, unknown>; can?: Can; repeats?: Repeated[] | null };
+type WorkView = { work: Work; sendBy?: string; canTake?: boolean; form?: Form; screen?: Screen; vars?: Record<string, any>; callback?: string; fields?: DataFieldDef[] | null; rules?: DataRuleDef[] | null; sendBack?: BackStep[] | null; group?: GroupState | null; reasons?: string[]; points?: Point[]; corrected?: Point[]; others?: string[]; /** finished: what was written here, where the case holds later words */ own?: Record<string, unknown>; can?: Can; repeats?: Repeated[] | null; /** of a task somebody added */ extra?: ExtraAsked | null; /** added tasks this step waits for */ heldBy?: HeldBy[] | null };
 type CaseView = { case: Case; audit: Audit[]; version: Version; children: Case[]; people?: Record<string, string> | null };
 
 export default function TaskPage() {
@@ -43,7 +45,9 @@ export default function TaskPage() {
   const { sent, error: unsent, again: readSent } = useHandedIn(data?.work), take = useMyAccess();
   // a form that was sent and is gone counts as not read: nobody decides on half a request
   const unread = unsent || (sent?.forms.some((f) => f.lost) ? "lost" : ""), again = () => { readSent(); reload(); };
-  const here = useMemo(() => shownHere(data?.form?.schema.fields, data?.others), [data?.form, data?.others]);
+  // what the case holds under the same name is no answer to an added task
+  const others = useMemo(() => (data?.work.extra ? (data.form?.schema.fields ?? []).filter((f) => !still(f)).map((f) => f.key) : data?.others), [data?.work, data?.form, data?.others]);
+  const here = useMemo(() => shownHere(data?.form?.schema.fields, others), [data?.form, others]);
   // the form shows these itself
   const asked = useMemo(() => new Set((data?.form?.schema.fields ?? []).filter((f) => !f.readOnly).map((f) => f.key)), [data?.form]);
 
@@ -75,7 +79,7 @@ export default function TaskPage() {
   const at0 = data.form?.schema?.pages ?? [], on = (k: string) => mine.filter((x) => (x.page ?? at0[0]?.key) === k && !asksNothing(x));
   const ownRead = at0.some((p) => on(p.key).length > 0 && on(p.key).every(still)) && at0.some((p) => on(p.key).some((x) => !still(x)));
   // a step without fields to read still needs the case in front of the person
-  const bare = !mine.length && !!sent && !sent.forms.length;
+  const x = w.extra, bare = (!mine.length || !!x) && !!sent && !sent.forms.length;
   const voting = !!data.group && !data.group.done; // a step after a group is an ordinary one
   const deciding = !!w.decision || voting || ownRead || (short && (!!sent?.forms.length || !!unread));
   // read on the left and answer on the right, unless the designer put a figure or an outside page beside the form
@@ -105,15 +109,18 @@ export default function TaskPage() {
         {!done && <div className="bar"><button className="btn-s" onClick={reload}>{t("Refresh status")}</button></div>}
       </div>
     );
+  } else if (x && done) {
+    body = w.status === "done" ? <ExtraAnswer x={{ ...data.extra, form: data.form }} caseId={w.caseId} />
+      : <div className="warn">{t(x.backBy && !x.backBy.startsWith("system:") ? "The task was taken back" : "It ended with the case")}{x.backWhy && `: ${x.backWhy}`}</div>;
   } else {
     body = (
-        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.own ? { ...data.vars, ...data.own } : data.vars} rules={data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined} reasons={data.reasons} points={data.points} corrected={data.corrected} group={data.group ?? undefined} others={data.others} mayPrint={data.can?.print ?? mayTake(take, "print", cv?.case.processKey)} read={beside ? request : undefined} unread={(!!unread || lostCase) && deciding}
+        <TaskForm key={w.id + (taken ? ":read" : "")} work={w} form={data.form} vars={data.own ? { ...data.vars, ...data.own } : data.vars} rules={x ? undefined : data.rules ?? undefined} me={s?.id ?? ""} readOnly={done || taken} back={data.sendBack ?? undefined} reasons={data.reasons} points={data.points} corrected={data.corrected} group={data.group ?? undefined} others={others} heldBy={data.heldBy ?? undefined} mayPrint={!x && (data.can?.print ?? mayTake(take, "print", cv?.case.processKey))} read={beside ? request : undefined} unread={(!!unread || lostCase) && deciding}
           onHeld={(mine) => { if (!mine) r.push(queue ? "/work" : "/home"); }} onDone={(m) => finished(`${w.caseTitle || w.caseNumber}, ${m}`)} />
     );
   }
 
   return (
-    <Page kind="task" title={w.name + (w.input?.round ? loopLabel(w.input, w.assignee) : "")} crumb={{ href: queue ? "/work" : "/home", label: `← ${t("Back to my work")}` }}
+    <Page kind="task" over={x ? t("Extra task") : undefined} title={w.name + (w.input?.round ? loopLabel(w.input, w.assignee) : "")} crumb={{ href: queue ? "/work" : "/home", label: `← ${t("Back to my work")}` }}
       actions={<>{queue && at >= 0 && queue.length > 1 && <span className="tf-nth small">
           <button className="link" disabled={!near(-1)} onClick={() => r.push(`/work/${near(-1)}`)} aria-label={t("Previous work")}>‹</button>
           {at + 1}/{queue.length}
@@ -124,6 +131,8 @@ export default function TaskPage() {
       {taken && <div className="warn tf-taken"><span>{holder} {t("is working on this")}</span>{data.canTake && <button className="btn-o" onClick={takeOver}>{t("Take over")}</button>}</div>}
       {w.note && !done && <div className="tf-asked"><b>{cv?.people?.[w.noteBy ?? ""] ?? w.noteBy} {t("sent this back to be changed")}</b>{!repeats(w.note, data.points ?? []) && <p>{w.note}</p>}
         <span className="small muted">{t("When you submit, it returns straight to them.")}</span></div>}
+      {data.extra && <div className="tf-asked"><b>{t("Added by")} {data.extra.byName}</b>{data.extra.ask && <p>{data.extra.ask}</p>}
+        <span className="small muted">{dt(data.extra.at)}{data.extra.beforeName && !done && `, ${t("“{step}” waits for this").replace("{step}", data.extra.beforeName)}`}</span></div>}
       {!!w.input?.round && <Rounds list={(data.repeats ?? []).filter((x) => x.node === w.node)} mine={[]} />}
       {!beside && !waits && request}
       {!waits && <ScreenRenderer screen={data.screen ?? undefined} fold lead={beside}

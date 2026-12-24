@@ -242,9 +242,11 @@ export type Case = {
   id: string; number: string; processKey: string; processId?: string; appId?: string; versionId: string; title: string; fiscalYear?: number;
   parentId?: string; status: string; instance: Instance; stage?: string; relatedIds?: string[]; createdBy: string; createdAt: string; updatedAt: string;
   organization?: string; hold?: { by: string; at: string; reason: string }; erased?: { at: string; by: string; reason: string };
+  /** every time it was opened again after it was closed */ reopened?: Reopened[]; /** whose case it is when the clock opened it */ opener?: string;
   // in lists: the stage and the open steps, in words
   stageName?: string; stageColor?: string; now?: { name: string; who?: string; role?: string; dueAt?: string }[];
 };
+export type Reopened = { at: string; by: string; reason?: string; to: string; was: string; closedAt: string };
 export type Work = {
   id: string; instanceId: string; tokenId: string; node: string; name: string; role?: string; assignee?: string;
   ui: "form" | "external" | "none"; decision?: string; formKey?: string; url?: string; embed?: boolean; screenKey?: string;
@@ -253,7 +255,9 @@ export type Work = {
   queue?: string; urgency?: number; goalAt?: string; delegatedFrom?: string;
   draft?: Record<string, unknown>; draftAt?: string; draftBy?: string;
   note?: string; noteBy?: string; fixed?: boolean; // sent back: what must be changed, and who asked
+  /** somebody added it to the case: no step, so node and tokenId are empty */ extra?: Extra;
 };
+export type Extra = { key?: string; ask?: string; by: string; at: string; before?: string; beforeName?: string; remind?: number; open?: boolean; nobody?: string; backBy?: string; backAt?: string; backWhy?: string };
 /** How far a step answered by several people is. */
 export type GroupState = {
   kind: "vote" | "levels" | "score"; score?: ScoreSheet; rule?: string; answered: number; total: number; levels?: string[];
@@ -271,10 +275,18 @@ export type ActionDef = {
   key: string; label: string; kind: "update" | "stage" | "child"; target?: string; formKey?: string;
   stages?: string[]; roles?: string[]; pass?: string[]; confirm?: boolean;
 };
-export type CaseModel = { stages: StageDef[]; data: DataFieldDef[]; rules?: DataRuleDef[]; actions: ActionDef[]; lifecycle?: Lifecycle; decisions?: DecisionTable[]; connectors?: Connector[]; letters?: LetterDef[]; continue?: Continue; /** the answer that names a case */ titleFrom?: string; /** to choose from when work is sent back */ reasons?: string[]; notices?: Notice[]; /** the requester is not told by themselves how it ended */ quietResult?: boolean; /** who sent a case in from the web takes part in its discussion */ publicTalk?: boolean; /** what stands on the page of a case; without them as always */ head?: CaseHead; tabs?: CaseTab[]; /** kinds of request shown where a case is opened */ offers?: Offer[] };
+export type CaseModel = { stages: StageDef[]; data: DataFieldDef[]; rules?: DataRuleDef[]; actions: ActionDef[]; lifecycle?: Lifecycle; decisions?: DecisionTable[]; connectors?: Connector[]; letters?: LetterDef[]; continue?: Continue; /** tasks people may add to a case */ extra?: ExtraRules; /** how a closed case is opened again */ reopen?: ReopenRules; /** the answer that names a case */ titleFrom?: string; /** to choose from when work is sent back */ reasons?: string[]; notices?: Notice[]; /** the requester is not told by themselves how it ended */ quietResult?: boolean; /** who sent a case in from the web takes part in its discussion */ publicTalk?: boolean; /** what stands on the page of a case; without them as always */ head?: CaseHead; tabs?: CaseTab[]; /** kinds of request shown where a case is opened */ offers?: Offer[] };
 export type Offer = { key: string; label: Text; text?: Text; tag?: Text; /** the word on its link */ go?: Text; vars?: Record<string, unknown>; roles?: string[]; /** only while this round is open, by id or name */ round?: string };
 /** A new case may begin from an earlier one: of these types too, without these answers. */
 export type Continue = { from?: string[]; skip?: string[]; columns?: string[] };
+/** Without roles: the staff who work on the case. */
+export type ExtraRules = { roles?: string[]; /** also tasks that are not prepared */ free?: boolean; /** offered with those */ forms?: string[]; templates?: ExtraTemplate[] };
+export type ExtraTemplate = {
+  key: string; title: string; ask?: string; who: { kind: "ask" | "role" | "queue" | "requester" | "step"; value?: string };
+  due?: string; remind?: number; formKey?: string; /** the step that waits for it */ before?: string; /** whoever opened the case sees it */ open?: boolean; stages?: string[];
+};
+/** Without roles: who may manage the case. days 0: at any time. */
+export type ReopenRules = { roles?: string[]; days?: number; steps: string[]; cancelled?: boolean };
 export type NoticeTo = { kind: "requester" | "role" | "field" | "org" | "step"; value?: string; role?: string };
 /** A message sent by itself when something happens to a case. */
 export type Notice = { key: string; when: "done" | "yes" | "no" | "back" | "stage" | "closed"; step?: string; stage?: string; to: NoticeTo[]; mail?: boolean; subject: Text; body?: Text };
@@ -303,7 +315,7 @@ export type Repeated = { node: string; name: string; field: string; every: numbe
 /** Something a case waits for that is not a person's step. */
 export type CaseWait = { node: string; name: string; kind: "time" | "message" | "cases" | "system" | "stopped"; until?: string };
 /** What the reader may do with a case; the server checks the same. */
-export type Can = { work: boolean; manage: boolean; print: boolean; export: boolean; delete: boolean };
+export type Can = { work: boolean; manage: boolean; print: boolean; export: boolean; delete: boolean; /** add a task */ extra?: boolean; reopen?: boolean };
 /** A role a step can be given to. */
 export type DoerRole = { key: string; name: string; kind: "org" | "app"; people: number; apps?: { key: string; name: string; part: boolean }[] };
 export type LCStage = { key: string; name: string; kind: "primary" | "alternate" | "resolution"; sla?: string; steps: LCStep[] } & StageLook;

@@ -30,6 +30,8 @@ export const isKey = (s: string) => /^[a-z0-9]+([-_.:][a-z0-9]+)*$/.test(s);
 
 const words = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const quoted = (s: string) => (s ? ` “${s}”` : "");
+/** A sentence with names in it; one that is not known any more leaves no gap. */
+const fill = (s: string, v: Record<string, string>) => t(s).replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "").replace(/ {2,}/g, " ").trim();
 
 /** What somebody wrote themselves while answering a step: the long texts of the answer. */
 function remark(a: Audit, fields: DataFieldDef[]) {
@@ -70,8 +72,19 @@ export function sentence(a: Audit, tell: Teller): { text: string; tone?: Told["t
   const node = (n: unknown) => { const s = tell.steps[String(n ?? "")] ?? ""; return s && !(isKey(s) && s === n) ? s : ""; };
   const step = words(d.name) || node(d.node) || tell.work[String(d.work ?? "")] || "", on = quoted(step);
   const to = () => tell.people[String(d.to ?? "")] || words(d.roleName) || tell.role(words(d.role)) || "";
+  const task = quoted(words(d.name)).trim(), number = words(d.number);
   switch (a.action) {
-    case "case.start": return { text: t("Opened this case") };
+    case "case.start": { const c = d.clock as { name?: string } | undefined; return { text: c ? fill("Opened by the clock: {rule}", { rule: words(c.name) }) : t("Opened this case") }; }
+    case "case.reopen": return { text: `${t("Opened the case again at the step")}${quoted(words(d.toName) || node(d.to))}`, note: why };
+    case "case.child": return { text: fill(d.closed ? "The sub-case {number} was closed again" : "The sub-case {number} was opened again", { number }) };
+    case "case.earlier": return { text: fill("The earlier case {number} was opened again", { number }) };
+    case "extra.add": {
+      const org = words(d.org), role = words(d.role), who = tell.people[String(d.to ?? "")] || words(d.roleName) || tell.role(org && !role.startsWith("org:") ? `org:${org}${role ? `|${role}` : ""}` : role);
+      return { text: who ? fill("Added the task {task} for {who}", { task, who }) : fill("Added the task {task}", { task }), note: words(d.ask) };
+    }
+    case "extra.done": return { text: fill("Finished the task {task}", { task }), note: words(d.reply) };
+    case "extra.back": return d.ended ? { text: fill("The task {task} ended with the case", { task }) } : { text: fill("Took the task {task} back", { task }), tone: "back", note: why };
+    case "extra.free": return { text: fill("The case does not wait for the task {task} any more", { task }) };
     case "work.complete": {
       const how = d.approved === true ? { text: `${t("Approved")}${on}`, tone: "good" as const } : d.approved === false ? { text: `${t("Did not approve")}${on}`, tone: "bad" as const } : { text: `${t("Finished the step")}${on}` };
       return { ...how, text: how.text + (d.confirmed ? ` ${t("and confirmed who they are")}` : ""), note: d.together ? words(d.remark) : "" };

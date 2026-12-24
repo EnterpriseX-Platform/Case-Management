@@ -4,6 +4,7 @@
 // only see the apps their roles open (lib/menus.ts).
 import { workCounts } from "@/lib/worklist";
 import { currentLang, setLang, t } from "@/lib/i18n";
+import { clockRuns } from "./ClockFailures";
 import SubTabs from "./SubTabs";
 import PublicShell from "./PublicShell";
 import SignInAgain from "./SignInAgain";
@@ -108,7 +109,7 @@ function useCounts(ws: string, me?: string) {
     // everything the person can act on now: theirs, and what waits for their team
     const f = () => {
       if (ws === "workspace") workCounts().then((x) => setC({ work: x.all })).catch(() => {});
-      if (ws === "operations") api.get<Incident[]>("/api/incidents?status=open").then((x) => setC({ incidents: (x ?? []).length })).catch(() => {});
+      if (ws === "operations") Promise.all([api.get<Incident[] | null>("/api/incidents?status=open").then((x) => x?.length ?? 0, () => 0), clockRuns()]).then(([n, xs]) => setC({ incidents: n + xs.length }));
     };
     f();
     window.addEventListener(WORK_CHANGED, f);

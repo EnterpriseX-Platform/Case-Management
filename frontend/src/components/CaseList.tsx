@@ -32,6 +32,11 @@ import { useSession } from "@/lib/useSession";
 import { roleOptions } from "@/lib/rolenames";
 
 type Lists = { lists: SavedList[]; default?: string; mayShare?: boolean };
+/** A case the clock opened has nobody's name. */
+const clocked = (a: Answer): Answer => {
+  const i = a.columns.findIndex((c) => c.key === "createdBy"), say = (x: unknown) => (x === "system:clock" ? t("By the clock") : x);
+  return i < 0 && !a.parts?.some((c) => c.key === "createdBy") ? a : { ...a, rows: a.rows.map((r) => ({ ...r, cells: r.cells.map((x, j) => (j === i ? say(x) : x)), parts: r.parts && "createdBy" in r.parts ? { ...r.parts, createdBy: say(r.parts.createdBy) } : r.parts })) };
+};
 /** Who has a case: a role that has only an inner key (proc-officer) is said in words. */
 const named = (a: Answer): Answer => {
   const i = a.columns.findIndex((c) => c.key === "assignee"), inner = (x: unknown) => typeof x === "string" && isKey(x);
@@ -85,7 +90,7 @@ export default function CaseList({ title, search, create }: { title: (list?: str
   const ready = search ? !!subjects && !!(ask.q || ask.rules.length) : !!saved;
   const req = JSON.stringify(body(base, ask, year, changed, search));
   const { data, error } = useLoad(async () => (ready && (!inApp || app) ? { req, a: await api.post<Answer>("/api/case-lists/cases", JSON.parse(req)) } : undefined), [req, ready, inApp, app?.key]);
-  const a = useMemo(() => (ready && data ? named(data.a) : undefined), [ready, data]);
+  const a = useMemo(() => (ready && data ? clocked(named(data.a)) : undefined), [ready, data]);
   // a list that the menu shows but that is not among one's own says what it is itself
   const list: CaseView = base.columns.length ? base : a?.view ?? base;
   const fields = useMemo(() => withGroups(usual, list.summary), [usual, list.summary]);

@@ -55,7 +55,7 @@ const PLACES: [string, Kind[]][] = [
 ];
 // the same for what stands behind the "?" of a page
 const QUERIES: [string, string, Kind][] = [
-  ["cases/new", "type", "process"], ["admin/rounds", "type", "process"], ["ops/cases", "process", "process"], ["dashboards", "process", "process"], ["admin/audit", "app", "app"], ["cases", "list", "caselist"],
+  ["cases/new", "type", "process"], ["admin/rounds", "type", "process"], ["admin/clock", "type", "process"], ["ops/cases", "process", "process"], ["dashboards", "process", "process"], ["admin/audit", "app", "app"], ["cases", "list", "caselist"],
 ];
 
 const read = (x: string) => { try { return decodeURIComponent(x); } catch { return ""; } };
