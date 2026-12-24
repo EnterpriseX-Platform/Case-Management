@@ -116,6 +116,9 @@ func (s *Service) candidates(ctx context.Context, w *store.Work, c *store.Case, 
 	if queue != "" {
 		q, _ = s.S.GetQueue(ctx, queue)
 	}
+	if w != nil && w.Extra != nil && c == nil {
+		c, _ = s.S.GetCase(ctx, w.CaseID) // once, for everybody
+	}
 	now := s.Now()
 	var out []*store.UserProfile
 	for _, u := range users {
