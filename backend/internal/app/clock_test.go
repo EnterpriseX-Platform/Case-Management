@@ -211,6 +211,14 @@ func TestRulesOfTheClockForAnApp(t *testing.T) {
 	if p, err = s.SaveClock(ctx, owner, "ask", in); err != nil || p.Rules[1].App != "front" {
 		t.Fatal(p, err)
 	}
+	if x, err := s.TryClock(ctx, owner, "ask", app.ClockTry{Rule: mine}); err != nil || x.Error != "" || x.Total != 1 || len(x.Moments) != 5 {
+		t.Fatalf("%+v %v", x, err)
+	}
+	if _, err = s.TryClock(ctx, owner, "ask", app.ClockTry{Rule: mine, Open: true}); !errors.Is(err, app.ErrForbidden) {
+		t.Fatal("somebody who builds nothing opened a test case", err)
+	}
+	_, err = s.TryClock(ctx, owner, "ask", app.ClockTry{Rule: bare})
+	refusedAs(t, err, app.ErrInvalid, "Of the app: choose the app the cases belong to")
 	rows, err := s.ClockPlans(ctx, owner)
 	if err != nil || len(rows) != 1 || !rows[0].MayEdit || len(rows[0].Apps) != 1 || rows[0].Apps[0].Key != "front" || len(rows[0].Rules) != 2 {
 		t.Fatalf("%+v %v", rows, err)

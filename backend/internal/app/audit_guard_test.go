@@ -3,7 +3,9 @@ package app_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -53,9 +55,14 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 	must(t, st.PutUser(ctx, &store.UserProfile{ID: "u1", Roles: []string{"clerk"}, Active: true}))
 	task, err := s.AddExtra(ctx, boss, c.ID, app.ExtraIn{Title: "Opinion", Who: app.ExtraTo{User: "u1"}})
 	must(t, err)
+	now := s.Now()
+	s.Now = func() time.Time { return now }
+	plan, err := s.SaveClock(ctx, sysAdmin, "pay", app.ClockPlan{Rules: []app.ClockRule{{Name: "Weekly", On: true, When: app.ClockWhen{Every: "week", Weekday: 1, At: "08:30"}}}})
+	must(t, err)
 	n := len(mustAudit(t, st, ctx))
 
 	st.broken = true
+	now = now.AddDate(0, 0, 7)
 	calls := map[string]func() error{
 		"start":    func() error { _, e := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "pay"}); return e },
 		"claim":    func() error { _, e := s.Claim(ctx, clerk, w.ID); return e },
@@ -69,9 +76,25 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 			_, e := s.Complete(ctx, app.Actor{ID: "u1", Roles: []string{"clerk"}}, task.ID, map[string]any{"_reply": "yes"})
 			return e
 		},
-		"take back": func() error { _, e := s.BackExtra(ctx, boss, task.ID, "not needed"); return e },
-		"reopen":    func() error { _, e := s.Reopen(ctx, boss, over.ID, "t", "a mistake"); return e },
-		"theme":     func() error { _, e := s.SaveTheme(ctx, sysAdmin, &store.Theme{Product: "Lost"}); return e },
+		"take back":  func() error { _, e := s.BackExtra(ctx, boss, task.ID, "not needed"); return e },
+		"reopen":     func() error { _, e := s.Reopen(ctx, boss, over.ID, "t", "a mistake"); return e },
+		"save clock": func() error { _, e := s.SaveClock(ctx, sysAdmin, "pay", *plan); return e },
+		"try clock": func() error {
+			_, e := s.TryClock(ctx, sysAdmin, "pay", app.ClockTry{Rule: plan.Rules[0], Open: true})
+			return e
+		},
+		"run clock": func() error { // the case is tried again later, and is not there until then
+			if _, e := s.RunClock(ctx); e != nil {
+				return e
+			}
+			l, e := st.ListDocs(ctx, "clockrun", "pay/")
+			if e != nil || len(l) != 1 || !strings.Contains(string(l[0]), "the audit trail cannot be written") {
+				t.Errorf("%s %v", l, e)
+				return nil
+			}
+			return errors.New("not opened")
+		},
+		"theme": func() error { _, e := s.SaveTheme(ctx, sysAdmin, &store.Theme{Product: "Lost"}); return e },
 		"user": func() error {
 			_, e := s.SaveProfile(ctx, sysAdmin, &store.UserProfile{ID: "new", Active: true})
 			return e
