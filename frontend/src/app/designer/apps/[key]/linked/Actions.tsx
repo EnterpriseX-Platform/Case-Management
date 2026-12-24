@@ -64,14 +64,15 @@ function One({ c, table, off, rest, o, put, drop }: TableProps & { o: LinkedOp; 
 }
 
 type Lines<T> = { table: TableProps["table"]; off: boolean; /** the columns that can still be taken */ free: TableProps["table"]["columns"]; value: T[]; onChange: (v: T[]) => void };
+const edge = (k: "min" | "max", v: string): Partial<LinkedInput> => (k === "min" ? { min: v || undefined } : { max: v || undefined });
 function Inputs({ table, off, free, value, onChange }: Lines<LinkedInput>) {
   const put = (i: number, p: Partial<LinkedInput>) => onChange(value.map((x, j) => (j === i ? { ...x, ...p } : x))), left = free.filter((x) => !value.some((y) => y.column === x.key));
   return <>
     {value.map((x, i) => { const c = table.columns.find((y) => y.key === x.column), name = tx(c?.label) || x.column, num = c?.type === "number" || c?.type === "money"; return <details key={x.column} className="ox-in"><summary><span>{name}</span>{x.needed && <span className="small muted">{t("must be filled in")}</span>}</summary><div>
       <label className="chk"><input type="checkbox" disabled={off || c?.found.needed} checked={!!x.needed} onChange={(y) => put(i, { needed: y.target.checked || undefined })} /> {t("Must be filled in")}</label>
       {(["th", "en"] as const).map((l) => <input key={l} disabled={off} lang={l} aria-label={`${t("Hint")} (${l === "th" ? "ไทย" : "English"}): ${name}`} placeholder={`${t("Hint")} (${l === "th" ? "ไทย" : "English"})`} value={part(x.help, l)} onChange={(y) => put(i, { help: withPart(x.help, l, y.target.value) })} />)}
-      {num && <div className="ox-line">{(["min", "max"] as const).map((k) => <input key={k} inputMode="decimal" disabled={off} aria-label={`${t(k === "min" ? "At least" : "At most")}: ${name}`} placeholder={t(k === "min" ? "At least" : "At most")} value={x[k] ?? ""} onChange={(y) => put(i, { [k]: y.target.value.replace(/[^\d.-]/g, "") || undefined })} />)}</div>}
-      {c?.type === "date" && <div className="ox-line">{(["min", "max"] as const).map((k) => <DateInput key={k} disabled={off} label={`${t(k === "min" ? "Not before" : "Not after")}: ${name}`} value={x[k]} onChange={(v) => put(i, { [k]: v || undefined })} />)}</div>}
+      {num && <div className="ox-line">{(["min", "max"] as const).map((k) => <input key={k} inputMode="decimal" disabled={off} aria-label={`${t(k === "min" ? "At least" : "At most")}: ${name}`} placeholder={t(k === "min" ? "At least" : "At most")} value={x[k] ?? ""} onChange={(y) => put(i, edge(k, y.target.value.replace(/[^\d.-]/g, "")))} />)}</div>}
+      {c?.type === "date" && <div className="ox-line">{(["min", "max"] as const).map((k) => <DateInput key={k} disabled={off} label={`${t(k === "min" ? "Not before" : "Not after")}: ${name}`} value={x[k]} onChange={(v) => put(i, edge(k, v))} />)}</div>}
       {!off && <button type="button" className="link danger small" onClick={() => onChange(value.filter((_, j) => j !== i))}>{t("Not asked")}</button>}</div></details>; })}
     {!off && left.length > 0 && <Dropdown placeholder="Another column" a={{ "aria-label": `${t("May fill in")}: ${t("Another column")}` }} options={columnOptions(left)} value="" onChange={(k: string) => { if (k) onChange([...value, { column: k, help: "", ...(table.columns.find((y) => y.key === k)?.found.needed ? { needed: true } : {}) }]); }} />}
     {!value.length && off && <span className="muted">{t("None")}</span>}

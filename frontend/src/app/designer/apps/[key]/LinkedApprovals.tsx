@@ -42,11 +42,11 @@ export function LinkedApprovals({ app, release, users, first }: { app: string; r
   const act = (f: () => Promise<unknown>) => { setBusy(true); setE(undefined); f().then(reload).catch((x) => { setE(x.message); reload(); }).finally(() => setBusy(false)); };
   if (!ops.length) return <Err e={error} />;
   const c = rel?.content;
-  return <div className="ox-approve"><h3>{t("Actions in other systems")}</h3><Err e={error ?? e} />
+  return <div><h3>{t("Actions in other systems")}</h3><Err e={error ?? e} />
     <ul className="ox-asks">{ops.map((o) => { const at = findOp(c?.linked, o.op), name = at ? `${tx(at.table.name) || at.table.key}: ${tx(at.op.name) || at.op.key}` : o.op; return <li key={o.op}>
       {o.state === "approved" ? <p><b>{name}</b> <span className="small muted">{fill(t("Approved by {name}, {date}"), { name: users.find((u) => u.id === o.by)?.name ?? o.by, date: dt(o.at) })}</span></p>
         : <label className="chk"><input type="checkbox" disabled={!o.may || busy} checked={ticked.includes(o.op)} onChange={(x) => setTicked((l) => (x.target.checked ? [...l, o.op] : l.filter((y) => y !== o.op)))} /> {name}</label>}
-      {c && at && <Told1 o={o} table={at.table} op={at.op} c={c} told={told} app={app} weak={(rel?.checks ?? []).some((x) => x.code === "linked-weak" && [tx(at.table.name), at.table.key].includes(x.args?.table ?? ""))} />}
+      {c && at && <InWords o={o} table={at.table} op={at.op} c={c} told={told} app={app} weak={(rel?.checks ?? []).some((x) => x.code === "linked-weak" && [tx(at.table.name), at.table.key].includes(x.args?.table ?? ""))} />}
       {o.state === "waits" && !o.may && <p className="small">{t(NOT[o.not ?? ""] ?? NOT.duty)}</p>}
       {o.state === "approved" && o.mayEnd && <button type="button" className="link danger small" disabled={busy} onClick={() => act(() => post(o, false))}>{t("End the approval")}</button>}</li>; })}</ul>
     {!first && ops.some((o) => o.state === "waits" && o.may) && <button type="button" className="btn" disabled={busy || !ticked.length} onClick={() => act(send)}>{t("Approve what is ticked")}</button>}
@@ -54,7 +54,7 @@ export function LinkedApprovals({ app, release, users, first }: { app: string; r
 }
 
 const ROW: Record<LinkedOp["does"], string> = { list: "Reads rows of {table}", open: "Reads one row of {table}", add: "Adds a row to {table}", change: "Changes a row of {table}", remove: "Removes a row from {table}" };
-function Told1({ o, table, op, c, told, app, weak }: { o: ToApprove; table: Linked; op: LinkedOp; c: AppContent; told?: Told; app: string; weak: boolean }) {
+function InWords({ o, table, op, c, told, app, weak }: { o: ToApprove; table: Linked; op: LinkedOp; c: AppContent; told?: Told; app: string; weak: boolean }) {
   const call = o.call, cols = table.columns, fields = ruleFields(cols, tx), name = (k: string) => tx(cols.find((x) => x.key === k)?.label) || k, { need } = systemOf(told, table);
   // what goes along when a row is removed; an API does not tell
   const { data: along } = useLoad(async () => (op.does === "remove" && !op.rest && need?.source ? (await api.post<Shape>(`/api/apps/${app}/linked/shape`, { source: need.source, object: table.object }).catch(() => undefined))?.along ?? [] : []), [app, op.key, table.object, need?.source]);

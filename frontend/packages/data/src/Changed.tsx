@@ -15,7 +15,7 @@ export function Beside(p: Three) { return <Lines lines={linesOf(p.columns, p.ope
 
 function Lines({ lines, picks, set }: { lines: ReturnType<typeof linesOf>; picks?: Picks; set?: (key: string, v: "now" | "yours") => void }) {
   const cell = (key: string, headed: string, label: string, side: "now" | "yours", text: string, open: boolean) => (open && set
-    ? <button type="button" aria-pressed={picks?.[key] === side} className={"ox-pick" + (picks?.[key] === side ? " on" : "")} onClick={() => set(key, side)}><span className="sr">{headed}, {label}: </span>{text}</button> : text);
+    ? <button type="button" aria-pressed={picks?.[key] === side} className={"ox-pick" + (picks?.[key] === side ? " on" : "")} onClick={() => set(key, side)}><span className="sr-only">{headed}, {label}: </span>{text}</button> : text);
   return <div className="cx-wrap wq-scroll"><table className="tbl cx ox-3"><thead><tr><th scope="col">{t("Field")}</th><th scope="col">{t("When you opened it")}</th><th scope="col">{t("Now")}</th><th scope="col">{t("Yours")}</th></tr></thead>
     <tbody>{lines.map((l) => { const h = headingOf(l.column), k = l.column.key; return <tr key={k}><td className="cx-main"><b>{h}</b></td>
       <td data-l={t("When you opened it")}>{words(l.column, l.opened)}</td><td data-l={t("Now")}>{cell(k, h, t("Now"), "now", words(l.column, l.now), l.open)}</td><td data-l={t("Yours")}>{cell(k, h, t("Yours"), "yours", words(l.column, l.yours), l.open)}</td></tr>; })}</tbody></table></div>;

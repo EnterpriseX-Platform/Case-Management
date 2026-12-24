@@ -42,7 +42,7 @@ export default function RecordTable(p: P) {
   const stops = notNow(op), busy = run.now.phase === "sending" || run.now.phase === "unknown";
   const act = async (x: RowAct, ref: string, title: string) => {
     const removes = x.op.does === "remove", asked = tx(x.ask);
-    if ((removes || asked) && !await dlg.confirm(removes ? `${x.label}: ${title}` : asked, { ok: x.label, danger: removes || x.tone === "red", body: removes ? <><p>{asked}</p><p>{fill(t("It is removed from {system}, for every program that uses it. This cannot be undone."), { system })}</p></> : <p>{title}</p> })) return;
+    if ((removes || asked) && !await dlg.confirm(removes ? `${x.label}: ${title}` : asked, { ok: x.label, danger: removes || x.tone === "red", body: removes ? <>{asked && <p>{asked}</p>}<p>{fill(t("It is removed from {system}, for every program that uses it. This cannot be undone."), { system })}</p></> : <p>{title}</p> })) return;
     void run.send(x.op.op, { ref, ...(removes ? { sure: true } : { values: {} }) }, p.as, p.still);
   };
   const retry = run.now.op && run.now.sent ? () => void run.send(run.now.op!, run.now.sent!, p.as, p.still) : undefined;
