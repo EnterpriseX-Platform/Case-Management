@@ -43,6 +43,6 @@ export const say = (v: number, f?: NumberFormat, percent?: boolean) => { const x
 export const plainFormat = (f?: NumberFormat): NumberFormat | undefined => f && { ...f, limits: undefined, words: undefined };
 /** A format that says nothing is none. */
 export function tidy(f: Chosen): Chosen | undefined {
-  const x: Chosen = { scale: f.scale || undefined, unit: f.unit || undefined, decimals: f.decimals, limits: f.limits?.length ? f.limits : undefined, words: f.words?.length ? f.words : undefined };
+  const x: Chosen = { scale: f.scale || undefined, unit: f.unit || undefined, ...(f.unitEn ? { unitEn: f.unitEn } : {}), decimals: f.decimals, limits: f.limits?.length ? f.limits : undefined, words: f.words?.length ? f.words : undefined };
   return Object.values(x).some((v) => v !== undefined) ? x : undefined;
 }

@@ -10,6 +10,7 @@ import RichText from "@lowcode/ui/RichText";
 import Link from "@/components/TLink";
 import { say } from "@lowcode/dashboards/figures";
 import type { Dash, Result } from "@lowcode/dashboards/model";
+import { inWords } from "@lowcode/dashboards/words";
 import { api, type UserProfile, type Widget } from "@/lib/api";
 import type { AppView } from "@/lib/app";
 import { daysLeft, inTime, type Answer } from "@lowcode/tables/caselist";
@@ -57,7 +58,7 @@ export function Tile({ w }: { w: Widget }) {
       const told = (figure?: string, decimals?: number) => figureOf(as[Math.max(0, of.indexOf(figure || ""))] as ListSums, figure, decimals);
       return { first: told(w.figure), also: also && told(also.figure, also.decimals), name: as[0].view.name };
     }
-    const d = await api.get<Dash>(`/api/dashboards/${w.ref}`);
+    const d = inWords(await api.get<Dash>(`/api/dashboards/${w.ref}`));
     const p = d.widgets.find((x) => x.id === w.panel) ?? d.widgets.find((x) => x.type === "figures"), at = Number(w.figure) || 0, m = p?.measures?.[at];
     if (!p || !m) return undefined;
     const days = periodDays(period);

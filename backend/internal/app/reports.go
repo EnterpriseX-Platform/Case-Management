@@ -294,6 +294,7 @@ func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, e
 	from, to, f := dashWindow(d.From, d.To, d.Days, now)
 	f.Process, f.Where = d.Process, slices.Concat(d.Where, FirstChoices(d))
 	lang, names := langOf(ctx), s.processNames(ctx)
+	d = d.In(lang)
 	vars := map[string]string{}
 	for _, v := range d.Variables {
 		switch {

@@ -19,7 +19,7 @@ import { firstChoices, focusOn, type Reader } from "./reader";
 import { chipWords, FilterSettings, ReaderChips, ReaderFilters } from "./ReaderBar";
 import TextPanel from "./TextPanel";
 import WidgetView from "./WidgetView";
-import { periodName, periodNote } from "./words";
+import { inWords, periodName, periodNote } from "./words";
 
 const PERIODS: [number, string][] = [[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [365, "Last 12 months"]];
 export type DashboardProps = {
@@ -40,7 +40,7 @@ export default function Dashboard({ value, subjects = [], onSave, tick = 0 }: Da
   const [reader, setReader] = useState<Reader>({ where: firstChoices(value), as: {} });
   const [large, setLarge] = useState<{ at: number; all: boolean }>();
   const h = useBuilder<Dash>(start, { on: edit, ask: () => dlg.confirm(t("Leave without saving?"), { ok: t("Leave"), danger: true, body: t("What you changed here is lost.") }) });
-  const d = h.now, upd = (p: Partial<Dash>, whole?: boolean) => h.change({ ...d, ...p }, whole);
+  const d = useMemo(() => (edit ? h.now : inWords(h.now)), [h.now, edit]), upd = (p: Partial<Dash>, whole?: boolean) => h.change({ ...h.now, ...p }, whole);
   const { grid, grab } = useGridDrag(d, (f) => h.show((x) => f(x) ?? x), (was, f) => h.drop(was, (x) => f(x) ?? x));
 
   const to = new Date(), from = new Date(+to - days * 864e5);

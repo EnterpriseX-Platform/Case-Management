@@ -24,7 +24,7 @@ func checkFormat(title string, f *store.NumberFormat) error {
 	if f.Decimals != nil && (*f.Decimals < 0 || *f.Decimals > 4) {
 		return invalid("%s: a figure has 0 to 4 decimals", title)
 	}
-	if len([]rune(f.Unit)) > 40 {
+	if max(len([]rune(f.Unit)), len([]rune(f.UnitEn))) > 40 {
 		return invalid("%s: the unit is too long", title)
 	}
 	for _, l := range f.Limits {

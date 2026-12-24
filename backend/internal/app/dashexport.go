@@ -87,6 +87,7 @@ func dashWindow(from, to string, days int, now time.Time) (time.Time, time.Time,
 
 func (s *Service) renderDashboard(ctx context.Context, by Actor, d *store.Dashboard, in DashExportInput) *dashRender {
 	now, lang, names := s.Now(), langOf(ctx), s.processNames(ctx)
+	d = d.In(lang)
 	from, to, f := dashWindow(firstNonEmpty(in.From, d.From), firstNonEmpty(in.To, d.To), d.Days, now)
 	if !in.Reader {
 		in.Where = FirstChoices(d)
@@ -351,9 +352,9 @@ func (s *Service) dashboardFile(ctx context.Context, by Actor, d *store.Dashboar
 	if in.Panel != "" && len(r.Sections) == 0 {
 		return nil, store.ErrNotFound
 	}
-	name := d.Name
+	name := r.Name
 	if in.Panel != "" {
-		name = d.Name + " " + r.Sections[0].Title
+		name = r.Name + " " + r.Sections[0].Title
 	}
 	now := s.Now()
 	switch format {

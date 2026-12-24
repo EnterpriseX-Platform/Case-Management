@@ -23,7 +23,7 @@ import Present, { Slide } from "@lowcode/dashboards/Present";
 import { FilterSettings, ReaderChips, ReaderFilters, chipWords } from "@lowcode/dashboards/ReaderBar";
 import { firstChoices, focusOn, forFile, Reader, readReader, writeReader, yearTurn } from "@lowcode/dashboards/reader";
 import TextPanel from "@lowcode/dashboards/TextPanel";
-import { periodName, periodNote } from "@lowcode/dashboards/words";
+import { inWords, periodName, periodNote } from "@lowcode/dashboards/words";
 import { newPanel, PanelSide, useGridDrag } from "@lowcode/dashboards/panels";
 import { Err } from "@/components/ui";
 import { idOf, isId, keyOf } from "@/lib/href";
@@ -52,7 +52,7 @@ export default function DashboardPage() {
   const [edit, setEdit] = useState(false);
   const [change, setChange] = useState(false); // look at the change of an official dashboard, not at what is in use
   const h = useBuilder<Dash | null>(null, { on: edit, ask: () => dlg.confirm(t("Leave without saving?"), { ok: t("Leave"), danger: true, body: t("What you changed here is lost.") }) });
-  const d = h.now, dirty = h.dirty;
+  const raw = h.now, dirty = h.dirty, d = useMemo(() => (raw && !edit ? inWords(raw) : raw), [raw, edit]);
   const { data: roleNames } = useLoad(() => (edit ? api.get<string[]>("/api/role-names").catch(() => [] as string[]) : Promise.resolve([] as string[])), [edit]);
   const [sel, setSel] = useState(-1);
   const [panelEdit, setPanelEdit] = useState(-1);
@@ -178,8 +178,8 @@ export default function DashboardPage() {
 
   const canEdit = !!live && !!s && (live.owner === s.id || (s.roles ?? []).includes("cm:admin")) && (acc?.areas.dashboards === "work" || acc?.areas.dashboards === "manage");
   const roles = useMemo(() => Array.from(new Set([...(roleNames ?? []), ...(queues ?? []).flatMap((q) => q.roles ?? [])].filter((x) => x && !x.startsWith("queue:")))).sort(), [roleNames, queues]);
-  if (!d) return <div className="page"><Err e={error} /></div>;
-  const upd = (p: Partial<Dash>, whole?: boolean) => { h.change({ ...d, ...p }, whole); setMsg(undefined); };
+  if (!d || !raw) return <div className="page"><Err e={error} /></div>;
+  const upd = (p: Partial<Dash>, whole?: boolean) => { h.change({ ...raw, ...p }, whole); setMsg(undefined); };
   const updW = (i: number, p: Partial<Widget>) => upd({ widgets: d.widgets.map((w, j) => (j === i ? { ...w, ...p } : w)) });
   const addQuery = () => {
     upd({ widgets: [...d.widgets, newPanel("query", d.widgets, { viz: "timeseries", queries: [{ ref: "A", expr: "" }] })] }, true);
@@ -278,7 +278,7 @@ export default function DashboardPage() {
         {edit ? <button className="btn" disabled={!dirty || saving} onClick={save}>{t(live?.official ? "Save draft" : "Save")}</button> : <>
           {slides.length > 0 && <button className="btn-s" onClick={() => setLarge({ at: 0, all: true })}>{t("Present")}</button>}
           {mayTake(acc, "print", d.process) && <button className="btn-s" onClick={() => window.print()}>{t("Print")}</button>}
-          <Dropdown placeholder={t("Export")} value="" onChange={(v: string) => { if (v === "json") exportDash(d); else download(v); }}
+          <Dropdown placeholder={t("Export")} value="" onChange={(v: string) => { if (v === "json") exportDash(raw); else download(v); }}
             options={[...(mayTake(acc, "print", d.process) ? [{ value: "pdf", label: t("PDF") }] : []), ...(mayTake(acc, "export", d.process) ? [{ value: "xlsx", label: t("Excel (all tables)") }] : []), { value: "json", label: t("Dashboard definition (JSON)") }]} />
         </>}
       </div>
@@ -306,7 +306,7 @@ export default function DashboardPage() {
           : (d.where ?? []).map((w, i) => <span key={i} className="wq-chip">{ruleWords(w, caseFields)}</span>)}
         {(d.annotations ?? []).length > 0 && <span className="db-ann">{(d.annotations ?? []).map((a, i) => <button key={i} className={"ob-ck" + (a.hidden ? "" : " on")} onClick={() => {
           const annotations = (d.annotations ?? []).map((x, j) => (j === i ? { ...x, hidden: !x.hidden } : x));
-          if (edit || dirty) upd({ annotations }); else h.settle({ ...d, annotations }); // while looking nothing is there to save
+          if (edit || dirty) upd({ annotations }); else h.settle({ ...raw, annotations }); // while looking nothing is there to save
         }}>{a.name}</button>)}</span>}
       </div>
       {!edit && <ReaderChips d={d} fields={readerFields} where={reader.where} onChange={setWhere} />}
@@ -400,6 +400,7 @@ function DashSettings({ d, upd, roles, fields, onDelete, children }: { d: Dash; 
   return (
     <div className="db-props">
       <FilterSettings filters={d.filters} fields={fields} onChange={(filters) => upd({ filters })} />
+      <label className="fb-prop"><span>{t("Name in English")}</span><input value={d.nameEn ?? ""} onChange={(x) => upd({ nameEn: x.target.value || undefined })} /></label>
       <label className="fb-prop"><span>{t("Folder")}</span><input value={d.folder ?? ""} onChange={(x) => upd({ folder: x.target.value || undefined })} /></label>
       <label className="fb-prop"><span>{t("Share with roles")}</span><Dropdown multiple allowCustom options={[{ value: "*", label: t("Everyone") }, ...roles.filter((x) => x !== "*" && !x.startsWith("cm:")).map((x) => ({ value: x, label: x }))]} value={d.roles ?? []} onChange={(v: any) => upd({ roles: v })} /></label>
       <Toggle label={t("Official: another person approves each change")} on={!!d.official} set={(v) => upd({ official: v || undefined })} />

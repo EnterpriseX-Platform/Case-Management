@@ -980,6 +980,7 @@ func (s *Service) processNames(ctx context.Context) dashNames {
 					put(p.Key+"|move.to:"+st.Key, n)
 				}
 				for _, f := range fs {
+					f = f.In(lang)
 					if v.Status != store.Draft { // no case holds anything of it yet
 						out.keepKinds(p.Key, f)
 					}

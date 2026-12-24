@@ -85,6 +85,7 @@ export default function DataFields({ data, process, stages, picks, forms = [], d
         {!f ? <p className="muted">{t("Choose a field, or add one.")}</p> : <>
           <div className="fb-prop"><span>{t("Label")}</span><input value={f.label} disabled={disabled}
             onChange={(e) => set({ label: e.target.value, ...(f.form ? { named: true } : !f.key || /^field\d*$/.test(f.key) ? { key: newKey(e.target.value, sel) } : {}) })} /></div>
+          <div className="fb-prop"><span>{t("Name in English")}</span><input value={f.labelEn ?? ""} disabled={disabled} onChange={(e) => set({ labelEn: e.target.value || undefined })} /></div>
           <div className="fb-prop dev-only"><span>{t("Key")}</span><input className="mono" value={f.key} disabled={disabled || !!f.form} onChange={(e) => set({ key: e.target.value.replace(/[^\w]/g, "") })} /></div>
           {f.form ? <p className="small muted">{t("A question of the form")} <Link href={`/designer/forms/${f.form}`}>{formOf(f)}</Link>, {typeWords(f)}. {t("Its kind, choices and checks are changed there.")}</p> : <>
           <div className="fb-prop"><span>{t("Type")}</span><Dropdown options={TYPES.filter(([k]) => k !== "file" || f.type === "file").map(([value, l]) => ({ value, label: t(l) }))} value={typeOf(f)} disabled={disabled} onChange={(v) => v && retype(v)} /></div>
@@ -95,6 +96,7 @@ export default function DataFields({ data, process, stages, picks, forms = [], d
             : ["number", "money"].includes(f.type) || f.calc
             ? <div className="fb-prop"><span>{t("Calculated from")}</span><FormulaPicker key={f.key} disabled={disabled} fields={picks.filter((x) => x.value !== f.key)} expr={f.calc} onChange={(x) => set({ calc: x, ...(x ? { required: false } : {}) })} /></div> : null}
           {["number", "money"].includes(f.type) && <NumberLook f={f} disabled={disabled} onChange={set} />}
+          {f.unit && <div className="fb-prop"><span>{t("Unit")} ({t("English")})</span><input value={f.unitEn ?? ""} maxLength={40} disabled={disabled} onChange={(e) => set({ unitEn: e.target.value || undefined })} /></div>}
           {!f.calc && <Toggle label={t("Required")} disabled={disabled} on={!!f.required} set={(v) => set({ required: v || undefined, ...(v ? {} : { requiredIn: undefined }) })} />}
           {f.required && !f.calc && stages.length > 0 && <div className="fb-prop"><span>{t("Required in")}</span><Dropdown multiple options={stages} value={f.requiredIn ?? []} disabled={disabled} onChange={(x) => set({ requiredIn: x })} placeholder={t("Any stage")} /></div>}
           </>}

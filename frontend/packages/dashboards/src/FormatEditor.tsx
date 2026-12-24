@@ -19,7 +19,8 @@ export default function FormatEditor({ f, percent, money, onChange }: { f?: Numb
   return <div className="db-fmt">
     <div className="db-fmth"><b className="small">{t("How the figure is written")}</b><button type="button" className="link small" onClick={() => setOpen(false)}>{t("Close")}</button></div>
     {!percent && <div className="db-fmt2"><label><span>{t("Shown in")}</span><Dropdown options={SCALES.map((s) => ({ ...s, label: t(s.label) }))} value={x.scale ?? ""} placeholder={t("As it is")} onChange={(v) => set({ scale: v })} /></label>
-      <label><span>{t("Unit of the figure")}</span><input value={x.unit ?? ""} maxLength={40} placeholder={t("e.g. baht")} onChange={(e) => set({ unit: e.target.value })} /></label></div>}
+      <label><span>{t("Unit of the figure")}</span><input value={x.unit ?? ""} maxLength={40} placeholder={t("e.g. baht")} onChange={(e) => set({ unit: e.target.value })} /></label>
+      {x.unit && <label><span>{t("Unit of the figure")} ({t("English")})</span><input value={x.unitEn ?? ""} maxLength={40} onChange={(e) => set({ unitEn: e.target.value })} /></label>}</div>}
     <div className="fb-prop"><span>{t("Decimals")}</span><div className="fb-seg">{[undefined, 0, 1, 2, 3, 4].map((n) => <button type="button" key={String(n)} className={x.decimals === n ? "on" : ""} aria-pressed={x.decimals === n} onClick={() => set({ decimals: n })}>{n ?? t("Auto")}</button>)}</div></div>
     <p className="small muted">{t("Example")}: {example.text}{example.unit ? ` ${example.unit}` : ""}</p>
     <div className="fb-prop"><span>{t("Colour from a value on")}</span>

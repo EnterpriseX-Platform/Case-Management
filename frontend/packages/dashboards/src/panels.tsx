@@ -73,8 +73,10 @@ export function PanelSide({ d, sel, onSel, subjects, onChange, more, children }:
         <button className="btn-s" onClick={() => onChange({ widgets: [...d.widgets, copyPanel(cur, d.widgets)] }, true)}>{t("Duplicate")}</button>
         <button className="btn-s danger" onClick={() => { onChange({ widgets: compact(d.widgets.filter((_, j) => j !== sel)) }, true); onSel(-1); }}>{t("Remove")}</button></div>
       <label className="fb-prop"><span>{t("Title")}</span><input value={cur.title} onChange={(x) => upd({ title: x.target.value })} /></label>
+      <label className="fb-prop"><span>{t("Title")} ({t("English")})</span><input value={cur.titleEn ?? ""} onChange={(x) => upd({ titleEn: x.target.value || undefined })} /></label>
       {children}
       {cur.type === "text" && !cur.row && <div className="fb-prop"><span>{t("Text")}</span><RichEdit rows={10} label={t("Text")} value={cur.text ?? ""} slots={textSlots(d.widgets)} onChange={(text) => upd({ text })} /></div>}
+      {cur.type === "text" && !cur.row && <div className="fb-prop"><span>{t("Text")} ({t("English")})</span><RichEdit rows={6} label={`${t("Text")} (${t("English")})`} value={cur.textEn ?? ""} slots={textSlots(d.widgets)} onChange={(x) => upd({ textEn: x || undefined })} /></div>}
       {!cur.row && cur.type !== "text" && known && <WidgetEditor key={cur.id ?? sel} w={cur} subjects={subjects} onChange={upd} />}
     </div>
   );

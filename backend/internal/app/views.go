@@ -132,6 +132,7 @@ func (s *Service) WorkFields(ctx context.Context) ([]store.DataField, error) {
 			for _, f := range s.CaseFields(ctx, v) { // also the questions nobody defined in the case data
 				if !seen[f.Key] && len(f.Columns) == 0 && !slices.Contains([]string{"list", "table", "multiselect", "file"}, f.Type) {
 					seen[f.Key] = true
+					f = f.In(langOf(ctx))
 					if f.From != nil {
 						f.Options = s.listOptions(ctx, f.From.List, 2000)
 					}

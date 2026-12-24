@@ -19,12 +19,13 @@ import { Err, Field, Page } from "@/components/ui";
 import type { Subject } from "@lowcode/ui/RuleList";
 import ImportDash from "./ImportDash";
 import { Dash, starterDashboard } from "@lowcode/dashboards/model";
+import { inWords } from "@lowcode/dashboards/words";
 
 export default function DashboardsPage() {
   const s = useSession();
   const acc = useMyAccess();
   const r = useRouter();
-  const { data, error } = useLoad(() => api.get<Dash[]>("/api/dashboards"));
+  const { data, error } = useLoad(() => api.get<Dash[]>("/api/dashboards").then((ds) => ds.map(inWords)));
   const canBuild = acc?.areas.dashboards === "work" || acc?.areas.dashboards === "manage";
   const { data: more } = useLoad(() => api.get<Gallery>("/api/dashboards/gallery").catch(() => undefined));
   const [making, setMaking] = useState<"new" | "file">();

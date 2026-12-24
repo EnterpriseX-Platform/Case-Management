@@ -541,6 +541,7 @@ type Dashboard struct {
 	ID      string     `json:"id"` // its name: what menus and pages hold
 	UID     string     `json:"uid,omitempty"`
 	Name    string     `json:"name"`
+	NameEn  string     `json:"nameEn,omitempty"` // where people read English, like the others that end in En
 	Owner   string     `json:"owner"`
 	Roles   []string   `json:"roles,omitempty"` // shared with (empty = only the owner)
 	Days    int        `json:"days,omitempty"`  // default period
@@ -624,6 +625,7 @@ type Widget struct {
 	ID        string     `json:"id"`
 	Type      string     `json:"type"` // chart | figures | pivot | cases | work | sla | text
 	Title     string     `json:"title"`
+	TitleEn   string     `json:"titleEn,omitempty"`
 	W         int        `json:"w"`                // width in twelfths
 	Source    string     `json:"source,omitempty"` // cases | work
 	Measures  []Measure  `json:"measures,omitempty"`
@@ -633,6 +635,7 @@ type Widget struct {
 	Chart     string     `json:"chart,omitempty"` // see chartKinds in app/dashkinds.go
 	Limit     int        `json:"limit,omitempty"`
 	Text      string     `json:"text,omitempty"`
+	TextEn    string     `json:"textEn,omitempty"`
 	Compare   bool       `json:"compare,omitempty"`   // figures: against the previous period
 	CompareTo string     `json:"compareTo,omitempty"` // "" the period before | year: the same days a year before
 	Process   string     `json:"process,omitempty"`   // only cases of this case type, whatever the dashboard shows
@@ -684,10 +687,11 @@ type PanelLink struct {
 
 // Measure is a figure: an aggregate over a field, optionally filtered.
 type Measure struct {
-	Label string     `json:"label"`
-	Agg   string     `json:"agg"`             // count | sum | avg | median | p90 | min | max | distinct | calc
-	Field string     `json:"field,omitempty"` // data.<x> | data.<table>.<column> | cycleHours | ageHours
-	Where []ViewRule `json:"where,omitempty"`
+	Label   string     `json:"label"`
+	LabelEn string     `json:"labelEn,omitempty"`
+	Agg     string     `json:"agg"`             // count | sum | avg | median | p90 | min | max | distinct | calc
+	Field   string     `json:"field,omitempty"` // data.<x> | data.<table>.<column> | cycleHours | ageHours
+	Where   []ViewRule `json:"where,omitempty"`
 	// Process counts only cases of this case type, so one chart can hold
 	// two subjects side by side.
 	Process string   `json:"process,omitempty"`

@@ -129,7 +129,7 @@ func (s *Service) caseFieldDefs(ctx context.Context) map[string]store.DataField 
 			}
 			for _, f := range s.CaseFields(ctx, v) {
 				if _, ok := out[p.Key+"|"+f.Key]; !ok {
-					out[p.Key+"|"+f.Key] = f
+					out[p.Key+"|"+f.Key] = f.In(langOf(ctx))
 				}
 			}
 		}

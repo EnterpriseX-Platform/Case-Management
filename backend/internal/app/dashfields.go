@@ -84,6 +84,7 @@ func (s *Service) subjects(ctx context.Context, by Actor, wanted func(*store.Ver
 					continue
 				}
 				seen[f.Key] = true
+				f = f.In(langOf(ctx))
 				if len(f.Columns) == 0 {
 					if wanted(v, f) {
 						if f.Type == "org" {
