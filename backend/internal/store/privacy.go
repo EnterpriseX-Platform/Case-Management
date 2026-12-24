@@ -68,6 +68,9 @@ func (m *Memory) EraseCopies(ctx context.Context, id string) error {
 			c := cp(w)
 			c.CaseTitle, c.Input = "", nil
 			c.DropDraft()
+			if c.Extra != nil {
+				c.Name, c.Extra.Ask, c.Extra.BackWhy = "", "", ""
+			}
 			m.work[k] = c
 		}
 	}
@@ -135,7 +138,7 @@ const allCases = `(SELECT * FROM (SELECT tenant_id,id,process_key,status,created
 	UNION ALL SELECT tenant_id,id,process_key,status,created_at,data FROM cm_case_archive) u) c`
 
 func (p *Postgres) CasesOfPerson(ctx context.Context, user string) ([]*Case, error) {
-	return many[Case](ctx, p.q(ctx), `SELECT data FROM `+allCases+` WHERE tenant_id=$1 AND data->>'createdBy'=$2 ORDER BY created_at DESC`, p.tenant(ctx), user)
+	return many[Case](ctx, p.q(ctx), `SELECT data FROM `+allCases+` WHERE tenant_id=$1 AND coalesce(nullif(data->>'opener',''),data->>'createdBy')=$2 ORDER BY created_at DESC`, p.tenant(ctx), user)
 }
 
 func (p *Postgres) ClosedBefore(ctx context.Context, key string, before time.Time, limit int) ([]*Case, error) {
@@ -155,6 +158,8 @@ func (p *Postgres) EraseCopies(ctx context.Context, id string) error {
 	for _, q := range []string{
 		`UPDATE cm_work SET data=(data - 'draft' - 'draftAt' - 'input') || '{"caseTitle":""}' WHERE tenant_id=$1 AND case_id=$2`,
 		`UPDATE cm_work_archive SET data=(data - 'draft' - 'draftAt' - 'input') || '{"caseTitle":""}' WHERE tenant_id=$1 AND case_id=$2`,
+		`UPDATE cm_work SET data=(data #- '{extra,ask}' #- '{extra,backWhy}') || '{"name":""}' WHERE tenant_id=$1 AND case_id=$2 AND data ? 'extra'`,
+		`UPDATE cm_work_archive SET data=(data #- '{extra,ask}' #- '{extra,backWhy}') || '{"name":""}' WHERE tenant_id=$1 AND case_id=$2 AND data ? 'extra'`,
 		`UPDATE cm_event SET data='{}' WHERE tenant_id=$1 AND case_id=$2`,
 		`UPDATE cm_event_archive SET data='{}' WHERE tenant_id=$1 AND case_id=$2`,
 		`DELETE FROM cm_job WHERE tenant_id=$1 AND case_id=$2`,

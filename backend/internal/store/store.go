@@ -154,7 +154,10 @@ type Case struct {
 	Incidents    int              `json:"incidents,omitempty"`  // open incidents (cached count)
 	Subscribed   bool             `json:"subscribed,omitempty"` // has rows in the subscription index
 	Closed       bool             `json:"closed,omitempty"`     // completion/cancellation was announced
+	ClosedFor    int64            `json:"closedFor,omitempty"`  // seconds it was closed before it was opened again
+	Reopened     []Reopened       `json:"reopened,omitempty"`   // the times it was opened again
 	CreatedBy    string           `json:"createdBy"`
+	Opener       string           `json:"opener,omitempty"`       // whom the case counts for when the system opened it
 	Organization string           `json:"organization,omitempty"` // requester's organisation code
 	CreatedAt    time.Time        `json:"createdAt"`
 	UpdatedAt    time.Time        `json:"updatedAt"`
@@ -164,6 +167,66 @@ type Case struct {
 	// Labels are the names of what the case holds from lists, as they were when
 	// chosen: list -> code -> name. They never go out as they are (NamedFields).
 	Labels map[string]map[string]string `json:"labels,omitempty"`
+}
+
+// Reopened is one time a closed case was opened again.
+type Reopened struct {
+	At       time.Time `json:"at"`
+	By       string    `json:"by"`
+	Reason   string    `json:"reason,omitempty"`
+	To       string    `json:"to"`  // the step it went on from
+	Was      string    `json:"was"` // completed | cancelled
+	ClosedAt time.Time `json:"closedAt"`
+	Ran      int64     `json:"ran"` // seconds it had run by then
+}
+
+// Closing is one time a case was closed.
+type Closing struct {
+	At  time.Time
+	Was string // completed | cancelled
+	Ran time.Duration
+}
+
+// IsClosed: completed or cancelled. A failed case waits for somebody.
+func (c *Case) IsClosed() bool { return c.Status == "completed" || c.Status == "cancelled" }
+
+// OpenedBy is who opened the case, or whom it was opened for by the system.
+func (c *Case) OpenedBy() string {
+	if c.Opener != "" {
+		return c.Opener
+	}
+	return c.CreatedBy
+}
+
+// Ran is how long the case has run, until it was closed or changed last,
+// without the time it was closed in between. Nothing else works this out.
+func (c *Case) Ran() time.Duration {
+	return c.UpdatedAt.Sub(c.CreatedAt) - time.Duration(c.ClosedFor)*time.Second
+}
+
+// Closings are all the times the case was closed, the first one first.
+func (c *Case) Closings() []Closing {
+	var out []Closing
+	for _, r := range c.Reopened {
+		out = append(out, Closing{At: r.ClosedAt, Was: r.Was, Ran: time.Duration(r.Ran) * time.Second})
+	}
+	if c.IsClosed() {
+		out = append(out, Closing{At: c.UpdatedAt, Was: c.Status, Ran: c.Ran()})
+	}
+	return out
+}
+
+// OpenAt: the case was there and not closed at that time.
+func (c *Case) OpenAt(t time.Time) bool {
+	if c.CreatedAt.After(t) || c.IsClosed() && !c.UpdatedAt.After(t) {
+		return false
+	}
+	for _, r := range c.Reopened {
+		if !r.ClosedAt.After(t) && r.At.After(t) {
+			return false
+		}
+	}
+	return true
 }
 
 type WorkStatus string
@@ -203,7 +266,29 @@ type Work struct {
 	CreatedAt   time.Time      `json:"createdAt"`
 	CompletedBy string         `json:"completedBy,omitempty"`
 	CompletedAt *time.Time     `json:"completedAt,omitempty"`
+	Extra       *Extra         `json:"extra,omitempty"` // added by hand: no step of the flow, no token
 }
+
+// Extra is what belongs to a task somebody added to the case. Its title is the
+// name of the work; the answer is kept apart, as work travels in lists.
+type Extra struct {
+	Key        string     `json:"key,omitempty"` // of the prepared task
+	Ask        string     `json:"ask,omitempty"`
+	By         string     `json:"by"`
+	At         time.Time  `json:"at"`
+	Before     string     `json:"before,omitempty"` // the step that waits for it
+	BeforeName string     `json:"beforeName,omitempty"`
+	Version    string     `json:"version"`          // the version whose form is asked
+	Remind     int        `json:"remind,omitempty"` // days before it is due
+	Open       bool       `json:"open"`             // who opened the case may see it
+	Nobody     *time.Time `json:"nobody,omitempty"` // when it was told that nobody can do it
+	BackBy     string     `json:"backBy,omitempty"`
+	BackAt     *time.Time `json:"backAt,omitempty"`
+	BackWhy    string     `json:"backWhy,omitempty"`
+}
+
+// Over: nobody has to do it any more.
+func (w *Work) Over() bool { return w.Status == WorkDone || w.Status == WorkCancelled }
 
 type WorkFilter struct {
 	Roles    []string
@@ -213,6 +298,7 @@ type WorkFilter struct {
 	Status   []WorkStatus
 	App      string // only of this app
 	Held     bool   // taken by somebody else in one of Roles (Assignee is who asks)
+	Extra    bool   // only tasks somebody added
 	Limit    int    // 0 = no limit
 }
 
@@ -244,7 +330,7 @@ type CaseFilter struct {
 func (f CaseFilter) match(c *Case) bool {
 	return (f.ProcessKey == "" || c.ProcessKey == f.ProcessKey) && (f.VersionID == "" || c.VersionID == f.VersionID) &&
 		(f.ParentID == "" || c.ParentID == f.ParentID) && (f.Number == "" || strings.EqualFold(c.Number, f.Number)) &&
-		(f.Status == "" || c.Status == f.Status) && (f.Stage == "" || c.Stage == f.Stage) && (f.CreatedBy == "" || c.CreatedBy == f.CreatedBy) &&
+		(f.Status == "" || c.Status == f.Status) && (f.Stage == "" || c.Stage == f.Stage) && (f.CreatedBy == "" || c.OpenedBy() == f.CreatedBy) &&
 		(f.App == "" || c.App == f.App) && (f.FiscalYear == 0 || c.FiscalYear == f.FiscalYear) && (f.Test == nil || c.Test == *f.Test) &&
 		(f.Text == "" || strings.Contains(strings.ToLower(c.Number+"\n"+c.Title), strings.ToLower(f.Text))) &&
 		(f.BeforeID == "" || c.CreatedAt.Before(f.BeforeAt) || (c.CreatedAt.Equal(f.BeforeAt) && c.ID < f.BeforeID))

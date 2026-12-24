@@ -25,6 +25,9 @@ type Scaler interface {
 	// ArchiveCases moves up to limit cases closed before `before` (with
 	// their events and work items) to the archive tables.
 	ArchiveCases(ctx context.Context, before time.Time, limit int) (int, error)
+	// Unarchive brings a case back with its events and work items, in the
+	// transaction of the caller. It says how many cases that were.
+	Unarchive(ctx context.Context, id string) (int, error)
 	// RollupDaily recomputes the daily summary from `from` (a day) on.
 	RollupDaily(ctx context.Context, from time.Time) error
 	DailyMetrics(ctx context.Context, from, to time.Time, processKey string) ([]DayMetric, error)
@@ -68,6 +71,27 @@ func (p *Postgres) ArchiveCases(ctx context.Context, before time.Time, limit int
 		return nil
 	})
 	return n, err
+}
+
+// Unarchive moves the rows: what stayed behind would count twice, and the next
+// archiving would keep it and drop what is new.
+func (p *Postgres) Unarchive(ctx context.Context, id string) (int, error) {
+	ct, err := p.q(ctx).Exec(ctx, `WITH m AS (DELETE FROM cm_case_archive WHERE tenant_id=$1 AND id=$2 RETURNING *)
+		INSERT INTO cm_case SELECT * FROM m`, p.tenant(ctx), id)
+	if err != nil || ct.RowsAffected() == 0 {
+		return 0, err
+	}
+	for _, q := range []string{
+		`WITH m AS (DELETE FROM cm_work_archive WHERE tenant_id=$1 AND case_id=$2 RETURNING *)
+		 INSERT INTO cm_work SELECT * FROM m`,
+		`WITH m AS (DELETE FROM cm_event_archive WHERE tenant_id=$1 AND case_id=$2 RETURNING *)
+		 INSERT INTO cm_event (tenant_id,seq,case_id,at,type,node,data) SELECT tenant_id,seq,case_id,at,type,node,data FROM m`,
+	} {
+		if err := p.exec(ctx, q, p.tenant(ctx), id); err != nil {
+			return 0, err
+		}
+	}
+	return int(ct.RowsAffected()), nil
 }
 
 func (p *Postgres) RollupDaily(ctx context.Context, from time.Time) error {

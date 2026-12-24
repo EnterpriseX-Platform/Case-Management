@@ -32,7 +32,7 @@ type HeadQuery struct {
 
 func (q HeadQuery) match(c *Case) bool {
 	if c.Test || len(q.Processes) > 0 && !slices.Contains(q.Processes, c.ProcessKey) || len(q.Statuses) > 0 && !slices.Contains(q.Statuses, c.Status) ||
-		q.App != "" && c.App != q.App || q.CreatedBy != "" && c.CreatedBy != q.CreatedBy || q.IDs != nil && !slices.Contains(q.IDs, c.ID) {
+		q.App != "" && c.App != q.App || q.CreatedBy != "" && c.OpenedBy() != q.CreatedBy || q.IDs != nil && !slices.Contains(q.IDs, c.ID) {
 		return false
 	}
 	if q.Year != 0 && c.FiscalYear != 0 {
@@ -46,6 +46,10 @@ type WorkHead struct {
 	ID, CaseID, Node, Name, Role, Queue, Assignee, CompletedBy, App string
 	Status                                                          WorkStatus
 	DueAt                                                           *time.Time
+	// a task somebody added: no step of the flow, and who opened the case may
+	// not know of it
+	Extra, Open bool
+	By          string // who added it
 }
 
 // CaseLists is what lists of cases ask the store.
@@ -96,7 +100,11 @@ func (m *Memory) CaseHeads(ctx context.Context, q HeadQuery) ([]*Case, error) {
 }
 
 func headOf(w *Work) WorkHead {
-	return WorkHead{ID: w.ID, CaseID: w.CaseID, Node: w.Node, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, CompletedBy: w.CompletedBy, App: w.App, Status: w.Status, DueAt: w.DueAt}
+	h := WorkHead{ID: w.ID, CaseID: w.CaseID, Node: w.Node, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, CompletedBy: w.CompletedBy, App: w.App, Status: w.Status, DueAt: w.DueAt}
+	if w.Extra != nil {
+		h.Extra, h.By, h.Open = true, w.Extra.By, w.Extra.Open
+	}
+	return h
 }
 
 func (m *Memory) OpenWorkHeads(ctx context.Context, app string) ([]WorkHead, error) {
@@ -195,15 +203,15 @@ func (p *Postgres) CaseHeads(ctx context.Context, q HeadQuery) ([]*Case, error) 
 		after += " AND d.app=" + arg(q.App)
 	}
 	if q.CreatedBy != "" {
-		after += ` AND d."createdBy"=` + arg(q.CreatedBy)
+		after += ` AND COALESCE(NULLIF(d.opener,''),d."createdBy")=` + arg(q.CreatedBy)
 	}
 	const cols = "id,number,process_key,version_id,fiscal_year,status,created_at,data"
 	// OFFSET 0 keeps the documents out of the sort: only what is asked for is sorted
 	sql := `SELECT * FROM (SELECT c.id,c.number,c.process_key,c.version_id,COALESCE(c.fiscal_year,0),c.status,c.created_at,
-		COALESCE(d.title,''),COALESCE(d.app,''),COALESCE(d.stage,''),COALESCE(d."createdBy",''),COALESCE(d.organization,''),d."updatedAt",
+		COALESCE(d.title,''),COALESCE(d.app,''),COALESCE(d.stage,''),COALESCE(d."createdBy",''),COALESCE(d.opener,''),COALESCE(d.organization,''),d."updatedAt",COALESCE(d."closedFor",0),d.reopened,
 		COALESCE(i.status,'') AS state,i.tokens,` + vars + ` AS vars
 		FROM (SELECT ` + cols + ` FROM cm_case WHERE ` + w + ` UNION ALL SELECT ` + cols + ` FROM cm_case_archive WHERE ` + w + `) c
-		CROSS JOIN LATERAL jsonb_to_record(c.data) AS d(title text, app text, stage text, "createdBy" text, organization text, "updatedAt" timestamptz, test boolean, instance jsonb)
+		CROSS JOIN LATERAL jsonb_to_record(c.data) AS d(title text, app text, stage text, "createdBy" text, opener text, organization text, "updatedAt" timestamptz, "closedFor" bigint, reopened jsonb, test boolean, instance jsonb)
 		CROSS JOIN LATERAL jsonb_to_record(COALESCE(NULLIF(d.instance,'null'::jsonb),'{}'::jsonb)) AS i(status text, tokens jsonb, vars jsonb)
 		WHERE ` + after + ` OFFSET 0) x ORDER BY x.created_at DESC, x.id DESC`
 	if q.Limit > 0 {
@@ -219,13 +227,18 @@ func (p *Postgres) CaseHeads(ctx context.Context, q HeadQuery) ([]*Case, error) 
 		c, in := &Case{}, &engine.Instance{}
 		var updated *time.Time
 		var state string
-		var tokens, data []byte
+		var tokens, data, again []byte
 		if err := rows.Scan(&c.ID, &c.Number, &c.ProcessKey, &c.VersionID, &c.FiscalYear, &c.Status, &c.CreatedAt,
-			&c.Title, &c.App, &c.Stage, &c.CreatedBy, &c.Organization, &updated, &state, &tokens, &data); err != nil {
+			&c.Title, &c.App, &c.Stage, &c.CreatedBy, &c.Opener, &c.Organization, &updated, &c.ClosedFor, &again, &state, &tokens, &data); err != nil {
 			return nil, err
 		}
 		if updated != nil {
 			c.UpdatedAt = *updated
+		}
+		if len(again) > 0 {
+			if err := json.Unmarshal(again, &c.Reopened); err != nil {
+				return nil, err
+			}
 		}
 		in.ID, in.App, in.Status = c.ID, c.App, engine.InstanceStatus(state)
 		if len(tokens) > 0 {
@@ -248,7 +261,8 @@ func (p *Postgres) CaseHeads(ctx context.Context, q HeadQuery) ([]*Case, error) 
 }
 
 func (p *Postgres) workHeads(ctx context.Context, from string, args ...any) ([]WorkHead, error) {
-	rows, err := p.q(ctx).Query(ctx, `SELECT w.id,w.case_id,COALESCE(d.node,''),COALESCE(d.name,''),COALESCE(w.role,''),COALESCE(d.queue,''),COALESCE(w.assignee,''),COALESCE(d."completedBy",''),COALESCE(d.app,''),w.status,w.due_at
+	rows, err := p.q(ctx).Query(ctx, `SELECT w.id,w.case_id,COALESCE(d.node,''),COALESCE(d.name,''),COALESCE(w.role,''),COALESCE(d.queue,''),COALESCE(w.assignee,''),COALESCE(d."completedBy",''),COALESCE(d.app,''),w.status,w.due_at,
+		d.extra IS NOT NULL,COALESCE(d.extra->>'by',''),COALESCE((d.extra->>'open')::boolean,false)
 		FROM `+from, args...)
 	if err != nil {
 		return nil, err
@@ -257,7 +271,7 @@ func (p *Postgres) workHeads(ctx context.Context, from string, args ...any) ([]W
 	out := []WorkHead{}
 	for rows.Next() {
 		var w WorkHead
-		if err := rows.Scan(&w.ID, &w.CaseID, &w.Node, &w.Name, &w.Role, &w.Queue, &w.Assignee, &w.CompletedBy, &w.App, &w.Status, &w.DueAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.CaseID, &w.Node, &w.Name, &w.Role, &w.Queue, &w.Assignee, &w.CompletedBy, &w.App, &w.Status, &w.DueAt, &w.Extra, &w.By, &w.Open); err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -265,7 +279,7 @@ func (p *Postgres) workHeads(ctx context.Context, from string, args ...any) ([]W
 	return out, rows.Err()
 }
 
-const workDoc = ` w CROSS JOIN LATERAL jsonb_to_record(w.data) AS d(node text, name text, queue text, "completedBy" text, app text, test boolean)`
+const workDoc = ` w CROSS JOIN LATERAL jsonb_to_record(w.data) AS d(node text, name text, queue text, "completedBy" text, app text, test boolean, extra jsonb)`
 
 func (p *Postgres) OpenWorkHeads(ctx context.Context, app string) ([]WorkHead, error) {
 	return p.workHeads(ctx, `cm_work`+workDoc+` WHERE w.tenant_id=$1 AND w.status IN ('open','claimed') AND COALESCE(d.test,false)=false AND ($2='' OR d.app=$2) ORDER BY w.created_at`, p.tenant(ctx), app)

@@ -368,7 +368,7 @@ func (p *Postgres) FindCases(ctx context.Context, f CaseFilter) ([]*Case, error)
 		add("data->>'stage'=?", f.Stage)
 	}
 	if f.CreatedBy != "" {
-		add("data->>'createdBy'=?", f.CreatedBy)
+		add("coalesce(nullif(data->>'opener',''),data->>'createdBy')=?", f.CreatedBy)
 	}
 	if f.FiscalYear != 0 {
 		add("fiscal_year=?", f.FiscalYear)
@@ -399,11 +399,17 @@ func (p *Postgres) NextCaseNumber(ctx context.Context, prefix string) (int, erro
 func (p *Postgres) PutWork(ctx context.Context, w *Work) error {
 	open := w.Status == WorkOpen || w.Status == WorkClaimed
 	sla := open && ((w.GoalAt != nil && !w.GoalDone) || (w.DueAt != nil && !w.DeadlineDone) || w.RemindAt != nil)
-	return p.exec(ctx, `INSERT INTO cm_work(tenant_id,id,case_id,role,assignee,status,due_at,created_at,goal_at,sla_open,data)
+	// no token guards a task that was added: once it is over it stays so
+	ct, err := p.q(ctx).Exec(ctx, `INSERT INTO cm_work(tenant_id,id,case_id,role,assignee,status,due_at,created_at,goal_at,sla_open,data)
 		VALUES($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10,$11)
 		ON CONFLICT (tenant_id,id) DO UPDATE SET role=EXCLUDED.role, assignee=EXCLUDED.assignee,
-		status=EXCLUDED.status, due_at=EXCLUDED.due_at, goal_at=EXCLUDED.goal_at, sla_open=EXCLUDED.sla_open, data=EXCLUDED.data`,
+		status=EXCLUDED.status, due_at=EXCLUDED.due_at, goal_at=EXCLUDED.goal_at, sla_open=EXCLUDED.sla_open, data=EXCLUDED.data
+		WHERE NOT (cm_work.data ? 'extra' AND cm_work.status IN ('done','cancelled') AND EXCLUDED.status IN ('open','claimed'))`,
 		p.tenant(ctx), w.ID, w.CaseID, w.Role, w.Assignee, w.Status, w.DueAt, w.CreatedAt, w.GoalAt, sla, js(w))
+	if err == nil && ct.RowsAffected() == 0 {
+		return ErrStale
+	}
+	return err
 }
 
 func (p *Postgres) PutWorkDraft(ctx context.Context, id string, draft map[string]any, by, page string, at time.Time) error {
@@ -450,9 +456,10 @@ func (p *Postgres) listWork(ctx context.Context, table string, f WorkFilter, all
 		AND (cardinality($3::text[])=0 OR status=ANY($3))
 		AND (cardinality($9::text[]) IS NULL OR cardinality($9::text[])=0 OR case_id=ANY($9))
 		AND ($11='' OR data->>'app'=$11)
+		AND (NOT $12 OR data ? 'extra')
 		AND CASE WHEN $10 THEN assignee<>$5 AND role<>'' AND ($6 OR role=ANY($7))
 			ELSE $4 OR ($5<>'' AND assignee=$5) OR (assignee IS NULL AND ($6 OR role=ANY($7))) END
-		ORDER BY due_at NULLS LAST, created_at LIMIT NULLIF($8,0)`, p.tenant(ctx), f.CaseID, st, all, f.Assignee, star, f.Roles, f.Limit, f.CaseIDs, f.Held, f.App)
+		ORDER BY due_at NULLS LAST, created_at LIMIT NULLIF($8,0)`, p.tenant(ctx), f.CaseID, st, all, f.Assignee, star, f.Roles, f.Limit, f.CaseIDs, f.Held, f.App, f.Extra)
 }
 
 func (p *Postgres) PutTimer(ctx context.Context, t *engine.Timer) error {

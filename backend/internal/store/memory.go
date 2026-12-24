@@ -280,6 +280,9 @@ func (m *Memory) PutWork(ctx context.Context, w *Work) error {
 	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if was := m.work[w.ID]; was != nil && was.Extra != nil && was.Over() && !w.Over() { // no token guards it
+		return ErrStale
+	}
 	m.work[w.ID] = cp(w)
 	return nil
 }
@@ -338,7 +341,7 @@ func matchWork(w *Work, f WorkFilter) bool {
 			return false
 		}
 	}
-	if f.App != "" && w.App != f.App {
+	if f.App != "" && w.App != f.App || f.Extra && w.Extra == nil {
 		return false
 	}
 	if f.Held {
