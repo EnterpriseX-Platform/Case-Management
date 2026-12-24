@@ -488,6 +488,8 @@ export const REFUSALS: Record<string, string> = {
   "no condition after this step is true, so nothing says where the case goes": "ไม่มีเงื่อนไขใดหลังขั้นตอนนี้เป็นจริง จึงไม่รู้ว่าเรื่องต้องไปทางใด",
   "field #{}: key {} must be an identifier": "ช่องที่ {}: รหัส {} ใช้ได้เฉพาะตัวอักษรอังกฤษ ตัวเลข และขีดล่าง",
   "field key {} is duplicated": "มีช่องที่ใช้รหัส {} ซ้ำกัน",
+  "the calculation of {} asks for its own result": "สูตรคำนวณของ {} อ้างถึงผลของตัวเอง",
+  "these are worked out from each other, so none of them has a value: {}": "ช่องเหล่านี้คำนวณจากกันและกันเป็นวงกลม จึงไม่มีช่องใดได้ค่า: {}",
   "field key {} is the result of {}: choose another": "รหัสช่อง {} เป็นผลของ {} อยู่แล้ว ให้ใช้รหัสอื่น",
   "field {}: unknown type {}": "ช่อง {}: ไม่มีช่องชนิดนี้: {}",
   "field {}: {}": "ช่อง {}: {}",

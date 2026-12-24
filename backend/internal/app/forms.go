@@ -55,6 +55,9 @@ func CheckFormSchema(f *store.Form) error {
 	if err := checkFields(fields(f), 0); err != nil {
 		return err
 	}
+	if err := checkCircle(fields(f)); err != nil {
+		return err
+	}
 	return checkSigns(f)
 }
 

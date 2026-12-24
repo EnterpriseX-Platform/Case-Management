@@ -66,6 +66,8 @@ func problemText(p Problem) string {
 		return fmt.Sprintf("the validation rule %q cannot be worked out: %s", p.Args["rule"], p.Args["why"])
 	case "form-open":
 		return fmt.Sprintf("form %q: the condition at %q is not finished", p.Args["form"], p.Args["field"])
+	case "form-circle":
+		return fmt.Sprintf("form %q: these are worked out from each other: %s", p.Args["form"], p.Args["fields"])
 	case "form-sample":
 		return fmt.Sprintf("form %q: %q still has the words it started with (%s)", p.Args["form"], p.Args["field"], p.Args["words"])
 	case "form-shared":

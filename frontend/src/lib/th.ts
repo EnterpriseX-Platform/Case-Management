@@ -5202,6 +5202,7 @@ export const TH: Record<string, string> = {
   "a condition is not finished: say what it is compared with": "เงื่อนไขยังไม่เสร็จ: ระบุค่าที่จะเทียบ",
   "the validation rule “{rule}” does not say yet what must be true": "กฎตรวจสอบ “{rule}” ยังไม่ได้ระบุว่าอะไรต้องเป็นจริง",
   "form “{form}”: the condition at “{field}” is not finished": "แบบฟอร์ม “{form}”: เงื่อนไขที่ “{field}” ยังไม่เสร็จ",
+  "form “{form}”: these are worked out from each other, so none of them has a value: {fields}": "แบบฟอร์ม “{form}”: ช่องเหล่านี้คำนวณจากกันและกันเป็นวงกลม จึงไม่มีช่องใดได้ค่า: {fields}",
   "form “{form}”: “{field}” still has the words it started with ({words})": "แบบฟอร์ม “{form}”: “{field}” ยังใช้คำตัวอย่างอยู่ ({words})",
   "“{field}” of the form “{form}” and “{field2}” of the form “{form2}” are kept in the same place: the later answer replaces the earlier one": "“{field}” ในแบบฟอร์ม “{form}” กับ “{field2}” ในแบบฟอร์ม “{form2}” เก็บไว้ที่เดียวกัน คำตอบที่มาทีหลังจะแทนที่คำตอบก่อน",
   "Same data as": "ใช้ข้อมูลเดียวกับ",

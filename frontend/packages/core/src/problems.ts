@@ -17,6 +17,7 @@ const TEXTS: Record<string, string> = {
   "rule-open": "the validation rule “{rule}” does not say yet what must be true",
   "rule-bad": "the validation rule “{rule}” cannot be worked out: choose its condition again",
   "form-open": "form “{form}”: the condition at “{field}” is not finished",
+  "form-circle": "form “{form}”: these are worked out from each other, so none of them has a value: {fields}",
   "form-sample": "form “{form}”: “{field}” still has the words it started with ({words})",
   "form-shared": "“{field}” of the form “{form}” and “{field2}” of the form “{form2}” are kept in the same place: the later answer replaces the earlier one",
   "key-types": "“{field}” of the form “{form}” and “{field2}” of the form “{form2}” are kept in the same place but hold different kinds of answers: give one of them another key",
