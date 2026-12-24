@@ -488,7 +488,7 @@ func TestDashboardQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := fmt.Sprint(r.Rows)
-	if got != "[[IT 2 400 300] [Legal 1 500 500]]" {
+	if got != "[[IT 2 400 200] [Legal 1 500 500]]" { // half way between 100 and 300
 		t.Fatalf("grouped measures: %s", got)
 	}
 	fig, _ := s.Query(ctx, boss, store.Widget{Type: "figures", Measures: []store.Measure{{Label: "Big", Agg: "count", Where: []store.ViewRule{{Field: "data.amount", Op: "gte", Value: "300"}}}}}, f)
