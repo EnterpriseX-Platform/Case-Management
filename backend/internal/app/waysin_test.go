@@ -25,15 +25,15 @@ func TestOtherWaysIntoACaseHoldToTheKinds(t *testing.T) {
 		vars obj
 		want string
 	}{
-		{obj{"day": "soon"}, "Day: "}, {obj{"day": "2570-01-31"}, "Day: "}, {obj{"sum": "a lot"}, "Sum: "}, {obj{"fine": "perhaps"}, "Fine: "},
+		{obj{"day": "soon"}, "Day: "}, {obj{"day": "2570-01-31"}, "Day: "}, {obj{"sum": "a lot"}, "Sum: "}, {obj{"sum": "12 months"}, "Sum: "}, {obj{"sum": "NaN"}, "Sum: "}, {obj{"rows": []any{obj{"n": "3 or 4"}}}, "Rows: row 1, N"}, {obj{"fine": "perhaps"}, "Fine: "},
 		{obj{"kind": "z"}, "Kind: "}, {obj{"rows": "none"}, "Rows: "}, {obj{"rows": []any{obj{"n": "x"}}}, "Rows: row 1, N"},
 	} {
 		if _, err := k.s.StartCase(k.ctx, annClerk, app.StartInput{ProcessKey: "p", Title: "T", Vars: x.vars}); err == nil || !strings.Contains(err.Error(), x.want) {
 			t.Errorf("opened with %s: %v", js(x.vars), err)
 		}
 	}
-	c := k.start(annClerk, "p", obj{"day": "2027-01-31", "sum": "1,200.50", "fine": true, "kind": "b", "rows": []any{obj{"n": 3.0}}, "tags": "one", "note": "n", "unknown": "u"})
-	if v := k.vars(c.ID); v["day"] != "2027-01-31" || v["sum"] != 1200.5 || js(v["tags"]) != `["one"]` || v["unknown"] != "u" {
+	c := k.start(annClerk, "p", obj{"day": "2027-01-31", "sum": "1,200.50", "fine": "true", "kind": "b", "rows": []any{obj{"n": 3.0}}, "tags": "one", "note": "n", "unknown": "u"})
+	if v := k.vars(c.ID); v["day"] != "2027-01-31" || v["sum"] != 1200.5 || v["fine"] != true || js(v["tags"]) != `["one"]` || v["unknown"] != "u" {
 		t.Errorf("kept %s", js(v))
 	}
 	if _, err := k.s.SetVars(k.ctx, boss, c.ID, obj{"day": "soon"}, "by hand"); err == nil || !strings.Contains(err.Error(), "Day: ") {
@@ -91,5 +91,11 @@ func TestAFileIsProofOfItsOwnCaseOnly(t *testing.T) {
 	k.ok(k.do(eve, other.ID, "one", draft))
 	// a case chosen in the form brings its files along, and only those
 	k.ok(k.do(eve, k.start(eve, "q", nil).ID, "one", obj{"from": first.Number, "proof": []any{better}}))
+	// also when a program opens the case with the answers
+	c, err := k.s.StartCase(k.ctx, eve, app.StartInput{ProcessKey: "q", Title: "T", Vars: obj{"from": first.Number, "proof": []any{better}}})
+	if k.ok(err); !strings.Contains(js(k.vars(c.ID)["proof"]), "better.txt") {
+		t.Error("opened without the file of the chosen case:", js(k.vars(c.ID)))
+	}
+	refused("opening a case with a file the chosen one does not hand on", second(k.s.StartCase(k.ctx, eve, app.StartInput{ProcessKey: "q", Title: "T", Vars: obj{"from": first.Number, "proof": []any{unsent}}})))
 	refused("a file the chosen case does not hand on", k.do(eve, k.start(eve, "q", nil).ID, "one", obj{"from": first.Number, "proof": []any{unsent}}))
 }

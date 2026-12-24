@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
 const besideEachOther = cmHead + `<startEvent id="s"/><parallelGateway id="fork"/><userTask id="law" cm:role="clerk" cm:form="shared"/><userTask id="money" cm:role="clerk" cm:form="shared"/><parallelGateway id="join"/><userTask id="last" cm:role="clerk"/><endEvent id="e"/>
@@ -98,5 +99,18 @@ func TestStrippedDraftKeepsNothing(t *testing.T) {
 	k.ok(err)
 	if x := js(w.Draft); strings.Contains(x, "Somsri") || !strings.Contains(x, `"note":"x"`) {
 		t.Errorf("the draft still says %s", x)
+	}
+}
+
+// An action without a form keeps no word of the page either.
+func TestActionWithoutAFormKeepsOnlyAnswers(t *testing.T) {
+	k := newKit(t, map[string][]string{"ann": {"clerk"}})
+	k.publish("p", flow(`<userTask id="one" cm:role="clerk"/>`), &store.CaseModel{Stages: []store.Stage{{Key: "all", Name: "All", Kind: "primary", Steps: []string{"one"}}},
+		Actions: []store.CaseAction{{Key: "note", Label: "Note", Kind: "update"}}})
+	c := k.start(annClerk, "p", nil)
+	k.ok(second(k.s.RunAction(k.ctx, annClerk, c.ID, "note", obj{"note": "n", "$began": obj{"note": nil}})))
+	v := k.vars(c.ID)
+	if _, there := v["$began"]; there || v["note"] != "n" {
+		t.Errorf("kept %s", js(v))
 	}
 }

@@ -220,7 +220,10 @@ func (s *Service) dataKinds(ctx context.Context, p *bpmn.Process, v *store.Versi
 		if _, several := x.([]any); !several && f.Type == "list" && len(f.Columns) == 0 { // one choice, one file
 			x = []any{x}
 		}
-		x, err := coerce(f, x)
+		err := halfNumber(f, x)
+		if err == nil {
+			x, err = coerce(f, x)
+		}
 		if err == nil && f.Type == "date" && !plainDay(fmt.Sprint(x)) {
 			err = fmt.Errorf("must be a date (YYYY-MM-DD)")
 		}
@@ -232,6 +235,33 @@ func (s *Service) dataKinds(ctx context.Context, p *bpmn.Process, v *store.Versi
 	}
 	if len(errs) > 0 {
 		return invalid("%s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// halfNumber refuses a text that only begins with a number, also in rows: of
+// "12 months" coerce keeps the twelve, and nobody would know of the rest.
+func halfNumber(f store.DataField, v any) error {
+	switch x := v.(type) {
+	case string:
+		if f.Type != "number" && f.Type != "money" {
+			return nil
+		}
+		if _, err := strconv.ParseFloat(strings.TrimSpace(strings.ReplaceAll(x, ",", "")), 64); err != nil {
+			return fmt.Errorf("must be a number")
+		}
+	case []any:
+		for i, r := range x {
+			row, _ := r.(map[string]any)
+			for _, c := range f.Columns {
+				if emptyValue(row[c.Key]) {
+					continue
+				}
+				if err := halfNumber(c, row[c.Key]); err != nil {
+					return fmt.Errorf("row %d, %s: %w", i+1, c.Label, err)
+				}
+			}
+		}
 	}
 	return nil
 }

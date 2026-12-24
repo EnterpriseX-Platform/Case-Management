@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"regexp"
 	"sort"
@@ -413,15 +414,18 @@ func coerce(f store.DataField, v any) (any, error) {
 			return float64(x), nil
 		case string:
 			var n float64
-			if _, err := fmt.Sscan(strings.ReplaceAll(x, ",", ""), &n); err != nil {
+			if _, err := fmt.Sscan(strings.ReplaceAll(x, ",", ""), &n); err != nil || math.IsNaN(n) || math.IsInf(n, 0) { // those two cannot be kept
 				return nil, fmt.Errorf("must be a number")
 			}
 			return roundField(f, n), nil
 		}
 		return nil, fmt.Errorf("must be a number")
 	case "boolean":
-		if b, ok := v.(bool); ok {
-			return b, nil
+		switch v {
+		case true, "true":
+			return true, nil
+		case false, "false":
+			return false, nil
 		}
 		return nil, fmt.Errorf("must be yes or no")
 	case "date":
@@ -701,6 +705,9 @@ func (s *Service) runAction(ctx context.Context, by Actor, caseID, key string, d
 			}
 		}
 	}
+	if asked == nil {
+		delete(data, beganKey)
+	}
 	if asked == nil && !isSystem(by) {
 		if err := unasked(c, data); err != nil {
 			return nil, err
@@ -709,7 +716,7 @@ func (s *Service) runAction(ctx context.Context, by Actor, caseID, key string, d
 			return nil, err
 		}
 	}
-	if err := s.theirFiles(ctx, by, c, asked, data, c.Instance.Vars); err != nil {
+	if err := s.theirFiles(ctx, by, c, []*store.Form{asked}, data, c.Instance.Vars); err != nil {
 		return nil, err
 	}
 

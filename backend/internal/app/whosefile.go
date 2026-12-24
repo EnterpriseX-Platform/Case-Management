@@ -18,8 +18,8 @@ import (
 // What the case holds already (held) is not looked at again: it may be a file
 // of the case it was opened from. Files of a case that is chosen in the form
 // come with it, as far as the person may see them there (fromCase). c is nil
-// for a case that is just being opened.
-func (s *Service) theirFiles(ctx context.Context, by Actor, c *store.Case, f *store.Form, data, held map[string]any) error {
+// for a case that is just being opened; asked are the forms the answers are to.
+func (s *Service) theirFiles(ctx context.Context, by Actor, c *store.Case, asked []*store.Form, data, held map[string]any) error {
 	if isSystem(by) {
 		return nil
 	}
@@ -46,7 +46,7 @@ func (s *Service) theirFiles(ctx context.Context, by Actor, c *store.Case, f *st
 			continue
 		}
 		if !looked {
-			chosen, looked = s.chosenFiles(ctx, by, f, data), true
+			chosen, looked = s.chosenFiles(ctx, by, asked, data), true
 		}
 		if !slices.Contains(chosen, id) {
 			return invalid("the file %q belongs to something else: upload it here", sentName(data, id)) // never the name it has there
@@ -61,26 +61,33 @@ func (s *Service) openedWith(ctx context.Context, by Actor, p *bpmn.Process, v *
 	if len(fileRefs(vars)) == 0 {
 		return nil
 	}
-	if err := s.theirFiles(ctx, by, nil, nil, vars, nil); err != nil {
+	var asked []*store.Form
+	for _, key := range s.formKeys(ctx, p, v) {
+		if f, err := s.FormOf(ctx, v.ID, key); err == nil {
+			asked = append(asked, f)
+		}
+	}
+	if err := s.theirFiles(ctx, by, nil, asked, vars, nil); err != nil {
 		return err
 	}
-	for _, key := range s.formKeys(ctx, p, v) {
-		if f, err := s.FormOf(ctx, v.ID, key); err != nil {
-			continue
-		} else if err := s.checkFiles(ctx, f, vars, nil); err != nil {
+	for _, f := range asked {
+		if err := s.checkFiles(ctx, f, vars, nil); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// chosenFiles are the files of the cases chosen in a form that its questions
-// take over from there.
-func (s *Service) chosenFiles(ctx context.Context, by Actor, f *store.Form, data map[string]any) (out []string) {
-	if f == nil {
-		return nil
+// chosenFiles are the files of the cases chosen in the forms that their
+// questions take over from there.
+func (s *Service) chosenFiles(ctx context.Context, by Actor, asked []*store.Form, data map[string]any) (out []string) {
+	var fs []map[string]any
+	for _, f := range asked {
+		if f != nil {
+			fs = append(fs, fields(f)...)
+		}
 	}
-	for _, fd := range fields(f) {
+	for _, fd := range fs {
 		copies, _ := fd["copy"].(map[string]any)
 		n, _ := data[strOf(fd["key"])].(string)
 		if fd["type"] != "case" || len(copies) == 0 || n == "" {

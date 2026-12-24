@@ -1271,7 +1271,7 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 				delete(data, k)
 			}
 		}
-		if err := s.theirFiles(ctx, by, c, asked, data, layer(c.Instance.Vars, w.Input)); err != nil {
+		if err := s.theirFiles(ctx, by, c, []*store.Form{asked}, data, layer(c.Instance.Vars, w.Input)); err != nil {
 			return err
 		}
 		// an approval must say approve or reject; without it the case silently took the "no" path
