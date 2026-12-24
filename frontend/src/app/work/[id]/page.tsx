@@ -12,7 +12,7 @@ import CaseData from "@/components/CaseData";
 import { dt, loopLabel, overdue } from "@lowcode/core/format";
 import { useLoad } from "@lowcode/core/useLoad";
 import { useSession } from "@/lib/useSession";
-import ScreenRenderer from "@/components/ScreenRenderer";
+import ScreenRenderer, { formLeads } from "@/components/ScreenRenderer";
 import { ScoreResult } from "@/components/Scores";
 import TaskForm from "@/components/TaskForm";
 import Rounds from "@/components/case/Rounds";
@@ -76,9 +76,8 @@ export default function TaskPage() {
   const bare = !mine.length && !!sent && !sent.forms.length;
   const voting = !!data.group && !data.group.done; // a step after a group is an ordinary one
   const deciding = !!w.decision || voting || (short && (!!sent?.forms.length || !!unread));
-  // read on the left and answer on the right, unless the designer put something else beside the form
-  const alone = !data.screen || data.screen.layout.rows.some((x) => x.cols.length === 1 && x.cols[0].widget === "form" && (x.cols[0].width || 12) >= 12);
-  const may = !done && !taken && w.ui !== "external" && alone, waits = may && (!!w.decision || voting || short) && !sent && !unread;
+  // read on the left and answer on the right, unless the designer put a figure or an outside page beside the form
+  const may = !done && !taken && w.ui !== "external" && formLeads(data.screen), waits = may && (!!w.decision || voting || short) && !sent && !unread;
   const beside = may && deciding && (bare || !!unread || !!sent?.forms.length);
   const request = (
     <>
@@ -122,7 +121,7 @@ export default function TaskPage() {
         <span className="small muted">{t("When you submit, it returns straight to them.")}</span></div>}
       {!!w.input?.round && <Rounds list={(data.repeats ?? []).filter((x) => x.node === w.node)} mine={[]} />}
       {!beside && !waits && request}
-      {!waits && <ScreenRenderer screen={data.screen ?? undefined} fold
+      {!waits && <ScreenRenderer screen={data.screen ?? undefined} fold lead={beside}
         ctx={{ form: body, c: cv?.case, version: cv?.version, audit: cv?.audit ?? [], children: cv?.children ?? [], vars: data.vars, fields: data.fields, people: cv?.people ?? {} }} />}
       <div className="small"><Link href={`/cases/${w.caseId}`}>{t("Open the whole case")} {w.caseNumber}</Link></div>
     </Page>

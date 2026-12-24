@@ -32,10 +32,10 @@ html[data-lk-look] button:disabled { border-radius: var(--cm-radius, 0); }
 
 /* ---- cards: what stands on the ground as one sheet */
 html:is([data-lk-card], [data-lk-gap]) :is(.card, .scol, .stages, .case-head, .wq-panel, .tf-facts, .now, .lrow) { padding: var(--lk-pad, 16px) calc(var(--lk-pad, 16px) + 2px); }
-html[data-lk-card] :is(.card, .scol, .stages, .case-head, .db-grid .db-w, .tbl-wrap, .wq-scroll, .wq-panel, .tf-facts, .tf-read, .tf-side, .now, .lrow, .pu-l, .page-task details, .main .tiles > *) {
+html[data-lk-card] :is(.card, .scol, .stages, .case-head, .db-grid .db-w, .tbl-wrap, .wq-scroll, .wq-panel, .tf-facts, .tf-read, .tf-own, .tf-side, .now, .lrow, .pu-l, .page-task details, .main .tiles > *) {
   --edge: transparent; background-color: var(--cds-layer-01); border: 1px solid var(--edge); border-radius: var(--cm-card-r, var(--cm-radius, 0)); }
-html[data-lk-card="line"] :is(.card, .scol, .stages, .case-head, .db-grid .db-w, .tbl-wrap, .wq-scroll, .wq-panel, .tf-facts, .tf-read, .tf-side, .now, .lrow, .pu-l, .page-task details, .main .tiles > *) { --edge: var(--cds-border-subtle); }
-html[data-lk-card="shadow"] :is(.card, .scol, .stages, .case-head, .db-grid .db-w, .tbl-wrap, .wq-scroll, .wq-panel, .tf-facts, .tf-read, .tf-side, .now, .lrow, .pu-l, .page-task details, .main .tiles > *) { box-shadow: 0 1px 2px var(--cm-shade), 0 6px 18px color-mix(in srgb, var(--cm-shade) 45%, transparent); }
+html[data-lk-card="line"] :is(.card, .scol, .stages, .case-head, .db-grid .db-w, .tbl-wrap, .wq-scroll, .wq-panel, .tf-facts, .tf-read, .tf-own, .tf-side, .now, .lrow, .pu-l, .page-task details, .main .tiles > *) { --edge: var(--cds-border-subtle); }
+html[data-lk-card="shadow"] :is(.card, .scol, .stages, .case-head, .db-grid .db-w, .tbl-wrap, .wq-scroll, .wq-panel, .tf-facts, .tf-read, .tf-own, .tf-side, .now, .lrow, .pu-l, .page-task details, .main .tiles > *) { box-shadow: 0 1px 2px var(--cm-shade), 0 6px 18px color-mix(in srgb, var(--cm-shade) 45%, transparent); }
 html[data-lk-card] :is(.card, .scol, .db-w, .tf-read, .tf-side, details) :is(.card, .scol, .tbl-wrap, .stages, .lrow, details, .tiles > *) { box-shadow: none; border-radius: min(var(--cm-card-r, var(--cm-radius, 0px)), 10px); }
 html[data-lk-card] :is(.tbl-wrap, .wq-scroll, .pu-l) { overflow: auto; } html[data-lk-card] :is(.tbl-wrap, .wq-scroll) .tbl { background: transparent; }
 html[data-lk-card] .case-head { margin-bottom: 16px; }

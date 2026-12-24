@@ -64,6 +64,12 @@ export const widgetLabel = (k: string) => t(WIDGETS.find((x) => x.value === k)?.
 // widgets that only inform; on a work page they wait folded below the form
 const INFORMS = new Set(["caseInfo", "history", "flow", "subCases", "relatedCases", "attachments", "talk"]);
 
+/** Whether nothing but words about the case stands with the form: these wait folded when one decides, so that reading and answering have the page. */
+export const formLeads = (screen?: Screen | null) => {
+  const row = (screen ?? DEFAULT_TASK).layout.rows.find((r) => r.cols.some((c) => c.widget === "form"));
+  return !!row && row.cols.every((c) => c.widget === "form" || INFORMS.has(c.widget));
+};
+
 /** Whether a widget has anything to show for this case. */
 function hasContent(w: Widget, ctx: Ctx) {
   switch (w.widget) {
@@ -75,7 +81,7 @@ function hasContent(w: Widget, ctx: Ctx) {
   }
 }
 
-export default function ScreenRenderer({ screen, ctx, fold, wide }: { screen?: Screen; ctx: Ctx; fold?: boolean; /** sections from edge to edge, as on a site */ wide?: boolean }) {
+export default function ScreenRenderer({ screen, ctx, fold, lead, wide }: { screen?: Screen; ctx: Ctx; fold?: boolean; /** the form has the width of the page, whatever only informs is folded */ lead?: boolean; /** sections from edge to edge, as on a site */ wide?: boolean }) {
   useOrgNames();
   const { app } = useApp(), all = screen ?? DEFAULT_TASK;
   // the server leaves out what is not for the person; the builder's preview and that of an app do it here
@@ -84,8 +90,8 @@ export default function ScreenRenderer({ screen, ctx, fold, wide }: { screen?: S
     // a widget beside the form stays where its designer put it; the ones
     // under the form are folded, and left out when empty
     const at = sc.layout.rows.findIndex((r) => r.cols.some((c) => c.widget === "form"));
-    const below = sc.layout.rows.slice(at + 1).flatMap((r) => r.cols).filter((c) => INFORMS.has(c.widget));
-    const rows = sc.layout.rows.map((r, i) => (i > at ? { cols: r.cols.filter((c) => !INFORMS.has(c.widget)) } : r)).filter((r) => r.cols.length);
+    const below = sc.layout.rows.slice(lead ? 0 : at + 1).flatMap((r) => r.cols).filter((c) => INFORMS.has(c.widget));
+    const rows = sc.layout.rows.map((r, i) => (lead || i > at ? { cols: r.cols.filter((c) => !INFORMS.has(c.widget)).map((c) => (lead && c.widget === "form" ? { ...c, width: 12 } : c)) } : r)).filter((r) => r.cols.length);
     return (
       <div className="screen">
         {rows.map((r, i) => <Row key={i} cols={r.cols} ctx={ctx} />)}

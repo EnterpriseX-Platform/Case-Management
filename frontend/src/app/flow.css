@@ -151,7 +151,8 @@
 /* ---- deciding: what was handed in on the left, the answer in view on the right */
 html .page-task .tf-split.tf-two > .tf-read { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
 .tf-two .rq { margin-bottom: 0; } .tf-two .rq-all { padding-bottom: 8px; } .tf-two .ro-part dl { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px 32px; }
-.tf-two > .tf-read > :is(.tf-own, .case-data) { margin-top: 12px; padding: 0 16px 16px; background: var(--cds-layer-01); } .tf-two > .tf-read > .fl-pts { margin-top: 12px; }
+.tf-two > .tf-read > :is(.tf-own, .case-data) { margin-top: 12px; padding: 0 16px 16px; background: var(--cds-layer-01); } .tf-two > .tf-read > .fl-pts { margin-top: 12px; } .tf-own .ro-nav { border-radius: var(--cm-card-r, var(--cm-radius, 0)) var(--cm-card-r, var(--cm-radius, 0)) 0 0; }
+html .page-task .ro .ro-none.ro-none { margin: 8px 0 0; padding: 0; background: none; border: 0; border-radius: 0; }
 .tf-two > .tf-side { top: calc(var(--hdr) + 16px); max-height: calc(var(--vh100) - var(--hdr) - 32px); } .tf-side .tbl-in th { top: 0; }
 .tf-open, .tf-said { display: none; }
 .tf-lost { justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 0; background: var(--say-bad); } .tf-unread { margin: 0 0 8px; }
