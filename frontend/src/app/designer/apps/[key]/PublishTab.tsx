@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { changes, checkText, Release } from "@/lib/appdraft";
 import { dt } from "@lowcode/core/format";
@@ -10,6 +10,7 @@ import { useSession } from "@/lib/useSession";
 import { useDialog } from "@lowcode/ui/useDialog";
 import Icon from "@lowcode/ui/Icon";
 import { Err, Field } from "@/components/ui";
+import { LinkedApprovals, type Sends } from "./LinkedApprovals";
 import type { Shared } from "./page";
 
 const STATE: Record<string, string> = { requested: "waits for approval", live: "in use", replaced: "was in use", refused: "refused" };
@@ -27,6 +28,7 @@ export function PublishTab({ d, c, users, nameOf, open, flush, reload }: Shared 
   const { data: asked } = useLoad(() => (waiting ? api.get<Release>(`/api/apps/${d.key}/releases/${waiting.no}`) : Promise.resolve(undefined)), [waiting?.no]);
   const diff = changes(d.liveNow, waiting && asked ? asked.content : c, nameOf);
   const act = async (f: () => Promise<unknown>, done?: string) => { try { await flush(); await f(); setE(undefined); setMsg(done); reload(); } catch (x: any) { setE(x.message); } };
+  const first = useRef<Sends>(null); // the ticked actions go before the release; when one fails, the release is not sent
   const own = waiting?.requestedBy === s?.id;
   const refuse = async () => { const x = await dlg.prompt(t("Send the release back"), t("What has to change?"), "", { ok: t("Send back") }); if (x) act(() => api.post(`/api/apps/${d.key}/releases/${waiting!.no}/refuse`, { reason: x })); };
   const back = async (no: number) => { const x = await dlg.prompt(`${t("Go back to release")} ${no}`, t("Why? New cases run on it at once; cases already open stay as they are."), "", { ok: t("Go back") }); if (x) act(() => api.post(`/api/apps/${d.key}/releases/${no}/back`, { reason: x }), `${t("Release")} ${no} ${t("is in use")}`); };
@@ -48,8 +50,9 @@ export function PublishTab({ d, c, users, nameOf, open, flush, reload }: Shared 
       <h3>{d.live ? t("What changes for people") : t("First release")}</h3>
       {d.live ? diff.length ? <ul className="ap-diff">{diff.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="muted">{t("Nothing differs from the release in use. Pages and dashboards are copied again when you publish.")}</p>
         : <p className="muted">{t("When the release is approved, the people you chose can open the app.")}</p>}
+      {d.mayDecide && (waiting ?? now) && <LinkedApprovals key={(waiting ?? now)!.no} app={d.key} release={(waiting ?? now)!.no} users={users} first={waiting ? first : undefined} />}
       {waiting ? <div className="bar">
-        {d.mayDecide && (!own || d.solo) && <button className="btn" onClick={() => act(() => api.post(`/api/apps/${d.key}/releases/${waiting.no}/approve`, {}), `${t("Release")} ${waiting.no} ${t("is in use")}`)}>{t("Approve and publish")}</button>}
+        {d.mayDecide && (!own || d.solo) && <button className="btn" onClick={() => act(async () => { await first.current?.(); await api.post(`/api/apps/${d.key}/releases/${waiting.no}/approve`, {}); }, `${t("Release")} ${waiting.no} ${t("is in use")}`)}>{t("Approve and publish")}</button>}
         {d.mayDecide && !own && <button className="btn-o" onClick={refuse}>{t("Send back")}</button>}
         {own && <button className="btn-s" onClick={() => act(() => api.post(`/api/apps/${d.key}/releases/${waiting.no}/refuse`, { reason: "" }))}>{t("Withdraw")}</button>}
         {own && !d.solo && <span className="small muted ap-side">{t("Somebody else has to approve it.")}</span>}

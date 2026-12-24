@@ -33,12 +33,14 @@ type UserProfile struct {
 	// Until is the last day of the account (2027-09-30); empty = no end.
 	Until string `json:"until,omitempty"`
 	// Organization is the code of the one organisation the person belongs to.
-	Organization string       `json:"organization,omitempty"`
-	Phone        string       `json:"phone,omitempty"`
-	Position     string       `json:"position,omitempty"`
-	UserType     string       `json:"userType,omitempty"`
-	OOO          *OutOfOffice `json:"ooo,omitempty"`
-	LastSeen     time.Time    `json:"lastSeen"`
+	Organization string `json:"organization,omitempty"`
+	// OrgSelf: the person picked Organization and nobody has decided on it yet.
+	OrgSelf  bool         `json:"orgSelf,omitempty"`
+	Phone    string       `json:"phone,omitempty"`
+	Position string       `json:"position,omitempty"`
+	UserType string       `json:"userType,omitempty"`
+	OOO      *OutOfOffice `json:"ooo,omitempty"`
+	LastSeen time.Time    `json:"lastSeen"`
 }
 
 type OutOfOffice struct {

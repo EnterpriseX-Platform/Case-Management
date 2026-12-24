@@ -1,6 +1,9 @@
 // Thai texts of the user interface, by their English text. A text that is not
 // listed here is shown in English.
+import { TH_LINKED } from "./th/linked.ts";
+
 export const TH: Record<string, string> = {
+  ...TH_LINKED,
   "All cases": "ทุกเรื่อง",
   "Own cases": "เรื่องของตัวเอง",
   "Own organisation's cases": "เรื่องของหน่วยงานตัวเอง",

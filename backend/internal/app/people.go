@@ -59,6 +59,9 @@ func (s *Service) keepAnAdmin(ctx context.Context, changed ...*store.UserProfile
 // contact details only which ones changed.
 func profileChange(was, u *store.UserProfile) map[string]any {
 	out := map[string]any{"attributes": u.Attributes, "roles": u.Roles, "leave": u.OOO, "organization": u.Organization, "active": u.Active, "until": u.Until}
+	if was.OrgSelf != u.OrgSelf {
+		out["orgSelf"] = u.OrgSelf
+	}
 	var contact []string
 	for k, same := range map[string]bool{"name": was.Name == u.Name, "email": was.Email == u.Email, "phone": was.Phone == u.Phone, "position": was.Position == u.Position} {
 		if !same {
@@ -358,6 +361,7 @@ func (s *Service) applyChange(u *store.UserProfile, ch PersonChange) error {
 	set(&u.Position, ch.Position)
 	set(&u.UserType, ch.UserType)
 	set(&u.Organization, ch.Organization)
+	u.OrgSelf = u.OrgSelf && ch.Organization == nil
 	if ch.Roles != nil {
 		u.Roles = *ch.Roles
 	}

@@ -13,7 +13,7 @@ func TestPageSections(t *testing.T) {
 	page := func(row map[string]any) map[string]any { return map[string]any{"rows": []any{row}} }
 	block := func(b map[string]any) []any { return []any{b} }
 	for _, w := range []string{"hero", "services", "figures", "beside", "logos", "files", "codebox"} {
-		if err := checkLayout(page(map[string]any{"ground": "deep", "width": "full", "space": "large", "cols": block(map[string]any{"widget": w, "width": 12})})); err != nil {
+		if err := checkLayout("portal", page(map[string]any{"ground": "deep", "width": "full", "space": "large", "cols": block(map[string]any{"widget": w, "width": 12})})); err != nil {
 			t.Errorf("%s: %v", w, err)
 		}
 	}
@@ -23,7 +23,7 @@ func TestPageSections(t *testing.T) {
 		"space":  {"space": "huge", "cols": block(map[string]any{"widget": "hero"})},
 		"button": {"cols": block(map[string]any{"widget": "hero", "buttons": []any{map[string]any{"url": "javascript:alert(1)"}}})},
 	} {
-		if checkLayout(page(row)) == nil {
+		if checkLayout("portal", page(row)) == nil {
 			t.Errorf("a wrong %s was taken", name)
 		}
 	}
@@ -59,7 +59,7 @@ func TestPageLeadsToLists(t *testing.T) {
 // Blocks may look otherwise and hold more; what nobody could show is refused.
 func TestPageBlockSettings(t *testing.T) {
 	check := func(b map[string]any) error {
-		return checkLayout(map[string]any{"rows": []any{map[string]any{"cols": []any{b}}}})
+		return checkLayout("portal", map[string]any{"rows": []any{map[string]any{"cols": []any{b}}}})
 	}
 	for _, b := range []map[string]any{
 		{"widget": "tile", "look": "figure", "tone": "teal", "also": map[string]any{"figure": "data.amount", "label": map[string]any{"th": "วงเงิน", "en": "Amount"}, "decimals": 2.0}},

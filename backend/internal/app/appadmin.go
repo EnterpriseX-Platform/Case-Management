@@ -98,6 +98,7 @@ func (s *Service) Apps(ctx context.Context, by Actor) ([]AppSummary, error) {
 func sameContent(a, b store.AppContent) bool {
 	a.Screens, a.Dashboards, a.Reports, b.Screens, b.Dashboards, b.Reports = nil, nil, nil, nil, nil, nil
 	a.Views, b.Views = nil, nil
+	a.Linked, b.Linked = withoutHands(a.Linked), withoutHands(b.Linked)
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)
@@ -221,6 +222,9 @@ func (s *Service) SaveApp(ctx context.Context, by Actor, key string, in AppEdit)
 				if err := s.cleanPick(ctx, &in.Draft.Parts[i]); err != nil {
 					return err
 				}
+			}
+			if err := s.shapeHands(ctx, by, a, in.Draft); err != nil {
+				return err
 			}
 			a.Draft = *in.Draft
 			what = append(what, "content")
@@ -362,6 +366,9 @@ func cleanContent(c *store.AppContent) error {
 		return err
 	}
 	if err := cleanSite(c.Site); err != nil {
+		return err
+	}
+	if err := cleanLinked(c); err != nil {
 		return err
 	}
 	roles, seen := map[string]bool{}, map[string]bool{}
@@ -510,6 +517,9 @@ func (s *Service) DeleteApp(ctx context.Context, by Actor, key string) error {
 			}
 		}
 		if err := s.dropDomains(ctx, key); err != nil {
+			return err
+		}
+		if err := s.forgetLinked(ctx, by, key); err != nil {
 			return err
 		}
 		return s.S.DeleteApp(ctx, key)
@@ -692,7 +702,7 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 		}
 		out = append(out, store.AppCheck{Level: level, Code: code, Tab: tab, Args: args})
 	}
-	if len(c.Parts) == 0 {
+	if len(c.Parts)+len(c.Linked) == 0 {
 		say("error", "no-parts", "parts")
 	}
 	roles := map[string]*store.AppRole{}
@@ -890,7 +900,7 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 			}
 		}
 	}
-	if len(c.Parts) > 0 && !slices.ContainsFunc(out, func(x store.AppCheck) bool { return x.Code == "part-missing" }) {
+	if len(c.Parts)+len(c.Linked) > 0 && !slices.ContainsFunc(out, func(x store.AppCheck) bool { return x.Code == "part-missing" }) {
 		scs, err := s.appScreens(ctx, c)
 		if err != nil {
 			return nil, err
@@ -907,6 +917,9 @@ func (s *Service) CheckApp(ctx context.Context, a *store.App, c *store.AppConten
 				}
 			}
 		}
+	}
+	if err := s.checkLinked(ctx, a, c, say); err != nil {
+		return nil, err
 	}
 	s.checkSite(ctx, c, say)
 	if err := s.checkUnfilled(ctx, c, say); err != nil {
@@ -1046,6 +1059,7 @@ func errorsIn(cs []store.AppCheck) int {
 // RequestRelease copies the draft and asks for its approval. From then on the
 // copy does not change.
 func (s *Service) RequestRelease(ctx context.Context, by Actor, key, note string) (*store.AppRelease, error) {
+	s.lookAgain(ctx, by, key)
 	var out *store.AppRelease
 	err := s.S.Tx(ctx, func(ctx context.Context) error {
 		a, err := s.S.LockApp(ctx, key)

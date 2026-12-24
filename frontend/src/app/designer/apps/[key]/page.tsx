@@ -16,6 +16,7 @@ import Link from "@/components/TLink";
 import { AccessTab } from "./AccessTab";
 import { ApiTab } from "./ApiTab";
 import { DataTab } from "./DataTab";
+import { LinkedTab } from "./LinkedTab";
 import { LookTab } from "./LookTab";
 import { MenuTab } from "./MenuTab";
 import { versionsOf } from "@/lib/pick";
@@ -35,7 +36,7 @@ export type Shared = {
 };
 
 const TABS = [
-  { key: "parts", label: "Micro apps" }, { key: "roles", label: "Roles" }, { key: "menu", label: "Menu and first page" },
+  { key: "parts", label: "Micro apps" }, { key: "roles", label: "Roles" }, { key: "linked", label: "Outside data" }, { key: "menu", label: "Menu and first page" },
   { key: "look", label: "Look" }, { key: "site", label: "Public site" }, { key: "access", label: "Who uses it" }, { key: "notice", label: "Privacy notice" }, { key: "data", label: "Data sets" }, { key: "api", label: "Connect other systems" }, { key: "publish", label: "Check and publish" },
 ];
 
@@ -115,6 +116,7 @@ export default function AppPage() {
       {st.conflict && <div className="bar"><button className="btn-s" onClick={again}>{t("Load it again")}</button><span className="small muted ap-side">{t("Your last change is not in it: make it again afterwards.")}</span></div>}
       {tab === "parts" && <PartsTab {...shared} />}
       {tab === "roles" && <RolesTab {...shared} />}
+      {tab === "linked" && <LinkedTab {...shared} />}
       {tab === "menu" && <MenuTab {...shared} />}
       {tab === "look" && <LookTab {...shared} />}
       {tab === "site" && <SiteTab {...shared} />}<SiteAnswers {...shared} />

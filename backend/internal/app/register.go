@@ -69,7 +69,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, linkBase strin
 			return nil, err
 		}
 		if u, err := s.S.GetUser(ctx, res.User.ID); err == nil {
-			u.Organization, u.Phone, u.Position, u.UserType = org, strings.TrimSpace(in.Phone), strings.TrimSpace(in.Position), in.UserType
+			u.Organization, u.OrgSelf, u.Phone, u.Position, u.UserType = org, org != "", strings.TrimSpace(in.Phone), strings.TrimSpace(in.Position), in.UserType
 			_ = s.S.PutUser(ctx, u)
 		}
 		return &RegisterResult{SignInResult: res}, nil
@@ -88,7 +88,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, linkBase strin
 		return nil, invalid("an account with this e-mail already exists")
 	}
 	u := &store.UserProfile{ID: email, Name: strings.TrimSpace(in.Name), Email: email, Roles: roles, Active: false,
-		Organization: org, Phone: strings.TrimSpace(in.Phone), Position: strings.TrimSpace(in.Position), UserType: in.UserType}
+		Organization: org, OrgSelf: org != "", Phone: strings.TrimSpace(in.Phone), Position: strings.TrimSpace(in.Position), UserType: in.UserType}
 	defer s.flushIDs(ctx, store.KindUser, store.KindRegistration)
 	if err := s.S.PutUser(ctx, u); err != nil {
 		return nil, err
@@ -297,6 +297,7 @@ func (s *Service) giveAtSignUp(ctx context.Context, r *store.Registration, d Sig
 		}
 		u.Organization = *d.Organization
 	}
+	u.OrgSelf = false // who approves agrees with the unit too
 	if d.Until != nil {
 		if err := checkUntil(*d.Until); err != nil {
 			return err

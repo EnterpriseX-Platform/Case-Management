@@ -860,6 +860,7 @@ func (s *Service) RunOutbox(ctx context.Context, limit int) (int, error) {
 // Profile / settings helpers used by the API.
 
 func (s *Service) SaveProfile(ctx context.Context, by Actor, u *store.UserProfile) (*store.UserProfile, error) {
+	u.OrgSelf = true // who sends a whole profile has not confirmed the unit
 	return s.saveProfile(ctx, by, u, nil)
 }
 
@@ -903,6 +904,7 @@ func (s *Service) saveProfile(ctx context.Context, by Actor, u *store.UserProfil
 		cur.Attributes = u.Attributes
 	}
 	if by.Has(RoleAdmin) { // organisation and contact details (one organisation per person)
+		cur.OrgSelf = cur.OrgSelf && u.OrgSelf && u.Organization == cur.Organization
 		if u.Organization != cur.Organization {
 			if u.Organization != "" {
 				o, err := s.S.GetOrg(ctx, u.Organization)

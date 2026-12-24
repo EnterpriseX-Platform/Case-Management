@@ -448,6 +448,8 @@ func (s *Server) Handler() http.Handler {
 	s.starterRoutes(m, h)
 	s.specRoutes(m, h)
 	s.specImportRoutes(m, h)
+	s.sourceRoutes(h)
+	s.recordRoutes(h)
 	h("GET /api/settings", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return s.S.GeneralSettings(r.Context())
 	})

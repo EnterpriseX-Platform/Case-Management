@@ -36,6 +36,12 @@
 //	CM_SECRET_<NAME>    secrets referenced by connectors as ${secret:NAME}, webhooks, data
 //	                    sources and inbound calls; of another organisation than the home one:
 //	                    CM_SECRET_<ORGANISATION>__<NAME>
+//	CM_SOURCE_ALLOW     databases and APIs that apps may read and write directly, each with its
+//	                    port: "db.example.org:5432,.example.org:443,10.20.0.0/16:5432"; with
+//	                    ";plain" behind it also without TLS (empty = none). Of one organisation
+//	                    alone: CM_SOURCE_ALLOW__<ORGANISATION>
+//	CM_SOURCE_TOGETHER  calls to them at once, per process (default 32)
+//	CM_SOURCE_KEEP_DAYS days a write that ended stays on their list (default 90)
 //	PLATFORM_HOSTS      further names this system answers at, which no app may take as its
 //	                    domain (comma separated; ".example.go.th" = every name below)
 //	LOG_FORMAT     json for one JSON object per line (default text); LOG_LEVEL=debug logs every request
@@ -215,7 +221,7 @@ func main() {
 	var ending sync.WaitGroup
 	ending.Go(func() {
 		<-ctx.Done()
-		sh, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		sh, cancel := context.WithTimeout(context.Background(), 15*time.Second) // a write to another system takes up to 8
 		defer cancel()
 		_ = srv.Shutdown(sh)
 	})
@@ -329,7 +335,7 @@ func keys(m map[string]bool) string {
 func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 	run := func(ctx context.Context) {
 		slog.Info("scheduler: active")
-		done := make(chan struct{}, 13)
+		done := make(chan struct{}, 14)
 		go func() {
 			loop(ctx, 5*time.Second, "timers", func(ctx context.Context) (int, error) { return svc.RunTimers(ctx) })
 			done <- struct{}{}
@@ -360,7 +366,8 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 				n, err := svc.RunLogRetention(ctx)
 				_, err2 := svc.RunTrafficRetention(ctx)
 				_, err3 := svc.RunSignInRetention(ctx)
-				return n, errors.Join(err, err2, err3)
+				_, err4 := svc.RunSourceCallRetention(ctx)
+				return n, errors.Join(err, err2, err3, err4)
 			})
 			done <- struct{}{}
 		}()
@@ -374,6 +381,10 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 				m, err2 := svc.RunAccessEnds(ctx) // people whose time in an app is over
 				return n + m, errors.Join(err, err2)
 			})
+			done <- struct{}{}
+		}()
+		go func() { // alone: a system that does not answer must hold up nothing else
+			loop(ctx, time.Minute, "source calls", func(ctx context.Context) (int, error) { return svc.RunSourceCalls(ctx) })
 			done <- struct{}{}
 		}()
 		go func() {
@@ -396,7 +407,7 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 			loop(ctx, time.Minute, "reports", func(ctx context.Context) (int, error) { return svc.RunReports(ctx) })
 			done <- struct{}{}
 		}()
-		for i := 0; i < 13; i++ {
+		for i := 0; i < 14; i++ {
 			<-done
 		}
 		if ctx.Err() != nil {

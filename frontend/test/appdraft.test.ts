@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addPart, changes, checkText, move, removePart, setRule } from "../src/lib/appdraft.ts";
 import type { AppContent } from "../src/lib/app.ts";
+import type { Linked } from "../src/lib/linked.ts";
+import { setLanguage } from "@lowcode/core/i18n";
 
 const empty: AppContent = { name: "ทดสอบ", menu: [{ key: "work", label: "งาน", kind: "work" }] };
 
@@ -44,4 +46,23 @@ test("the check names what it is about", () => {
 test("a first rule of a role keeps what everybody may not do", () => {
   const p = setRule({ process: "x", versionId: "v", rules: [{ role: "*", create: true, without: ["export"] }] }, "a", { see: "all" });
   assert.deepEqual(p.rules![1], { role: "a", see: "all", without: ["export"] });
+});
+test("linked tables, data sets and lists: what changes is told by table, column and action", () => {
+  setLanguage("en");
+  const loans = (): Linked => ({
+    key: "loans", name: { en: "Loans" }, need: "db", object: "public.loans", rows: [{ roles: ["*"], all: true }], hands: ["ann"],
+    columns: [{ key: "due", at: ["due"], label: { en: "Due" }, type: "date", found: { type: "date" } }], ops: [{ key: "list", does: "list", name: { en: "List" }, roles: ["*"] }],
+  });
+  const a: AppContent = { name: "x", linked: [loans()] }, b = structuredClone(a), l = b.linked![0];
+  l.hands = ["bob"];
+  assert.deepEqual(changes(a, b, (k) => k), [], "who shaped it is no change for people");
+  l.columns.push({ ...l.columns[0], key: "note", label: { en: "Note" } });
+  l.ops[0].roles = ["clerk"];
+  l.rows = [{ roles: ["clerk"], where: [{ column: "unit", op: "eq", from: "org.code" }] }];
+  b.linked!.push({ ...loans(), key: "tools", name: { en: "Tools" } });
+  b.datasets = [{ key: "d", name: "Open loans", process: "p", columns: [] }];
+  b.lists = [{ id: "v", name: "Late", columns: [] }];
+  assert.deepEqual(changes(a, b, (k) => k), ["Column “Loans: Note”: added", "Action “Loans: List”: changed", "Linked table “Loans”: who sees which rows changed", "Linked table “Tools”: added", "Data set “Open loans”: added", "List of cases “Late”: added"]);
+  setLanguage("th");
+  for (const x of changes(a, b, (k) => k)) assert.match(x, /^[ก-๙ ]+“.+”: [ก-๙]+$/);
 });

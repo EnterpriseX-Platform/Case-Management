@@ -1,9 +1,13 @@
 package importer_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
@@ -107,5 +111,29 @@ func TestPackCanBePublishedAgain(t *testing.T) {
 				t.Errorf("%s v%d: %v", pd.Key, v.No, err)
 			}
 		}
+	}
+}
+
+// A pack made with something this program does not know is refused, not read
+// by half.
+func TestPackRequires(t *testing.T) {
+	pack := func(requires string) error {
+		var buf bytes.Buffer
+		z := zip.NewWriter(&buf)
+		w, _ := z.Create("manifest.json")
+		_, _ = w.Write([]byte(`{"name":"x"` + requires + `}`))
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		_, err := importer.Parse("x.cmpack", buf.Bytes(), importer.Options{Kind: "pack"})
+		return err
+	}
+	for _, r := range []string{``, `,"requires":[]`, `,"requires":["linked"]`} {
+		if err := pack(r); err != nil {
+			t.Errorf("%s: %v", r, err)
+		}
+	}
+	if err := pack(`,"requires":["linked","copies"]`); !errors.Is(err, app.ErrInvalid) || !strings.Contains(err.Error(), "this pack needs a newer version: copies") {
+		t.Error(err)
 	}
 }

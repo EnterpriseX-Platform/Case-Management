@@ -45,6 +45,9 @@
       "@lowcode/flow/*": [
         "./packages/flow/src/*"
       ],
+      "@lowcode/data/*": [
+        "./packages/data/src/*"
+      ],
       "@lowcode/look/*": [
         "./packages/look/src/*"
       ]

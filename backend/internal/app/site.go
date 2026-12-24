@@ -209,11 +209,7 @@ func (s *Service) Site(ctx context.Context, app string) (*PublicSite, error) {
 	if err != nil {
 		return nil, err
 	}
-	scs := make([]*store.Screen, len(la.content.Screens))
-	for i := range la.content.Screens {
-		scs[i] = &la.content.Screens[i]
-	}
-	return s.siteOf(ctx, app, la.content, scs)
+	return s.siteOf(ctx, app, la.content, copiedScreens(la.content))
 }
 
 // SitePage is one page of the site, with its figures filled in.

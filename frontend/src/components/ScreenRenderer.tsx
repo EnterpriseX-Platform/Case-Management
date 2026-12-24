@@ -21,6 +21,7 @@ import NextActivities from "./NextActivities";
 import { Contact, DashboardBlock, Faq, Heading, KPIs, Links, MyCases, MyWork, NewCase, NewsBlock, pick, PictureBlock } from "./PortalWidgets";
 import RichText from "@lowcode/ui/RichText";
 import { AroundPage } from "./blocks/around";
+import { LinkedBlockView } from "./blocks/LinkedBlocks";
 import { isSection, SectionRow } from "./blocks/Sections";
 import { siteNow } from "@/lib/tenant";
 import { Banner, ButtonBlock, Greeting, ListBlock, shows, Steps, Tile } from "./PageBlocks";
@@ -65,6 +66,7 @@ export const WIDGETS: { value: string; label: string; for?: "task" | "portal" }[
   { value: "iframe", label: "External page" },
   { value: "hero", label: "Beginning of the page", for: "portal" }, { value: "services", label: "Services", for: "portal" }, { value: "figures", label: "Live figures", for: "portal" },
   { value: "beside", label: "Words beside a picture", for: "portal" }, { value: "logos", label: "Logos", for: "portal" }, { value: "files", label: "Files to load", for: "portal" }, { value: "codebox", label: "Box for a code", for: "portal" },
+  { value: "records", label: "List from another system", for: "portal" }, { value: "record", label: "Record of another system", for: "portal" }, { value: "action", label: "Action button", for: "portal" },
 ];
 export const widgetLabel = (k: string) => t(WIDGETS.find((x) => x.value === k)?.label ?? k);
 
@@ -272,6 +274,10 @@ export function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
       return <NewCase />;
     case "kpi":
       return <KPIs />;
+    case "records":
+    case "record":
+    case "action":
+      return <LinkedBlockView w={w} />;
     default:
       return null;
   }

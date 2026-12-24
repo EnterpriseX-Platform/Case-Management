@@ -71,12 +71,13 @@ export default function Platform() {
               <thead><tr><th>{t("Module")}</th><th>{t("Case types")}</th><th>{t("Who can open it")}</th></tr></thead>
               <tbody>{made.modules.map((m) => (
                 <tr key={m.key}>
-                  <td>{m.app ? <a href={`/${made.key}/a/${m.appId ?? m.app}`}>{tx(m.title)}</a> : tx(m.title)}
-                    {m.site && <div className="small">{t("Its pages for the public are still a draft: put in your own names and privacy notice, then publish them.")}</div>}</td><td>{m.caseTypes.join(", ")}</td>
+                  <td>{m.app ? <a href={`/${made.key}/${m.waits?.length ? "designer/apps" : "a"}/${m.appId ?? m.app}`}>{tx(m.title)}</a> : tx(m.title)}
+                    {m.site && <div className="small">{t("Its pages for the public are still a draft: put in your own names and privacy notice, then publish them.")}</div>}
+                    {!!m.waits?.length && <div className="small">{t("Its app is still a draft: choose the outside systems it uses here, then publish it.")} {m.waits.map((x) => tx(x)).join(", ")}</div>}</td><td>{m.caseTypes.join(", ")}</td>
                   <td>{[m.everyone && t("Everyone in the organisation"), ...(m.roles ?? []).map((r) => tx(r.name))].filter(Boolean).join(", ") || "-"}</td>
                 </tr>))}</tbody>
             </table></div>
-            <p>{t("The modules are in use already, but nobody has their roles yet. The first administrator gives them to people under")} <a href={`/${made.key}/admin/users`}>{t("Users")}</a>. {t("Forms, steps, pages and dashboards are changed under")} <a href={`/${made.key}/designer/apps`}>{t("Apps")}</a>.</p>
+            <p>{t(made.modules.some((m) => m.waits?.length) ? "Nobody has the roles of the modules yet. The first administrator gives them to people under" : "The modules are in use already, but nobody has their roles yet. The first administrator gives them to people under")} <a href={`/${made.key}/admin/users`}>{t("Users")}</a>. {t("Forms, steps, pages and dashboards are changed under")} <a href={`/${made.key}/designer/apps`}>{t("Apps")}</a>.</p>
           </>}
         </section>}
         <section className="card mt">

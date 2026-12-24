@@ -427,7 +427,7 @@ func isWords(v any) bool {
 }
 
 // checkLayout refuses blocks nobody could show.
-func checkLayout(layout map[string]any) error {
+func checkLayout(kind string, layout map[string]any) error {
 	bad := checkSections(layout)
 	blocks(layout, func(b map[string]any) {
 		w, _ := b["widget"].(string)
@@ -437,6 +437,15 @@ func checkLayout(layout map[string]any) error {
 		if !widgets[w] {
 			bad = invalid("unknown widget %q", w)
 			return
+		}
+		if linkedBlocks[w] {
+			if kind != "portal" {
+				bad = invalid("a block with records of other systems stands only on a page of an app")
+				return
+			}
+			if bad = checkLinkedBlock(b); bad != nil {
+				return
+			}
 		}
 		links := []any{b["url"]}
 		items, _ := b["items"].([]any)

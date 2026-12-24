@@ -310,7 +310,14 @@ type Store interface {
 	PrivacyStore
 	CaseLists
 	SiteStore
+	SourceCallStore
 
 	// Tx runs fn atomically (Memory: global lock; Postgres: transaction).
 	Tx(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// InTx says that a transaction of the store is open here. A call to a system
+// outside does not belong into one.
+func InTx(ctx context.Context) bool {
+	return ctx.Value(txKey{}) != nil || ctx.Value(memTxKey{}) != nil
 }

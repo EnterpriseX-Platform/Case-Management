@@ -2,6 +2,7 @@ import type { FileMeta, FileRef, FileLimits, CondRule, Cond, ChoiceFrom, Field, 
 import type { Panel, Escalation, Routing } from "@lowcode/flow/types";
 import type { NumberFormat } from "./casenumber";
 import type { AmountOf, CaseHead, CaseTab, SeriesOf } from "./casehead";
+import type { LinkedBlock } from "./linked";
 import { explain } from "./say";
 import { siteNow, stripTenant, tenant, tkey, tp } from "./tenant";
 import type { ScoreRules, ScoreSheet } from "@lowcode/flow/scores";
@@ -120,8 +121,8 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: BodyI
   const s = getSession();
   const token = bearer();
   const headers = { ...authHeaders(), ...more };
-  // an admin previewing a role (read-only on the server)
-  try { const va = sessionStorage.getItem("cm.viewAs"); if (va && method === "GET" && !siteNow()) headers["X-View-As"] = va; } catch { /* storage blocked */ }
+  // an admin previewing a role (read-only on the server, and never records of other systems)
+  try { const va = sessionStorage.getItem("cm.viewAs"); if (va && (method === "GET" || path.startsWith("/api/records/")) && !siteNow()) headers["X-View-As"] = va; } catch { /* storage blocked */ }
   let init: RequestInit = { method, headers };
   if (raw) init.body = raw;
   else if (body !== undefined) {
@@ -223,6 +224,7 @@ export type Widget = {
   /** banner: tells of the open round of this case type, and is not there without one */ round?: string;
   /** list: said when there is nothing in it */ empty?: Text; /** list: the one "Show all" opens, when it is another */ all?: string;
   /** fields, attachments: these answers of the case; under: smaller, below the value */ fields?: BlockField[]; /** parts: the step whose form it is */ step?: string;
+  /** records, record, action: of a system outside */ data?: LinkedBlock;
 } & AmountOf & SeriesOf;
 export type BlockField = string | { key: string; under?: string[] };
 /** A button of a page: to a place of the site or the app, or to an address. */
@@ -321,7 +323,7 @@ export type Connector = {
 
 // ---- work management ----
 export type OutOfOffice = { from?: string; to?: string; delegate?: string };
-export type UserProfile = { /** the sign-in name, as fields and rules hold it */ id: string; /** what addresses say instead of it */ uid?: string; name: string; same?: string; email?: string; pendingEmail?: string; login?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string; organization?: string; phone?: string; position?: string; userType?: string };
+export type UserProfile = { /** the sign-in name, as fields and rules hold it */ id: string; /** what addresses say instead of it */ uid?: string; name: string; same?: string; email?: string; pendingEmail?: string; login?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string; organization?: string; /** the person picked it, nobody has decided on it */ orgSelf?: boolean; phone?: string; position?: string; userType?: string };
 export type Organization = { id?: string; code: string; name: string; type?: string; active: boolean; effectiveFrom?: string; effectiveTo?: string; /** the organisation this one belongs to */ parent?: string; attrs?: Record<string, string>; updatedAt?: string };
 export type PasswordPolicy = { minLength?: number; classes?: number; history?: number; expiryDays?: number };
 export type Security = { mfa?: "off" | "optional" | "required"; mfaRoles?: string[]; emailCode?: boolean; trustProviderMfa?: boolean; idleMinutes?: number; lockAfter?: number; lockMinutes?: number; sessionHours?: number; trustedProxies?: string[]; signInDays?: number; trafficDays?: number; password: PasswordPolicy };

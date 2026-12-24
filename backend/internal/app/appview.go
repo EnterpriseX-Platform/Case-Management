@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -253,19 +254,24 @@ func (s *Service) Screen(ctx context.Context, by Actor, key string) (*store.Scre
 // Screens are the pages, each with what the person may see of it.
 func (s *Service) Screens(ctx context.Context, by Actor) ([]*store.Screen, error) {
 	scs, err := s.S.ListScreens(ctx)
-	if err != nil || by.Has(RoleDesigner) {
-		return scs, err
-	}
-	la := s.appContent(ctx)
-	for i, sc := range scs {
-		scs[i] = s.pageFor(ctx, by, la, sc)
-	}
-	return scs, nil
+	return s.pagesFor(ctx, by, scs), err
 }
 
-// ListedScreen is a page in the list. InApp: an app shows it, on its site or
-// in its menu; it is no first page of the organisation just because no role is
-// named on it.
+func (s *Service) pagesFor(ctx context.Context, by Actor, scs []*store.Screen) []*store.Screen {
+	if by.Has(RoleDesigner) {
+		return scs
+	}
+	la := s.appContent(ctx)
+	out := make([]*store.Screen, len(scs))
+	for i, sc := range scs {
+		out[i] = s.pageFor(ctx, by, la, sc)
+	}
+	return out
+}
+
+// ListedScreen is a page in the list. InApp: an app shows it, on its site, in
+// its menu or from another page of it; it is no first page of the organisation
+// just because no role is named on it.
 type ListedScreen struct {
 	*store.Screen
 	InApp bool `json:"inApp,omitempty"`
@@ -273,7 +279,7 @@ type ListedScreen struct {
 
 // ScreenList are the pages with what apps do with them.
 func (s *Service) ScreenList(ctx context.Context, by Actor) ([]ListedScreen, error) {
-	scs, err := s.Screens(ctx, by)
+	scs, err := s.S.ListScreens(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -283,28 +289,17 @@ func (s *Service) ScreenList(ctx context.Context, by Actor) ([]ListedScreen, err
 	}
 	in := map[string]bool{}
 	for _, a := range as {
-		cs := []*store.AppContent{&a.Draft}
+		maps.Copy(in, pagesOf(&a.Draft, scs))
 		if a.Live > 0 {
 			r, err := s.S.GetAppRelease(ctx, a.Key, a.Live)
 			if err != nil {
 				return nil, err
 			}
-			cs = append(cs, &r.Content)
-		}
-		for _, c := range cs {
-			for _, k := range siteScreens(c) {
-				in[k] = true
-			}
-			for _, m := range c.Menu {
-				in[m.Ref] = in[m.Ref] || m.Kind == "page"
-			}
-			for _, h := range c.Homes {
-				in[h.Ref] = in[h.Ref] || h.Kind == "page"
-			}
+			maps.Copy(in, pagesOf(&r.Content, copiedScreens(&r.Content)))
 		}
 	}
 	out := make([]ListedScreen, len(scs))
-	for i, sc := range scs {
+	for i, sc := range s.pagesFor(ctx, by, scs) {
 		out[i] = ListedScreen{Screen: sc, InApp: in[sc.Key]}
 	}
 	return out, nil
@@ -354,19 +349,58 @@ func (s *Service) CasePage(ctx context.Context, by Actor, caseID string) (*store
 	return nil, nil
 }
 
-// appScreens are the pages an app shows: those of its menu and first pages,
-// of the steps and of the cases of its micro apps.
-func (s *Service) appScreens(ctx context.Context, c *store.AppContent) ([]*store.Screen, error) {
-	keys, parts := map[string]bool{}, map[string]bool{}
-	for _, m := range c.Menu {
-		keys[m.Ref] = keys[m.Ref] || m.Kind == "page"
-	}
-	for _, h := range c.Homes {
-		keys[h.Ref] = keys[h.Ref] || h.Kind == "page"
-	}
+// pagesOf are the pages of the menu, the first pages and the site of an app,
+// and those that blocks of these lead to.
+func pagesOf(c *store.AppContent, scs []*store.Screen) map[string]bool {
+	keys := map[string]bool{}
 	for _, k := range siteScreens(c) {
 		keys[k] = true
 	}
+	for _, m := range c.Menu {
+		if m.Kind == "page" {
+			keys[m.Ref] = true
+		}
+	}
+	for _, h := range c.Homes {
+		if h.Kind == "page" {
+			keys[h.Ref] = true
+		}
+	}
+	by := map[string]*store.Screen{}
+	var next []*store.Screen
+	for _, sc := range scs {
+		if by[sc.Key] = sc; keys[sc.Key] {
+			next = append(next, sc)
+		}
+	}
+	for left := 200; len(next) > 0; next = next[1:] {
+		for _, k := range linkedPages(next[0].Layout) {
+			if by[k] == nil || keys[k] || left == 0 {
+				continue
+			}
+			keys[k], next, left = true, append(next, by[k]), left-1
+		}
+	}
+	return keys
+}
+
+// copiedScreens are the pages a release holds.
+func copiedScreens(c *store.AppContent) []*store.Screen {
+	out := make([]*store.Screen, len(c.Screens))
+	for i := range c.Screens {
+		out[i] = &c.Screens[i]
+	}
+	return out
+}
+
+// appScreens are the pages an app shows: those of its menu and first pages
+// and what these lead to, of the steps and of the cases of its micro apps.
+func (s *Service) appScreens(ctx context.Context, c *store.AppContent) ([]*store.Screen, error) {
+	scs, err := s.S.ListScreens(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys, parts := pagesOf(c, scs), map[string]bool{}
 	for _, p := range eachVersion(c) {
 		parts[p.Process] = true
 		n, err := s.Needs(ctx, p.VersionID)
@@ -377,10 +411,9 @@ func (s *Service) appScreens(ctx context.Context, c *store.AppContent) ([]*store
 			keys[k] = true
 		}
 	}
-	scs, err := s.S.ListScreens(ctx)
 	return slices.DeleteFunc(scs, func(sc *store.Screen) bool {
 		return !keys[sc.Key] && !(sc.Kind == "case" && parts[sc.Process])
-	}), err
+	}), nil
 }
 
 // pageHidden reports whether a page is only on menu entries of other roles.

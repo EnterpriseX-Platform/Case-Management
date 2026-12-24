@@ -238,7 +238,11 @@ type manifest struct {
 	Lists      []string `json:"lists"`
 	Reports    []string `json:"reports"`
 	App        string   `json:"app"`
+	Requires   []string `json:"requires"` // what the program has to know
 }
+
+// known is what a pack may require of this program.
+var known = []string{"linked"}
 
 func parsePack(data []byte) (*Bundle, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
@@ -268,6 +272,11 @@ func parsePack(data []byte) (*Bundle, error) {
 	var m manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, fmt.Errorf("pack manifest: %w", err)
+	}
+	for _, x := range m.Requires {
+		if !slices.Contains(known, x) {
+			return nil, fmt.Errorf("%w: this pack needs a newer version: %s", app.ErrInvalid, x)
+		}
 	}
 	b := &Bundle{}
 	glob := func(pat string) []string {

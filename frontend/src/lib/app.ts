@@ -15,6 +15,7 @@ import type { CaseView } from "@lowcode/tables/caselist";
 import type { Period } from "./period";
 import type { Dash } from "@lowcode/dashboards/model";
 import type { SiteSettings } from "./sitemodel";
+import type { Linked, Need } from "./linked";
 
 export type { Text };
 export { part, tx, withPart } from "@lowcode/core/text";
@@ -32,6 +33,7 @@ export type AppContent = {
   /** lists of cases of the app */ lists?: CaseView[];
   /** the app works by year */ period?: { by: string; ahead?: number };
   /** its site on the web, for everyone */ site?: SiteSettings;
+  /** what it wants from systems outside, and the tables of them it works with */ needs?: Need[]; linked?: Linked[];
 };
 export type AppView = {
   /** missing from an older server */ id?: string; key: string; name: Text; short?: Text; description?: string; release: number; preview?: boolean; paused?: boolean; menu: AppMenu[]; home?: AppHome;

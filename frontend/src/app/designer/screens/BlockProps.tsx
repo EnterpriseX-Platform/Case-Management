@@ -10,6 +10,7 @@ import { t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
 import { Toggle } from "@lowcode/ui/Toggle";
 import CaseBlockProps, { OF_CASE } from "./CaseBlockProps";
+import LinkedProps from "./LinkedProps";
 import MoreProps, { ShowTo } from "./MoreProps";
 import { Seg } from "./PagePicks";
 import type { Dash, Widget as Panel } from "@lowcode/dashboards/model";
@@ -25,7 +26,7 @@ const ITEMS: Record<string, { title: string; text: string; url?: string; add: st
   steps: { title: "Step", text: "In short", url: "https:// or /work", add: "Add a step" },
   contact: { title: "What", text: "Shown as", url: "tel:, mailto: or https://", add: "Add a line" },
 };
-const TITLE = new Set(["heading", "links", "faq", "contact", "news", "documents", "activities", "iframe", "dashboard", "list", "tile", "banner", "button", "steps", "greeting", "fields", "parts", "amount", "series", "attachments", "history", "similar"]), TEXT = new Set(["heading", "markdown", "image", "tile", "banner", "button", "greeting"]);
+const TITLE = new Set(["heading", "links", "faq", "contact", "news", "documents", "activities", "iframe", "dashboard", "list", "tile", "banner", "button", "steps", "greeting", "fields", "parts", "amount", "series", "attachments", "history", "similar", "records", "record"]), TEXT = new Set(["heading", "markdown", "image", "tile", "banner", "button", "greeting"]);
 
 /** ofCase: the page stands beside a case; process: of this type. */
 export default function BlockProps({ w, set, ofCase, process }: { w: Widget; set: (p: Partial<Widget>) => void; ofCase?: boolean; process?: string }) {
@@ -60,6 +61,7 @@ export default function BlockProps({ w, set, ofCase, process }: { w: Widget; set
         <button type="button" className="link danger" onClick={() => set({ items: items.filter((_, n) => n !== i) })}>{t("Remove")}</button></div></div>)}
       <button type="button" className="btn-s" onClick={() => set({ items: [...items, {}] })}>{t(list.add)}</button></div>}
     {OF_CASE.has(w.widget) && <CaseBlockProps w={w} set={set} lang={lang} process={process} />}
+    {["records", "record", "action"].includes(w.widget) && <LinkedProps key={w.widget} w={w} set={set} lang={lang} />}
     <MoreProps w={w} set={set} lang={lang} />
     <ShowTo w={w} set={set} />
   </>;

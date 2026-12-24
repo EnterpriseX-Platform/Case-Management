@@ -129,6 +129,10 @@ type AppContent struct {
 	Period *AppPeriod `json:"period,omitempty"`
 	// Site is the app for people without an account of the organisation.
 	Site *AppSite `json:"site,omitempty"`
+	// Needs are what the app wants from systems outside, Linked the tables of
+	// them it works with.
+	Needs  []Need   `json:"needs,omitempty"`
+	Linked []Linked `json:"linked,omitempty"`
 }
 
 // Dataset is a table other systems read: the cases of one case type, or the

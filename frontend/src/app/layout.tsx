@@ -13,6 +13,7 @@ import "./screens.css";
 import "./site.css";
 import "./blocks.css";
 import "./modules.css";
+import "./linked.css";
 import "./runtime.css";
 import "./look.css";
 import { headers } from "next/headers";

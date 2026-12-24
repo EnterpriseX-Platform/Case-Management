@@ -337,11 +337,16 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 		c.Lists[i].UID = ""
 	}
 	c.Screens, c.Dashboards, c.Reports, c.Views = nil, nil, nil, nil
+	c.Linked = withoutHands(c.Linked)
 	if err := p.put("app.json", AppFile{Key: key, Content: c}); err != nil {
 		return nil, "", err
 	}
-	if err := p.put("manifest.json", map[string]any{"name": c.Name.String(), "version": fmt.Sprintf("r%d", a.Live), "app": "app.json", "processes": procs,
-		"forms": []string{"forms/*.json"}, "screens": []string{"screens/*.json"}, "dashboards": []string{"dashboards/*.json"}, "reports": []string{"reports/*.json"}, "lists": []string{"lists/*.json"}}); err != nil {
+	manifest := map[string]any{"name": c.Name.String(), "version": fmt.Sprintf("r%d", a.Live), "app": "app.json", "processes": procs,
+		"forms": []string{"forms/*.json"}, "screens": []string{"screens/*.json"}, "dashboards": []string{"dashboards/*.json"}, "reports": []string{"reports/*.json"}, "lists": []string{"lists/*.json"}}
+	if len(c.Linked) > 0 { // an older program would drop them without a word
+		manifest["requires"] = []string{"linked"}
+	}
+	if err := p.put("manifest.json", manifest); err != nil {
 		return nil, "", err
 	}
 	if err := p.z.Close(); err != nil {

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { configure, type ChoiceList, type Answer, type Person } from "@lowcode/core/host";
 import type { DataFieldDef, FileLimits, FileMeta, Form, Purpose } from "@lowcode/core/types";
 import type { Problem } from "@lowcode/core/problems";
+import type { About, AboutAnswer, Read, Run } from "@lowcode/data/types";
 import type { Query } from "@lowcode/dashboards/query";
 import type { Result } from "@lowcode/dashboards/model";
 import type { Drawings } from "@lowcode/flow/sources";
@@ -89,6 +90,13 @@ configure({
   }) satisfies CaseData,
   "forms:tick": ((work, point, done) => api.put(`/api/work/${work}/points/${point}`, { done })) satisfies Tick,
   "dashboards:query": ((widget, filter, drill) => api.post<Result>("/api/dashboards/query", { widget, filter, drill })) satisfies Query,
+  "data:about": ((as) => api.get<AboutAnswer>(`/api/records${as ? `?as=${e(as)}` : ""}`)) satisfies About,
+  "data:read": ((op, how, body) => api.post(`/api/records/${e(op)}/${how}`, body)) satisfies Read,
+  "data:run": {
+    run: (op, body) => api.post(`/api/records/${e(op)}/run`, body),
+    look: (request) => api.post(`/api/records/calls/${e(request)}/look`, {}),
+    settle: (request, saved) => api.post(`/api/records/calls/${e(request)}/settle`, { saved }),
+  } satisfies Run,
   "flow:drawings": {
     steps: (id) => some(api.get<Step[]>(`/api/versions/${id}/steps`)),
     problems: (id) => some(api.get<Problem[]>(`/api/versions/${id}/problems`)),

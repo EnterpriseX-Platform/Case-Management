@@ -297,7 +297,8 @@ func (s *Service) putForm(ctx context.Context, by Actor, f store.Form, note stri
 // contact(items), heading(text), list(ref), tile(source, ref), banner(tone),
 // button(url), steps(items), greeting(text), hero(buttons, search), services(items: which, with
 // which icon), figures(items: which figure of which service), beside(image, text), logos(items),
-// files(items with a file), codebox(text); of both: markdown(text), iframe(url).
+// files(items with a file), codebox(text); of pages of an app only: records, record, action (data: records
+// of other systems, linked.go); of both: markdown(text), iframe(url).
 // A row of a page may say how it is drawn: ground, width, space, motif, image (checkSections).
 // comments and chart are of old layouts and show nothing useful any more.
 var widgets = map[string]bool{"form": true, "caseInfo": true, "history": true, "attachments": true,
@@ -306,7 +307,8 @@ var widgets = map[string]bool{"form": true, "caseInfo": true, "history": true, "
 	"news": true, "dashboard": true, "image": true, "links": true, "faq": true, "contact": true, "heading": true,
 	"similar": true, "chain": true, "fields": true, "parts": true, "amount": true, "series": true, "list": true, "tile": true, "banner": true, "button": true, "steps": true, "greeting": true,
 	"documents": true, "activities": true,
-	"hero": true, "services": true, "figures": true, "beside": true, "logos": true, "files": true, "codebox": true}
+	"hero": true, "services": true, "figures": true, "beside": true, "logos": true, "files": true, "codebox": true,
+	"records": true, "record": true, "action": true}
 
 func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*store.Screen, error) {
 	if !by.Has(RoleDesigner) {
@@ -318,7 +320,7 @@ func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*st
 	if sc.Kind == "" {
 		sc.Kind = "task"
 	}
-	if err := checkLayout(sc.Layout); err != nil {
+	if err := checkLayout(sc.Kind, sc.Layout); err != nil {
 		return nil, err
 	}
 	var pictures []store.FileRef

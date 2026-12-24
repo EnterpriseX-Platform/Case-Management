@@ -32,7 +32,7 @@ export const SYSTEM_APPS: SystemApp[] = [
     { href: "/admin/org-users", label: "Organisation users", roles: ["cm:admin", "cm:orgadmin"] }, { href: "/admin/registrations", label: "Registrations", roles: ["cm:admin", "cm:orgadmin"] },
     { href: "/admin/visitors", label: "Accounts for visitors", roles: ["cm:admin"] }] },
   { key: "data", name: "Data and connections", who: "Other systems, lists and imports", icon: "coins", care: true, items: [
-    { href: "/admin/integrations", label: "Integrations" }, { href: "/admin/observability", label: "Data sources" },
+    { href: "/admin/integrations", label: "Integrations" }, { href: "/admin/sources", label: "Outside systems", roles: ["cm:admin"] }, { href: "/admin/observability", label: "Data sources" },
     { href: "/admin/lists", label: "Lists of choices", roles: ["cm:admin", "cm:designer"], area: "lists" }, { href: "/admin/import", label: "Import" }, { href: "/admin/migration", label: "Version migration" }] },
   { key: "settings", name: "Organisation settings", who: "Theme, mail, calendar and sign-in", icon: "gear", care: true, items: [
     { href: "/admin/theme", label: "Theme" }, { href: "/admin/mail", label: "E-mail", roles: ["cm:admin"] }, { href: "/admin/calendar", label: "Business calendar" },
@@ -51,7 +51,7 @@ export const PICTURE: Record<string, string> = {
   "/supervisor": "target", "/ops/monitor": "wave", "/ops/cases": "folder", "/ops/queues": "layers", "/incidents": "flag",
   "/designer/apps": "box", "/studio": "layers", "/designer/forms": "form", "/admin/lists": "list", "/designer/screens": "page",
   "/admin/users": "people", "/admin/access": "lock", "/admin/organizations": "building", "/admin/org-users": "people", "/admin/registrations": "plus", "/admin/visitors": "person", "/admin/theme": "sun", "/admin/mail": "mail",
-  "/admin/calendar": "calendar", "/admin/rounds": "clock", "/admin/files": "folder", "/admin/security": "shield", "/admin/integrations": "link", "/admin/observability": "wave", "/admin/import": "box", "/admin/migration": "layers",
+  "/admin/calendar": "calendar", "/admin/rounds": "clock", "/admin/files": "folder", "/admin/security": "shield", "/admin/integrations": "link", "/admin/sources": "link", "/admin/observability": "wave", "/admin/import": "box", "/admin/migration": "layers",
   "/admin/audit": "book", "/admin/evidence": "check", "/admin/privacy": "person", "/admin/signins": "clock", "/admin/system": "wave", "/platform": "building", "/platform/runtime": "layers",
 };
 

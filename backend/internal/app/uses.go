@@ -268,19 +268,26 @@ func (s *Service) appUses(ctx context.Context, kind, key string, add func(Use)) 
 		return err
 	}
 	place := map[string]string{"dashboard": "dashboard", "screen": "page", "report": "report"}[kind]
+	var scs []*store.Screen
+	if kind == "screen" {
+		if scs, err = s.S.ListScreens(ctx); err != nil {
+			return err
+		}
+	}
 	for _, a := range as {
 		cs := []*store.AppContent{&a.Draft}
+		shown := kind == "screen" && pagesOf(&a.Draft, scs)[key]
 		if a.Live > 0 {
 			r, err := s.S.GetAppRelease(ctx, a.Key, a.Live)
 			if err != nil {
 				return err
 			}
 			cs = append(cs, &r.Content)
+			shown = shown || kind == "screen" && pagesOf(&r.Content, copiedScreens(&r.Content))[key]
 		}
 		for _, c := range cs {
-			if slices.ContainsFunc(c.Menu, func(m store.AppMenu) bool { return m.Kind == place && m.Ref == key }) ||
-				slices.ContainsFunc(c.Homes, func(h store.AppHome) bool { return h.Kind == place && h.Ref == key }) ||
-				kind == "screen" && contains(siteScreens(c), key) {
+			if shown || slices.ContainsFunc(c.Menu, func(m store.AppMenu) bool { return m.Kind == place && m.Ref == key }) ||
+				slices.ContainsFunc(c.Homes, func(h store.AppHome) bool { return h.Kind == place && h.Ref == key }) {
 				add(Use{Kind: "app", Key: a.Key, Name: a.Draft.Name.String()})
 			}
 		}

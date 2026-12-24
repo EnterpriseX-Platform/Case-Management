@@ -10,7 +10,7 @@ export type Module = {
   /** this organisation has parts of it */ here?: boolean; /** when it was brought in last */ last?: { version: string; at: string };
 };
 /** What a new organisation got from a module. */
-export type ModuleMade = { key: string; version: string; title: Text; app?: string; /** missing from an older server */ appId?: string; release?: number; caseTypes: string[]; roles?: { key: string; name: Text }[]; everyone?: boolean; /** its pages for the public wait in the draft */ site?: boolean };
+export type ModuleMade = { key: string; version: string; title: Text; app?: string; /** missing from an older server */ appId?: string; release?: number; caseTypes: string[]; roles?: { key: string; name: Text }[]; everyone?: boolean; /** its pages for the public wait in the draft */ site?: boolean; /** its app is a draft until these systems are chosen */ waits?: Text[] };
 
 const KINDS: [keyof Contents, string][] = [["caseTypes", "Case types"], ["forms", "Forms"], ["pages", "Pages"], ["dashboards", "Dashboards"], ["reports", "Reports"], ["lists", "Choice lists"]];
 

@@ -42,6 +42,8 @@ type ModuleMade struct {
 	Roles     []RoleMade `json:"roles,omitempty"`
 	Everyone  bool       `json:"everyone,omitempty"` // whoever has an account may open the app
 	Site      bool       `json:"site,omitempty"`     // its pages for the public wait in the draft
+	// Waits names the systems the app needs: it stays a draft until they are chosen.
+	Waits []store.Text `json:"waits,omitempty"`
 }
 
 // RoleMade is a role of the organisation the app is used with. Nobody has it yet.
@@ -108,6 +110,11 @@ func (s *Service) beginWithOne(ctx context.Context, first Actor, chosenBy string
 		out.App, out.AppID = m.App.Key, s.ID(ctx, store.KindApp, m.App.Key)
 		if out.Release, out.Site, err = s.firstRelease(ctx, first, m, access); err != nil {
 			return nil, err
+		}
+		if out.Release == 0 {
+			for _, n := range m.App.Content.Needs {
+				out.Waits = append(out.Waits, n.Name)
+			}
 		}
 	}
 	// case types that are in no app, for example those another one opens
@@ -198,9 +205,16 @@ func (s *Service) moduleRoles(ctx context.Context, first Actor, m Module) ([]Rol
 // What the public would see is left out and stays in the draft (site): it
 // holds places for the name, the address and the privacy notice of the
 // organisation, and only its own people can fill those in and approve them.
+//
+// An app that works with other systems stays a draft as a whole: none of them
+// can stand in a new organisation.
 func (s *Service) firstRelease(ctx context.Context, first Actor, m Module, access store.AppAccess) (no int, site bool, err error) {
 	a, err := s.S.GetApp(ctx, m.App.Key)
 	if err != nil {
+		return 0, false, err
+	}
+	if len(a.Draft.Linked) > 0 {
+		_, err = s.SaveApp(ctx, first, a.Key, AppEdit{Rev: a.Rev, Draft: &a.Draft, Access: &access})
 		return 0, false, err
 	}
 	whole, inside := a.Draft, a.Draft

@@ -62,6 +62,24 @@ const CHECKS: Record<string, string> = {
   "site-menu": "The site menu entry “{entry}” leads nowhere: choose what it opens",
   "site-empty": "The site shows nothing yet: choose a first page or open a service to everyone",
   "site-accounts": "Accounts on the site need e-mail and sign-in with a password, which are not set up here",
+  "need-unmatched": "{need}: choose the system it stands for here",
+  "need-closed": "{table}: the system is off, or not open to this app for this",
+  "linked-shape": "{table}: “{column}” is not there any more, or of another type",
+  "linked-no-key": "{table}: without a sure key it can only be listed",
+  "linked-no-rows": "{table}: say who sees which rows; {role} has none",
+  "linked-rows-weak": "{table}: this API cannot keep to the rule for rows",
+  "linked-no-open": "{table}: to change or remove, it must be possible to open one record",
+  "linked-no-param": "{table}: this API has no parameter for “{column}”",
+  "op-column-needed": "{op}: the other system insists on “{column}”",
+  "op-closed": "{op}: “{column}” may not be used",
+  "page-op": "Page “{page}”: the action {op} is not there",
+  "page-op-kind": "Page “{page}”: {op} cannot stand in this place",
+  "page-op-site": "Page “{page}” of the public site shows records of another system",
+  "op-nobody": "{op}: no role may do this",
+  "op-waits": "{op} will wait until a second person approves it",
+  "linked-weak": "{table}: a change at the very same moment may not be noticed",
+  "linked-stale": "{table}: the other system could not be asked; this is from {date}",
+  "linked-open-signup": "People choose their own unit when they register: their choice does not count for rows",
 };
 /** A finding of the check in words. */
 export const checkText = (c: Check) => (CHECKS[c.code] ? t(CHECKS[c.code]) : c.code).replace(/\{(\w+)\}/g, (_, k) => k === "why" ? (c.args?.why ?? "").split(": ").map((y, i) => (i ? y : t(y))).join(": ") : c.args?.[k] ?? "");
@@ -141,6 +159,14 @@ export function changes(from: AppContent | undefined, to: AppContent, nameOf: (p
   // only an app that is published or waits for it carries its pages and dashboards
   if (from.screens && to.screens) both(from.screens, to.screens, (x) => x.key, (x) => x.name, "Page", (x, y) => (same([x.name, x.roles, x.layout], [y.name, y.roles, y.layout]) ? undefined : t("changed")));
   if (from.dashboards && to.dashboards) both(from.dashboards, to.dashboards, (x) => x.id ?? "", (x) => x.name, "Dashboard", (x, y) => (same([x.name, x.widgets, x.where, x.days, x.from, x.to], [y.name, y.widgets, y.where, y.days, y.from, y.to]) ? undefined : t("changed")));
+  both(from.linked, to.linked, (x) => x.key, (x) => tx(x.name) || x.key, "Linked table", (x, y) => {
+    const of = `${tx(y.name) || y.key}: `;
+    both(x.columns ?? [], y.columns ?? [], (c) => c.key, (c) => of + (tx(c.label) || c.key), "Column");
+    both(x.ops ?? [], y.ops ?? [], (o) => o.key, (o) => of + (tx(o.name) || o.key), "Action");
+    return [!same([x.name, x.need, x.object, x.id, x.title], [y.name, y.need, y.object, y.id, y.title]) && t("changed"), !same(x.rows ?? [], y.rows ?? []) && t("who sees which rows changed")].filter(Boolean).join(", ") || undefined;
+  });
+  both(from.datasets, to.datasets, (x) => x.key, (x) => x.name, "Data set");
+  both(from.lists, to.lists, (x) => x.id ?? "", (x) => x.name, "List of cases");
   if (!same(from.homes ?? [], to.homes ?? [])) out.push(t("First pages changed"));
   if (!same(from.notice, to.notice)) out.push(t("Privacy notice changed"));
   if (!same(from.theme, to.theme)) out.push(t("The look changed"));

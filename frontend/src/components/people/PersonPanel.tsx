@@ -40,6 +40,7 @@ export default function PersonPanel({ id, orgs, choices, onClose, onSaved }: { i
   // attributes that were emptied are sent as empty, else they would stay
   const save = () => api.put(path, "attributes" in diff ? { ...diff, attributes: { ...Object.fromEntries(Object.keys(u!.attributes ?? {}).map((k) => [k, ""])), ...f!.attributes } } : diff)
     .then(() => { ok(t("Saved")); onSaved(`${f!.name}: ${t("Saved")}`); }).catch(fail);
+  const confirmUnit = () => api.put(path, { organization: u!.organization }).then(() => { ok(t("Saved")); onSaved(`${u!.name}: ${t("Saved")}`); }).catch(fail);
   const close = async () => { if (!dirty || await dlg.confirm(t("Leave without saving?"), { ok: t("Leave"), danger: true })) onClose(); };
   const ask = async (title: string, yes: string, call: () => Promise<unknown>, said: string) => { if (await dlg.confirm(title, { ok: yes, danger: true })) call().then(() => ok(said)).catch(fail); };
   if (!u || !f) return <Modal title={t("User")} onClose={onClose}><Err e={error} /></Modal>;
@@ -56,7 +57,8 @@ export default function PersonPanel({ id, orgs, choices, onClose, onSaved }: { i
         <Field label={t("Position")}><input value={f.position} onChange={(x) => ch({ position: x.target.value })} /></Field>
         <Field label={t("Phone")}><input inputMode="tel" value={f.phone} onChange={(x) => ch({ phone: x.target.value })} /></Field>
         <Field label={t("E-mail for messages")} hint={u.signIn ? `${t("They still sign in with")} ${u.signIn}` : undefined}><input type="email" value={f.email} onChange={(x) => ch({ email: x.target.value })} /></Field>
-        {!!orgs.length && <Field label={t("Organisation")}><Dropdown value={f.organization} placeholder="—" onChange={(v) => ch({ organization: v })} options={[{ value: "", label: t("Without an organisation") }, ...orgs.map((o) => ({ value: o.code, label: o.name, hint: orgPath(orgs, o.code) || o.code }))]} /></Field>}
+        {!!orgs.length && <div><Field label={t("Organisation")}><Dropdown value={f.organization} placeholder="—" onChange={(v) => ch({ organization: v })} options={[{ value: "", label: t("Without an organisation") }, ...orgs.map((o) => ({ value: o.code, label: o.name, hint: orgPath(orgs, o.code) || o.code }))]} /></Field>
+          {u.orgSelf && f.organization === (u.organization ?? "") && <div className="small muted">{t("Chosen by the person, not confirmed")} <button type="button" className="link" disabled={dirty} onClick={confirmUnit}>{t("Confirm")}</button></div>}</div>}
         {!!choices.types.length && <Field label={t("User type")}><Dropdown value={f.userType} placeholder="—" onChange={(v) => ch({ userType: v })} options={[{ value: "", label: "—" }, ...choices.types.map((x) => ({ value: x.key, label: x.label }))]} /></Field>}
         {choices.attrs.map((a) => <Field key={a.key} label={a.label}>{a.options?.length
           ? <Dropdown value={f.attributes[a.key] ?? ""} placeholder="—" onChange={(v) => ch({ attributes: { ...f.attributes, [a.key]: v } })} options={[{ value: "", label: "—" }, ...a.options.map((o) => ({ value: o, label: o }))]} />
