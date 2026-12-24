@@ -51,7 +51,7 @@ export function LinkedTab(s: Shared & { refresh: () => void }) {
 function Match({ n, app, told, mayOwn, off, done }: { n: Need; app: string; told?: Told; mayOwn: boolean; off: boolean; done: () => void }) {
   const at = told?.needs.find((x) => x.key === n.key), dlg = useDialog(), [e, setE] = useState<string>(), [lacks, setLacks] = useState<Fits["lacks"]>();
   // of a system that gave no answer there is no table to speak of
-  const why = (code: string) => reasonText(code) || outcomeText({ outcome: ["slow", "busy"].includes(code) ? code : "unreachable" }, tx(told?.systems.find((x) => x.id === at?.source)?.name));
+  const why = (code: string) => reasonText(code) || outcomeText({ outcome: ["slow", "busy", "off"].includes(code) ? code : "unreachable" }, tx(told?.systems.find((x) => x.id === at?.source)?.name));
   if (!told || !at) return null;
   const fit = told.systems.filter((x) => x.kind === n.kind), open = at.state !== "ok", options = fit.map((x) => ({ value: x.id, label: tx(x.name) }));
   if (!open && fit.length < 2) return null;

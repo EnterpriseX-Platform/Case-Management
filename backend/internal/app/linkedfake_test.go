@@ -35,6 +35,7 @@ type farDB struct {
 	lost    error  // the answer to a write that went through
 	fate    connect.Fate
 	hold    chan struct{} // calls wait for it
+	ended   int           // how often its connections were closed
 }
 
 func (d *farDB) come(ctx context.Context, l *connect.Link) error {
@@ -257,7 +258,7 @@ func (d *farDB) Settle(ctx context.Context, l *connect.Link, _ []byte) (connect.
 }
 
 func (d *farDB) Forget(string) {}
-func (d *farDB) Close()        {}
+func (d *farDB) Close()        { d.set(func() { d.ended++ }) }
 
 func farCellsOf(m map[string]string) farCells {
 	out := farCells{}

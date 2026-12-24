@@ -79,6 +79,7 @@ const REASON: Record<string, string> = {
   owner: "This account may do more than the apps need. Ask for one with only the rights granted here.",
   "may-write": "This account may write, but no app may.",
   old: "PostgreSQL 13 or newer is needed.",
+  "not-open": "This table is not open to the app for what it does with it. An administrator opens it.",
 };
 const SAVED = "It was saved.", OPEN = "We do not know whether it was saved.";
 

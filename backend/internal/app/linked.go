@@ -504,9 +504,24 @@ type marked struct {
 	counting         []Mark
 }
 
-// endsWith: the last names of a way are those of a mark.
-func endsWith(way, at []string) bool {
-	return len(way) >= len(at) && slices.Equal(way[len(way)-len(at):], at)
+// leads: a way comes past the names of a mark. What stands below them belongs
+// to it as well. An API may take a name in other letters, as large or small ones.
+func leads(kind string, way, at []string) bool {
+	same := func(a, b string) bool { return a == b || kind == "rest" && strings.EqualFold(a, b) }
+	for i := 0; len(at) > 0 && i+len(at) <= len(way); i++ {
+		if slices.EqualFunc(way[i:i+len(at)], at, same) {
+			return true
+		}
+	}
+	return false
+}
+
+// closedWay: the administrator closed what stands there. For names that are in
+// no table of an app: what cannot be linked, and what is not linked yet.
+func closedWay(src *Source, object string, way ...string) bool {
+	return slices.ContainsFunc(src.Marks, func(k Mark) bool {
+		return k.As == "closed" && markedObject(src.Place.Kind, k.Object, object) && leads(src.Place.Kind, way, k.At)
+	})
 }
 
 // marksOf finds them. With an API the builder chooses both the path and where
@@ -534,7 +549,7 @@ func marksOf(src *Source, t *store.Linked) marked {
 			counts = true
 			for _, c := range t.Columns {
 				for _, f := range fronts {
-					if endsWith(slices.Concat(f, c.At), k.At) {
+					if leads(src.Place.Kind, slices.Concat(f, c.At), k.At) {
 						as[c.Key] = true
 					}
 				}
@@ -545,7 +560,7 @@ func marksOf(src *Source, t *store.Linked) marked {
 			for i := range t.Ops {
 				if r := t.Ops[i].Rest; r != nil {
 					cover(r.Path, r.Rows, r.One, r.Into)
-					if markedObject("rest", k.Object, r.Path) && (len(r.Total) > 0 && endsWith(r.Total, k.At) || r.Yes != nil && endsWith(r.Yes.At, k.At)) {
+					if markedObject("rest", k.Object, r.Path) && (leads("rest", r.Total, k.At) || r.Yes != nil && leads("rest", r.Yes.At, k.At)) {
 						m.ops[t.Ops[i].Key] = strings.Join(k.At, ".")
 					}
 				}
@@ -911,7 +926,7 @@ func (x *tableCheck) rows() {
 	}
 	open := openOf(x.t)
 	if open == nil && slices.ContainsFunc(x.t.Ops, func(o store.LinkedOp) bool {
-		return o.Does == "change" && len(o.Inputs) > 0 || x.rest && (o.Does == "change" || o.Does == "remove")
+		return o.Does == "change" && len(o.Inputs) > 0 || x.rest && opensFirst(&o)
 	}) {
 		x.table("error", "linked-no-open")
 	}
@@ -949,7 +964,11 @@ func (x *tableCheck) calls() {
 		}
 		weak = weak || !x.keeps(o)
 		for _, k := range o.Filter {
-			need(k, takes(k, "is", "from", "to") != nil)
+			if c := linkedColumn(x.t, k); c != nil && ordered(c) { // people give the smallest and the largest
+				need(k, takes(k, "from") != nil && takes(k, "to") != nil)
+			} else {
+				need(k, takes(k, "is") != nil)
+			}
 		}
 		for _, r := range o.Where {
 			p := takes(r.Column, "is")
@@ -1043,7 +1062,11 @@ func (x *tableCheck) op(o *store.LinkedOp) {
 	for i := range x.shape.Columns {
 		h := &x.shape.Columns[i]
 		if o.Does == "add" && h.Found.Needed && !at[h.Name] {
-			bad("op-column-needed", h.Name)
+			if closedWay(x.src, x.t.Object, h.Name) { // whoever builds the app is not told its name
+				bad("op-closed", x.t.Object)
+			} else {
+				bad("op-column-needed", h.Name)
+			}
 		}
 		for j := range x.t.Columns {
 			if c := &x.t.Columns[j]; thereOf(c) == h.Name && given[c.Key] && (o.Does == "add" && !h.Add || o.Does == "change" && !h.Change) {
@@ -1429,17 +1452,25 @@ func (s *Service) MatchNeed(ctx context.Context, by Actor, key, need, sourceID s
 	if !s.mayDesign(by, a) {
 		return nil, ErrForbidden
 	}
-	n := needOf(&a.Draft, need)
-	if n == nil {
-		return nil, store.ErrNotFound
-	}
 	var src *Source
 	err = s.tx(ctx, func(ctx context.Context) error {
+		src = nil
+		var err error
+		// the app first, as when it is deleted: nothing is left for the next one of this name
+		if a, err = s.S.LockApp(ctx, key); err != nil {
+			return err
+		}
+		if !s.mayDesign(by, a) {
+			return ErrForbidden
+		}
+		n := needOf(&a.Draft, need)
+		if n == nil {
+			return store.ErrNotFound
+		}
 		if sourceID != "" {
 			if err := s.S.Lock(ctx, "source "+sourceID); err != nil { // nobody deletes it meanwhile
 				return err
 			}
-			var err error
 			if src, err = s.oneSource(ctx, sourceID); err != nil {
 				return err
 			}
@@ -1481,6 +1512,10 @@ func (s *Service) MatchNeed(ctx context.Context, by Actor, key, need, sourceID s
 	if src == nil {
 		return out, nil
 	}
+	if src.Off { // nobody calls it
+		out.Lacks = append(out.Lacks, Lack{Code: "off"})
+		return out, nil
+	}
 	lack := func(t *store.Linked, column, code string) { out.Lacks = append(out.Lacks, Lack{t.Key, column, code}) }
 	c, cancel := context.WithTimeout(ctx, lookTime)
 	defer cancel()
@@ -1490,7 +1525,7 @@ func (s *Service) MatchNeed(ctx context.Context, by Actor, key, need, sourceID s
 			continue
 		}
 		if !src.grants(key, t.Object, slices.ContainsFunc(t.Ops, func(o store.LinkedOp) bool { return writes(&o) })) {
-			lack(t, "", "rights")
+			lack(t, "", "not-open")
 			continue
 		}
 		if src.Place.Kind == "rest" {
@@ -1587,7 +1622,12 @@ func (s *Service) LinkedShape(ctx context.Context, by Actor, key, sourceID, obje
 	if err != nil {
 		return seenByBuilder(err)
 	}
-	out := &LinkedShape{Columns: []store.LinkedColumn{}, ID: []string{}, May: []string{}, Left: append([]connect.Left{}, sh.Left...), Along: append([]string{}, sh.Along...), Rows: [][]any{}}
+	out := &LinkedShape{Columns: []store.LinkedColumn{}, ID: []string{}, May: []string{}, Left: []connect.Left{}, Along: append([]string{}, sh.Along...), Rows: [][]any{}}
+	for _, x := range sh.Left {
+		if !closedWay(src, object, x.Name) {
+			out.Left = append(out.Left, x)
+		}
+	}
 	taken, all := map[string]bool{}, store.Linked{Object: object}
 	for _, x := range sh.Columns {
 		c := store.LinkedColumn{Key: shortKey(x.Name, taken), At: []string{x.Name}, Label: store.Text{Th: x.Label}, Type: x.Type, Decimals: x.Decimals, Found: store.Found(x.Found)}
@@ -1717,7 +1757,7 @@ func (s *Service) LinkedExample(ctx context.Context, by Actor, key string, in Ex
 	if in.At != nil {
 		try.At, try.Chosen = *in.At, true
 	}
-	if err := s.looked(ctx, by, key, src, in.Path); err != nil {
+	if err := s.looked(ctx, by, key, src, in.Object); err != nil { // a path may hold the number of a person
 		return nil, err
 	}
 	var got *connect.Sample
@@ -1728,9 +1768,10 @@ func (s *Service) LinkedExample(ctx context.Context, by Actor, key string, in Ex
 	if err != nil {
 		return seenByBuilder(err)
 	}
-	out := &LinkedExample{Status: got.Status, MS: got.MS, Etag: got.Etag, Lists: got.Lists, At: append([]string{}, got.At...), Columns: []store.LinkedColumn{}, Rows: [][]any{}}
-	if out.Lists == nil {
-		out.Lists = []connect.SampleList{}
+	out := &LinkedExample{Status: got.Status, MS: got.MS, Etag: got.Etag, At: append([]string{}, got.At...), Columns: []store.LinkedColumn{}, Rows: [][]any{}}
+	out.Lists = slices.DeleteFunc(append([]connect.SampleList{}, got.Lists...), func(l connect.SampleList) bool { return closedWay(src, in.Path, l.At...) })
+	if closedWay(src, in.Path, out.At...) {
+		out.At = []string{}
 	}
 	taken := map[string]bool{}
 	all := store.Linked{Object: in.Object, Ops: []store.LinkedOp{{Key: "example", Does: "list", Rest: &store.RestCall{Method: "GET", Path: in.Path, Rows: got.At}}}}

@@ -26,7 +26,7 @@ const NOT: Record<string, string> = {
 };
 
 /** first: filled in here while a release waits; without it the ticked ones are sent with a button of their own. */
-export function LinkedApprovals({ app, release, users, first }: { app: string; release: number; users: UserProfile[]; first?: RefObject<Sends | null> }) {
+export function LinkedApprovals({ app, release, users, first, done }: { app: string; release: number; users: UserProfile[]; first?: RefObject<Sends | null>; /** something was approved or ended here: what the page says of it is old */ done?: () => void }) {
   const { data: told, error, reload } = useLoad(() => api.get<Told>(`/api/apps/${app}/linked?release=${release}`), [app, release]);
   const { data: rel } = useLoad(() => api.get<Release>(`/api/apps/${app}/releases/${release}`), [app, release]);
   const [ticked, setTicked] = useState<string[]>([]), [e, setE] = useState<string>(), [busy, setBusy] = useState(false), ops = told?.ops ?? [];
@@ -39,7 +39,8 @@ export function LinkedApprovals({ app, release, users, first }: { app: string; r
   const now = useRef(send);
   now.current = send;
   useEffect(() => { if (!first) return; first.current = () => now.current(); return () => { first.current = null; }; }, [first]);
-  const act = (f: () => Promise<unknown>) => { setBusy(true); setE(undefined); f().then(reload).catch((x) => { setE(x.message); reload(); }).finally(() => setBusy(false)); };
+  const settled = () => { reload(); done?.(); };
+  const act = (f: () => Promise<unknown>) => { setBusy(true); setE(undefined); f().then(settled).catch((x) => { setE(x.message); settled(); }).finally(() => setBusy(false)); };
   if (!ops.length) return <Err e={error} />;
   const c = rel?.content;
   return <div><h3>{t("Actions in other systems")}</h3><Err e={error ?? e} />
@@ -56,7 +57,7 @@ export function LinkedApprovals({ app, release, users, first }: { app: string; r
 const ROW: Record<LinkedOp["does"], string> = { list: "Reads rows of {table}", open: "Reads one row of {table}", add: "Adds a row to {table}", change: "Changes a row of {table}", remove: "Removes a row from {table}" };
 function InWords({ o, table, op, c, told }: { o: ToApprove; table: Linked; op: LinkedOp; c: AppContent; told?: Told }) {
   const call = o.call, cols = table.columns, fields = ruleFields(cols, tx), name = (k: string) => tx(cols.find((x) => x.key === k)?.label) || k, { need } = systemOf(told, table);
-  const touched = isWrite(op) ? [...(op.inputs ?? []).map((x) => x.column), ...(op.set ?? []).map((x) => x.column)] : op.columns ?? [], personal = cols.filter((x) => x.personal && (touched.includes(x.key) || table.title === x.key)).map((x) => tx(x.label) || x.key);
+  const touched = isWrite(op) ? [...(op.inputs ?? []).map((x) => x.column), ...(op.set ?? []).map((x) => x.column)] : op.columns ?? [], personal = cols.filter((x) => o.personal?.includes(x.key) || (x.personal && (touched.includes(x.key) || table.title === x.key))).map((x) => tx(x.label) || x.key);
   const words = (rules: { field: string; op: string; value?: string }[]) => rules.map((r) => ruleWords(r, fields));
   const open = table.ops.find((x) => x.does === "open");
   return <dl className="ox-says">

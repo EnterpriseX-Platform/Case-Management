@@ -911,7 +911,20 @@ func (s *Service) SaveSource(ctx context.Context, by Actor, sourceID string, rev
 		return nil, err
 	}
 	in.ID = firstNonEmpty(sourceID, id.New())
+	var apps []string
+	for _, g := range in.Open {
+		apps = append(apps, g.App)
+	}
+	slices.Sort(apps)
 	err := s.tx(ctx, func(ctx context.Context) error {
+		// apps before systems, as when one is deleted; one that went meanwhile gets nothing
+		for _, k := range slices.Compact(slices.Clone(apps)) {
+			if _, err := s.S.LockApp(ctx, k); isNotFound(err) {
+				return invalid("there is no app %q to open this system to", k)
+			} else if err != nil {
+				return err
+			}
+		}
 		if err := s.S.Lock(ctx, "source "+in.ID); err != nil {
 			return err
 		}

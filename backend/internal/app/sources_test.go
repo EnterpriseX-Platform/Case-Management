@@ -274,6 +274,9 @@ func TestLookingIntoASystem(t *testing.T) {
 	r.alter(func(x *app.Source) {
 		x.Marks = []app.Mark{{Object: "public.*", At: []string{"note"}, As: "closed"}, {Object: "public.loans", At: []string{"citizen"}, As: "personal"}}
 	})
+	r.db.set(func() {
+		r.db.shape.Left = []connect.Left{{Name: "photo", Type: "bytea"}, {Name: "note", Type: "bytea"}}
+	})
 	v, err := r.s.LinkedShape(r.ctx, designer, "alpha", r.src, "public.loans")
 	must(t, err)
 	s, ok := v.(*app.LinkedShape)
@@ -286,6 +289,9 @@ func TestLookingIntoASystem(t *testing.T) {
 	if text := str(s); strings.Contains(text, `"note"`) || strings.Contains(text, "1101") || slices.Contains(r.db.ask.Columns, "citizen") {
 		t.Errorf("%s", text)
 	}
+	if len(s.Left) != 1 || s.Left[0].Name != "photo" {
+		t.Errorf("what cannot be linked: %+v", s.Left)
+	}
 	if !s.Columns[5].Personal || s.Columns[5].Key != "citizen" {
 		t.Errorf("%+v", s.Columns[5])
 	}
@@ -293,6 +299,87 @@ func TestLookingIntoASystem(t *testing.T) {
 	must(t, err)
 	if l := r.trail("source.look"); len(l) != 1 || l[0].Actor != designer.ID {
 		t.Errorf("who looked: %s", str(l))
+	}
+}
+
+// A system that does not fit says why, and one that is off is not asked.
+func TestWhatASystemLacks(t *testing.T) {
+	r := loans(t)
+	match := func() []app.Lack {
+		t.Helper()
+		f, err := r.s.MatchNeed(r.ctx, designer, "alpha", "loans_db", r.src)
+		must(t, err)
+		if f.Fits != (len(f.Lacks) == 0) {
+			t.Errorf("%+v", f)
+		}
+		return f.Lacks
+	}
+	silent := func(what string, want app.Lack) {
+		t.Helper()
+		n := r.db.count()
+		if l := match(); !slices.Equal(l, []app.Lack{want}) || r.db.count() != n {
+			t.Errorf("%s: %+v", what, l)
+		}
+	}
+	open := r.source().Open
+	r.alter(func(x *app.Source) { x.Open = []app.Grant{{App: "alpha", Objects: []string{"other.*"}, Write: true}} })
+	silent("another table is open", app.Lack{Table: "loans", Code: "not-open"})
+	r.alter(func(x *app.Source) { x.Open = []app.Grant{{App: "alpha", Objects: []string{"public.*"}}} })
+	silent("it is open for reading only", app.Lack{Table: "loans", Code: "not-open"})
+	r.alter(func(x *app.Source) { x.Open, x.Off = open, true })
+	silent("it is off", app.Lack{Code: "off"})
+	r.alter(func(x *app.Source) { x.Off = false })
+	if l := match(); len(l) != 0 {
+		t.Errorf("%+v", l)
+	}
+	r.db.set(func() { r.db.fail = &connect.Fault{Kind: connect.Broken, Code: "rights"} })
+	if l := match(); !slices.Equal(l, []app.Lack{{Table: "loans", Code: "rights"}}) {
+		t.Errorf("the account may not: %+v", l)
+	}
+}
+
+// lateDelete is a store in which an app goes between the first look and the lock.
+type lateDelete struct{ store.Store }
+
+func (lateDelete) LockApp(context.Context, string) (*store.App, error) {
+	return nil, store.ErrNotFound
+}
+
+// Another app may have this name one day: nothing is left for it.
+func TestAnAppThatGoesMeanwhile(t *testing.T) {
+	r := loans(t)
+	x, sum := r.source(), r.ops(approver)["loans.add"].Sum
+	_, err := r.s.ApproveLinked(r.ctx, approver, "alpha", app.Approving{Release: r.rel.No, Op: "loans.add"})
+	must(t, err)
+	_, err = r.s.MatchNeed(r.ctx, designer, "alpha", "loans_db", "")
+	must(t, err)
+	was := r.s.S
+	r.s.S = lateDelete{was}
+	if _, err := r.s.SaveSource(r.ctx, sysAdmin, x.ID, x.Rev, x); !errors.Is(err, app.ErrInvalid) {
+		t.Errorf("opened to an app that is gone: %v", err)
+	}
+	if _, err := r.s.MatchNeed(r.ctx, designer, "alpha", "loans_db", r.src); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("matched for an app that is gone: %v", err)
+	}
+	if _, err := r.s.ApproveLinked(r.ctx, approver, "alpha", app.Approving{Release: r.rel.No, Op: "loans.add", Sum: sum, OK: true}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("approved for an app that is gone: %v", err)
+	}
+	r.s.S = was
+	if y := r.source(); y.Rev != x.Rev {
+		t.Errorf("%+v", y)
+	}
+	if v, err := r.s.LinkedOf(r.ctx, designer, "alpha", 0); err != nil || v.Needs[0].State != "unmatched" {
+		t.Errorf("%+v %v", v, err)
+	}
+}
+
+func TestConnectionsEndWithTheServer(t *testing.T) {
+	r := loans(t)
+	other := &farDB{}
+	app.SetDriver(r.s, "rest", other)
+	r.s.CloseSources()
+	if r.db.ended != 1 || other.ended != 1 {
+		t.Errorf("closed %d and %d times", r.db.ended, other.ended)
 	}
 }
 
@@ -304,7 +391,7 @@ type farAPI struct {
 
 func (d *farAPI) Sample(ctx context.Context, l *connect.Link, x *connect.Try) (*connect.Sample, error) {
 	d.try = x
-	return &connect.Sample{Status: 200, At: []string{"data"}, Columns: []connect.Column{
+	return &connect.Sample{Status: 200, At: []string{"data"}, Lists: []connect.SampleList{{At: []string{"data"}, Count: 1}, {At: []string{"data", "national_id"}, Count: 2}}, Columns: []connect.Column{
 		{At: []string{"national_id"}, Type: "text", Found: connect.Found{Type: "string"}}, {At: []string{"name"}, Type: "text", Found: connect.Found{Type: "string"}},
 		{At: []string{"pay", "sum"}, Type: "number", Found: connect.Found{Type: "number"}}},
 		Rows: [][]*string{{ptr("1101"), ptr("Somsri"), ptr("9007199254740993")}}}, d.come(ctx, l)
@@ -321,11 +408,19 @@ func TestExampleOfAnAPI(t *testing.T) {
 	call := func(object, path string) (any, error) {
 		return r.s.LinkedExample(r.ctx, designer, "alpha", app.ExampleCall{Source: v.ID, Object: object, Path: path})
 	}
+	db := r.src
+	r.src = v.ID
 	x, err := call("/people", "/people/active")
 	must(t, err)
+	if l := r.trail("source.look"); len(l) != 1 || l[0].Data["object"] != "/people" || strings.Contains(str(l), "active") { // a path can hold the number of a person
+		t.Errorf("who looked: %s", str(l))
+	}
 	e, ok := x.(*app.LinkedExample)
 	if text := str(x); !ok || len(e.Columns) != 2 || strings.Contains(text, "national_id") || strings.Contains(text, "1101") || strings.Contains(text, "Somsri") || !strings.Contains(text, `"9007199254740993"`) {
 		t.Fatalf("%s", text)
+	}
+	if len(e.Lists) != 1 || !slices.Equal(e.Lists[0].At, []string{"data"}) {
+		t.Errorf("the lists: %+v", e.Lists)
 	}
 	if e.Columns[0].Key != "name" || !e.Columns[0].Personal || e.Columns[1].Key != "sum" || !slices.Equal(e.At, []string{"data"}) {
 		t.Errorf("%+v", e)
@@ -339,7 +434,7 @@ func TestExampleOfAnAPI(t *testing.T) {
 	if far.count() != n {
 		t.Error("it was asked")
 	}
-	if _, err := r.s.LinkedExample(r.ctx, designer, "alpha", app.ExampleCall{Source: r.src, Object: "public.loans", Path: "/x"}); !errors.Is(err, app.ErrInvalid) {
+	if _, err := r.s.LinkedExample(r.ctx, designer, "alpha", app.ExampleCall{Source: db, Object: "public.loans", Path: "/x"}); !errors.Is(err, app.ErrInvalid) {
 		t.Errorf("an example of a database: %v", err)
 	}
 }

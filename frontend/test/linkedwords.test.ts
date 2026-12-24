@@ -15,7 +15,7 @@ const FILES = [...PART, ...under("src/app/admin/sources"), ...under(`${APP}/link
 const OUTCOMES = ["done", "check", "refused", "changed", "gone", "twice", "unreachable", "slow", "busy", "paused", "broken", "off", "waits", "profile", "notsaved", "unknown", "rehearsed"];
 const FAULTS = ["needed", "not-number", "too-exact", "too-small", "too-big", "too-large-number", "too-long", "not-date", "not-time", "not-choice", "wrong-form", "unique", "not-there", "not-allowed"];
 const CODES = ["still-used", "not-now", "not-yours", "too-large", "locked", "underway", "nothing"];
-const REASONS = ["allow", "private", "never", "name", "connect", "tls", "sign-in", "database", "no-secret", "rights", "read-only", "other-shape", "key-twice", "rows-ignored", "superuser", "owner", "may-write", "old"];
+const REASONS = ["allow", "private", "never", "name", "connect", "tls", "sign-in", "database", "no-secret", "rights", "read-only", "other-shape", "key-twice", "rows-ignored", "superuser", "owner", "may-write", "old", "not-open"];
 const ARGS = { host: "db.example.org", min: "1", max: "9", decimals: "2", what: "org" };
 
 const silent = (names: string[]) => names.filter((n) => n !== "ok").flatMap((n) => { const s = sentencesOf(n); return s.length ? s.filter((x) => !/[ก-๙]/.test(TH[x] ?? "")).map((x) => `${n}: ${x}`) : [n]; });
@@ -51,6 +51,8 @@ test("reading and writing are told apart, and a code says it more exactly", () =
   assert.equal(namesReference({ outcome: "broken" }), true);
   assert.equal(namesReference({ outcome: "refused" }), false);
   assert.equal(reasonText("melted"), "");
+  // what an administrator here can open is not said as something the other side refuses
+  assert.notEqual(reasonText("not-open"), reasonText("rights"));
 });
 
 const SAME = new Set(["Bearer token", "REST API"]); // names, written alike in both languages
@@ -67,6 +69,13 @@ test("every text of the new pages has its Thai", () => {
     for (const s of new Set(said)) if (/[A-Za-z]{2}/.test(s) && !SAME.has(s) && !/[ก-๙]/.test(TH[s] ?? "")) missing.push(`${f}: ${s}`);
   }
   assert.deepEqual(missing, []);
+});
+
+test("the points to look at are read again after an approval", () => {
+  const list = read(`${APP}/LinkedApprovals.tsx`), publish = read(`${APP}/PublishTab.tsx`);
+  assert.match(list, /const settled = \(\) => \{ reload\(\); done\?\.\(\); \}/);
+  assert.match(list, /f\(\)\.then\(settled\)\.catch\(\(x\) => \{ setE\(x\.message\); settled\(\); \}\)/);
+  assert.match(publish, /<LinkedApprovals [^\n]*done=\{\(\) => void act\(async \(\) => \{\}\)\}/);
 });
 
 test("the part stands on core, ui and forms alone, and knows no address", () => {

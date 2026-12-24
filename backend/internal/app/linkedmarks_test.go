@@ -43,6 +43,10 @@ func TestMarksHoldForEveryWay(t *testing.T) {
 		"in large letters":      {t: table("/People", store.RestCall{Path: "/People"}, "national_id"), closed: true},
 		"counting begins there": {t: table("/people", store.RestCall{Path: "/people", One: []string{"national_id"}}), closed: true},
 		"half of it in front":   {t: table("/pay", store.RestCall{Path: "/pay", Rows: []string{"bank"}}, "no"), personal: true},
+		"what stands below":     {t: table("/pay", store.RestCall{Path: "/pay"}, "bank", "no", "part"), personal: true},
+		"a name in large ones":  {t: table("/people", store.RestCall{Path: "/people"}, "National_ID"), closed: true},
+		"all of it in front":    {t: table("/pay", store.RestCall{Path: "/pay", Rows: []string{"bank", "no"}}, "x"), personal: true},
+		"half of the way":       {t: table("/pay", store.RestCall{Path: "/pay"}, "bank", "name", "no")},
 		"another path":          {t: table("/loans", store.RestCall{Path: "/loans"}, "national_id")},
 		"another name":          {t: table("/people", store.RestCall{Path: "/people"}, "name")},
 		"as the count":          {t: table("/people", store.RestCall{Path: "/people", Total: []string{"national_id"}}, "name"), op: "national_id"},
@@ -51,6 +55,12 @@ func TestMarksHoldForEveryWay(t *testing.T) {
 		m := marksOf(src, x.t)
 		if m.closed["c"] != x.closed || m.personal["c"] != x.personal || (m.ops["op"] != "") != (x.op != "") {
 			t.Errorf("%s: %+v", what, m)
+		}
+	}
+	db := &Source{Place: connect.Place{Kind: "postgres"}, Marks: []Mark{{Object: "public.*", At: []string{"No"}, As: "closed"}}}
+	for name, want := range map[string]bool{"No": true, "no": false} { // there two names in other letters are two columns
+		if m := marksOf(db, &store.Linked{Object: "public.a", Columns: []store.LinkedColumn{{Key: "c", At: []string{name}}}}); m.closed["c"] != want {
+			t.Errorf("%s: %+v", name, m)
 		}
 	}
 	if m := marksOf(nil, &store.Linked{Columns: []store.LinkedColumn{{Key: "a", Personal: true}, {Key: "b"}}}); !m.personal["a"] || m.personal["b"] {

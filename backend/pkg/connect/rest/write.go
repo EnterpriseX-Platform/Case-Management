@@ -144,7 +144,7 @@ func (d *Driver) Write(ctx context.Context, l *connect.Link, t *connect.Table, w
 			r.Header.Set("If-Match", tag)
 		}
 	}
-	if replaces(w) {
+	if replaces(w) && strings.Contains(w.Call.Path, "{") { // the address is the record's own
 		r.Header.Set("If-None-Match", "*") // and nothing at all when something came there meanwhile
 	}
 	if w.Call.Once != "" && plainText(w.Once) {

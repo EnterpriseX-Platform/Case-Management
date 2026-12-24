@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -145,6 +146,22 @@ func TestRecordsOfARealAPI(t *testing.T) {
 	}
 	far.set(func() { far.all = false })
 
+	// a question it has no parameter for is not one to send and to throw the answer away
+	chief := r.in(r.cho, "alpha")
+	n := far.count("")
+	for _, w := range []app.AskedTest{{Column: "state", Op: "ne", Values: []string{"open"}}, {Column: "state", Op: "filled"}, {Column: "state", Op: "in", Values: []string{"open", "closed"}},
+		{Column: "amount", Op: "eq", Values: []string{"3"}}, {Column: "amount", Op: "gt", Values: []string{"3"}}} {
+		if x, err := r.s.RecordRows(chief, r.cho, "loans.list", app.RowsAsk{Where: []app.AskedTest{w}}); !errors.Is(err, app.ErrInvalid) {
+			t.Errorf("%+v: %s %v", w, str(x), err)
+		}
+	}
+	if far.count("") != n {
+		t.Error("it was asked")
+	}
+	if r.list(r.cho, app.RowsAsk{Where: []app.AskedTest{{Column: "amount", Op: "gte", Values: []string{"3"}}}}); !strings.Contains(far.last(), "amount_from=3") {
+		t.Errorf("asked was %s", far.last())
+	}
+
 	ref := r.ref("L1")
 	if x := r.open(r.ben, ref); x.Outcome != "gone" {
 		t.Errorf("a row of another unit: %+v", x)
@@ -176,7 +193,7 @@ func TestRecordsOfARealAPI(t *testing.T) {
 
 	// it went through and nobody heard it: only a person can say so here
 	far.set(func() { far.mute = true })
-	n := far.count("POST")
+	n = far.count("POST")
 	x, request := add("L10")
 	if x.Outcome != "unknown" || far.count("POST") != n+1 {
 		t.Errorf("sent %d times: %+v", far.count("POST")-n, x)
