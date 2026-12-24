@@ -22,6 +22,10 @@ var isoDur = regexp.MustCompile(`^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(
 // further away is a slip, and could not be counted either.
 const longest = 200 * 366
 
+// firstYear: what repeats since before that is a slip too, and the time from
+// then until now could no longer be counted in one piece.
+const firstYear = 1900
+
 // ParseSpan reads an ISO-8601 duration such as P10D, PT4H, P1DT12H.
 func ParseSpan(s string) (Span, error) {
 	x := strings.ToUpper(strings.TrimSpace(s))
@@ -101,16 +105,20 @@ func (a *Again) next(now time.Time, zone *time.Location) (*Again, time.Time) {
 func readCycle(val string, zone *time.Location) (of int, repeats bool, from time.Time, every string, err error) {
 	parts := strings.Split(strings.TrimSpace(val), "/")
 	if len(parts) > 1 && strings.HasPrefix(strings.ToUpper(parts[0]), "R") {
-		if n := parts[0][1:]; n != "" {
+		n := parts[0][1:]
+		if n != "" {
 			if of, err = strconv.Atoi(n); err != nil || of < 0 {
 				return 0, false, from, "", fmt.Errorf("%q does not say how often it repeats", val)
 			}
 		}
-		repeats, parts = of != 1 && parts[0][1:] != "0", parts[1:]
+		repeats, parts = n == "" || of > 1, parts[1:]
 	}
 	if len(parts) == 2 {
 		if from, err = moment(parts[0], zone); err != nil {
 			return 0, false, from, "", err
+		}
+		if from.Year() < firstYear {
+			return 0, false, from, "", fmt.Errorf("the time %q cannot be read", val)
 		}
 		parts = parts[1:]
 	}

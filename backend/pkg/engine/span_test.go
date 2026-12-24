@@ -87,7 +87,14 @@ func TestTimerComesAsOftenAsItIsDrawn(t *testing.T) {
 	if at := run("PT10M", start, 9, 0); len(at) != 1 {
 		t.Errorf("without an R it comes once: %v", at)
 	}
-	for src, ok := range map[string]bool{"timeCycle:R3/PT10M": true, "timeCycle:R/2027-01-31/P1M": true, "timeCycle:R3/soon/P1M": false, "timeCycle:Rx/PT1H": false, "timeCycle:0 0 * * *": false} {
+	if at := run("R00/PT10M", start, 9, 0); len(at) != 1 {
+		t.Errorf("no repetition is not one without an end: %v", at)
+	}
+	// it began long ago: the next one is found without counting all of them
+	if at := run("R/1900-01-01T00:00:00Z/PT1S", start, 2, 0); len(at) != 2 || !at[1].Equal(start.Add(2*time.Second)) {
+		t.Errorf("since 1900: %v", at)
+	}
+	for src, ok := range map[string]bool{"timeCycle:R3/PT10M": true, "timeCycle:R/2027-01-31/P1M": true, "timeCycle:R3/soon/P1M": false, "timeCycle:Rx/PT1H": false, "timeCycle:0 0 * * *": false, "timeCycle:R/1000-01-01T00:00:00Z/PT1S": false, "timeCycle:R/1900-01-01T00:00:00Z/PT1S": true} {
 		if err := CheckTimer(src); (err == nil) != ok {
 			t.Errorf("%s: %v", src, err)
 		}
