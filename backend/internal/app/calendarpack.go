@@ -170,7 +170,7 @@ func (s *Service) importActivities(ctx context.Context, by Actor, p *Plan, f Cal
 func calendarsAt(menu []store.AppMenu, at map[string]string) []store.AppMenu {
 	menu = slices.Clone(menu)
 	for i := range menu {
-		if m := &menu[i]; m.Kind == "calendar" && at[m.Ref] != "" {
+		if m := &menu[i]; m.Kind == "calendar" && m.Ref != "" && at[m.Ref] != "" {
 			m.Ref = at[m.Ref]
 		}
 	}
