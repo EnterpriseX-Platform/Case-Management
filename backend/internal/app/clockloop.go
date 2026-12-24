@@ -160,7 +160,10 @@ func (s *Service) beginClock(ctx context.Context, process string, r *ClockRule, 
 // moveClock opens what can be opened now of a moment that began.
 func (s *Service) moveClock(ctx context.Context, process, rule, day string, room *int) error {
 	m := &ClockMoment{Process: process, Rule: rule, Day: day}
-	if err := s.S.GetDoc(ctx, clockMomentKind, m.key(), m); err != nil {
+	err := s.S.GetDoc(ctx, clockMomentKind, m.key(), m)
+	if isNotFound(err) || err == nil && m.State != "running" {
+		return nil // the rule was changed a moment ago, or another server was faster
+	} else if err != nil {
 		return err
 	}
 	p, err := s.clockPlan(ctx, process)
