@@ -16,8 +16,9 @@ import Link from "@/components/TLink";
 import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
 import { personLabel } from "@lowcode/core/people";
+import { tx, type Text } from "@lowcode/core/text";
 
-type AuditPage = { items: Audit[]; people: Record<string, string> | null; cases: Record<string, string> | null; before: number; apps?: string[] };
+type AuditPage = { items: Audit[]; people: Record<string, string> | null; cases: Record<string, string> | null; before: number; apps?: string[]; appNames?: Record<string, Text> };
 type Check = { at: string; sealed: number; problems: { kind: string; no: number; seq: number; at?: string }[] | null; waiting?: number };
 
 const day = (d: string, end = false) => (d ? new Date(`${d}T${end ? "23:59:59" : "00:00:00"}`).toISOString() : "");
@@ -49,10 +50,11 @@ function AuditTrail({ tabs }: { tabs: React.ReactNode }) {
   const key = qs();
   const load = (before = 0) => api.get<AuditPage>(`/api/audit?${qs(before)}`).then((p) => {
     setItems((x) => (before ? [...(x ?? []), ...p.items] : p.items)); setE(undefined);
-    setMore((m) => ({ ...p, people: { ...(before ? m?.people : {}), ...p.people }, cases: { ...(before ? m?.cases : {}), ...p.cases } }));
+    setMore((m) => ({ ...p, people: { ...(before ? m?.people : {}), ...p.people }, cases: { ...(before ? m?.cases : {}), ...p.cases }, appNames: { ...m?.appNames, ...p.appNames } }));
   }).catch((x) => setE(x.message));
   useEffect(() => { setOpen(-1); const id = setTimeout(() => load(), 250); return () => clearTimeout(id); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const people = more?.people ?? {}, cases = more?.cases ?? {};
+  const appName = (k: string) => tx(more?.appNames?.[k]) || t("An app that is gone");
   const what = (a: Audit) => {
     if (a.entity === "case") return <Link href={`/cases/${a.ref}`}>{cases[a.ref] ?? a.ref}</Link>;
     return /^[a-z0-9]{24}$/.test(a.ref ?? "") ? null : <span className="small muted dev-only">{a.ref}</span>;
@@ -75,7 +77,7 @@ function AuditTrail({ tabs }: { tabs: React.ReactNode }) {
         <Dropdown options={[{ value: "", label: t("Everything") }, ...AUDIT_GROUPS.map(([value, l]) => ({ value, label: t(l) }))]} value={f.action} placeholder={t("Everything")} onChange={(v) => setF({ ...f, action: v })} />
         <input type="search" placeholder={t("Case no. or reference")} aria-label={t("Case no. or reference")} value={f.ref} onChange={(x) => setF({ ...f, ref: x.target.value })} />
         <button type="button" className={"chip-b" + (f.denied ? " on" : "")} aria-pressed={!!f.denied} onClick={() => setF({ ...f, denied: f.denied ? "" : "1" })}>{t("Refused only")}</button>
-        {f.app && <button type="button" className="chip-b on" onClick={() => setF({ ...f, app: "" })}>{keyOf("app", f.app)} ×</button>}
+        {f.app && <button type="button" className="chip-b on" onClick={() => setF({ ...f, app: "" })}>{more ? appName(keyOf("app", f.app)) : t("App")} ×</button>}
       </div>
       {items && !items.length ? <Nothing title={t("Nothing found")}>{t("Choose a longer time or fewer conditions.")}</Nothing> : <div className="tbl-fit"><table className="tbl st">
         <thead><tr><th>{t("Time")}</th><th>{t("Person")}</th><th>{t("What was done")}</th><th>{t("About")}</th><th>{t("IP address")}</th><th /></tr></thead>
@@ -83,7 +85,7 @@ function AuditTrail({ tabs }: { tabs: React.ReactNode }) {
           const rest = Object.entries(a.data ?? {}).filter(([k, v]) => !SHOWN.has(k) && v !== null && v !== "" && v !== undefined), ch = changes(a.data);
           const has = rest.length + ch.length > 0 || !!a.data?.sealed;
           return <Fragment key={a.seq ?? i}>
-            <tr className={a.denied ? "au-no" : ""}><td className="nw">{dt(a.at)}</td><td>{people[a.actor] || (a.actor === "system" || !a.actor ? t("The system") : a.actor)}</td><td>{actionName(a.action)}{a.app && <div className="small muted">{t("App")} {a.app}</div>}</td><td>{what(a)}</td><td className="mono small">{a.ip || "-"}</td>
+            <tr className={a.denied ? "au-no" : ""}><td className="nw">{dt(a.at)}</td><td>{people[a.actor] || (a.actor === "system" || !a.actor ? t("The system") : a.actor)}</td><td>{actionName(a.action)}{a.app && <div className="small muted">{t("App")} {appName(a.app)}</div>}</td><td>{what(a)}</td><td className="mono small">{a.ip || "-"}</td>
               <td className="r">{has && <button className="link" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>{open === i ? t("Close") : t("Details")}</button>}</td></tr>
             {open === i && <tr className="au-d"><td colSpan={6}><AuditDetail a={a} rest={rest} /></td></tr>}
           </Fragment>;

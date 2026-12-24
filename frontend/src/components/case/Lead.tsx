@@ -5,6 +5,7 @@ import Link from "@/components/TLink";
 import Face from "@/components/Person";
 import StageBar from "@/components/StageBar";
 import type { ActionView, Case, CaseWait, Repeated, StageView, Work } from "@/lib/api";
+import { useQueueNames } from "@/lib/queues";
 import { waitWords } from "@/lib/waits";
 import { dueWords } from "@/lib/when";
 import { dt, loopLabel } from "@lowcode/core/format";
@@ -25,7 +26,8 @@ type P = {
 
 export default function Lead({ c, open, mine, who, role, stages, actions, waits, rounds, kids, why, ended, onAct, onTalk }: P) {
   const running = c.status === "running", first = mine[0] ?? open[0], rest = open.filter((w) => w !== first), me = mine.length > 0;
-  const holder = (w: Work) => who(w.assignee) || role(w.role) || w.queue || "";
+  const queueName = useQueueNames();
+  const holder = (w: Work) => who(w.assignee) || role(w.role) || queueName(w.queue);
   const all = waitWords(waits, rounds, kids), lead = first ? undefined : all[0], beside = first ? all : all.slice(1);
   const acts = actions.filter((a) => a.allowed);
   const state = !running ? c.status : me ? "me" : first ? "wait" : "auto";

@@ -17,15 +17,17 @@ import (
 
 // PrivacyMatter is one entry of the register.
 type PrivacyMatter struct {
-	ID    string    `json:"id"`
-	Kind  string    `json:"kind"` // access | copy | correct | erase | object | restrict | breach
-	App   string    `json:"app,omitempty"`
-	User  string    `json:"user"` // the person it is about; for a breach who found it
-	Text  string    `json:"text"`
-	Cases []string  `json:"cases,omitempty"` // ids, when it is about some cases only
-	At    time.Time `json:"at"`              // asked, or for a breach: became known
-	DueAt time.Time `json:"dueAt"`
-	State string    `json:"state"` // open | done | refused
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // access | copy | correct | erase | object | restrict | breach
+	App  string `json:"app,omitempty"`
+	// AppName is its name, for the register.
+	AppName store.Text `json:"appName,omitzero"`
+	User    string     `json:"user"` // the person it is about; for a breach who found it
+	Text    string     `json:"text"`
+	Cases   []string   `json:"cases,omitempty"` // ids, when it is about some cases only
+	At      time.Time  `json:"at"`              // asked, or for a breach: became known
+	DueAt   time.Time  `json:"dueAt"`
+	State   string     `json:"state"` // open | done | refused
 	// Steps say what was done about it, in order; they are never changed.
 	Steps []MatterStep `json:"steps"`
 	// breach only
@@ -134,6 +136,14 @@ func (s *Service) PrivacyMatters(ctx context.Context, by Actor) ([]*PrivacyMatte
 		if by.Has(RoleAuditor) || s.dutyIn(ctx, by, m.App) {
 			out = append(out, m)
 		}
+	}
+	keys := make([]string, len(out))
+	for i, m := range out {
+		keys[i] = m.App
+	}
+	names := s.appNames(ctx, keys...)
+	for _, m := range out {
+		m.AppName = names[m.App]
 	}
 	byDue(out)
 	return out, err

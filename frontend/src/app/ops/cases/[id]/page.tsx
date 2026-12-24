@@ -3,6 +3,7 @@
 // (work, jobs, timers, incidents), with operator actions: fix data, skip,
 // move, retry and cancel. Every action asks for a reason and is audited.
 import { roleWords } from "@/lib/words";
+import { useQueueNames } from "@/lib/queues";
 import Link from "@/components/TLink";
 import { useOrgNames } from "@lowcode/core/orgs";
 import { peopleNames, usePeople } from "@lowcode/core/people";
@@ -44,6 +45,7 @@ export default function Inspector() {
   useOrgNames();
   usePeople();
   const { id } = useParams<{ id: string }>();
+  const queueName = useQueueNames();
   const { data: d, error, reload } = useLoad(() => api.get<Insp>(`/api/cases/${id}/inspect`), [id]);
   const dlg = useDialog();
   const [e, setE] = useState<string>();
@@ -142,7 +144,7 @@ export default function Inspector() {
           <section className="card mt">
             <h3>{t("Pending")}</h3>
             <table className="tbl"><tbody>
-              {(d.work ?? []).filter((w) => w.status === "open" || w.status === "claimed").map((w) => <tr key={w.id}><td>{w.name}</td><td className="small">{w.assignee || (w.queue ? `${t("Queue")} ${w.queue}` : roleWords(w.role) || t("Those responsible for this step"))}</td><td className="small nw">{dt(w.dueAt)}</td></tr>)}
+              {(d.work ?? []).filter((w) => w.status === "open" || w.status === "claimed").map((w) => <tr key={w.id}><td>{w.name}</td><td className="small">{w.assignee || (w.queue ? queueName(w.queue) : roleWords(w.role) || t("Those responsible for this step"))}</td><td className="small nw">{dt(w.dueAt)}</td></tr>)}
               {(d.jobs ?? []).map((j) => <tr key={j.id}><td>{d.steps[j.node]}</td><td className="small">{t("Attempt")} {j.attempts + 1}/{j.maxAttempts}{j.lastError && <div className="late-t">{j.lastError}</div>}</td><td className="small nw">{dt(j.nextRunAt)}</td></tr>)}
               {(d.timers ?? []).map((x) => <tr key={x.id}><td>{d.steps[x.node]}</td><td className="small">{t("Timer")}</td><td className="small nw">{dt(x.dueAt)}</td></tr>)}
             </tbody></table>

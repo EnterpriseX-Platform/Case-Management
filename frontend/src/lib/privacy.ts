@@ -6,7 +6,7 @@ export { purposesChanged, usePurposes } from "@lowcode/core/purposes";
 export type { Purpose } from "@lowcode/core/types";
 import type { AppNotice, Text } from "./app";
 
-export type Matter = { id: string; kind: string; app?: string; user: string; text: string; cases?: string[]; at: string; dueAt: string; state: "open" | "done" | "refused"; steps: { at: string; by: string; text: string; open?: boolean }[] | null;
+export type Matter = { id: string; kind: string; app?: string; appName?: Text; user: string; text: string; cases?: string[]; at: string; dueAt: string; state: "open" | "done" | "refused"; steps: { at: string; by: string; text: string; open?: boolean }[] | null;
   people?: number; risk?: string; reported?: string; told?: string };
 export type MyData = {
   person: Record<string, any>; signIns: number;
