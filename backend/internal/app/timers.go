@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
@@ -15,37 +16,64 @@ import (
 // tried on after that, every ten minutes.
 const timerTries = 5
 
-// RunTimers fires due timers, each in a transaction of its own: one that
-// cannot be done never holds up the others. Called periodically by the
+// busyTries is how often "somebody else was changing the case" is believed
+// before it counts as a failure like any other.
+const busyTries = 20
+
+// timerRest is how long a deadline that is past already waits when a deadline
+// led to it: a case that goes round and round does not keep everybody busy.
+const timerRest = time.Minute
+
+// RunTimers fires the timers that are due now, each in a transaction of its
+// own: one that cannot be done never holds up the others. Those that come due
+// by what they lead to are for the next round. Called periodically by the
 // scheduler.
 func (s *Service) RunTimers(ctx context.Context) (int, error) {
+	due, err := s.S.DueTimers(ctx, s.Now(), 100)
+	if err != nil {
+		return 0, err
+	}
 	fired := 0
-	for ctx.Err() == nil {
+	var failed error
+	for _, x := range due {
+		if ctx.Err() != nil {
+			return fired, ctx.Err()
+		}
 		var tm *engine.Timer
-		err := s.tx(ctx, func(ctx context.Context) error {
-			tm = nil
-			ts, err := s.S.DueTimers(ctx, s.Now(), 1)
-			if err != nil || len(ts) == 0 {
+		err := s.tx(ctx, func(ctx context.Context) (err error) {
+			if tm, err = s.timer(ctx, x.InstanceID, x.ID); err != nil || tm == nil || tm.DueAt.After(s.Now()) {
+				tm = nil // done, taken away or put off meanwhile
 				return err
 			}
-			tm = ts[0]
 			return s.fireTimer(ctx, tm)
 		})
 		switch {
-		case tm == nil:
-			return fired, err
-		case err == nil:
+		case err == nil && tm != nil:
 			fired++
 			Metrics.TimersFired.Add(1)
-		case ctx.Err() != nil:
+		case err != nil && ctx.Err() != nil:
 			return fired, err
-		default:
-			if err := s.timerLater(ctx, *tm, err); err != nil {
-				return fired, err
+		case err != nil:
+			if err := s.timerLater(ctx, *x, err); err != nil {
+				failed = err
 			}
 		}
 	}
-	return fired, ctx.Err()
+	return fired, failed
+}
+
+// timer is a timer of a case as it is now, nil when it is gone.
+func (s *Service) timer(ctx context.Context, caseID, id string) (*engine.Timer, error) {
+	ts, err := s.S.ListTimers(ctx, caseID)
+	if err != nil {
+		return nil, err
+	}
+	for _, tm := range ts {
+		if tm.ID == id {
+			return tm, nil
+		}
+	}
+	return nil, nil
 }
 
 func (s *Service) fireTimer(ctx context.Context, tm *engine.Timer) error {
@@ -67,27 +95,32 @@ func (s *Service) fireTimer(ctx context.Context, tm *engine.Timer) error {
 	if err != nil {
 		return err
 	}
-	if tm.Tries >= timerTries { // somebody was told; it works again
-		if err := s.closeTimer(ctx, c, tm.ID); err != nil {
-			return err
-		}
-	}
 	return s.apply(ctx, SystemActor("timer"), c, p, fx)
 }
 
 // timerLater keeps a timer that could not be done for another time.
-func (s *Service) timerLater(ctx context.Context, tm engine.Timer, why error) error {
-	slog.ErrorContext(ctx, "timer", "case", tm.InstanceID, "step", tm.Node, "err", why)
+func (s *Service) timerLater(ctx context.Context, was engine.Timer, why error) error {
+	slog.ErrorContext(ctx, "timer", "case", was.InstanceID, "step", was.Node, "err", why)
 	return s.tx(ctx, func(ctx context.Context) error {
-		tm := tm
-		tm.DueAt = s.Now().Add(backoff(tm.Tries + 1))
-		if !errors.Is(why, ErrConflict) { // else somebody was busy with the case
-			tm.Tries++
+		tm, err := s.timer(ctx, was.InstanceID, was.ID)
+		if err != nil || tm == nil || tm.Tries != was.Tries || !tm.DueAt.Equal(was.DueAt) {
+			return err // gone, or somebody asked for it again meanwhile
 		}
-		if err := s.S.PutTimer(ctx, &tm); err != nil {
+		if errors.Is(why, ErrConflict) && tm.Busy < busyTries {
+			tm.Busy++
+			tm.DueAt = s.Now().Add(backoff(min(tm.Busy, 5)))
+			return s.S.PutTimer(ctx, tm)
+		}
+		tm.Tries++
+		tm.DueAt = s.Now().Add(backoff(tm.Tries))
+		if err := s.S.PutTimer(ctx, tm); err != nil || tm.Tries < timerTries {
 			return err
 		}
-		if tm.Tries != timerTries || errors.Is(why, ErrConflict) {
+		open, err := s.S.ListIncidents(ctx, store.IncidentOpen, tm.InstanceID)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(open, func(i *store.IncidentRec) bool { return i.Timer == tm.ID }) {
 			return nil
 		}
 		c, err := s.S.GetCase(ctx, tm.InstanceID)
@@ -113,36 +146,12 @@ func (s *Service) timerLater(ctx context.Context, tm engine.Timer, why error) er
 	})
 }
 
-// closeTimer: what the timer leads to could be done after all.
-func (s *Service) closeTimer(ctx context.Context, c *store.Case, timer string) error {
-	open, err := s.S.ListIncidents(ctx, store.IncidentOpen, c.ID)
-	if err != nil {
-		return err
-	}
-	for _, inc := range open {
-		if inc.Timer != timer {
-			continue
-		}
-		now := s.Now()
-		inc.Status, inc.ResolvedAt, inc.Resolution = store.IncidentResolved, &now, "cleared"
-		if err := s.S.PutIncident(ctx, inc); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // timerAgain: somebody put right what was wrong and does not want to wait.
 func (s *Service) timerAgain(ctx context.Context, inc *store.IncidentRec) error {
-	ts, err := s.S.ListTimers(ctx, inc.CaseID)
-	if err != nil {
-		return err
+	tm, err := s.timer(ctx, inc.CaseID, inc.Timer)
+	if err != nil || tm == nil {
+		return err // gone: the step was done meanwhile
 	}
-	for _, tm := range ts {
-		if tm.ID == inc.Timer {
-			tm.DueAt, tm.Tries = s.Now().Add(-time.Second), 0
-			return s.S.PutTimer(ctx, tm)
-		}
-	}
-	return nil // it is gone: the step was done meanwhile
+	tm.DueAt, tm.Tries, tm.Busy = s.Now().Add(-time.Second), 0, 0
+	return s.S.PutTimer(ctx, tm)
 }

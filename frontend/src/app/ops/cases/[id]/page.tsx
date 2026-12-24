@@ -23,7 +23,7 @@ type Insp = {
   case: Case & { instance: Case["instance"] & { tokens: Token[] | null } }; version: Version; work: Work[] | null;
   jobs: { id: string; node: string; status: string; attempts: number; maxAttempts: number; nextRunAt: string; lastError?: string }[] | null;
   timers: { id: string; node: string; dueAt: string }[] | null;
-  incidents: { id: string; nodeName: string; message: string; status: string; createdAt: string }[] | null;
+  incidents: { id: string; tokenId: string; timer?: string; nodeName: string; message: string; status: string; createdAt: string }[] | null;
   events: { seq: number; at: string; type: string; node?: string; by?: string }[] | null; steps: Record<string, string>; targets: string[] | null;
 };
 const WAIT: Record<string, string> = { user: "Waiting for a person", job: "Calling another system", timer: "Waiting for a time", message: "Waiting for a message",
@@ -80,17 +80,20 @@ export default function Inspector() {
             done={Array.from(new Set((d.events ?? []).filter((x) => (x.type === "leave" || x.type === "enter") && x.node).map((x) => x.node!)))} />
           <table className="tbl mt">
             <thead><tr><th>{t("Step")}</th><th>{t("State")}</th><th /></tr></thead>
-            <tbody>{tokens.length ? tokens.map((tk) => (
+            <tbody>{tokens.length ? tokens.map((tk) => {
+              const inc = tk.wait === "incident" ? openIncidents.find((i) => i.tokenId === tk.id && !i.timer) : undefined;
+              return (
               <tr key={tk.id}>
                 <td>{d.steps[tk.node] ?? tk.node}<div className="small muted dev-only mono">{tk.id}, {tk.node}</div></td>
                 <td className={tk.wait === "incident" ? "late-t" : ""}>{t(WAIT[tk.wait ?? ""] ?? tk.wait ?? "-")}{tk.error && <div className="small">{tk.error}</div>}</td>
                 <td className="nw">{running && <>
-                  {tk.wait === "incident" && openIncidents[0] && <button className="btn-s" onClick={() => retry(openIncidents[0].id)}>{t("Retry")}</button>}
+                  {inc && <button className="btn-s" onClick={() => retry(inc.id)}>{t("Retry")}</button>}
                   <button className="link" onClick={() => skip(tk)}>{t("Skip")}</button>
                   <button className="link" onClick={() => { setMoveTok(tk.id); setMoveTo(""); }}>{t("Move")}</button>
                 </>}</td>
               </tr>
-            )) : <tr><td colSpan={3} className="muted">-</td></tr>}</tbody>
+              );
+            }) : <tr><td colSpan={3} className="muted">-</td></tr>}</tbody>
           </table>
           {moveTok && (
             <div className="row3 mt">
@@ -100,7 +103,14 @@ export default function Inspector() {
           )}
         </section>
         <div>
-          <section className="card">
+          {openIncidents.length > 0 && <section className="card">
+            <h3>{t("Incidents")}</h3>
+            <table className="tbl"><tbody>
+              {openIncidents.map((i) => <tr key={i.id}><td>{i.nodeName}<div className="small late-t">{i.message}</div></td><td className="small nw">{dt(i.createdAt)}</td>
+                <td className="nw">{running && <button className="btn-s" onClick={() => retry(i.id)}>{t("Retry")}</button>}</td></tr>)}
+            </tbody></table>
+          </section>}
+          <section className={openIncidents.length ? "card mt" : "card"}>
             <h3>{t("Case data")}</h3>
             <table className="tbl"><tbody>
               {Object.entries(c.instance.vars).filter(([, v]) => typeof v !== "object" || Array.isArray(v)).map(([k, v]) => (

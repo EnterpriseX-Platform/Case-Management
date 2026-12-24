@@ -495,6 +495,12 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 		}
 	}
 	for _, tm := range fx.NewTimers {
+		if findToken(in, tm.TokenID) == nil {
+			continue
+		}
+		if rest := now.Add(timerRest); by.ID == SystemActor("timer").ID && !tm.DueAt.After(now) {
+			tm.DueAt = rest
+		}
 		tm.ID = id.New()
 		if err := s.S.PutTimer(ctx, &tm); err != nil {
 			return nil, err
@@ -514,6 +520,9 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 	}
 	var skipped *engine.Effects
 	for _, wi := range fx.NewWork {
+		if !tokenWaiting(in, wi.TokenID) {
+			continue // a step switched off settled it: the first answer of several counts
+		}
 		w := &store.Work{WorkItem: wi, CaseID: c.ID, CaseNumber: c.Number, CaseTitle: c.Title, Status: store.WorkOpen, CreatedAt: now, Test: c.Test, App: c.App}
 		w.Decision = decisionField(p, wi.Node)
 		if k := engine.RowsOf(p, wi.Node); k != "" && w.Input != nil { // which row this one is for
@@ -596,6 +605,9 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 	}
 
 	for _, sc := range fx.StartChildren {
+		if t := findToken(c.Instance, sc.ParentToken); t == nil || t.Wait != engine.WaitCall {
+			continue // the sub-case before it was done at once, and that was enough
+		}
 		title := c.Title + " / " + s.typeName(ctx, sc.ProcessKey)
 		if sc.Row != "" {
 			if x := s.rowLabel(ctx, c, sc.Row, sc.Vars); x != "" {
@@ -606,6 +618,9 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			FiscalYear: c.FiscalYear, Title: title, Vars: sc.Vars, ParentID: c.ID, testParent: c.Test, fromParent: true}, sc.ParentToken)
 		if err != nil {
 			return nil, fmt.Errorf("call activity %s: %w", sc.ProcessKey, err)
+		}
+		if err := s.again(ctx, c); err != nil {
+			return nil, err
 		}
 	}
 	for _, pt := range fx.CancelChild {
@@ -650,7 +665,20 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			}
 		}
 	}
-	return skipped, nil
+	return skipped, s.again(ctx, c)
+}
+
+// again reads a case that others may have moved on while its own step was
+// done: a sub-case that ended at once, a message somebody answered.
+func (s *Service) again(ctx context.Context, c *store.Case) error {
+	x, err := s.S.GetCase(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	if x.Revision != c.Revision {
+		*c = *x
+	}
+	return nil
 }
 
 func skip(b store.Binding, vars map[string]any) bool {

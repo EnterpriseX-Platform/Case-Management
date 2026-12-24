@@ -2,7 +2,9 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,7 +185,8 @@ func TestAnswerTheCaseCannotTakeIsAnIncident(t *testing.T) {
 	kid := r.draft("kid", kidFlow)
 	publish(t, r.s, r.ctx, r.draft("call", callFlow))
 	a, b := r.start("call"), r.start("call")
-	for range 3 {
+	js, _ := r.s.S.ListJobs(r.ctx, a.ID)
+	for range 6 {
 		if _, err := r.s.RunJobs(r.ctx, "w", 10); err != nil {
 			t.Fatal(err)
 		}
@@ -198,6 +201,9 @@ func TestAnswerTheCaseCannotTakeIsAnIncident(t *testing.T) {
 	}
 	if _, err := r.s.RunJobs(r.ctx, "w", 10); err != nil || tokenAt(t, r.s, r.ctx, a.ID, "open") == nil {
 		t.Fatal(err)
+	}
+	if c, _ := r.s.S.GetCase(r.ctx, a.ID); c.Instance.Vars["key"] != js[0].ID {
+		t.Fatal("asked again under another key: the other side does it twice")
 	}
 }
 
@@ -226,5 +232,159 @@ func TestMovingACaseKeepsEveryCall(t *testing.T) {
 	}
 	if got, err := r.s.S.GetCase(r.ctx, c.ID); err != nil || got.Instance.Status != engine.Completed {
 		t.Fatal(err, got.Instance.Status)
+	}
+}
+
+// A case ended or moved while its call was put off: the call is not made.
+func TestNoCallForACaseThatWentOn(t *testing.T) {
+	r := newRobust(t)
+	r.call.fail, r.call.err = 100, errors.New("down")
+	publish(t, r.s, r.ctx, r.draft("kid", kidFlow))
+	publish(t, r.s, r.ctx, r.draft("call", callFlow))
+	c := r.start("call")
+	if _, err := r.s.RunJobs(r.ctx, "w", 10); err != nil {
+		t.Fatal(err)
+	}
+	js, _ := r.s.S.ListJobs(r.ctx, c.ID)
+	if _, err := r.s.Cancel(r.ctx, admin, c.ID, "over"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.S.PutJob(r.ctx, js[0]); err != nil { // as if the cancel came in between
+		t.Fatal(err)
+	}
+	r.now = r.now.Add(time.Hour)
+	if _, err := r.s.RunJobs(r.ctx, "w", 10); err != nil || r.call.calls.Load() != 1 {
+		t.Fatal(err, r.call.calls.Load())
+	}
+	if js, _ := r.s.S.ListJobs(r.ctx, c.ID); len(js) != 0 {
+		t.Fatal("the call is still planned")
+	}
+}
+
+// What was told about a deadline goes with the step it belonged to.
+func TestTimerIncidentGoesWithItsStep(t *testing.T) {
+	needsUndo(t)
+	r := newRobust(t)
+	r.draft("kid", kidFlow) // never published
+	publish(t, r.s, r.ctx, r.draft("late", strings.Replace(lateFlow, `sourceRef="a" targetRef="e"`, `sourceRef="a" targetRef="b"`, 1)[:len(lateFlow)-len("</process></definitions>")]+
+		`<userTask id="b" cm:role="clerk"/><sequenceFlow id="9" sourceRef="b" targetRef="e"/></process></definitions>`))
+	c := r.start("late")
+	r.now = r.now.Add(25 * time.Hour)
+	for range 6 {
+		if _, err := r.s.RunTimers(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+		r.now = r.now.Add(11 * time.Minute)
+	}
+	inc := r.open(c.ID)
+	if len(inc) != 1 {
+		t.Fatal("nobody was told")
+	}
+	if _, err := r.s.Complete(r.ctx, clerk, inbox(t, r.s, r.ctx, clerk, c.ID)[0].ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.s.S.GetCase(r.ctx, c.ID); len(r.open(c.ID)) != 0 || got.Incidents != 0 {
+		t.Fatal("still told though the step is done")
+	}
+	if _, err := r.s.ResolveIncident(r.ctx, admin, inc[0].ID, "move", "a", nil, ""); !errors.Is(err, app.ErrConflict) || tokenAt(t, r.s, r.ctx, c.ID, "b") == nil {
+		t.Fatal(err, "pulled out of the next step")
+	}
+}
+
+// a deadline that is past already leads back to its own step
+const roundFlow = robustHead + `<startEvent id="s"/><exclusiveGateway id="m"/><userTask id="a" cm:role="clerk"/>
+<boundaryEvent id="late" attachedToRef="a"><timerEventDefinition><timeDate>2026-11-01T00:00:00Z</timeDate></timerEventDefinition></boundaryEvent><endEvent id="e"/>
+<sequenceFlow id="1" sourceRef="s" targetRef="m"/><sequenceFlow id="2" sourceRef="m" targetRef="a"/><sequenceFlow id="3" sourceRef="a" targetRef="e"/><sequenceFlow id="4" sourceRef="late" targetRef="m"/></process></definitions>`
+
+func TestACaseThatGoesRoundLeavesRoomForOthers(t *testing.T) {
+	r := newRobust(t)
+	publish(t, r.s, r.ctx, r.draft("round", roundFlow))
+	r.start("round")
+	for i, want := range []int{1, 0, 0} {
+		if n, err := r.s.RunTimers(r.ctx); err != nil || n != want {
+			t.Fatal(i, n, err)
+		}
+	}
+	r.now = r.now.Add(2 * time.Minute)
+	if n, err := r.s.RunTimers(r.ctx); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+}
+
+const oneOf = robustHead + `<startEvent id="s"/><inclusiveGateway id="fork"/><userTask id="a" cm:role="clerk"/><userTask id="b" cm:role="clerk"/><inclusiveGateway id="join"/><userTask id="c" cm:role="clerk"/><endEvent id="e"/>
+<sequenceFlow id="1" sourceRef="s" targetRef="fork"/><sequenceFlow id="2" sourceRef="fork" targetRef="a"/><sequenceFlow id="3" sourceRef="fork" targetRef="b"/>
+<sequenceFlow id="4" sourceRef="a" targetRef="join"/><sequenceFlow id="5" sourceRef="b" targetRef="join"/><sequenceFlow id="6" sourceRef="join" targetRef="c"/><sequenceFlow id="7" sourceRef="c" targetRef="e"/></process></definitions>`
+
+// b became n, which leads elsewhere: nobody comes to the join any more
+const oneOfNew = robustHead + `<startEvent id="s"/><inclusiveGateway id="fork"/><userTask id="a" cm:role="clerk"/><userTask id="n" cm:role="clerk"/><inclusiveGateway id="join"/><userTask id="c" cm:role="clerk"/><endEvent id="e"/>
+<sequenceFlow id="1" sourceRef="s" targetRef="fork"/><sequenceFlow id="2" sourceRef="fork" targetRef="a"/><sequenceFlow id="3" sourceRef="fork" targetRef="n"/><sequenceFlow id="8" sourceRef="fork" targetRef="join"/>
+<sequenceFlow id="4" sourceRef="a" targetRef="join"/><sequenceFlow id="5" sourceRef="n" targetRef="e"/><sequenceFlow id="6" sourceRef="join" targetRef="c"/><sequenceFlow id="7" sourceRef="c" targetRef="e"/></process></definitions>`
+
+func TestMovingACaseReleasesItsJoin(t *testing.T) {
+	r := newRobust(t)
+	v1 := r.draft("two", oneOf)
+	publish(t, r.s, r.ctx, v1)
+	c := r.start("two")
+	for _, w := range inbox(t, r.s, r.ctx, clerk, c.ID) {
+		if w.Node == "a" {
+			if _, err := r.s.Complete(r.ctx, clerk, w.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	v2 := r.draft("two", oneOfNew)
+	publish(t, r.s, r.ctx, v2)
+	res, err := r.s.Migrate(r.ctx, admin, app.MigrationRequest{From: v1, To: v2, Mapping: map[string]string{"b": "n"}})
+	if err != nil || res.OK != 1 {
+		t.Fatalf("%v %+v", err, res.Cases)
+	}
+	if tokenAt(t, r.s, r.ctx, c.ID, "n") == nil || tokenAt(t, r.s, r.ctx, c.ID, "c") == nil {
+		t.Fatal("n and c must both be open")
+	}
+}
+
+const firstOf = robustHead + `<startEvent id="s"/><userTask id="a" cm:panel='{"kind":"vote","rule":"first","field":"who"}'/><endEvent id="e"/>
+<sequenceFlow id="1" sourceRef="s" targetRef="a"/><sequenceFlow id="4" sourceRef="a" targetRef="e"/></process></definitions>`
+
+// The first answer counts, and the step is switched off: one skip settles it.
+func TestSwitchedOffVoteIsPassedOver(t *testing.T) {
+	r := newRobust(t)
+	v, off := r.draft("vote", firstOf), false
+	if err := r.s.PutBindings(r.ctx, designer, v, []store.Binding{{NodeID: "a", Enabled: &off}}); err != nil {
+		t.Fatal(err)
+	}
+	publish(t, r.s, r.ctx, v)
+	r.s.E.Members = nil
+	c, err := r.s.StartCase(r.ctx, clerk, app.StartInput{ProcessKey: "vote", Vars: map[string]any{"who": []any{"x", "y"}}})
+	if err != nil || c.Instance.Status != engine.Completed {
+		t.Fatal(err)
+	}
+}
+
+// a sub-case without anything to do, next to a step that is switched off
+const atOnce = robustHead + `<startEvent id="s"/><parallelGateway id="fork"/><callActivity id="open" calledElement="quick"/><userTask id="a" cm:role="clerk"/><userTask id="b" cm:role="clerk"/><userTask id="c" cm:role="clerk"/><endEvent id="e"/>
+<sequenceFlow id="1" sourceRef="s" targetRef="fork"/><sequenceFlow id="2" sourceRef="fork" targetRef="open"/><sequenceFlow id="3" sourceRef="fork" targetRef="a"/>
+<sequenceFlow id="4" sourceRef="open" targetRef="b"/><sequenceFlow id="5" sourceRef="a" targetRef="c"/><sequenceFlow id="6" sourceRef="b" targetRef="e"/><sequenceFlow id="7" sourceRef="c" targetRef="e"/></process></definitions>`
+
+func TestSubCaseThatEndsAtOnce(t *testing.T) {
+	r := newRobust(t)
+	publish(t, r.s, r.ctx, r.draft("quick", robustHead+`<startEvent id="s"/><endEvent id="e"/><sequenceFlow id="1" sourceRef="s" targetRef="e"/></process></definitions>`))
+	v, off := r.draft("main", atOnce), false
+	if err := r.s.PutBindings(r.ctx, designer, v, []store.Binding{{NodeID: "a", Enabled: &off}}); err != nil {
+		t.Fatal(err)
+	}
+	publish(t, r.s, r.ctx, v)
+	c := r.start("main")
+	ws := inbox(t, r.s, r.ctx, clerk, c.ID)
+	if len(ws) != 2 {
+		t.Fatalf("%d steps are open, not b and c", len(ws))
+	}
+	for _, w := range ws {
+		if _, err := r.s.Complete(r.ctx, clerk, w.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := r.s.S.GetCase(r.ctx, c.ID); got.Instance.Status != engine.Completed {
+		t.Fatal(got.Instance.Status)
 	}
 }

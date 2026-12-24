@@ -176,6 +176,10 @@ func (r *run) drain() error {
 		}
 		t := r.q[0]
 		r.q = r.q[1:]
+		if t.Scope != "" && r.findToken(t.Scope) == nil { // the part it belongs to was cancelled meanwhile
+			r.disarm(t)
+			continue
+		}
 		if err := r.enter(t); err != nil {
 			if err := r.failed(t, err); err != nil {
 				return err
@@ -199,42 +203,105 @@ func (r *run) failed(t *Token, err error) error {
 }
 
 // releaseJoin lets one inclusive join go on that nothing can reach any more.
+// When nobody does anything but wait at joins, one also goes on if those it
+// waits for wait for it in turn: a way back round both of them.
 func (r *run) releaseJoin() (bool, error) {
+	open := func(t *Token) *bpmn.Node {
+		if n := r.p.Nodes[t.Node]; t.Wait == WaitJoin && n != nil && n.Type == bpmn.InclusiveGateway {
+			return n
+		}
+		return nil
+	}
 	for _, t := range r.in.Tokens {
-		n := r.p.Nodes[t.Node]
-		if t.Wait != WaitJoin || n == nil || n.Type != bpmn.InclusiveGateway || !r.nobodyComes(t.Scope, n) {
-			continue
+		if n := open(t); n != nil && r.nobodyComes(t.Scope, n) {
+			return true, r.goOn(t, n)
 		}
-		r.gather(t, n)
-		if err := r.inclusiveSplit(t, n); err != nil {
-			return true, r.failed(t, err)
+	}
+	if !r.onlyJoins() {
+		return false, nil
+	}
+	for _, t := range r.in.Tokens {
+		if n := open(t); n != nil && !slices.ContainsFunc(r.in.Tokens, func(x *Token) bool {
+			return x.Scope == t.Scope && x.Node != t.Node && r.canReach(x.Node, t.Node) && (x.Wait != WaitJoin || !r.canReach(t.Node, x.Node))
+		}) {
+			return true, r.goOn(t, n)
 		}
-		return true, nil
 	}
 	return false, nil
 }
 
-// stuck: only joins are left waiting, each for a way that nobody walks any
-// more. Nothing could ever move the case, so somebody is told.
+func (r *run) goOn(t *Token, n *bpmn.Node) error {
+	r.gather(t, n)
+	if err := r.inclusiveSplit(t, n); err != nil {
+		return r.failed(t, err)
+	}
+	return nil
+}
+
+// onlyJoins: nobody works, no time runs, nothing is called. What is inside a
+// part or a repeated step says whether that goes on.
+func (r *run) onlyJoins() bool {
+	return !slices.ContainsFunc(r.in.Tokens, func(t *Token) bool { return t.Wait != WaitJoin && t.Wait != WaitScope && t.Wait != WaitMulti })
+}
+
+// stuck tells somebody about what could never move by itself: a part of the
+// flow with nothing left inside, and joins that wait for a way nobody walks
+// any more when only joins are left waiting.
 func (r *run) stuck() {
 	if r.in.Status != Running {
 		return
 	}
-	var join *Token
+	filled := map[string]bool{}
 	for _, t := range r.in.Tokens {
-		switch t.Wait {
-		case WaitJoin:
-			if join == nil {
-				join = t
-			}
-		case WaitScope, WaitMulti: // what is inside says whether it goes on
-		default:
-			return
+		filled[t.Scope] = true
+	}
+	for _, t := range slices.Clone(r.in.Tokens) {
+		if (t.Wait == WaitScope || t.Wait == WaitMulti) && !filled[t.ID] {
+			r.raiseIncident(t, errors.New("nothing is left to do inside this step, and it is not finished"))
 		}
 	}
-	if join != nil {
-		r.raiseIncident(join, errors.New("the case waits here for a way that ended somewhere else"))
+	if len(r.in.Tokens) == 0 || !r.onlyJoins() {
+		return
 	}
+	var join *Token
+	for _, t := range r.in.Tokens {
+		if t.Wait != WaitJoin {
+			continue
+		}
+		// the one that is really stuck is not reached from another one
+		first := !slices.ContainsFunc(r.in.Tokens, func(x *Token) bool {
+			return x.Scope == t.Scope && x.Node != t.Node && r.canReach(x.Node, t.Node)
+		})
+		if join == nil || first {
+			join = t
+		}
+		if first {
+			break
+		}
+	}
+	if join == nil {
+		return
+	}
+	came := 0
+	for _, x := range r.at(join.Scope, join.Node) { // it stands for everybody who arrived
+		came += max(1, x.Came)
+		if x != join {
+			r.remove(x)
+		}
+	}
+	join.Came = came
+	r.raiseIncident(join, errors.New("the case waits here for a way that ended somewhere else"))
+}
+
+// at are the tokens that wait at a join, also the one somebody was told about.
+func (r *run) at(scope, join string) []*Token {
+	var out []*Token
+	for _, x := range r.in.Tokens {
+		if x.Node == join && x.Scope == scope && (x.Wait == WaitJoin || x.Wait == WaitIncident && x.Came > 0) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // asked forgets who a step was opened again for and what was asked: that was
@@ -251,28 +318,56 @@ func (t *Token) Leftover() bool {
 func (r *run) leave(t *Token) {
 	n := r.p.Nodes[t.Node]
 	t.asked()
+	t.Key, t.Came = "", 0
+	outs, err := r.ways(t, n)
+	if err != nil { // the step is done; somebody has to say where the case goes
+		t.Done = true
+		r.raiseIncident(t, err)
+		return
+	}
 	r.log(n.ID, "leave", t.ID)
-	outs := n.Outgoing
 	if len(outs) == 0 {
 		r.scopeTokenDone(t)
 		return
 	}
-	// Activities: conditional outgoing flows behave like an inclusive split.
-	for i, fid := range outs {
-		f := r.p.Flows[fid]
-		if bpmn.IsActivity(n.Type) && f.Condition != "" && fid != n.DefaultFlow {
-			ok, _ := evalBool(f.Condition, r.vars(t))
+	r.take(t, outs)
+}
+
+// ways are the flows a token leaves its node by. Conditions on the ways out of
+// a step behave like an inclusive split; its default is for no condition true.
+func (r *run) ways(t *Token, n *bpmn.Node) ([]string, error) {
+	if !bpmn.IsActivity(n.Type) {
+		return n.Outgoing, nil
+	}
+	var out []string
+	var bad error
+	matched := false
+	for _, fid := range n.Outgoing {
+		if fid == n.DefaultFlow {
+			continue
+		}
+		if c := r.p.Flows[fid].Condition; c != "" {
+			ok, err := evalBool(c, r.vars(t))
+			if err != nil {
+				bad = err
+			}
 			if !ok {
 				continue
 			}
+			matched = true
 		}
-		nt := t
-		if i > 0 {
-			nt = &Token{ID: r.tid(), Scope: t.Scope, Locals: t.Locals}
-		}
-		nt.Node, nt.Wait = f.Target, WaitNone
-		r.q = append(r.q, nt)
+		out = append(out, fid)
 	}
+	if !matched && slices.Contains(n.Outgoing, n.DefaultFlow) {
+		out = append(out, n.DefaultFlow)
+	}
+	if len(out) == 0 && len(n.Outgoing) > 0 {
+		if bad != nil {
+			return nil, bad
+		}
+		return nil, errors.New("no condition after this step is true, so nothing says where the case goes")
+	}
+	return out, nil
 }
 
 func (r *run) take(t *Token, flowIDs []string) {
@@ -291,6 +386,11 @@ func (r *run) enter(t *Token) error {
 	n := r.p.Nodes[t.Node]
 	if n == nil {
 		return fmt.Errorf("engine: unknown node %s", t.Node)
+	}
+	if t.Done {
+		t.Done = false
+		r.leave(t)
+		return nil
 	}
 	r.log(n.ID, "enter", t.ID)
 
@@ -345,7 +445,8 @@ func (r *run) enter(t *Token) error {
 		// executed (and retried) by a worker, which reports back.
 		r.addWaiting(t, WaitJob)
 		r.armBoundaries(t, n)
-		r.fx.NewJobs = append(r.fx.NewJobs, Job{InstanceID: r.in.ID, TokenID: t.ID, Node: n.ID, Kind: kind, Vars: copyVars(r.vars(t))})
+		r.fx.NewJobs = append(r.fx.NewJobs, Job{InstanceID: r.in.ID, TokenID: t.ID, Node: n.ID, Kind: kind, Vars: copyVars(r.vars(t)), Key: t.Key})
+		t.Key = ""
 
 	case bpmn.ScriptTask:
 		out, err := runScript(n.Script, r.vars(t))
@@ -435,13 +536,10 @@ func (r *run) enter(t *Token) error {
 	case bpmn.IntermediateThrowEvent:
 		switch n.Event {
 		case bpmn.EvLink:
-			for _, c := range r.p.Nodes {
-				if c.Type == bpmn.IntermediateCatchEvent && c.Event == bpmn.EvLink &&
-					c.MessageRef == n.MessageRef && c.Parent == n.Parent {
-					t.Node = c.ID
-					r.q = append(r.q, t)
-					return nil
-				}
+			if c := r.linked(n); c != nil {
+				t.Node = c.ID
+				r.q = append(r.q, t)
+				return nil
 			}
 			return fmt.Errorf("engine: link target %q not found", n.MessageRef)
 		case bpmn.EvMessage:
@@ -449,7 +547,9 @@ func (r *run) enter(t *Token) error {
 		case bpmn.EvSignal:
 			r.fx.Outbound = append(r.fx.Outbound, Outbound{Kind: "signal", Name: firstNonEmpty(n.SignalRef, n.Name), Vars: r.vars(t)})
 		case bpmn.EvEscalation:
-			r.escalate(t, n.ErrorCode)
+			if r.escalate(t, n.ErrorCode) {
+				return nil
+			}
 		}
 		r.leave(t)
 
@@ -666,19 +766,14 @@ func (r *run) inclusiveSplit(t *Token, n *bpmn.Node) error {
 // tokens of the same scope have arrived. Arrived tokens are merged into t.
 func (r *run) join(t *Token, n *bpmn.Node, need int) bool {
 	r.addWaiting(t, WaitJoin)
-	var here []*Token
-	for _, x := range r.in.Tokens {
-		if x.Node == n.ID && x.Wait == WaitJoin && x.Scope == t.Scope {
-			here = append(here, x)
-		}
+	came := 0
+	for _, x := range r.at(t.Scope, n.ID) {
+		came += max(1, x.Came)
 	}
-	if len(here) < need {
+	if came < need {
 		return false
 	}
-	for _, x := range here {
-		r.remove(x)
-	}
-	t.Wait = WaitNone
+	r.gather(t, n)
 	return true
 }
 
@@ -708,14 +803,14 @@ func (r *run) nobodyComes(scope string, n *bpmn.Node) bool {
 
 // gather makes the tokens that wait at join n one: t, which goes on.
 func (r *run) gather(t *Token, n *bpmn.Node) {
-	for _, x := range append([]*Token(nil), r.in.Tokens...) {
-		if x.Node == n.ID && x.Wait == WaitJoin && x.Scope == t.Scope {
-			r.remove(x)
-		}
+	for _, x := range r.at(t.Scope, n.ID) {
+		r.remove(x)
 	}
-	t.Wait = WaitNone
+	t.Wait, t.Came = WaitNone, 0
 }
 
+// canReach: a token at from may come to the join at to, by the ways drawn, by
+// what hangs on the edge of a step (a deadline, an error) or by a link.
 func (r *run) canReach(from, to string) bool {
 	seen := map[string]bool{}
 	stack := []string{from}
@@ -736,8 +831,27 @@ func (r *run) canReach(from, to string) bool {
 			}
 			stack = append(stack, tg)
 		}
+		for _, b := range r.p.Boundaries(id) {
+			stack = append(stack, b.ID)
+		}
+		if c := r.linked(r.p.Nodes[id]); c != nil {
+			stack = append(stack, c.ID)
+		}
 	}
 	return false
+}
+
+// linked is where a link leads.
+func (r *run) linked(n *bpmn.Node) *bpmn.Node {
+	if n.Type != bpmn.IntermediateThrowEvent || n.Event != bpmn.EvLink {
+		return nil
+	}
+	for _, c := range r.p.Nodes {
+		if c.Type == bpmn.IntermediateCatchEvent && c.Event == bpmn.EvLink && c.MessageRef == n.MessageRef && c.Parent == n.Parent {
+			return c
+		}
+	}
+	return nil
 }
 
 func (r *run) enterEnd(t *Token, n *bpmn.Node) error {
@@ -751,9 +865,7 @@ func (r *run) enterEnd(t *Token, n *bpmn.Node) error {
 		c := r.findToken(t.Scope)
 		r.cancelScope(t.Scope)
 		if c != nil {
-			r.remove(c)
-			r.disarm(c)
-			r.leave(c)
+			r.complete(c) // one of several goes back to its step
 		}
 		return nil
 	case bpmn.EvError:
@@ -763,7 +875,9 @@ func (r *run) enterEnd(t *Token, n *bpmn.Node) error {
 	case bpmn.EvSignal:
 		r.fx.Outbound = append(r.fx.Outbound, Outbound{Kind: "signal", Name: firstNonEmpty(n.SignalRef, n.Name), Vars: r.vars(t)})
 	case bpmn.EvEscalation:
-		r.escalate(t, n.ErrorCode)
+		if r.escalate(t, n.ErrorCode) {
+			return nil
+		}
 	}
 	r.scopeTokenDone(t)
 	return nil
@@ -865,6 +979,14 @@ func (r *run) throwError(t *Token, code, msg string) error {
 	r.log(t.Node, "error", t.ID)
 	cur := t
 	for {
+		if cur.MIInner { // an event on the edge belongs to the whole step, not to one of its rows
+			if c := r.findToken(cur.Scope); c != nil {
+				if cur == t {
+					r.remove(t)
+				}
+				cur = c
+			}
+		}
 		// boundary on the activity the token sits on (a task raising the
 		// error) or on an enclosing sub-process / multi-instance container
 		if bpmn.IsActivity(r.p.Nodes[cur.Node].Type) {
@@ -890,18 +1012,24 @@ func (r *run) throwError(t *Token, code, msg string) error {
 	}
 }
 
-func (r *run) escalate(t *Token, code string) {
+// escalate tells the parts around t; true when that ended the part t is in.
+func (r *run) escalate(t *Token, code string) bool {
 	for s := t.Scope; s != ""; {
 		c := r.findToken(s)
 		if c == nil {
-			return
+			return false
+		}
+		if c.MIInner {
+			s = c.Scope
+			continue
 		}
 		if b := r.matchBoundary(c.Node, bpmn.EvEscalation, code); b != nil {
 			r.fireBoundary(c, b)
-			return
+			return b.CancelActivity
 		}
 		s = c.Scope
 	}
+	return false
 }
 
 func (r *run) matchBoundary(activity string, ev bpmn.EventKind, code string) *bpmn.Node {
@@ -1021,6 +1149,7 @@ func (e *Engine) Retry(ctx context.Context, p *bpmn.Process, in *Instance, token
 	if t == nil || t.Wait != WaitIncident {
 		return nil, ErrNotWaiting
 	}
+	r.disarm(t) // its deadlines run anew with the step
 	r.remove(t)
 	t.Wait, t.Error = WaitNone, ""
 	r.q = append(r.q, t)
@@ -1230,22 +1359,46 @@ func (e *Engine) MoveToken(ctx context.Context, p *bpmn.Process, in *Instance, t
 	if err != nil {
 		return nil, err
 	}
-	t := r.findToken(tokenID)
-	if t == nil {
+	if r.findToken(tokenID) == nil {
 		return nil, ErrNotWaiting
 	}
+	if err := r.move(tokenID, toNode); err != nil {
+		return nil, err
+	}
+	return r.fx, r.drain()
+}
+
+// MoveTokens relocates several tokens before any of them goes on, so that no
+// join is judged while part of the case still stands in the old version.
+func (e *Engine) MoveTokens(ctx context.Context, p *bpmn.Process, in *Instance, to map[string]string, by string) (*Effects, error) {
+	r, err := e.load(ctx, p, in, by)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range slices.Clone(in.Tokens) {
+		if n, ok := to[t.ID]; ok && r.findToken(t.ID) != nil { // else it went with its step
+			if err := r.move(t.ID, n); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return r.fx, r.drain()
+}
+
+func (r *run) move(tokenID, toNode string) error {
+	t := r.findToken(tokenID)
 	if t.MIInner { // one of several items: the whole step moves, not one person's part of it
 		if c := r.findToken(t.Scope); c != nil {
 			t = c
 		}
 	}
-	if p.Nodes[toNode] == nil {
-		return nil, fmt.Errorf("engine: unknown node %s", toNode)
+	if r.p.Nodes[toNode] == nil {
+		return fmt.Errorf("engine: unknown node %s", toNode)
 	}
 	r.cancelToken(t)
 	r.log(toNode, "migrate", t.ID)
 	r.q = append(r.q, &Token{ID: r.tid(), Node: toNode, Scope: t.Scope, Locals: t.Locals})
-	return r.fx, r.drain()
+	return nil
 }
 
 func copyVars(m map[string]any) map[string]any {

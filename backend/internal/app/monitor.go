@@ -385,7 +385,7 @@ func (s *Service) Explore(ctx context.Context, by Actor, f ExplorerFilter) ([]Ex
 		if q != "" && !strings.Contains(strings.ToLower(c.Number+" "+c.Title), q) {
 			continue
 		}
-		row := ExplorerRow{Case: c, StageName: firstNonEmpty(names[c.Stage], c.Stage)}
+		row := ExplorerRow{Case: c, StageName: firstNonEmpty(names[c.Stage], c.Stage), Incident: c.Incidents > 0}
 		atNode := false
 		for _, t := range c.Instance.Tokens {
 			if t.Node == f.Node {

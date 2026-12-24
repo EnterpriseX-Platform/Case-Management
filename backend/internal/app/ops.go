@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"strings"
 	"sync/atomic"
@@ -53,6 +54,9 @@ func (s *Service) applyOps(ctx context.Context, c *store.Case, p *bpmn.Process, 
 		}
 	}
 	for _, j := range fx.NewJobs {
+		if findToken(in, j.TokenID) == nil {
+			continue
+		}
 		max := 5
 		if n := p.Nodes[j.Node]; n != nil {
 			if r := s.connectorTries(ctx, c.VersionID, n.Ext["connector"]); r > 0 {
@@ -118,17 +122,33 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 			}
 		}
 	}
-	var open []*store.IncidentRec
+	var settled []*store.IncidentRec
 	if c.Incidents > 0 {
-		var err error
-		if open, err = s.S.ListIncidents(ctx, store.IncidentOpen, c.ID); err != nil {
+		open, err := s.S.ListIncidents(ctx, store.IncidentOpen, c.ID)
+		if err != nil {
 			return err
+		}
+		var timers map[string]bool
+		for _, inc := range open {
+			if inc.Timer == "" || timers != nil {
+				continue
+			}
+			ts, err := s.S.ListTimers(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			timers = map[string]bool{}
+			for _, tm := range ts {
+				timers[tm.ID] = true
+			}
 		}
 		c.Incidents = 0
 		for _, inc := range open {
-			if stands(in, inc) {
-				c.Incidents++
+			if !stands(in, inc, timers) {
+				settled = append(settled, inc)
+				continue
 			}
+			c.Incidents++
 		}
 	}
 	if err := s.noteLabels(ctx, c); err != nil {
@@ -144,19 +164,17 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 		}
 	}
 	c.Subscribed = len(subs) > 0
-	for _, inc := range open {
-		if !stands(in, inc) {
-			now := s.Now()
-			inc.Status, inc.ResolvedAt = store.IncidentResolved, &now
-			if inc.Resolution == "" {
-				inc.Resolution = "cleared"
-				if in.Status == engine.Cancelled {
-					inc.Resolution = "cancelled"
-				}
+	for _, inc := range settled {
+		now := s.Now()
+		inc.Status, inc.ResolvedAt = store.IncidentResolved, &now
+		if inc.Resolution == "" {
+			inc.Resolution = "cleared"
+			if in.Status == engine.Cancelled {
+				inc.Resolution = "cancelled"
 			}
-			if err := s.S.PutIncident(ctx, inc); err != nil {
-				return err
-			}
+		}
+		if err := s.S.PutIncident(ctx, inc); err != nil {
+			return err
 		}
 	}
 	s.tellMoved(ctx, c, p, from, over, last)
@@ -164,13 +182,14 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 }
 
 // stands: the step still waits for somebody to help, or a letter is missing.
-func stands(in *engine.Instance, inc *store.IncidentRec) bool {
+// timers are those the case still has.
+func stands(in *engine.Instance, inc *store.IncidentRec, timers map[string]bool) bool {
 	if inc.Letter != "" {
 		return in.Status != engine.Cancelled
 	}
 	t := findToken(in, inc.TokenID)
 	if inc.Timer != "" { // the step waits on, its time could not be kept
-		return t != nil && in.Status == engine.Running
+		return timers[inc.Timer] && in.Status == engine.Running
 	}
 	return t != nil && t.Wait == engine.WaitIncident
 }
@@ -245,6 +264,7 @@ func (s *Service) RunQueues(ctx context.Context, worker string, queues []string,
 	if err != nil {
 		return 0, err
 	}
+	var failed error
 	for i, j := range jobs {
 		err := s.runJob(ctx, j)
 		if err == nil {
@@ -254,66 +274,104 @@ func (s *Service) RunQueues(ctx context.Context, worker string, queues []string,
 			return i, err
 		}
 		// the call was made, but the case could not go on with the answer: the
-		// others are not to wait for it, nor the call to be made for ever
+		// others are not to wait for it
 		if err := s.jobStopped(ctx, j, err); err != nil {
-			return i, err
+			failed = err
 		}
 	}
-	return len(jobs), nil
+	return len(jobs), failed
 }
 
-// jobStopped makes an incident of a job whose answer the case could not take.
-// When not even that works, the job waits longer each time.
+// jobTries is how often a case is asked to go on with an answer before
+// somebody is told.
+const jobTries = 5
+
+// jobStopped keeps a job whose answer the case could not take for another
+// time; when that does not help it is an incident.
 func (s *Service) jobStopped(ctx context.Context, j *store.JobRec, why error) error {
 	slog.ErrorContext(ctx, "job", "case", j.CaseID, "step", j.Node, "err", why)
-	if !errors.Is(why, ErrConflict) { // somebody else was busy with the case: only later
+	wait := 0
+	if errors.Is(why, ErrConflict) && j.Busy < busyTries {
+		j.Busy++
+		wait = min(j.Busy, 5)
+	} else {
+		j.Stops++
+		wait = j.Stops
+	}
+	if j.Stops >= jobTries {
 		err := s.tx(ctx, func(ctx context.Context) error {
-			c, err := s.S.GetCase(ctx, j.CaseID)
-			if err != nil {
+			c, p, err := s.jobCase(ctx, j)
+			if err != nil || c == nil {
 				return err
 			}
-			if c.Instance.Status != engine.Running {
-				return s.S.DeleteJob(ctx, j.ID)
-			}
-			p, _, err := s.Process(ctx, c.VersionID)
-			if err != nil {
-				return err
+			if t := findToken(c.Instance, j.TokenID); t != nil && j.Answered {
+				t.Key = jobKey(j) // asked again, the other side sees it is the same
 			}
 			fx, err := s.E.FailJob(ctx, p, c.Instance, j.TokenID, why)
-			if errors.Is(err, engine.ErrNotWaiting) {
-				return s.S.DeleteJob(ctx, j.ID)
-			}
 			if err != nil {
 				return err
 			}
 			if err := s.S.DeleteJob(ctx, j.ID); err != nil {
 				return err
 			}
-			Metrics.JobsFailed.Add(1)
 			return s.apply(ctx, SystemActor("job"), c, p, fx)
 		})
+		if err == nil {
+			Metrics.JobsFailed.Add(1)
+		}
 		if err == nil || ctx.Err() != nil {
 			return err
 		}
 	}
-	j.Attempts++
-	j.Status, j.LastError, j.LeaseUntil = store.JobPending, why.Error(), nil
-	j.NextRunAt = s.Now().Add(backoff(j.Attempts))
-	return s.S.PutJob(ctx, j)
+	return s.jobLater(ctx, j, why, wait)
 }
 
-func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
+// jobLater puts a job back, unless its step is gone.
+func (s *Service) jobLater(ctx context.Context, j *store.JobRec, why error, wait int) error {
+	return s.tx(ctx, func(ctx context.Context) error {
+		if _, err := s.S.GetJob(ctx, j.ID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		j.Status, j.LastError, j.LeaseUntil = store.JobPending, why.Error(), nil
+		j.NextRunAt = s.Now().Add(backoff(wait))
+		return s.S.PutJob(ctx, j)
+	})
+}
+
+// jobCase is the case a job belongs to; nil when nobody waits for the job any
+// more, and then the job is taken away.
+func (s *Service) jobCase(ctx context.Context, j *store.JobRec) (*store.Case, *bpmn.Process, error) {
 	c, err := s.S.GetCase(ctx, j.CaseID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil, s.S.DeleteJob(ctx, j.ID)
+	}
 	if err != nil {
-		return s.S.DeleteJob(ctx, j.ID)
+		return nil, nil, err
+	}
+	t := findToken(c.Instance, j.TokenID)
+	if c.Instance.Status != engine.Running || t == nil || t.Wait != engine.WaitJob || t.Node != j.Node {
+		return nil, nil, s.S.DeleteJob(ctx, j.ID)
 	}
 	p, _, err := s.Process(ctx, c.VersionID)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	n := p.Nodes[j.Node]
-	if n == nil {
-		return s.S.DeleteJob(ctx, j.ID)
+	if p.Nodes[j.Node] == nil {
+		return nil, nil, s.S.DeleteJob(ctx, j.ID)
+	}
+	return c, p, nil
+}
+
+// jobKey is what the other side knows the call by, however often it is made.
+func jobKey(j *store.JobRec) string { return firstNonEmpty(j.Key, j.ID) }
+
+func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
+	c, p, err := s.jobCase(ctx, j)
+	if err != nil || c == nil {
+		return err
 	}
 	if j.Trace != "" { // continue the trace of the request that started this work
 		parts := strings.Split(j.Trace, "-")
@@ -321,57 +379,32 @@ func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
 			ctx = WithTrace(ctx, parts[1], j.Trace)
 		}
 	}
-	jctx := WithIdempotencyKey(ctx, j.ID)
-	var out map[string]any
-	var handled bool
-	var callErr error
-	if fn := action(n.Ext["action"]); fn != nil {
-		in := map[string]string{}
-		for k, v := range n.Ext {
-			in[k] = s.expand(ctx, v, j.Vars)
-		}
-		out, callErr = fn(jctx, s, c, in)
-		handled = true
-	} else {
-		out, handled, callErr = s.studioJob(jctx, c.VersionID, n, j.Vars)
-	}
-	if handled {
-		// decision table / studio connector
-	} else if j.Kind == engine.JobRule {
-		out, callErr = s.E.H.Rule(jctx, n, j.Vars)
-	} else {
-		out, callErr = s.E.H.Service(jctx, n, j.Vars)
+	out, callErr := j.Answer, error(nil)
+	if !j.Answered {
+		out, callErr = s.call(WithIdempotencyKey(ctx, jobKey(j)), c, p.Nodes[j.Node], j)
 	}
 	var be *engine.BPMNError
 	if callErr != nil && !errors.As(callErr, &be) && j.Attempts+1 < j.MaxAttempts {
 		j.Attempts++
-		j.Status, j.LastError, j.LeaseUntil = store.JobPending, callErr.Error(), nil
-		j.NextRunAt = s.Now().Add(backoff(j.Attempts))
 		Metrics.JobsRetried.Add(1)
-		return s.S.PutJob(ctx, j)
+		return s.jobLater(ctx, j, callErr, j.Attempts)
+	}
+	if callErr == nil {
+		j.Answered, j.Answer = true, out
 	}
 	err = s.tx(ctx, func(ctx context.Context) error {
-		c, err := s.S.GetCase(ctx, j.CaseID)
-		if err != nil {
+		c, p, err := s.jobCase(ctx, j)
+		if err != nil || c == nil {
 			return err
 		}
-		if c.Instance.Status != engine.Running {
-			return s.S.DeleteJob(ctx, j.ID)
-		}
 		var fx *engine.Effects
-		if callErr == nil {
-			fx, err = s.E.CompleteJob(ctx, p, c.Instance, j.TokenID, out)
-			Metrics.JobsDone.Add(1)
-		} else {
-			if be != nil {
-				fx, err = s.E.FailJob(ctx, p, c.Instance, j.TokenID, be)
-			} else {
-				fx, err = s.E.FailJob(ctx, p, c.Instance, j.TokenID, fmt.Errorf("%w (after %d attempts)", callErr, j.Attempts+1))
-			}
-			Metrics.JobsFailed.Add(1)
-		}
-		if errors.Is(err, engine.ErrNotWaiting) { // token moved on meanwhile
-			return s.S.DeleteJob(ctx, j.ID)
+		switch {
+		case callErr == nil:
+			fx, err = s.E.CompleteJob(ctx, p, c.Instance, j.TokenID, maps.Clone(out))
+		case be != nil:
+			fx, err = s.E.FailJob(ctx, p, c.Instance, j.TokenID, be)
+		default:
+			fx, err = s.E.FailJob(ctx, p, c.Instance, j.TokenID, fmt.Errorf("%w (after %d attempts)", callErr, j.Attempts+1))
 		}
 		if err != nil {
 			return err
@@ -381,7 +414,32 @@ func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
 		}
 		return s.apply(ctx, SystemActor("job"), c, p, fx)
 	})
+	if err == nil {
+		if callErr == nil {
+			Metrics.JobsDone.Add(1)
+		} else {
+			Metrics.JobsFailed.Add(1)
+		}
+	}
 	return err
+}
+
+// call does what an automatic step says.
+func (s *Service) call(ctx context.Context, c *store.Case, n *bpmn.Node, j *store.JobRec) (map[string]any, error) {
+	if fn := action(n.Ext["action"]); fn != nil {
+		in := map[string]string{}
+		for k, v := range n.Ext {
+			in[k] = s.expand(ctx, v, j.Vars)
+		}
+		return fn(ctx, s, c, in)
+	}
+	if out, handled, err := s.studioJob(ctx, c.VersionID, n, j.Vars); handled {
+		return out, err // decision table / studio connector
+	}
+	if j.Kind == engine.JobRule {
+		return s.E.H.Rule(ctx, n, j.Vars)
+	}
+	return s.E.H.Service(ctx, n, j.Vars)
 }
 
 // jobQueue routes a job: decision tables run in-process (engine queue);
@@ -453,6 +511,13 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 			}
 			return s.E.Retry(ctx, p, c.Instance, inc.TokenID, by.ID)
 		case "move":
+			if inc.Timer != "" { // its step may be done long ago
+				if tm, err := s.timer(ctx, c.ID, inc.Timer); err != nil {
+					return nil, err
+				} else if tm == nil {
+					return nil, conflict("the step this was about is done")
+				}
+			}
 			mark("moved")
 			return s.E.MoveToken(ctx, p, c.Instance, inc.TokenID, toNode, by.ID)
 		case "cancel":

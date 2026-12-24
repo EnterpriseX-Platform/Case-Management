@@ -320,6 +320,10 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 			if len(n.Outgoing) > 1 && !hasOtherwise(p, n) {
 				say("warning", "no-otherwise", id)
 			}
+		default:
+			if (bpmn.IsActivity(n.Type) || n.Type == bpmn.InclusiveGateway) && len(n.Outgoing) > 0 && !hasOtherwise(p, n) {
+				say("warning", "no-otherwise", id)
+			}
 		}
 		for _, fid := range n.Outgoing {
 			if f := p.Flows[fid]; f != nil && f.Condition != "" {

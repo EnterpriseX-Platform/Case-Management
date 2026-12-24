@@ -131,24 +131,18 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, dst *bpmn.Process, toVersion string, moves map[string]string) error {
 	in := c.Instance
 	in.VersionID, c.VersionID = toVersion, toVersion
-	var all *engine.Effects
-	for _, t := range append([]*engine.Token(nil), in.Tokens...) {
-		if findToken(in, t.ID) == nil {
-			continue // one of several: it went with its step
+	to := map[string]string{}
+	for _, t := range in.Tokens {
+		if moves[t.Node] != t.Node {
+			to[t.ID] = moves[t.Node]
+			continue
 		}
-		to := moves[t.Node]
-		if to == t.Node {
-			in.History = append(in.History, engine.HistoryEntry{At: s.Now(), Node: t.Node, Event: "migrate", Token: t.ID, By: by.ID})
-			continue // same step exists: keep token and its open work item
-		}
-		fx, err := s.E.MoveToken(ctx, dst, in, t.ID, to, by.ID)
-		if err != nil {
-			return err
-		}
-		all = all.Then(fx)
+		// same step exists: keep token and its open work item
+		in.History = append(in.History, engine.HistoryEntry{At: s.Now(), Node: t.Node, Event: "migrate", Token: t.ID, By: by.ID})
 	}
-	if all == nil {
-		return s.S.PutCase(ctx, c)
+	fx, err := s.E.MoveTokens(ctx, dst, in, to, by.ID)
+	if err != nil {
+		return err
 	}
-	return s.apply(ctx, by, c, dst, all)
+	return s.apply(ctx, by, c, dst, fx)
 }

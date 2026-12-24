@@ -59,6 +59,9 @@ type Token struct {
 	Signal  string `json:"signal,omitempty"`
 	Cond    string `json:"cond,omitempty"`
 	Error   string `json:"error,omitempty"` // incident message
+	Came    int    `json:"came,omitempty"`  // how many ways this token stands for at a join that somebody must help
+	Done    bool   `json:"done,omitempty"`  // the step is done, only the way on was not found
+	Key     string `json:"key,omitempty"`   // the call was answered already: the next one is made under the same key
 }
 
 // HistoryEntry records the path a case actually walked (for audit & replay).
@@ -125,6 +128,8 @@ type Timer struct {
 	DueAt      time.Time `json:"dueAt"`
 	// Tries counts how often what it leads to could not be done.
 	Tries int `json:"tries,omitempty"`
+	// Busy counts how often somebody else was changing the case at that moment.
+	Busy int `json:"busy,omitempty"`
 }
 
 type StartChild struct {
@@ -156,6 +161,7 @@ type Job struct {
 	Node       string         `json:"node"`
 	Kind       JobKind        `json:"kind"`
 	Vars       map[string]any `json:"vars,omitempty"`
+	Key        string         `json:"key,omitempty"` // of an earlier call that was answered: the other side sees it is the same
 }
 
 // Incident is a token parked by a technical failure.
