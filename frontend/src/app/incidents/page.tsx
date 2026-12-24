@@ -6,6 +6,7 @@ import { useDialog } from "@lowcode/ui/useDialog";
 import Link from "@/components/TLink";
 import { Fragment, useState } from "react";
 import { api } from "@/lib/api";
+import { why } from "@/lib/say";
 import { dt } from "@lowcode/core/format";
 import { useLoad } from "@lowcode/core/useLoad";
 import Dropdown from "@lowcode/ui/Dropdown";
@@ -54,7 +55,7 @@ export default function Incidents() {
                   <td className="nw">{dt(i.createdAt)}</td>
                   <td className="nw"><Link href={`/cases/${i.caseId}`}>{i.caseNumber}</Link></td>
                   <td>{i.nodeName}</td>
-                  <td className="in-m">{i.message}</td>
+                  <td className="in-m">{why(i.message)}</td>
                   <td>{i.status === "open" ? <Status s="failed" /> : <span className="small">{t(i.resolution === "retry" ? "tried again" : i.resolution === "cancel" ? "Cancelled" : i.resolution ?? "Resolved")}{i.resolvedBy ? "" : ` (${t("The system")})`}</span>}</td>
                   <td className="nw">
                     {i.status === "open" && <>

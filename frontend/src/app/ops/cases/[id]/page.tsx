@@ -12,6 +12,7 @@ import { dt, fieldValue, money } from "@lowcode/core/format";
 import { isNumber } from "@lowcode/core/numbers";
 import type { DataFieldDef } from "@lowcode/core/types";
 import { t } from "@/lib/i18n";
+import { why } from "@/lib/say";
 import { useLoad } from "@lowcode/core/useLoad";
 import Dropdown from "@lowcode/ui/Dropdown";
 import { Viewer } from "@lowcode/flow/Bpmn";
@@ -85,7 +86,7 @@ export default function Inspector() {
               return (
               <tr key={tk.id}>
                 <td>{d.steps[tk.node] ?? tk.node}<div className="small muted dev-only mono">{tk.id}, {tk.node}</div></td>
-                <td className={tk.wait === "incident" ? "late-t" : ""}>{t(WAIT[tk.wait ?? ""] ?? tk.wait ?? "-")}{tk.error && <div className="small">{tk.error}</div>}</td>
+                <td className={tk.wait === "incident" ? "late-t" : ""}>{t(WAIT[tk.wait ?? ""] ?? tk.wait ?? "-")}{tk.error && <div className="small">{why(tk.error)}</div>}</td>
                 <td className="nw">{running && <>
                   {inc && <button className="btn-s" onClick={() => retry(inc.id)}>{t("Retry")}</button>}
                   <button className="link" onClick={() => skip(tk)}>{t("Skip")}</button>
@@ -106,7 +107,7 @@ export default function Inspector() {
           {openIncidents.length > 0 && <section className="card">
             <h3>{t("Incidents")}</h3>
             <table className="tbl"><tbody>
-              {openIncidents.map((i) => <tr key={i.id}><td>{i.nodeName}<div className="small late-t">{i.message}</div></td><td className="small nw">{dt(i.createdAt)}</td>
+              {openIncidents.map((i) => <tr key={i.id}><td>{i.nodeName}<div className="small late-t">{why(i.message)}</div></td><td className="small nw">{dt(i.createdAt)}</td>
                 <td className="nw">{running && <button className="btn-s" onClick={() => retry(i.id)}>{t("Retry")}</button>}</td></tr>)}
             </tbody></table>
           </section>}

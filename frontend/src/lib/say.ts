@@ -79,3 +79,6 @@ export function explain(m: string, status = 0): string {
 
 /** A message that came inside an answer. */
 export const say = (m: string) => (m ? explain(m, 400) : "");
+
+/** Why a step stopped, for who puts it right: what nobody has written in Thai stays as the other system said it. */
+export const why = (m: string) => (currentLang() === "th" && thai(m)) || m;
