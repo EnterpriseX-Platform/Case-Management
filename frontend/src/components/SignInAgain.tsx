@@ -10,6 +10,20 @@ import { herePath, tp, withTenant } from "@/lib/tenant";
 import { useRouter } from "@/lib/nav";
 import PasswordSignIn from "./SignIn";
 
+// Nobody has done anything on the page yet: there is nothing to keep, so the
+// sign-in opens in its place. Not twice in a row, or a server that refuses
+// everybody would send people round for ever.
+let used = false;
+if (typeof window !== "undefined") for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, () => { used = true; }, { capture: true, once: true });
+const SENT = "cm-sent-to-sign-in";
+function sendOnce(): boolean {
+  try {
+    if (used || Date.now() - Number(sessionStorage.getItem(SENT) ?? 0) < 60_000) return false;
+    sessionStorage.setItem(SENT, String(Date.now()));
+    return true;
+  } catch { return false; }
+}
+
 export default function SignInAgain() {
   const r = useRouter();
   const [on, setOn] = useState(false);
@@ -17,11 +31,12 @@ export default function SignInAgain() {
   const who = useRef<string | undefined>(undefined);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const f = () => { who.current ??= getSession()?.id; setOn(true); authConfig().then(setCfg); };
+    const f = () => { who.current ??= getSession()?.id; setOn(true); authConfig().then((c) => { if (c.provider && sendOnce()) here(); else setCfg(c); }); };
     if (sessionEnded()) f();
     window.addEventListener(SESSION_ENDED, f);
     return () => window.removeEventListener(SESSION_ENDED, f);
   }, []);
+  const here = () => location.assign(tp(`/login?next=${encodeURIComponent(herePath())}`));
   const back = () => {
     const now = getSession()?.id;
     // somebody else signed in: nothing of the page underneath is theirs
@@ -54,7 +69,7 @@ export default function SignInAgain() {
         <div className="modal-body">
           <p>{t("You were signed out because too much time passed. The page stays open, and what you typed is kept.")}</p>
           {cfg?.mode === "local" && !cfg.provider && <PasswordSignIn plain onDone={done} />}
-          {cfg?.provider && <button className="btn" onClick={() => window.open(tp("/login?next=/auth/again"), "_blank")}>{t("Sign in")}</button>}
+          {cfg?.provider && <button className="btn" onClick={() => { if (!window.open(tp("/login?next=/auth/again"), "_blank")) here(); }}>{t("Sign in")}</button>}
           {cfg && cfg.mode !== "local" && <button className="btn" onClick={() => (oidcEnabled() ? signIn(herePath()) : location.assign(withTenant(`/login?next=${encodeURIComponent(herePath())}`)))}>{t("Sign in")}</button>}
           <div className="small login-alt"><button type="button" className="link" onClick={() => signOut()}>{t("Leave this page and sign out")}</button></div>
         </div>
