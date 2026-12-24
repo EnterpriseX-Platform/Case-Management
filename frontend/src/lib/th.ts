@@ -998,6 +998,8 @@ export const TH: Record<string, string> = {
   "You saved newer answers on another page": "คุณบันทึกคำตอบที่ใหม่กว่าไว้ในหน้าอื่น",
   "saved newer answers": "บันทึกคำตอบที่ใหม่กว่าไว้",
   "Load those answers": "ใช้คำตอบที่บันทึกไว้",
+  "Somebody else answered this in the meantime": "มีผู้อื่นตอบข้อนี้ไปแล้วระหว่างที่คุณกรอก",
+  "Take their answer": "ใช้คำตอบของผู้อื่น",
   "Keep the answers on this page": "ใช้คำตอบในหน้านี้",
   "The case could not be read": "อ่านข้อมูลเรื่องไม่สำเร็จ",
   "The work waiting for you could not be read": "อ่านรายการงานที่รอดำเนินการไม่สำเร็จ",

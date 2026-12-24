@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { computeForm, startValues } from "../packages/forms/src/formcalc.ts";
+import { BEGAN, beganWith, computeForm, startValues } from "../packages/forms/src/formcalc.ts";
 import type { Field } from "../src/lib/api.ts";
 
 const F = (key: string, type: string, m: Partial<Field> = {}) => ({ key, label: key, type, ...m }) as Field;
@@ -16,6 +16,19 @@ test("an approval level and an ordinary step start with the case values", () => 
 });
 test("a draft wins over both", () => {
   assert.equal(startValues({ input: { loopCounter: 0 }, draft: { comment: "mine" } }, form, vars).comment, "mine");
+});
+test("a page says what its questions held when it was opened", () => {
+  assert.deepEqual(beganWith({}, form, vars), { rows: [{ sum: 5 }], comment: "what the officer wrote" });
+  assert.deepEqual(beganWith({}, form, {}), { rows: null, comment: null });
+  assert.equal(beganWith({}, form), undefined); // a new request: nothing to compare with
+  assert.equal(beganWith({ input: { loopCounter: 0 } }, form, vars), undefined); // a vote replaces nobody's answer
+});
+test("a draft goes on from what the case has by now, except where its writer changed something", () => {
+  const fields = [F("a", "text"), F("b", "text"), F("c", "text")];
+  const draft = { a: "old", b: "mine", [BEGAN]: { a: "old", b: "old", c: "old" } }; // c was emptied
+  const now = { a: "theirs", b: "theirs", c: "old" };
+  assert.deepEqual(startValues({ draft }, fields, now), { a: "theirs", b: "mine" });
+  assert.deepEqual(beganWith({ draft }, fields, now), { a: "theirs", b: "old", c: "old" });
 });
 test("nested tables add up from the inside out", () => {
   const cols = [F("lines", "table", { columns: [F("qty", "number"), F("price", "money"), F("sum", "money", { calc: "((qty ?? 0) * (price ?? 0))" })] }), F("sub", "money", { calc: "sum(lines ?? [], (.sum ?? 0))" })];

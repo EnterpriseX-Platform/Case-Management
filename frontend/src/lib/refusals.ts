@@ -41,6 +41,7 @@ export const REFUSALS: Record<string, string> = {
   "the address of an app has 3 to 40 lower-case letters, digits or hyphens and starts with a letter": "ที่อยู่ของแอปใช้ตัวอังกฤษพิมพ์เล็ก ตัวเลข หรือขีดกลาง 3 ถึง 40 ตัว และขึ้นต้นด้วยตัวอักษร",
   "an app needs a name": "ตั้งชื่อแอปก่อน",
   "there is already an app at this address": "มีแอปที่ใช้ที่อยู่นี้แล้ว",
+  "somebody else answered this in the meantime": "มีผู้อื่นตอบข้อนี้ไปแล้วระหว่างที่กรอก โปรดดูคำตอบล่าสุดก่อนส่ง",
   "{} saved newer answers at {}": "{} บันทึกคำตอบที่ใหม่กว่าเมื่อเวลา {}",
   "{} changed this app in the meantime: load it again": "{} แก้ไขแอปนี้ระหว่างนั้น ให้โหลดใหม่ก่อนแก้ต่อ",
   "only the owner of the app says who may open it": "เฉพาะเจ้าของแอปกำหนดได้ว่าใครเปิดแอปได้",

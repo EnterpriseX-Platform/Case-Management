@@ -211,6 +211,9 @@ func sentCopy(data map[string]any) map[string]any {
 // change what, what the form asks, the values worked out here, and the checks.
 func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.Form, data, input map[string]any, extra ...string) error {
 	whole, held := f, layer(c.Instance.Vars, input)
+	leftAlone(data, held)
+	began, _ := data[beganKey].(map[string]any)
+	delete(data, beganKey)
 	if !isSystem(by) {
 		if err := s.checkWritable(ctx, by, c, f.Key, data); err != nil {
 			return err
@@ -221,6 +224,9 @@ func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.F
 		}
 		// a field hidden from this person is neither asked nor missing
 		f = RedactForm(f, fv)
+		if err := meanwhile(f, data, held, began); err != nil {
+			return err
+		}
 	}
 	var shown []string
 	strip := func() {}

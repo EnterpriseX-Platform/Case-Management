@@ -6,10 +6,10 @@
 import { said } from "@lowcode/core/said";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, BackStep, DataFieldDef, DataRuleDef, Field, Form, GroupState, SESSION_BACK, Work, workChanged } from "@/lib/api";
-import { asksNothing, computeForm, startValues, still } from "@lowcode/forms/formcalc";
+import { asksNothing, BEGAN, beganWith, computeForm, startValues, still } from "@lowcode/forms/formcalc";
 import { judged } from "@lowcode/forms/judged";
 import { brokenRules } from "@lowcode/forms/rules";
-import { dt, loopLabel } from "@lowcode/core/format";
+import { dt, fieldValue, loopLabel } from "@lowcode/core/format";
 import { locale, t } from "@/lib/i18n";
 import { useRouter } from "@/lib/nav";
 import { shown } from "@lowcode/ui/Tone";
@@ -86,6 +86,9 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const laid = useMemo(() => arrange(form?.schema.fields ?? [], form?.schema.pages, layout), [form, layout]);
   const { fields, pages } = laid;
   const [d, setD] = useState<Record<string, any>>(() => startValues(w, form?.schema.fields, vars, readOnly ? [] : others));
+  const [start] = useState(() => (readOnly ? undefined : beganWith(w, form?.schema.fields, vars)));
+  const began = useRef(start); // what the questions held: the server compares, so nobody's answer is replaced unseen
+  const [met, setMet] = useState<{ key: string; label: string; value: any }[]>(); // answered by somebody else in the meantime
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [e, setE] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -119,6 +122,8 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const on = () => `?on=${encodeURIComponent(stamp.current)}&page=${page}`;
   const clash = async (x: unknown) => {
     const who = x instanceof ApiError && x.status === 409 ? /^(?:conflict: )?(.+) saved newer answers at /.exec(x.raw)?.[1] : undefined;
+    const theirs = x instanceof ApiError && x.status === 409 ? x.body?.meanwhile : undefined;
+    if (Array.isArray(theirs) && theirs.length) { setMet(theirs); setAsk(""); setSheetOpen(true); return true; }
     if (!who) return false;
     stop.current = true;
     const work = await api.get<{ work: Work }>(`/api/work/${w.id}`).then((y) => y.work, () => undefined);
@@ -140,8 +145,9 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     const x = last.current;
     if (!x || closed.current || stop.current) return chain.current;
     last.current = undefined;
+    const x1 = began.current ? { ...x, [BEGAN]: began.current } : x;
     setSaved("saving");
-    chain.current = chain.current.then(take).then((): Pick<Work, "draftAt"> | Promise<Work> => (outside ? (outside.draft(x), { draftAt: new Date().toISOString() }) : api.put<Work>(`/api/work/${w.id}/draft${on()}`, x)))
+    chain.current = chain.current.then(take).then((): Pick<Work, "draftAt"> | Promise<Work> => (outside ? (outside.draft(x1), { draftAt: new Date().toISOString() }) : api.put<Work>(`/api/work/${w.id}/draft${on()}`, x1)))
       .then((r) => { setSaved(last.current ? "saving" : "saved"); setSavedAt((r as Work).draftAt); stamp.current = (r as Work).draftAt ?? ""; setE(undefined); })
       .catch(async (x2) => { last.current ??= x; setSaved("failed"); if (await clash(x2)) return; if (!held.current && !outside) setE(x2.message); });
     return chain.current;
@@ -237,7 +243,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     setErrs(missing);
     setE(undefined);
     const first = fields.find((f) => missing[f.key]);
-    if (unread || stop.current) return;
+    if (unread || stop.current || met) return;
     if (first) { setAsk(""); show(first.key); return; }
     if (lack) { setTried(true); setE(t(lack)); requestAnimationFrame(() => root.current?.querySelector(".fl-score .bad, .fl-score .ferr")?.scrollIntoView({ block: "center" })); return; }
     if (!anyway && todo.some((p) => !p.done)) { yes.current = approve; setAsk("points"); return; }
@@ -256,6 +262,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
       }
       if (w.decision && approve !== undefined) out[w.decision] = approve;
       if (score?.chairs) out._outcome ??= score.tally?.outcome;
+      if (began.current) out[BEGAN] = began.current;
       if (outside) await outside.send(out);
       else if (!(await who.send((proof) => api.post(`/api/work/${w.id}/complete${on()}`, out, proof ? { "X-Confirm": proof } : undefined)))) return; // changed their mind
       closed.current = true;
@@ -274,9 +281,18 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
     setNewer(undefined); setE(undefined);
     if (theirs) {
       last.current = undefined;
+      began.current = beganWith(x, form?.schema.fields, vars);
       setD(computeForm(fields, startValues(x, form?.schema.fields, vars, others), vars));
       setErrs({}); setSavedAt(x.draftAt); setSaved("saved");
     } else { last.current ??= d; flush(); }
+  };
+  // both answers were seen now, so the next one counts whatever it is
+  const settle = (theirs: boolean) => {
+    const now = Object.fromEntries(met!.map((x) => [x.key, x.value ?? undefined]));
+    began.current = { ...began.current, ...Object.fromEntries(met!.map((x) => [x.key, x.value ?? null])) };
+    setMet(undefined); setE(undefined);
+    change(theirs ? { ...d, ...now } : d);
+    show(met![0].key);
   };
   // the form's own remark field is where a refusal is explained
   const remark = asked.find((f) => f.type === "textarea");
@@ -357,6 +373,14 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
             <button type="button" className="btn" onClick={() => choose(false)}>{t("Keep the answers on this page")}</button></div>
         </div>
       )}
+      {met && (
+        <div className="tf-ask" role="alert">
+          <b>{t("Somebody else answered this in the meantime")}</b>
+          <ul>{met.map((x) => <li key={x.key}>{x.label}: {fieldValue(x.value, fields.find((f) => f.key === x.key))}</li>)}</ul>
+          <div className="tf-row"><span className="tf-state" /><button type="button" className="btn-o" onClick={() => settle(true)}>{t("Take their answer")}</button>
+            <button type="button" className="btn" onClick={() => settle(false)}>{t("Keep the answers on this page")}</button></div>
+        </div>
+      )}
       {ask === "reject" && (
         <div className="tf-ask" role="group" aria-label={t("Reject")}>
           <b>{t("Reject this request?")}</b>
@@ -372,7 +396,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
         </div>
       )}
       {ask === "back" && <SendBack back={back ?? []} to={to} setTo={(x) => { setTo(x); setMarks([]); }} why={why} setWhy={setWhy} marks={marks} setMarks={setMarks} reasons={reasons} vars={vars ?? {}} group={"loopCounter" in (w.input ?? {})} busy={busy} onCancel={() => setAsk("")} onSend={sendBack} />}
-      {!ask && !newer && <div className="tf-row">
+      {!ask && !newer && !met && <div className="tf-row">
         {many && <button type="button" className="btn-o" disabled={at === 0} onClick={() => go(at - 1)}>{t("Back")}</button>}
         <span className="tf-state small" aria-live="polite">
           {form && (saved === "saving" ? <span>{t("Saving draft")}</span>

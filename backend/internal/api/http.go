@@ -1847,6 +1847,9 @@ func writeErr(w http.ResponseWriter, err error) {
 	if errors.As(err, &ps) {
 		out["problems"] = ps.List
 	}
+	if mw := (*app.MeanwhileError)(nil); errors.As(err, &mw) {
+		out["meanwhile"] = mw.List
+	}
 	writeJSON(w, code, out)
 }
 

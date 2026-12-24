@@ -109,8 +109,10 @@ func (m *Memory) StripWork(ctx context.Context, id string, keys []string) error 
 	for i, w := range m.work {
 		if w.CaseID == id {
 			c := cp(w)
+			began, _ := c.Draft["$began"].(map[string]any) // what the draft goes on from
 			for _, k := range keys {
 				delete(c.Draft, k)
+				delete(began, k)
 				delete(c.Input, k)
 			}
 			m.work[i] = c
@@ -121,9 +123,9 @@ func (m *Memory) StripWork(ctx context.Context, id string, keys []string) error 
 
 func (p *Postgres) StripWork(ctx context.Context, id string, keys []string) error {
 	for _, t := range []string{"cm_work", "cm_work_archive"} {
-		for _, part := range []string{"draft", "input"} {
-			if err := p.exec(ctx, `UPDATE `+t+` SET data=jsonb_set(data, '{`+part+`}', (data->'`+part+`') - $3::text[])
-				WHERE tenant_id=$1 AND case_id=$2 AND jsonb_typeof(data->'`+part+`')='object'`, p.tenant(ctx), id, keys); err != nil {
+		for _, part := range []string{"draft", "draft,$began", "input"} {
+			if err := p.exec(ctx, `UPDATE `+t+` SET data=jsonb_set(data, '{`+part+`}', (data#>'{`+part+`}') - $3::text[])
+				WHERE tenant_id=$1 AND case_id=$2 AND jsonb_typeof(data#>'{`+part+`}')='object'`, p.tenant(ctx), id, keys); err != nil {
 				return err
 			}
 		}

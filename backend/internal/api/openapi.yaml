@@ -281,7 +281,13 @@ paths:
     post: { tags: [Work], x-access: [case, system], summary: Claim a work item, responses: { "200": { description: Work } } }
   /api/work/{id}/complete:
     parameters: [{ $ref: "#/components/parameters/id" }, { name: on, in: query, description: "draftAt of the draft that is sent in, as when a draft is kept", schema: { type: string } }, { name: page, in: query, description: "A mark of the open page, at most 40 characters: a draft with the same mark is its own and not newer", schema: { type: string } }]
-    post: { tags: [Work], x-access: [case, system], summary: Complete a work item with form data, requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: Case } } }
+    post:
+      tags: [Work]
+      x-access: [case, system]
+      summary: Complete a work item with form data
+      description: "The answers by the key of their question. A page may add `$began`: what its questions held when it was opened, by key. A question that still holds what it began with is left as the case has it now, and one that was changed here and by somebody else in the meantime is refused with 409; `meanwhile` then lists key, label and the value the case has. Without `$began` every answer that is sent counts."
+      requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+      responses: { "200": { description: Case }, "409": { description: "The work was done already, newer answers were saved, or somebody else answered the same question in the meantime" } }
   /api/work/{id}/draft:
     parameters: [{ $ref: "#/components/parameters/id" }, { name: on, in: query, description: "draftAt of the draft this one goes on from, empty when there was none: refused with 409 when a newer one was saved since", schema: { type: string } }, { name: page, in: query, description: "A mark of the open page, at most 40 characters: a draft with the same mark is its own and not newer", schema: { type: string } }]
     put: { tags: [Work], x-access: [case, system], summary: "Keep what is filled in so far; only for who holds the work", requestBody: { content: { application/json: { schema: { type: object, additionalProperties: true } } } }, responses: { "200": { description: Work } } }

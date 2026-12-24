@@ -1233,6 +1233,7 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 			}
 		}
 		if asked == nil {
+			delete(data, beganKey)
 			if err := s.checkWritable(ctx, by, c, w.FormKey, data); err != nil {
 				return err
 			}
