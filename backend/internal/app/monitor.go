@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"iter"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -475,6 +476,14 @@ func (s *Service) Inspect(ctx context.Context, by Actor, caseID string) (*Inspec
 	in := &Inspection{Case: c, Steps: map[string]string{}}
 	in.Version, _ = s.S.GetVersion(ctx, c.VersionID)
 	in.Fields = s.CaseFields(ctx, in.Version)
+	if in.Version != nil { // the choices often stand on the form only
+		asked := s.askedIn(ctx, in.Version, false)
+		for i, f := range in.Fields {
+			if j := slices.IndexFunc(asked, func(x store.DataField) bool { return x.Key == f.Key }); j >= 0 && len(f.Options)+len(f.Columns) == 0 {
+				in.Fields[i].Options, in.Fields[i].Columns = asked[j].Options, asked[j].Columns
+			}
+		}
+	}
 	if p, _, err := s.Process(ctx, c.VersionID); err == nil {
 		for id, n := range p.Nodes {
 			in.Steps[id] = firstNonEmpty(n.Name, id)

@@ -36,7 +36,7 @@ const WAIT: Record<string, string> = { user: "Waiting for a person", job: "Calli
 /** As the field shows it; of a number no field names nobody knows whether it is an amount. */
 const show = (v: unknown, f?: DataFieldDef) =>
   Array.isArray(v) && f?.columns?.length ? <RoTable f={f as { columns: Field[] }} rows={v} /> :
-  f && (!Array.isArray(v) || f.options?.length) && (typeof v !== "number" || isNumber(f)) ? shown(v, f) : Array.isArray(v) ? v.join(", ") : typeof v === "number" ? money(v) : String(v);
+  f && (!Array.isArray(v) || f.options?.length) && (typeof v !== "number" || isNumber(f)) ? shown(v, f) : Array.isArray(v) && v.every((x) => typeof x !== "object") ? v.join(", ") : v && typeof v === "object" ? shown(v, f) : typeof v === "number" ? money(v) : String(v);
 /** What the platform sets itself: said in words, never changed here. */
 const OWN: Record<string, string> = { caseNumber: "Case number", number: "Case number", fiscalYear: "Fiscal year", initiator: "Opened by" };
 
