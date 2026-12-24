@@ -132,7 +132,73 @@ func (s *Service) AgainClock(ctx context.Context, by Actor, id string) (*ClockRu
 	if r.Target == clockAll && !rule.On {
 		return nil, conflict("switch the rule on first")
 	}
-	return nil, errUnbuilt // open it, for the whole let the moment begin anew
+	if r.State == "left" {
+		return r, nil
+	}
+	if r.Target == clockAll {
+		return s.beginAnew(ctx, by, id)
+	}
+	m := &ClockMoment{}
+	if err := s.S.GetDoc(ctx, clockMomentKind, r.moment(), m); err != nil {
+		return nil, err
+	}
+	return s.openTarget(ctx, by, m, r.Target, true)
+}
+
+// beginAnew lets a moment that failed as a whole begin once more, with the day
+// it has. The loop does the rest.
+func (s *Service) beginAnew(ctx context.Context, by Actor, id string) (*ClockRun, error) {
+	var out *ClockRun
+	err := s.tx(ctx, func(ctx context.Context) error {
+		key, err := clockKey(id)
+		if err != nil {
+			return err
+		}
+		process, _, _ := strings.Cut(key, "/")
+		for _, k := range []string{process, strings.TrimSuffix(key, "/"+clockAll), key} {
+			if err := s.S.Lock(ctx, "clock "+k); err != nil {
+				return err
+			}
+		}
+		r, err := s.clockRun(ctx, by, id) // somebody may have been first
+		if err != nil {
+			return err
+		}
+		if out = r; r.State != "failed" {
+			return nil
+		}
+		p, err := s.clockPlan(ctx, process)
+		if err != nil {
+			return err
+		}
+		rule := p.rule(r.Rule)
+		if rule == nil || !rule.On {
+			return conflict("switch the rule on first")
+		}
+		m := &ClockMoment{}
+		if err := s.S.GetDoc(ctx, clockMomentKind, r.moment(), m); err != nil {
+			return err
+		}
+		m = &ClockMoment{Process: m.Process, Rule: m.Rule, Day: m.Day, At: m.At, From: rule.From, State: "running"}
+		if err := s.S.PutDoc(ctx, clockMomentKind, m.key(), m); err != nil {
+			return err
+		}
+		for _, kind := range []string{clockRunKind, clockFailKind} {
+			if err := s.S.DeleteDoc(ctx, kind, r.key()); err != nil {
+				return err
+			}
+		}
+		if err := s.auditAgain(ctx, by, r); err != nil {
+			return err
+		}
+		r.State, r.Error, r.Tries = "waiting", "", 0
+		return s.clockNote(ctx, process, r.Rule, func(st *ClockState) {
+			if !slices.Contains(st.Running, m.Day) {
+				st.Running = append(st.Running, m.Day)
+			}
+		})
+	})
+	return out, err
 }
 
 // LeaveClock leaves out a case the clock could not open.

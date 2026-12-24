@@ -218,6 +218,9 @@ type StartInput struct {
 	Offer      string         `json:"offer,omitempty"`     // the kind of request chosen on the page
 	Loaded     bool           `json:"-"`                   // a row of an import: it was opened elsewhere, long ago
 	admitted   bool           // the rounds were looked at
+	org        string         // the clock opens it for this unit
+	opener     string         // and for this person: whom the case counts for
+	clock      map[string]any // the rule it opens it by, for the history
 }
 
 func (s *Service) StartCase(ctx context.Context, by Actor, in StartInput) (*store.Case, error) {
@@ -356,7 +359,7 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	now := s.Now()
 	c := &store.Case{ID: id.New(), Number: n, Unnumbered: in.unnumbered,
 		ProcessKey: v.ProcessKey, VersionID: v.ID, Title: in.Title, FiscalYear: fy, ParentID: in.ParentID, App: app, Round: in.Round,
-		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, CreatedAt: now, UpdatedAt: now, Test: in.Test || in.testParent}
+		RelatedIDs: in.RelatedIDs, CreatedBy: by.ID, Opener: in.opener, CreatedAt: now, UpdatedAt: now, Test: in.Test || in.testParent}
 	if earlier != nil {
 		if err := s.link(ctx, c, earlier); err != nil {
 			return nil, err
@@ -364,6 +367,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	}
 	if !isSystem(by) {
 		c.Organization = s.orgOf(ctx, by.ID) // the requester's organisation, for organisation access
+	}
+	if in.org != "" {
+		c.Organization = in.org
 	}
 	if in.ParentID != "" && c.Organization == "" {
 		if p, err := s.S.GetCase(ctx, in.ParentID); err == nil {
@@ -416,6 +422,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	began := map[string]any{"version": v.No, "number": c.Number}
 	if earlier != nil {
 		began["continues"] = earlier.Number
+	}
+	if in.clock != nil {
+		began["clock"] = in.clock
 	}
 	if len(in.Vars) > 0 {
 		began["data"] = maps.Clone(in.Vars)

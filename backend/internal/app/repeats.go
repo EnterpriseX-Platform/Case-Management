@@ -148,6 +148,8 @@ func (s *Service) forRequester(ctx context.Context, w *store.Work, c *store.Case
 	}
 	if w.Assignee = ""; !SystemID(c.CreatedBy) {
 		w.Assignee = c.CreatedBy
+	} else if c.CreatedBy == clockActor && c.Organization != "" { // or the cases of all units would lie in one place
+		w.Role = orgPool(c.Organization, w.Role)
 	} else if w.Role == "" { // nobody would ever find it
 		w.Role = RoleSupervisor
 	}

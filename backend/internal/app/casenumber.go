@@ -165,6 +165,9 @@ func (s *Service) numberAsk(ctx context.Context, by Actor, in StartInput, versio
 	if !isSystem(by) && !by.web {
 		ask.org = s.orgOf(ctx, by.ID)
 	}
+	if in.org != "" {
+		ask.org = in.org
+	}
 	if in.ParentID != "" && ask.org == "" {
 		if p, err := s.S.GetCase(ctx, in.ParentID); err == nil {
 			ask.org = p.Organization

@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
@@ -81,9 +82,11 @@ type ClockFor struct {
 	UnitField string   `json:"unitField,omitempty"` // the column with the unit of the row
 }
 
-// ClockState is the last day of a rule that was dealt with.
+// ClockState is the last day of a rule that was dealt with, and those whose
+// cases are still being opened.
 type ClockState struct {
-	Last string `json:"last"`
+	Last    string   `json:"last"`
+	Running []string `json:"running,omitempty"`
 }
 
 // ClockMoment is one day of a rule, while and after its cases are opened. Whom
@@ -93,7 +96,9 @@ type ClockMoment struct {
 	Rule    string        `json:"rule"`
 	Day     string        `json:"day"` // before it is shifted
 	At      time.Time     `json:"at"`
-	State   string        `json:"state"` // running | done | missed | stopped | failed
+	From    time.Time     `json:"from,omitzero"` // that of the rule then: with another one the moment ends
+	For     ClockFor      `json:"for,omitzero"`  // and whom it was for
+	State   string        `json:"state"`         // running | done | missed | stopped | failed
 	Targets []ClockTarget `json:"targets,omitempty"`
 	Total   int           `json:"total"`
 	Opened  int           `json:"opened"`
@@ -295,14 +300,18 @@ func (s *Service) clockDrawing(ctx context.Context, x *ClockRow, app string) err
 		x.TitleField = v.Model.TitleFrom
 	}
 	for _, n := range p.StartNodes("") {
-		x.Starts = append(x.Starts, ClockStart{Node: n.ID, Name: n.Name, Timer: n.Event == bpmn.EvTimer, Text: n.TimerExpr})
+		at := ClockStart{Node: n.ID, Name: n.Name, Timer: n.Event == bpmn.EvTimer}
+		_, at.Text, _ = strings.Cut(n.TimerExpr, ":") // without the kind of time in front
+		if when, ok := readStart(n.TimerExpr, s.localZone(ctx)); at.Timer && ok {
+			at.When = when
+		}
+		x.Starts = append(x.Starts, at)
 	}
 	slices.SortFunc(x.Starts, func(a, b ClockStart) int { return strings.Compare(a.Node, b.Node) })
 	return nil
 }
 
-// clockSight is how a rule stands. What comes next is worked out with the
-// times of clocktime.go.
+// clockSight is how a rule stands.
 func (s *Service) clockSight(ctx context.Context, process string, r *ClockRule, fails []*ClockRun) (ClockSight, error) {
 	out := ClockSight{}
 	for _, f := range fails {
@@ -311,12 +320,38 @@ func (s *Service) clockSight(ctx context.Context, process string, r *ClockRule, 
 		}
 	}
 	var st ClockState
-	err := s.S.GetDoc(ctx, clockStateKind, process+"/"+r.ID, &st)
-	if errors.Is(err, store.ErrNotFound) {
-		return out, nil
+	if err := s.S.GetDoc(ctx, clockStateKind, process+"/"+r.ID, &st); err != nil && !isNotFound(err) {
+		return out, err
 	}
 	out.Last = st.Last
-	return out, err
+	seen := st.Last
+	if len(st.Running) > 0 {
+		seen = st.Running[0]
+	}
+	if seen != "" {
+		m := ClockMoment{Process: process, Rule: r.ID, Day: seen}
+		if err := s.S.GetDoc(ctx, clockMomentKind, m.key(), &m); err != nil && !isNotFound(err) {
+			return out, err
+		}
+		out.Opened, out.Total, out.Running = m.Opened, m.Total, m.State == "running" && m.Total > 0
+	}
+	if !r.On {
+		return out, nil
+	}
+	for _, m := range r.next(s.clockCal(ctx), st.Last, s.Now(), 1) {
+		at := m.at.UTC()
+		out.Next = &at
+		_, err := s.clockFits(ctx, process, r, r.Vars, m.day)
+		if err == nil {
+			err = s.clockOpener(ctx, r)
+		}
+		if err != nil && !refused(err) {
+			return out, err
+		} else if err != nil {
+			out.Wrong = clockWhy(err)
+		}
+	}
+	return out, nil
 }
 
 var clockTime = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
@@ -384,51 +419,25 @@ func (r *ClockRule) over(now time.Time) bool {
 	return err == nil && !t.After(now)
 }
 
-// checkClock looks whether a rule can open cases as things are now.
+// checkClock looks whether a rule can open cases: on the day it comes next,
+// or as things are now.
 func (s *Service) checkClock(ctx context.Context, key string, r *ClockRule) error {
-	if la := s.liveApps(ctx)[r.App]; r.App != "" && (la == nil || la.parts[key] == nil) {
-		return invalid("%s: choose the app the cases belong to", r.Name)
+	day := dayOf(s.today(ctx))
+	for _, m := range r.next(s.clockCal(ctx), "", s.Now(), 1) {
+		day = m.day
 	}
-	p, _, err := s.clockVersion(ctx, key, r.App, r.Vars, s.today(ctx))
+	if r.For.Kind == "list" && (r.For.List == "" || r.For.Field == "") {
+		return invalid("%s: choose the list and the answer its rows go into", r.Name)
+	}
+	_, gone, err := s.clockTargets(ctx, key, r, day)
 	if err != nil {
 		return err
-	}
-	starts := p.StartNodes("")
-	if !slices.ContainsFunc(starts, func(n *bpmn.Node) bool {
-		return n.ID == r.Start || r.Start == "" && (n.Event == bpmn.EvNone || len(starts) == 1)
-	}) {
-		return invalid("%s: the start %q is not in the version these cases run on", r.Name, r.Start)
 	}
 	if r.For.Kind == "units" && len(r.For.Units) == 0 {
 		return invalid("%s: choose at least one unit", r.Name)
 	}
-	n := len(r.For.Units)
-	for _, code := range r.For.Units {
-		if o, err := s.S.GetOrg(ctx, code); errors.Is(err, store.ErrNotFound) || err == nil && !o.InEffect(s.Now()) {
-			return invalid("the unit %s is not known or not in use any more", code)
-		} else if err != nil {
-			return err
-		}
-	}
-	if r.For.Kind == "list" {
-		if r.For.List == "" || r.For.Field == "" {
-			return invalid("%s: choose the list and the answer its rows go into", r.Name)
-		}
-		l, d, err := s.list(ctx, r.For.List)
-		if errors.Is(err, store.ErrNotFound) {
-			return invalid("%s: choose the list and the answer its rows go into", r.Name)
-		} else if err != nil {
-			return err
-		}
-		day := s.today(ctx)
-		for i := range d.rows {
-			if d.rows[i].inUse(l, day, budgetYear(day)) {
-				n++
-			}
-		}
-	}
-	if n > maxClockCases {
-		return invalid("%s: more than %d cases at once", r.Name, maxClockCases)
+	if len(gone) > 0 {
+		return invalid("%s", gone[0].Left)
 	}
 	if r.Opener == "" {
 		return nil
@@ -564,6 +573,15 @@ func (s *Service) dropClock(ctx context.Context, by Actor, process, rule string)
 		if m.State != "running" {
 			continue
 		}
+		if err := s.S.Lock(ctx, "clock "+m.key()); err != nil { // the loop may be at it
+			return err
+		}
+		if err := s.S.GetDoc(ctx, clockMomentKind, m.key(), m); err != nil {
+			return err
+		}
+		if m.State != "running" {
+			continue
+		}
 		all, err := docs[ClockRun](ctx, s, clockRunKind, m.key()+"/")
 		if err != nil {
 			return err
@@ -575,11 +593,20 @@ func (s *Service) dropClock(ctx context.Context, by Actor, process, rule string)
 		}
 	}
 	for _, r := range runs {
+		if err := s.S.Lock(ctx, "clock "+r.key()); err != nil {
+			return err
+		}
+		if err := s.S.GetDoc(ctx, clockRunKind, r.key(), r); err != nil {
+			return err
+		}
+		if r.State == "done" {
+			continue
+		}
 		if err := s.leaveRun(ctx, by, r, ""); err != nil {
 			return err
 		}
 	}
-	return nil
+	return s.S.DeleteDoc(ctx, clockStateKind, process+"/"+rule)
 }
 
 // leaveRun notes that a target is not opened any more.
@@ -629,5 +656,124 @@ func (s *Service) TryClock(ctx context.Context, by Actor, key string, in ClockTr
 	if !s.theirClock(ctx, by, key, in.Rule.App) {
 		return nil, invalid("%s: choose the app the cases belong to", in.Rule.Name)
 	}
-	return nil, errUnbuilt // times, targets with their titles, one test case
+	out, err := s.tryRule(ctx, by, key, &in)
+	if err != nil && !refused(err) || in.Open {
+		return out, err
+	} else if err != nil {
+		out.Error = clockWhy(err)
+	}
+	return out, nil
+}
+
+const clockShown = 20 // targets of a rule that is tried out
+
+func (s *Service) tryRule(ctx context.Context, by Actor, key string, in *ClockTry) (*ClockTried, error) {
+	out, r := &ClockTried{Moments: []time.Time{}, Targets: []ClockCase{}}, &in.Rule
+	day, at := dayOf(s.today(ctx)), s.Now()
+	for i, m := range r.next(s.clockCal(ctx), "", s.Now(), 5) {
+		if out.Moments = append(out.Moments, m.at.UTC()); i == 0 {
+			day, at = m.day, m.at
+		}
+	}
+	v, err := s.clockFits(ctx, key, r, r.Vars, day)
+	if err != nil {
+		return out, err
+	}
+	out.Version = &ClockVersion{No: v.No, Name: v.Note}
+	wrong := s.checkClock(ctx, key, r) // said beside what can be told all the same
+	if wrong != nil && (in.Open || !refused(wrong)) {
+		return out, wrong
+	}
+	ts, gone, err := s.clockTargets(ctx, key, r, day)
+	if err != nil {
+		return out, err
+	}
+	out.Total = len(ts)
+	if in.Open {
+		if len(ts) == 0 {
+			return out, invalid("%s: no row of the list is in use", r.Name)
+		}
+		return out, s.openTry(ctx, by, key, r, day, ts[0].Code, out)
+	}
+	out.Targets = append(out.Targets, gone[:min(len(gone), clockShown)]...)
+	for _, t := range ts[:min(len(ts), clockShown-len(out.Targets))] {
+		x := ClockCase{ClockTarget: t}
+		c, left, err := s.clockInput(ctx, key, r, r.For, day, t.Code)
+		if err != nil {
+			return out, err
+		}
+		if x.Left = left; left == "" {
+			like := &store.Case{ProcessKey: key, VersionID: v.ID, App: r.App, Organization: c.org}
+			x.Title = firstNonEmpty(s.titleOf(ctx, like, v, c.Vars), c.Title, defaultTitle(ctx, s, key, at))
+		}
+		if c.org != "" {
+			can, err := s.somebody(ctx, &store.Work{WorkItem: engine.WorkItem{Role: orgPool(c.org, "")}, App: r.App}, nil)
+			if err != nil {
+				return out, err
+			}
+			x.Nobody = !can
+		}
+		out.Targets = append(out.Targets, x)
+	}
+	return out, wrong
+}
+
+// openTry opens one test case as the rule would. Nothing else is kept of it.
+func (s *Service) openTry(ctx context.Context, by Actor, key string, r *ClockRule, day time.Time, code string, out *ClockTried) error {
+	own := *r // the case is that of who tries it
+	own.Opener = ""
+	in, left, err := s.clockInput(ctx, key, &own, own.For, day, code)
+	if err == nil && left != "" {
+		err = invalid("%s", left)
+	}
+	if err != nil {
+		return err
+	}
+	in.Test, in.opener, in.Vars["initiator"] = true, by.ID, by.ID
+	return s.tx(ctx, func(ctx context.Context) error {
+		c, err := s.StartCase(engine.WithApp(ctx, r.App), SystemActor("clock", RoleDesigner), in)
+		if err != nil {
+			return err
+		}
+		out.Case = &CaseRef{ID: c.ID, Number: c.Number}
+		return s.audit(ctx, by, "clock.try", "process", key, map[string]any{"rule": r.ID, "name": r.Name, "case": c.ID, "number": c.Number})
+	})
+}
+
+// packedClock are the rules as they travel in a file: switched off, and
+// without the people, units and apps of this place.
+func (s *Service) packedClock(ctx context.Context, key string) *ClockPlan {
+	p, err := s.clockPlan(ctx, key)
+	if err != nil || len(p.Rules) == 0 {
+		return nil
+	}
+	out := &ClockPlan{Process: key, Rules: slices.Clone(p.Rules)}
+	for i := range out.Rules {
+		r := &out.Rules[i]
+		r.On, r.From, r.App, r.Opener, r.For.Units = false, time.Time{}, "", "", nil
+	}
+	return out
+}
+
+// ImportClock takes over the rules of a file, unless this place has its own.
+// They open nothing until somebody here switches them on.
+func (s *Service) ImportClock(ctx context.Context, by Actor, key string, in ClockPlan) error {
+	old, err := s.clockPlan(ctx, key)
+	if err != nil || old.Rev > 0 {
+		return err
+	}
+	if len(in.Rules) > maxClockRules {
+		return invalid("at most %d rules", maxClockRules)
+	}
+	for i := range in.Rules {
+		r := &in.Rules[i]
+		if err := r.shape(); err != nil {
+			return err
+		}
+		r.ID, r.On, r.From, r.App, r.Opener, r.For.Units = id.New(), false, time.Time{}, "", "", nil
+	}
+	in.Process, in.ProcessID, in.Rev, in.UpdatedBy, in.UpdatedAt = key, "", 1, by.ID, s.Now()
+	return s.record(ctx, by, "clock.save", "process", key, map[string]any{"rules": in.Rules, "import": true}, func(ctx context.Context) error {
+		return s.S.PutDoc(ctx, clockKind, key, in)
+	})
 }

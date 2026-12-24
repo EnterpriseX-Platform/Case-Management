@@ -198,6 +198,14 @@ func (p *packer) process(ctx context.Context, key, vid string, variant ...string
 	if r := s.packedRounds(ctx, key); r != nil {
 		proc["rounds"] = r
 	}
+	if c := s.packedClock(ctx, key); c != nil {
+		proc["clock"] = c
+		for _, r := range c.Rules {
+			if err := p.addList(ctx, r.For.List); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	if err := p.put("flows/"+file+".bpmn", flow); err != nil {
 		return nil, nil, err
 	}

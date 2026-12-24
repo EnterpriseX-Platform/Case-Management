@@ -329,7 +329,7 @@ func keys(m map[string]bool) string {
 func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 	run := func(ctx context.Context) {
 		slog.Info("scheduler: active")
-		done := make(chan struct{}, 13)
+		done := make(chan struct{}, 14)
 		go func() {
 			loop(ctx, 5*time.Second, "timers", func(ctx context.Context) (int, error) { return svc.RunTimers(ctx) })
 			done <- struct{}{}
@@ -360,7 +360,7 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 				n, err := svc.RunLogRetention(ctx)
 				_, err2 := svc.RunTrafficRetention(ctx)
 				_, err3 := svc.RunSignInRetention(ctx)
-				return n, errors.Join(err, err2, err3)
+				return n, errors.Join(err, err2, err3, svc.RunClockRetention(ctx))
 			})
 			done <- struct{}{}
 		}()
@@ -396,7 +396,11 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 			loop(ctx, time.Minute, "reports", func(ctx context.Context) (int, error) { return svc.RunReports(ctx) })
 			done <- struct{}{}
 		}()
-		for i := 0; i < 13; i++ {
+		go func() { // on its own: many cases at once hold up nothing else
+			loop(ctx, 30*time.Second, "clock", func(ctx context.Context) (int, error) { return svc.RunClock(ctx) })
+			done <- struct{}{}
+		}()
+		for i := 0; i < 14; i++ {
 			<-done
 		}
 		if ctx.Err() != nil {

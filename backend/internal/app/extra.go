@@ -24,9 +24,6 @@ import (
 
 const maxExtra, maxExtraTemplates = 30, 50 // open in one case, prepared in one case type
 
-// errUnbuilt stands where a rule is not written yet.
-var errUnbuilt = errors.New("app: this part is not built yet")
-
 // errAdded: what only a step of the flow can do.
 var errAdded = invalid("this is an added task, not a step")
 
