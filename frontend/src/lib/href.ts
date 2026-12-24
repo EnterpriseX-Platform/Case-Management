@@ -5,7 +5,7 @@
 // No imports: tenant.ts and the middleware use this. The table belongs to one
 // page in a browser: never fill it while the web server draws.
 
-export type Kind = "process" | "form" | "screen" | "app" | "list" | "dashboard" | "report" | "queue" | /** a saved list of cases */ "caselist";
+export type Kind = "process" | "form" | "screen" | "app" | "list" | "dashboard" | "report" | "queue" | /** a saved list of cases */ "caselist" | /** a system outside; its key is its id */ "source";
 /** What GET /api/ids tells: id by key. */
 export type IdTable = Partial<Record<Kind, Record<string, string>>>;
 
