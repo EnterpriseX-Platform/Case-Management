@@ -29,7 +29,7 @@ export default function CaseCopies({ caseId }: { caseId: string }) {
     <>
       <section className="card">
         <h3>{t("Compare two copies")}</h3><Err e={error ?? e2} />
-        <div className="fl-pick">
+        <div className="cc-pick">
           <div><div className="lbl">{t("Before")}</div><Dropdown a={{ "aria-label": t("Before") }} options={opts.filter((o) => o.value !== "0")} value={a} onChange={(x) => x && setFrom(x)} /></div>
           <div><div className="lbl">{t("After")}</div><Dropdown a={{ "aria-label": t("After") }} options={opts} value={b} onChange={(x) => x && setTo(x)} /></div>
         </div>

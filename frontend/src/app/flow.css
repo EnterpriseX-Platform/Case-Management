@@ -41,7 +41,7 @@
 .fl-reason-l li { display: flex; gap: 8px; align-items: center; } .fl-reason-l input { flex: 1; min-width: 0; }
 
 /* ---- copies */
-.fl-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-bottom: 16px; max-width: 692px; } /* one under the other in a narrow panel */
+.cc-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-bottom: 16px; max-width: 692px; } /* one under the other in a narrow panel */
 
 /* ---- who is told, reminders */
 .fl-md { height: auto; min-height: 0; margin: 12px 0; } .fl-md .md-list ul { max-height: 640px; }
@@ -142,10 +142,10 @@
 /* ---- rounds of a step, table changes in the history, waiting */
 .rd { margin-top: 12px; } .rd h3 { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; margin: 0 0 8px; } .rd ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
 .rd li { padding: 8px 12px; border-top: 3px solid var(--cds-border-strong); background: var(--cds-layer-02); font-size: 13px; line-height: 18px; min-width: 0; } .rd li b { display: block; font-size: 14px; } .rd .rd-done { border-top-color: var(--cds-support-success); } .rd .rd-open { border-top-color: var(--cds-interactive); } .rd .rd-late { border-top-color: var(--cds-support-error); }
-.st-rows { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; } .st-rows > li { padding-left: 8px; border-left: 2px solid var(--cds-border-subtle); overflow-wrap: anywhere; }
+.story-rows { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; } .story-rows > li { padding-left: 8px; border-left: 2px solid var(--cds-border-subtle); overflow-wrap: anywhere; }
 .cl-until { margin: 4px 0 0; }
 .lt-head { display: grid; justify-items: center; gap: 2px; margin-bottom: 32px; text-align: center; font-size: 14px; line-height: 1.5; } .lt-head b { font-size: 18px; }
-.cs-ch .st-rows > li { display: block; padding: 0 0 0 8px; } .cs-ch .st-rows > li > :first-child { color: var(--cds-text-primary); } .cs-ch .st-rows s { margin-right: 6px; }
+.cs-ch .story-rows > li { display: block; padding: 0 0 0 8px; } .cs-ch .story-rows > li > :first-child { color: var(--cds-text-primary); } .cs-ch .story-rows s { margin-right: 6px; }
 .fl-score-t tbody tr:last-child > * { border-bottom: 0; }
 
 /* ---- deciding: what was handed in on the left, the answer in view on the right */

@@ -15,7 +15,7 @@ const Pair = ({ x }: { x: Told1 }) => <span>{x.from !== undefined && x.from !== 
 /** The rows of a table that differ: which one, which cell, what stood there and what stands there now. */
 function Rows({ rows }: { rows: NonNullable<Told1["rows"]> }) {
   const [all, setAll] = useState(false), list = all ? rows : rows.slice(0, FEW);
-  return <><ul className="st-rows">{list.map((r, i) => <li key={i} className={`st-${r.kind}`}><b>{t(KIND[r.kind])} {r.no}</b>{r.name && ` “${r.name}”`}
+  return <><ul className="story-rows">{list.map((r, i) => <li key={i} className={`st-${r.kind}`}><b>{t(KIND[r.kind])} {r.no}</b>{r.name && ` “${r.name}”`}
     {r.cells.map((c, j) => <div key={j}><span className="muted">{c.label}</span> {c.rows ? <Rows rows={c.rows} /> : r.kind === "removed" ? <s>{c.from}</s> : <Pair x={c} />}</div>)}</li>)}</ul>
     {rows.length > FEW && <button type="button" className="link small" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("Show less") : `${t("Show all rows that changed")} (${rows.length})`}</button>}</>;
 }

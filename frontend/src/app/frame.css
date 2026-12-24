@@ -72,11 +72,11 @@ h2 { font-size: 16px; line-height: 24px; font-weight: 600; } h3 { font-size: 15p
 .crumb a, a.crumb { display: inline-flex; align-items: center; }
 .actions { gap: 8px; }
 /* one button says what the page is for; the rest stands behind three dots */
-.more { position: relative; flex: none; } .more-b { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--cds-text-primary); cursor: pointer; }
-.more-b:hover, .more-b[aria-expanded="true"] { background: var(--cds-layer-hover); }
-.more-pop { position: absolute; z-index: 30; top: 44px; right: 0; min-width: 200px; max-width: min(320px, calc(100vw - 24px)); padding: 6px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
-.more-pop:not([hidden]) { display: grid; } html .more .more-pop.more-pop :is(.btn-s, .btn-o) { width: 100%; height: auto; min-height: 40px; padding: 8px 12px; justify-content: flex-start; border: 0; border-radius: 6px; background: none; color: var(--cds-text-primary); font-weight: 400; text-align: start; }
-html .more .more-pop.more-pop :is(.btn-s, .btn-o):hover:not(:disabled) { background: var(--cds-layer-hover); } html .more .more-pop.more-pop :is(.btn-s, .btn-o):disabled { color: var(--cds-text-disabled, #8d8d8d); }
+.dots { position: relative; flex: none; } .dots-b { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--cds-text-primary); cursor: pointer; }
+.dots-b:hover, .dots-b[aria-expanded="true"] { background: var(--cds-layer-hover); }
+.dots-pop { position: absolute; z-index: 30; top: 44px; right: 0; min-width: 200px; max-width: min(320px, calc(100vw - 24px)); padding: 6px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
+.dots-pop:not([hidden]) { display: grid; } html .dots .dots-pop.dots-pop :is(.btn-s, .btn-o) { width: 100%; height: auto; min-height: 40px; padding: 8px 12px; justify-content: flex-start; border: 0; border-radius: 6px; background: none; color: var(--cds-text-primary); font-weight: 400; text-align: start; }
+html .dots .dots-pop.dots-pop :is(.btn-s, .btn-o):hover:not(:disabled) { background: var(--cds-layer-hover); } html .dots .dots-pop.dots-pop :is(.btn-s, .btn-o):disabled { color: var(--cds-text-disabled, #8d8d8d); }
 /* a page on one white sheet; what fills the whole window, and a title on a band, needs none */
 @media screen { html[data-lk-sheet="whole"]:not([data-lk-head="band"]) .main :is(.page:not(.page-task, .page .page, :has(> :is(.fb, .studio, .ex, .db-pe))), .wq:not(.page .wq)) { padding: 20px 24px 24px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-card-r, 8px); } }
 @media screen and (max-width: 860px) { html[data-lk-sheet="whole"]:not([data-lk-head="band"]) .main :is(.page:not(.page-task, .page .page, :has(> :is(.fb, .studio, .ex, .db-pe))), .wq:not(.page .wq)) { margin: -4px -8px 0; padding: 14px 14px 20px; } }
@@ -223,5 +223,5 @@ html .more .more-pop.more-pop :is(.btn-s, .btn-o):hover:not(:disabled) { backgro
 .tp-btn .dd-caret { display: inline-block; margin: 0 2px 3px 8px; } .main .page > .ex { margin-inline: calc(-1 * var(--px)); margin-bottom: 24px; }
 /* the switcher where room is short, and beside a menu as high as the window */
 @media (max-width: 1056px) { .as-b { width: 100%; min-width: 0; } .as-one { width: auto; } }
-@media (max-width: 860px) { .page-head > .actions:has(.more) { margin-left: auto; justify-content: flex-end; } }
+@media (max-width: 860px) { .page-head > .actions:has(.dots) { margin-left: auto; justify-content: flex-end; } }
 @media (min-width: 861px) { html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .as-pop { max-width: calc(100vw - 340px); } }

@@ -37,7 +37,7 @@ export default function FileSettingsPage() {
     <Page title={t("Files")} actions={<>{msg && <span className="small th-ok" role="status">{msg}</span>}<button className="btn" disabled={!data || size < 1 || !list.length} onClick={save}>{t("Save")}</button></>}>
       <Err e={error ?? e} />
       <p className="ad-lead">{t("These rules hold for every file that is attached to a case, by staff and by the public. A question of a form may be stricter, never looser.")}</p>
-      {data && <div className="fs">
+      {data && <div className="fs-pg">
         <section className="card">
           <h3>{t("What may be attached")}</h3>
           <Field label={t("Largest file (MB)")} hint={size < 1 ? t("Write at least 1") : undefined}><input className="fs-mb" type="number" min={1} value={mb} onChange={(x) => change(() => setMb(x.target.value))} /></Field>

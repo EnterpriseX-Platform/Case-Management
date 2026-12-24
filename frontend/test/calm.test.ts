@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 // What needs attention is said by its surface and its words. A coloured edge
 // beside a box is not used, wherever a new one may be written.
-const KEPT = /^(\.d-(add|del|chg) td:first-child|\.lm-|\.rt blockquote|\.fl-talk ol ol|\.st-rows > li|\.sim-s|\.db-by|\.kf|\.rpp-fig)/; // marks of a comparison, threads, quotes, lines between figures
+const KEPT = /^(\.d-(add|del|chg) td:first-child|\.lm-|\.rt blockquote|\.fl-talk ol ol|\.story-rows > li|\.sim-s|\.db-by|\.kf|\.rpp-fig)/; // marks of a comparison, threads, quotes, lines between figures
 
 test("no coloured edges beside boxes", () => {
   const dir = new URL("../src/app/", import.meta.url), found: string[] = [];

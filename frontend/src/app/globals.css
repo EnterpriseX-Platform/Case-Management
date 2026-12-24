@@ -1052,7 +1052,7 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .fd-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .fd-e { fill: none; stroke: var(--cds-text-secondary); stroke-opacity: .6; stroke-width: 1.6; }
 .fd-e.run { stroke: var(--cds-support-success); stroke-opacity: 1; stroke-width: 2.4; }
-.fd-e.dim { stroke-opacity: .28; }
+.fd-e.dim { opacity: .5; }
 .fd-e.back { stroke-dasharray: 5 4; }
 .fd-arh { fill: var(--cds-text-secondary); fill-opacity: .7; } .fd-arh.run { fill: var(--cds-support-success); fill-opacity: 1; }
 .fd-elab { position: absolute; color: var(--cds-text-secondary); font-size: 11.5px; line-height: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
@@ -1094,7 +1094,7 @@ tr.acx-edit td { background: var(--cds-layer-02); padding: 16px; cursor: default
 .fd-gw { width: 20px; height: 20px; margin: 4px; transform: rotate(45deg); border-radius: 3px; background: var(--cds-layer-01); border: 1.6px solid var(--cds-text-secondary); display: grid; place-items: center; }
 .fd-gw svg { transform: rotate(-45deg); width: 10px; height: 10px; stroke-width: 2.6; color: var(--cds-text-secondary); }
 .fd-gw.ran { border-color: var(--cds-support-success); } .fd-gw.dim { opacity: .5; }
-.fd-cap { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); color: var(--cds-text-secondary); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.fd-cap { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); color: var(--cds-text-secondary); font-size: 11.5px; font-weight: 600; white-space: nowrap; background: var(--cds-background); padding: 0 3px; border-radius: 3px; }
 .fd-zoom { position: absolute; left: 10px; bottom: 10px; display: inline-flex; align-items: center; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-radius, 0px); }
 .fd-zoom button { width: 30px; height: 30px; border: 0; background: none; color: var(--cds-text-primary); font-size: 16px; cursor: pointer; }
 .fd-zoom span { min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }

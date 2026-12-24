@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dur } from "@lowcode/core/format";
 import { t as tr } from "@lowcode/core/i18n";
 import { panelWords } from "./panel";
+import { edgePath, room } from "./edges";
 import { shifts } from "./spread";
 
 type Kind = "task" | "event" | "gateway" | "boundary";
@@ -100,6 +101,9 @@ export function parseFlow(xml: string): Model | null {
   const free = nodes.filter((n) => n.kind !== "boundary"), by = new Map(shifts(free, 32).map((d, i) => [free[i].id, d]));
   for (const n of nodes) n.x += by.get(n.kind === "boundary" ? byId.get(n.id)?.getAttribute("attachedToRef") ?? "" : n.id) ?? 0;
 
+  const more = room(nodes.filter((n) => n.name && (n.kind === "event" || n.kind === "gateway")).map((n) => ({ mid: n.x + n.w / 2 - (hasLanes ? LANE_HEAD + PAD : 0), name: n.name })), 8);
+  for (const n of nodes) n.x += more;
+
   const edges: Edge[] = [];
   for (const f of Array.from(doc.getElementsByTagNameNS("*", "sequenceFlow"))) {
     const from = f.getAttribute("sourceRef") ?? "", to = f.getAttribute("targetRef") ?? "";
@@ -109,24 +113,6 @@ export function parseFlow(xml: string): Model | null {
   const height = Math.max(...nodes.map((n) => n.y + n.h), ...lanes.map((l) => l.y + l.h)) + PAD + 40;
   lanes.forEach((l) => { l.w = width - PAD; });
   return { nodes, edges, lanes, width, height };
-}
-
-function edgePath(a: Node, b: Node, bottom: number): { d: string; lx: number; ly: number; back: boolean } {
-  const ax = a.kind === "boundary" ? a.x + a.w / 2 : a.x + a.w, ay = a.kind === "boundary" ? a.y + a.h : a.y + a.h / 2;
-  const bx = b.x, by = b.y + b.h / 2;
-  if (a.kind === "boundary") {
-    if (b.y > ay + 10) { // target below: drop into its top
-      const tx = Math.min(Math.max(ax, b.x + 24), b.x + b.w - 24);
-      return { d: `M${ax},${ay} C ${ax},${(ay + b.y) / 2} ${tx},${(ay + b.y) / 2} ${tx},${b.y - 4}`, lx: ax + 8, ly: (ay + b.y) / 2, back: false };
-    }
-    return { d: `M${ax},${ay} C ${ax},${by} ${bx - 50},${by} ${bx - 4},${by}`, lx: ax + 8, ly: (ay + by) / 2, back: false };
-  }
-  if (bx < ax - 10) { // loops back: run underneath
-    const y = bottom, sx = a.x + a.w / 2, tx = b.x + b.w / 2;
-    return { d: `M${sx},${a.y + a.h} C ${sx},${y} ${sx},${y} ${sx - 30},${y} L ${tx + 30},${y} C ${tx},${y} ${tx},${y} ${tx},${b.y + b.h + 4}`, lx: (sx + tx) / 2, ly: y - 7, back: true };
-  }
-  const c = Math.max(24, (bx - ax) / 2);
-  return { d: `M${ax},${ay} C ${ax + c},${ay} ${bx - c},${by} ${bx - 4},${by}`, lx: ax + 8, ly: (ay === by ? ay : ay + (by - ay) * 0.15) - 6, back: false };
 }
 
 export type FlowDiagramProps = {
@@ -158,7 +144,6 @@ export function FlowDiagram({ xml, done = [], active = [], labels = {}, heat = {
   if (!model) return <div className="fd-empty">—</div>;
   const doneSet = new Set(done), activeSet = new Set(active);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
-  const bottom = Math.max(...model.nodes.map((n) => n.y + n.h)) + 26;
   const walked = (e: Edge) => doneSet.has(e.from) && (doneSet.has(e.to) || activeSet.has(e.to));
   const anyState = done.length + active.length > 0;
 
@@ -175,14 +160,14 @@ export function FlowDiagram({ xml, done = [], active = [], labels = {}, heat = {
             <defs><marker id="fd-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" className="fd-arh" /></marker><marker id="fd-arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" className="fd-arh run" /></marker></defs>
             {model.edges.map((e) => {
               const a = byId.get(e.from)!, b = byId.get(e.to)!;
-              const p = edgePath(a, b, bottom);
+              const p = edgePath(a, b, model.nodes);
               const run = walked(e);
               return <path key={e.id} d={p.d} markerEnd={run ? "url(#fd-arg)" : "url(#fd-ar)"} className={`fd-e${run ? " run" : anyState && !run ? " dim" : ""}${p.back ? " back" : ""}`} />;
             })}
           </svg>
           {model.edges.map((e) => {
             if (!e.name) return null;
-            const p = edgePath(byId.get(e.from)!, byId.get(e.to)!, bottom);
+            const p = edgePath(byId.get(e.from)!, byId.get(e.to)!, model.nodes);
             return <span key={`l-${e.id}`} className="fd-elab" style={{ left: p.lx, top: p.ly }}>{e.name}</span>;
           })}
           {model.nodes.map((n) => {
@@ -194,7 +179,7 @@ export function FlowDiagram({ xml, done = [], active = [], labels = {}, heat = {
               <div key={n.id} className={`fd-card t-${n.tone}${st}${sel}${h ? ` heat-${h}` : ""}`} style={{ left: n.x, top: n.y }} onClick={click} title={n.name}>
                 <span className="fd-tile"><Icon k={n.icon} /></span>
                 <span className="fd-t"><small>{tr(TASKS[n.type]?.[0] ?? "Step")}</small><b>{n.name}</b>{n.detail && <i>{n.detail}</i>}</span>
-                {doneSet.has(n.id) && <span className="fd-ok"><Icon k="check" /></span>}
+                {doneSet.has(n.id) && !activeSet.has(n.id) && <span className="fd-ok"><Icon k="check" /></span>}
                 {label && <span className={`fd-fig${h === 3 ? " hot" : ""}`}>{label}</span>}
               </div>
             );

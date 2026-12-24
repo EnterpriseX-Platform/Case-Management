@@ -68,7 +68,7 @@
 
 /* rules for files, moving to another version */
 .ad-lead { max-width: 72ch; margin: 0 0 24px; color: var(--cds-text-secondary); line-height: 1.6; }
-.fs { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; } .fs > .card { margin: 0; }
+.fs-pg { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; } .fs-pg > .card { margin: 0; }
 .fs-mb { max-width: 160px; }
 .fs-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; }
 .fs-kinds .chk { align-items: start; min-height: 48px; padding: 6px 0; } .fs-kinds b { display: block; font-weight: 400; } .fs-kinds small { color: var(--cds-text-secondary); font-size: 0.75rem; overflow-wrap: anywhere; }
@@ -77,5 +77,5 @@
 .mg-sum { display: flex; flex-wrap: wrap; gap: 8px 48px; margin-bottom: 16px; } .mg-sum b { display: block; font-size: 32px; line-height: 40px; font-weight: 300; } .mg-sum span { color: var(--cds-text-secondary); }
 .mg-diff { grid-template-columns: 168px minmax(0, 1fr); gap: 8px 16px; }
 .mg-map { display: grid; gap: 8px; max-width: 720px; } .mg-map label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: center; }
-@media (max-width: 900px) { .fs { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .fs-pg { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 672px) { .mg-diff, .mg-map label { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
