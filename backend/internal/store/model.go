@@ -251,7 +251,9 @@ type DataField struct {
 
 // In is the field with its label and unit in a language, or in the other when it has none.
 func (f DataField) In(lang string) DataField {
-	f.Label, f.Unit = Text{Th: f.Label, En: f.LabelEn}.In(lang), Text{Th: f.Unit, En: f.UnitEn}.In(lang)
+	if f.Label = (Text{Th: f.Label, En: f.LabelEn}).In(lang); f.Unit != "" {
+		f.Unit = Text{Th: f.Unit, En: f.UnitEn}.In(lang)
+	}
 	if len(f.Columns) > 0 {
 		cols := make([]DataField, len(f.Columns))
 		for i, c := range f.Columns {

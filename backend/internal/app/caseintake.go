@@ -245,7 +245,7 @@ func (s *Service) caseImportFields(ctx context.Context, by Actor, v *store.Versi
 		if d.Calc != "" || systemVars[d.Key] || closed(d.Key) {
 			continue
 		}
-		f := ImportField{Key: dataCol + d.Key, Label: d.Label, Options: d.Options, Required: need[d.Key], Names: []string{d.Key}}
+		f := ImportField{Key: dataCol + d.Key, Label: d.In(langOf(ctx)).Label, Options: d.Options, Required: need[d.Key], Names: []string{d.Key, d.Label, d.LabelEn}}
 		switch d.Type {
 		case "text", "textarea", "longtext", "email", "phone", "":
 			f.Type, f.Options = "text", nil

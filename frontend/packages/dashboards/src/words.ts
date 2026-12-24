@@ -6,7 +6,7 @@ import { DATES, OTHERS, STATUS, timeOf, TOTAL, type Col, type Dash, type Result,
 export function inWords(d: Dash): Dash {
   if (currentLang() !== "en") return d;
   return { ...d, name: d.nameEn || d.name, widgets: (d.widgets ?? []).map((w) => ({ ...w, title: w.titleEn || w.title, text: w.textEn || w.text,
-    measures: w.measures?.map((m) => ({ ...m, label: m.labelEn || m.label, format: m.format && { ...m.format, unit: m.format.unitEn || m.format.unit } })) })) };
+    measures: w.measures?.map((m) => ({ ...m, label: m.labelEn || m.label, format: m.format && { ...m.format, unit: m.format.unit && (m.format.unitEn || m.format.unit) } })) })) };
 }
 
 /** The name of a group: a day, week, month, quarter or budget year reads as such. */

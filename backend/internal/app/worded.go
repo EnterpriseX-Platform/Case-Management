@@ -86,7 +86,7 @@ func choices(v any) string {
 
 // the settings of a question: how each is called and how its value is told
 var changeWords = map[string]struct{ what, how string }{
-	"label": {"Words used", "text"}, "type": {"Kind of answer", "kind"}, "required": {"Must be answered", "yes"}, "help": {"Help text", "text"},
+	"label": {"Words used", "text"}, "labelEn": {"Name in English", "text"}, "type": {"Kind of answer", "kind"}, "required": {"Must be answered", "yes"}, "help": {"Help text", "text"},
 	"min": {"Smallest value", "text"}, "max": {"Largest value", "text"}, "options": {"Choices", "choices"}, "readOnly": {"Only shown, not filled in", "yes"},
 	"calc": {"How it is worked out", ""}, "visibleIf": {"When it is shown", ""}, "show": {"When it is shown", ""}, "lock": {"When it cannot be changed", ""}, "lockIf": {"When it cannot be changed", ""},
 	"width": {"Size on the page", ""}, "page": {"Page it is on", ""}, "total": {"Sum under the table", "yes"}, "default": {"Value filled in from the start", ""},

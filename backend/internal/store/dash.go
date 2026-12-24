@@ -44,7 +44,9 @@ func (d *Dashboard) In(lang string) *Dashboard {
 			m.Label = Text{Th: m.Label, En: m.LabelEn}.In(lang)
 			if m.Format != nil {
 				f := *m.Format
-				f.Unit, m.Format = Text{Th: f.Unit, En: f.UnitEn}.In(lang), &f
+				if m.Format = &f; f.Unit != "" { // the English of a unit that was taken away says nothing
+					f.Unit = Text{Th: f.Unit, En: f.UnitEn}.In(lang)
+				}
 			}
 			ms[j] = m
 		}
