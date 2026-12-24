@@ -33,7 +33,8 @@ func (p *Postgres) LeaseJobs(ctx context.Context, worker string, queues []string
 		   AND (status='pending' OR (status='running' AND lease_until<$2))
 		  ORDER BY next_run_at LIMIT $3 FOR UPDATE SKIP LOCKED)
 		UPDATE cm_job j SET status='running', lease_until=$4,
-		  data = j.data || jsonb_build_object('status','running','leaseUntil',to_jsonb($4::timestamptz),'leasedBy',$5::text)
+		  data = j.data || jsonb_build_object('status','running','leaseUntil',to_jsonb($4::timestamptz),'leasedBy',$5::text,
+		   'taken', COALESCE((j.data->>'taken')::int, 0) + CASE WHEN j.status='running' THEN 1 ELSE 0 END)
 		FROM due WHERE j.tenant_id=$1 AND j.id=due.id RETURNING j.data`, p.tenant(ctx), now, limit, until, worker, queues)
 }
 func (p *Postgres) DeleteJob(ctx context.Context, id string) error {

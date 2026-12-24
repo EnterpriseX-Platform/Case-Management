@@ -466,6 +466,7 @@ export const REFUSALS: Record<string, string> = {
   "at most {} people at a time": "เลือกได้ครั้งละไม่เกิน {} คน",
   "case is busy, try again": "มีคนอื่นกำลังทำเรื่องนี้อยู่ รอสักครู่แล้วลองใหม่",
   "{} (after {} attempts)": "{} (ลองแล้ว {} ครั้ง)",
+  "the server stopped {} times while it was at this step": "ระบบหยุดทำงาน {} ครั้งขณะทำขั้นตอนนี้",
   "incident is already {}": "ข้อขัดข้องนี้จัดการไปแล้ว",
   "the case is closed or was moved by now": "เรื่องนี้ปิดหรือย้ายไปแล้ว",
   "step {} has no mapping": "ยังไม่ได้เลือกว่าขั้นตอน {} ย้ายไปที่ใด",

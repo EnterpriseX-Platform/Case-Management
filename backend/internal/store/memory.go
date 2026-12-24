@@ -486,6 +486,9 @@ func (m *Memory) LeaseJobs(ctx context.Context, worker string, queues []string, 
 		free := j.Status == JobPending || (j.Status == JobRunning && j.LeaseUntil != nil && j.LeaseUntil.Before(now))
 		if free && !j.NextRunAt.After(now) && inQueues(j.Queue, queues) {
 			until := now.Add(lease)
+			if j.Status == JobRunning {
+				j.Taken++
+			}
 			j.Status, j.LeaseUntil, j.LeasedBy = JobRunning, &until, worker
 			out = append(out, cp(j))
 		}
