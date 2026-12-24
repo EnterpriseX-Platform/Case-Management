@@ -29,10 +29,6 @@ func (s *Service) stageDue(ctx context.Context, c *store.Case, node string, now 
 		if st.SLA == "" || !contains(st.Steps, node) {
 			continue
 		}
-		d, err := engine.ParseDuration(st.SLA)
-		if err != nil {
-			return nil
-		}
 		start := now
 		if st.Key == c.Stage {
 			for i := len(c.StageHistory) - 1; i >= 0; i-- {
@@ -42,7 +38,10 @@ func (s *Service) stageDue(ctx context.Context, c *store.Case, node string, now 
 				}
 			}
 		}
-		due := start.Add(d)
+		due, err := s.calendar(ctx).Calendar(start, st.SLA)
+		if err != nil {
+			return nil
+		}
 		return &due
 	}
 	return nil

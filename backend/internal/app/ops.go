@@ -142,7 +142,7 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 		if err != nil {
 			return err
 		}
-		var timers map[string]bool
+		var timers map[string]*engine.Timer
 		for _, inc := range open {
 			if inc.Timer == "" || timers != nil {
 				continue
@@ -151,9 +151,14 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 			if err != nil {
 				return err
 			}
-			timers = map[string]bool{}
+			timers = map[string]*engine.Timer{}
 			for _, tm := range ts {
-				timers[tm.ID] = true
+				if tm.Unset != "" && in.Status == engine.Running { // perhaps the day is filled in by now
+					if _, err := s.setClock(ctx, c, p, tm); err != nil {
+						return err
+					}
+				}
+				timers[tm.ID] = tm
 			}
 		}
 		c.Incidents = 0
@@ -197,13 +202,14 @@ func (s *Service) persist(ctx context.Context, c *store.Case, p *bpmn.Process) e
 
 // stands: the step still waits for somebody to help, or a letter is missing.
 // timers are those the case still has.
-func stands(in *engine.Instance, inc *store.IncidentRec, timers map[string]bool) bool {
+func stands(in *engine.Instance, inc *store.IncidentRec, timers map[string]*engine.Timer) bool {
 	if inc.Letter != "" {
 		return in.Status != engine.Cancelled
 	}
 	t := findToken(in, inc.TokenID)
 	if inc.Timer != "" { // the step waits on, its time could not be kept
-		return timers[inc.Timer] && in.Status == engine.Running
+		tm := timers[inc.Timer]
+		return tm != nil && (tm.Unset != "" || tm.Tries > 0) && in.Status == engine.Running
 	}
 	return t != nil && t.Wait == engine.WaitIncident
 }
@@ -582,11 +588,14 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 		}
 		switch action {
 		case "retry":
+			if inc.Timer != "" {
+				if err := s.timerAgain(ctx, c, p, inc); err != nil {
+					return nil, err
+				}
+				return &engine.Effects{}, mark("retried")
+			}
 			if err := mark("retried"); err != nil {
 				return nil, err
-			}
-			if inc.Timer != "" {
-				return &engine.Effects{}, s.timerAgain(ctx, inc)
 			}
 			return s.E.Retry(ctx, p, c.Instance, inc.TokenID, by.ID)
 		case "move":

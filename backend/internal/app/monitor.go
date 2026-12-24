@@ -510,6 +510,9 @@ func (s *Service) Inspect(ctx context.Context, by Actor, caseID string) (*Inspec
 	}
 	in.Jobs, _ = s.S.ListJobs(ctx, c.ID)
 	in.Timers, _ = s.S.ListTimers(ctx, c.ID)
+	for _, tm := range in.Timers {
+		tm.Node = tm.At()
+	}
 	in.Incidents, _ = s.S.ListIncidents(ctx, "", c.ID)
 	in.Events, _ = s.S.ListEvents(ctx, c.ID, 500)
 	return in, nil

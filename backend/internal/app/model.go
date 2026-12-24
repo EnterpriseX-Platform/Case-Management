@@ -572,8 +572,7 @@ func (s *Service) CaseOverview(ctx context.Context, by Actor, c *store.Case) ([]
 		if st.Key == c.Stage {
 			x.State = "current"
 			if st.SLA != "" && x.Entered != nil {
-				if d, err := engine.ParseDuration(st.SLA); err == nil {
-					due := x.Entered.Add(d)
+				if due, err := s.calendar(ctx).Calendar(*x.Entered, st.SLA); err == nil {
 					x.DueAt = &due
 				}
 			}

@@ -111,14 +111,12 @@ func (s *Service) prepareWork(ctx context.Context, w *store.Work, b *store.Bindi
 	}
 	cal := s.calendar(ctx)
 	if w.SLA != "" {
-		if d, err := engine.ParseDuration(w.SLA); err == nil {
-			due := cal.Add(now, d)
+		if due, err := cal.Later(now, w.SLA); err == nil {
 			w.DueAt = &due
 		}
 	}
 	if b != nil && b.Goal != "" {
-		if d, err := engine.ParseDuration(b.Goal); err == nil {
-			g := cal.Add(now, d)
+		if g, err := cal.Later(now, b.Goal); err == nil {
 			w.GoalAt = &g
 		}
 	}
@@ -446,6 +444,34 @@ func (b businessCal) Add(start time.Time, d time.Duration) time.Time {
 		t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, b.loc).Add(time.Duration(open) * time.Minute)
 	}
 	return t
+}
+
+// Calendar is the time a written span after start, by the calendar on the
+// wall: a month is the same day of the next one.
+func (b businessCal) Calendar(start time.Time, span string) (time.Time, error) {
+	x, err := engine.ParseSpan(span)
+	return x.After(start.In(b.loc), 1).In(start.Location()), err
+}
+
+// Later is the time a written span after start, in working time when the
+// calendar is on. Months and years are those on the wall then too; what falls
+// outside the working hours is due when they begin.
+func (b businessCal) Later(start time.Time, span string) (time.Time, error) {
+	if !b.c.Enabled || len(b.c.Days) == 0 {
+		return b.Calendar(start, span)
+	}
+	x, err := engine.ParseSpan(span)
+	if err != nil {
+		return start, err
+	}
+	rest := time.Duration(x.Days)*24*time.Hour + x.Clock
+	if x.Months != 0 {
+		start = engine.Span{Months: x.Months}.After(start.In(b.loc), 1)
+		if rest == 0 {
+			return b.Opening(start), nil
+		}
+	}
+	return b.Add(start, rest), nil
 }
 
 func intsToStr(v []int) []string {

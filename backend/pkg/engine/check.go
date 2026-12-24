@@ -130,10 +130,11 @@ func CheckTimer(src string) error {
 		_, err := moment(val, time.UTC)
 		return err
 	}
-	if i := strings.LastIndex(val, "/"); kind == "timeCycle" && i >= 0 {
-		val = val[i+1:]
+	if kind == "timeCycle" {
+		_, _, _, _, err := readCycle(val, time.UTC)
+		return err
 	}
-	_, err := ParseDuration(val)
+	_, err := ParseSpan(val)
 	return err
 }
 

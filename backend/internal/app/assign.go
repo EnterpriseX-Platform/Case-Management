@@ -178,14 +178,12 @@ func (s *Service) applyRule(ctx context.Context, w *store.Work, c *store.Case, v
 	w.Urgency += a.Urgency
 	cal := s.calendar(ctx)
 	if a.SLA != "" {
-		if d, err := engine.ParseDuration(a.SLA); err == nil {
-			due := cal.Add(now, d)
+		if due, err := cal.Later(now, a.SLA); err == nil {
 			w.SLA, w.DueAt = a.SLA, &due
 		}
 	}
 	if a.Goal != "" {
-		if d, err := engine.ParseDuration(a.Goal); err == nil {
-			g := cal.Add(now, d)
+		if g, err := cal.Later(now, a.Goal); err == nil {
 			w.GoalAt = &g
 		}
 	}

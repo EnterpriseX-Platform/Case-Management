@@ -532,8 +532,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 		if rest := now.Add(timerRest); by.ID == SystemActor("timer").ID && !tm.DueAt.After(now) {
 			tm.DueAt = rest
 		}
-		tm.ID = id.New()
-		if err := s.S.PutTimer(ctx, &tm); err != nil {
+		if err := s.putClock(ctx, c, p, &tm); err != nil {
 			return nil, err
 		}
 	}
@@ -582,8 +581,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			w.Embed = b.Embed
 			w.Role = firstNonEmpty(b.Role, w.Role)
 			if b.SLA != "" && w.Input[engine.RoundOf] == nil {
-				if d, err := engine.ParseDuration(b.SLA); err == nil {
-					due := now.Add(d)
+				if due, err := s.calendar(ctx).Later(now, b.SLA); err == nil {
 					w.SLA, w.DueAt = b.SLA, &due
 				}
 			}

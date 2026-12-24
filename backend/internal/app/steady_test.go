@@ -120,3 +120,66 @@ func TestSettlingThatCannotBeWrittenIsSaid(t *testing.T) {
 		t.Fatal("not said:", err)
 	}
 }
+
+const byDay = robustHead + `<startEvent id="s"/><userTask id="answer" name="Answer" cm:role="clerk"/><boundaryEvent id="late" attachedToRef="answer"><timerEventDefinition><timeDate>${until}</timeDate></timerEventDefinition></boundaryEvent><userTask id="chase" cm:role="clerk"/><endEvent id="e"/>`
+
+// The day a deadline is taken from is not filled in, or is no day. The step ran
+// without a deadline and nobody knew.
+func TestDeadlineNobodyKnowsIsSaid(t *testing.T) {
+	r := newRobust(t)
+	publish(t, r.s, r.ctx, r.draft("day", byDay+line("s", "answer", "e")+line("late", "chase", "e")+flowEnd))
+	c := r.start("day")
+	inc := r.open(c.ID)
+	if len(inc) != 1 || inc[0].Node != "late" || inc[0].NodeName != "Answer" || !strings.Contains(inc[0].Message, "until") || tokenAt(t, r.s, r.ctx, c.ID, "answer") == nil {
+		t.Fatalf("%+v", inc)
+	}
+	for _, w := range r.s.CaseWaits(r.ctx, r.reload(c.ID)) {
+		if w.Until != nil && w.Until.Year() > 2100 {
+			t.Error("a day nobody set is shown", w)
+		}
+	}
+	if _, err := r.s.ResolveIncident(r.ctx, admin, inc[0].ID, "retry", "", map[string]any{"until": "soon"}, ""); !errors.Is(err, app.ErrConflict) {
+		t.Fatal("still no day:", err)
+	}
+	if len(r.open(c.ID)) != 1 {
+		t.Fatal("settled without a day")
+	}
+	// the day is put right in the data of the case: nothing else is to be done
+	if _, err := r.s.SetVars(r.ctx, admin, c.ID, map[string]any{"until": "2026-11-10"}, "from the letter"); err != nil {
+		t.Fatal(err)
+	}
+	ts, err := r.s.S.ListTimers(r.ctx, c.ID)
+	if err != nil || len(ts) != 1 || ts[0].Unset != "" || ts[0].Node != "late" || ts[0].DueAt.Year() != 2026 || len(r.open(c.ID)) != 0 || r.reload(c.ID).Incidents != 0 {
+		t.Fatalf("%+v %v %v", ts, r.open(c.ID), err)
+	}
+	r.now = r.now.AddDate(0, 0, 9)
+	if _, err := r.s.RunTimers(r.ctx); err != nil || tokenAt(t, r.s, r.ctx, c.ID, "chase") == nil {
+		t.Fatal("the deadline did not come", err)
+	}
+}
+
+// A reminder drawn to come three times came once, also over a restart: what is
+// left of it is kept with the timer.
+func TestReminderComesThreeTimes(t *testing.T) {
+	r := newRobust(t)
+	publish(t, r.s, r.ctx, r.draft("remind", robustHead+`<startEvent id="s"/><userTask id="answer" cm:role="clerk"/><boundaryEvent id="again" attachedToRef="answer" cancelActivity="false"><timerEventDefinition><timeCycle>R3/P1D</timeCycle></timerEventDefinition></boundaryEvent><userTask id="call" cm:role="clerk"/><endEvent id="e"/>`+line("s", "answer", "e")+line("again", "call", "e")+flowEnd))
+	c := r.start("remind")
+	for day := 1; day <= 5; day++ {
+		r.now = r.now.AddDate(0, 0, 1).Add(time.Second)
+		if _, err := r.s.RunTimers(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, x := range r.reload(c.ID).Instance.Tokens {
+			if x.Node == "call" {
+				n++
+			}
+		}
+		if n != min(day, 3) {
+			t.Fatalf("day %d: %d calls", day, n)
+		}
+	}
+	if ts, _ := r.s.S.ListTimers(r.ctx, c.ID); len(ts) != 0 {
+		t.Error("a timer is left", ts[0])
+	}
+}

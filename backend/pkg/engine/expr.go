@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/vm"
@@ -121,23 +119,6 @@ func runScript(src string, vars map[string]any) (map[string]any, error) {
 }
 
 var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-var isoDur = regexp.MustCompile(`^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$`)
-
-// ParseDuration parses ISO-8601 durations such as P10D, PT4H, P1DT12H.
-// Years and months are approximated as 365 and 30 days.
-func ParseDuration(s string) (time.Duration, error) {
-	m := isoDur.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(s)))
-	if m == nil || s == "P" || s == "PT" {
-		return 0, fmt.Errorf("invalid ISO-8601 duration %q", s)
-	}
-	n := func(i int) float64 { f, _ := strconv.ParseFloat(m[i], 64); return f }
-	day := 24 * time.Hour
-	d := time.Duration(n(1)*365)*day + time.Duration(n(2)*30)*day + time.Duration(n(3)*7)*day +
-		time.Duration(n(4))*day + time.Duration(n(5))*time.Hour + time.Duration(n(6))*time.Minute +
-		time.Duration(n(7)*float64(time.Second))
-	return d, nil
-}
 
 // EvalAny evaluates an expression against case variables.
 func EvalAny(src string, vars map[string]any) (any, error) { return evalAny(src, vars) }

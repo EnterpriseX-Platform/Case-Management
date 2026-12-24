@@ -631,16 +631,14 @@ func (r *run) enter(t *Token) error {
 		for _, fid := range n.Outgoing {
 			tgt := r.p.Nodes[r.p.Flows[fid].Target]
 			if tgt.Event == bpmn.EvTimer {
-				if due, err := r.due(tgt.TimerExpr); err == nil {
-					r.fx.NewTimers = append(r.fx.NewTimers, Timer{InstanceID: r.in.ID, TokenID: t.ID, Node: tgt.ID, DueAt: due})
-				}
+				r.fx.NewTimers = append(r.fx.NewTimers, r.clock(t.ID, tgt))
 			}
 		}
 
 	case bpmn.IntermediateCatchEvent:
 		switch n.Event {
 		case bpmn.EvTimer:
-			due, err := r.due(n.TimerExpr)
+			due, _, err := r.due(n.TimerExpr)
 			if err != nil {
 				return err
 			}
@@ -765,8 +763,7 @@ func (r *run) workItem(t *Token, n *bpmn.Node) WorkItem {
 		panelWork(t, p, &w)
 	}
 	if w.SLA != "" {
-		if d, err := ParseDuration(w.SLA); err == nil {
-			due := r.e.Now().Add(d)
+		if due, err := r.later(w.SLA); err == nil {
 			w.DueAt = &due
 		}
 	}
@@ -1225,9 +1222,7 @@ func (r *run) armBoundaries(t *Token, n *bpmn.Node) {
 	}
 	for _, b := range r.p.Boundaries(n.ID) {
 		if b.Event == bpmn.EvTimer {
-			if due, err := r.due(b.TimerExpr); err == nil {
-				r.fx.NewTimers = append(r.fx.NewTimers, Timer{InstanceID: r.in.ID, TokenID: t.ID, Node: b.ID, DueAt: due})
-			}
+			r.fx.NewTimers = append(r.fx.NewTimers, r.clock(t.ID, b))
 		}
 	}
 }
@@ -1353,31 +1348,77 @@ func (r *run) evalConditions() bool {
 	return moved
 }
 
-func (r *run) due(expr string) (time.Time, error) {
+// clock is the timer of node n that starts to run now for a token. A time
+// nobody can work out is no reason to stop the step it hangs on, and none to
+// forget it: the timer waits without a time and says why.
+func (r *run) clock(token string, n *bpmn.Node) Timer {
+	tm := Timer{InstanceID: r.in.ID, TokenID: token, Node: n.ID}
+	due, again, err := r.due(n.TimerExpr)
+	if err != nil {
+		tm.Unset, tm.DueAt = err.Error(), r.e.Now().AddDate(200, 0, 0)
+		tm.Move(n.ID)
+		return tm
+	}
+	tm.DueAt = due
+	if n.Type == bpmn.BoundaryEvent && !n.CancelActivity { // else it ends what it hangs on
+		tm.Again = again
+	}
+	return tm
+}
+
+// due is when a time that starts to run now comes, and what it goes on with
+// when it comes several times.
+func (r *run) due(expr string) (time.Time, *Again, error) {
 	kind, val, _ := strings.Cut(expr, ":")
 	if val == "" {
 		kind, val = "timeDuration", expr
 	}
-	if strings.HasPrefix(val, "${") {
+	if val = strings.TrimSpace(val); strings.HasPrefix(val, "${") {
 		v, err := evalAny(val, r.in.Vars)
 		if err != nil {
-			return time.Time{}, err
+			return time.Time{}, nil, err
 		}
-		val = fmt.Sprint(v)
+		if v == nil || v == "" {
+			return time.Time{}, nil, fmt.Errorf("nothing is filled in for %q", unwrap(val))
+		}
+		val = strings.TrimSpace(fmt.Sprint(v))
 	}
+	now := r.e.Now()
 	switch kind {
 	case "timeDate":
-		return moment(val, r.zone())
-	case "timeCycle": // R3/PT10M -> first occurrence
-		if i := strings.LastIndex(val, "/"); i >= 0 {
-			val = val[i+1:]
+		at, err := moment(val, r.zone())
+		if err != nil {
+			err = fmt.Errorf("%q is no date", val)
 		}
+		return at, nil, err
+	case "timeCycle":
+		of, repeats, from, every, err := readCycle(val, r.zone())
+		if err != nil {
+			return time.Time{}, nil, err
+		}
+		if from.IsZero() {
+			if from, err = r.later(every); err != nil {
+				return time.Time{}, nil, err
+			}
+		}
+		if !repeats {
+			return from, nil, nil
+		}
+		again := &Again{Every: every, From: from, Of: of}
+		if next, at := again.next(now, r.zone()); next != nil {
+			return at.In(now.Location()), next, nil
+		}
+		return from, nil, nil // all of them are over: it is late, once
 	}
-	d, err := ParseDuration(val)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return r.e.Now().Add(d), nil
+	at, err := r.later(val)
+	return at, nil, err
+}
+
+// later is the time a span from now, by the calendar of the office.
+func (r *run) later(span string) (time.Time, error) {
+	s, err := ParseSpan(span)
+	now := r.e.Now()
+	return s.After(now.In(r.zone()), 1).In(now.Location()), err
 }
 
 func (r *run) raiseIncident(t *Token, err error) {
@@ -1498,6 +1539,11 @@ func (e *Engine) FireTimer(ctx context.Context, p *bpmn.Process, in *Instance, t
 	case n.Type == bpmn.BoundaryEvent:
 		if n.AttachedTo != t.Node || t.Done { // the deadline of a step the token has left or done
 			return r.fx, nil
+		}
+		if tm.Again != nil && !n.CancelActivity {
+			if next, at := tm.Again.next(e.Now(), r.zone()); next != nil {
+				r.fx.NewTimers = append(r.fx.NewTimers, Timer{InstanceID: in.ID, TokenID: t.ID, Node: n.ID, DueAt: at.In(e.Now().Location()), Again: next})
+			}
 		}
 		r.fireBoundary(t, n)
 	case t.Wait == WaitEventGW:
@@ -1685,9 +1731,9 @@ func Clocks(p *bpmn.Process, t *Token) []*bpmn.Node {
 	return out
 }
 
-// Due is when a time that starts to run now comes.
-func (e *Engine) Due(ctx context.Context, p *bpmn.Process, in *Instance, expr string) (time.Time, error) {
-	return e.newRun(ctx, p, in, "").due(expr)
+// Clock is the timer of node n that starts to run now for a token of in.
+func (e *Engine) Clock(ctx context.Context, p *bpmn.Process, in *Instance, token string, n *bpmn.Node) Timer {
+	return e.newRun(ctx, p, in, "").clock(token, n)
 }
 
 // Cancel stops an instance and every waiting token.

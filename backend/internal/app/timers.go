@@ -9,6 +9,7 @@ import (
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
 
@@ -139,30 +140,75 @@ func (s *Service) timerLater(ctx context.Context, was engine.Timer, why error) e
 		if err != nil {
 			return err
 		}
-		name := tm.Node
-		if p, _, err := s.Process(ctx, c.VersionID); err == nil && p.Nodes[tm.Node] != nil {
-			name = firstNonEmpty(p.Nodes[tm.Node].Name, tm.Node)
-			if a := p.Nodes[p.Nodes[tm.Node].AttachedTo]; a != nil && p.Nodes[tm.Node].Name == "" {
-				name = firstNonEmpty(a.Name, name)
-			}
+		p, _, err := s.Process(ctx, c.VersionID)
+		if err != nil {
+			p = nil
 		}
-		rec := &store.IncidentRec{ID: id.New(), CaseID: c.ID, CaseNumber: c.Number, ProcessKey: c.ProcessKey, TokenID: tm.TokenID,
-			Node: tm.Node, NodeName: name, Message: why.Error(), Timer: tm.ID, Status: store.IncidentOpen, CreatedAt: s.Now()}
-		if err := s.S.PutIncident(ctx, rec); err != nil {
+		if err := s.timerIncident(ctx, c, p, tm, why.Error()); err != nil {
 			return err
 		}
-		c.Incidents++
-		Metrics.Incidents.Add(1)
-		s.emit(ctx, c, "incident.raised", map[string]any{"incident": map[string]any{"id": rec.ID, "step": rec.Node, "name": rec.NodeName, "message": rec.Message}})
 		return s.S.PutCase(ctx, c)
 	})
 }
 
+// timerIncident tells somebody of a deadline that is not kept. The step itself
+// waits on and can be worked on.
+func (s *Service) timerIncident(ctx context.Context, c *store.Case, p *bpmn.Process, tm *engine.Timer, why string) error {
+	node := tm.At()
+	name := node
+	if p != nil && p.Nodes[node] != nil {
+		name = firstNonEmpty(p.Nodes[node].Name, node)
+		if a := p.Nodes[p.Nodes[node].AttachedTo]; a != nil && p.Nodes[node].Name == "" {
+			name = firstNonEmpty(a.Name, name)
+		}
+	}
+	rec := &store.IncidentRec{ID: id.New(), CaseID: c.ID, CaseNumber: c.Number, ProcessKey: c.ProcessKey, TokenID: tm.TokenID,
+		Node: node, NodeName: name, Message: why, Timer: tm.ID, Status: store.IncidentOpen, CreatedAt: s.Now()}
+	if err := s.S.PutIncident(ctx, rec); err != nil {
+		return err
+	}
+	c.Incidents++
+	Metrics.Incidents.Add(1)
+	s.emit(ctx, c, "incident.raised", map[string]any{"incident": map[string]any{"id": rec.ID, "step": rec.Node, "name": rec.NodeName, "message": rec.Message}})
+	return nil
+}
+
+// putClock keeps a timer that starts to run. One whose time nobody can work
+// out used to be dropped without a word: now somebody is told.
+func (s *Service) putClock(ctx context.Context, c *store.Case, p *bpmn.Process, tm *engine.Timer) error {
+	tm.ID = id.New()
+	if err := s.S.PutTimer(ctx, tm); err != nil || tm.Unset == "" {
+		return err
+	}
+	return s.timerIncident(ctx, c, p, tm, "the deadline is not known: "+tm.Unset)
+}
+
+// setClock works out anew when a timer without a time comes, and says whether
+// it has one now.
+func (s *Service) setClock(ctx context.Context, c *store.Case, p *bpmn.Process, tm *engine.Timer) (bool, error) {
+	n := p.Nodes[tm.At()]
+	if n == nil {
+		return false, nil
+	}
+	now := s.E.Clock(ctx, p, c.Instance, tm.TokenID, n)
+	now.ID = tm.ID
+	if *tm = now; tm.Unset != "" {
+		return false, nil
+	}
+	return true, s.S.PutTimer(ctx, tm)
+}
+
 // timerAgain: somebody put right what was wrong and does not want to wait.
-func (s *Service) timerAgain(ctx context.Context, inc *store.IncidentRec) error {
+func (s *Service) timerAgain(ctx context.Context, c *store.Case, p *bpmn.Process, inc *store.IncidentRec) error {
 	tm, err := s.timer(ctx, inc.CaseID, inc.Timer)
 	if err != nil || tm == nil {
 		return err // gone: the step was done meanwhile
+	}
+	if tm.Unset != "" {
+		if set, err := s.setClock(ctx, c, p, tm); err != nil || set {
+			return err
+		}
+		return conflict("the deadline is not known: %s", tm.Unset)
 	}
 	tm.DueAt, tm.Tries, tm.Busy = s.Now().Add(-time.Second), 0, 0
 	return s.S.PutTimer(ctx, tm)
