@@ -1726,7 +1726,7 @@ input:disabled, textarea:disabled, .dd-disabled .dd-btn, .dd-btn:disabled { back
 
 /* apps: the switcher, the assembly page */
 .sw-menu { max-height: calc(var(--vh100) - var(--hdr) - 16px); overflow-y: auto; }
-.side-edit { border-top: 1px solid var(--cds-border-subtle); margin-top: 8px; }
+.side .side-edit { position: relative; margin-top: 16px; } .side-edit::after { content: ""; position: absolute; left: 0; right: 0; top: -8px; border-top: 1px solid var(--cds-border-subtle); } html[data-lk-nav="top"] .side-edit::after { display: none; }
 .my-apps { margin-bottom: 16px; }
 .my-apps .tile { display: flex; flex-direction: column; gap: 4px; }
 .va-dd { display: inline-block; min-width: 200px; vertical-align: middle; }

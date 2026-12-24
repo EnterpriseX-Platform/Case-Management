@@ -20,7 +20,7 @@
 .hdr-search .hs-pop { top: 40px; left: 0; right: 0; width: auto; border-radius: 8px; border: 1px solid var(--cds-border-subtle); box-shadow: 0 8px 24px rgba(0, 0, 0, .16); overflow: hidden; }
 .hdr-year .dd-btn { height: 36px; min-width: 0; border: 0; border-radius: 6px; padding: 0 8px 0 12px; }
 .hdr-user { gap: 4px; padding: 0; flex: none; }
-.hdr-n { position: absolute; top: 2px; left: 20px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--cds-support-error); color: #fff; font-size: 11px; line-height: 18px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.hdr-n { position: absolute; top: 2px; left: 20px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 3px; background: var(--cds-support-error); color: #fff; font-size: 11px; line-height: 18px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .hdr-small { display: none; }
 .hdr-me { position: relative; height: auto; }
 /* which app one is in, and the list of all one has */
@@ -40,7 +40,7 @@ button.as-b:hover, .as-b[aria-expanded="true"] { background: var(--cds-shell-hov
 .as-pop a > span:not(.as-s) { flex: 1; min-width: 0; display: grid; } .as-pop b { font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
 .as-pop small { font-size: 12px; line-height: 18px; color: var(--cds-text-secondary); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .as-s { flex: none; display: grid; place-items: center; width: 32px; height: 32px; } .as-own { border-radius: 6px; background: var(--cds-layer-02); color: var(--cds-text-secondary); } .as-pop a[aria-current] .as-own { background: var(--cds-layer-01); color: var(--cds-link); }
-.as-w { flex: none; min-width: 24px; padding: 0 6px; border-radius: 12px; background: var(--cds-interactive); color: var(--cds-text-on-color, #fff); font-style: normal; font-size: 12px; line-height: 20px; text-align: center; }
+.as-w { flex: none; color: var(--cds-text-primary); font-style: normal; font-size: 13px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sw-menu { top: 48px; left: auto; right: 0; width: 340px; max-height: calc(var(--vh100) - var(--hdr) - 16px); padding: 8px; border: 1px solid var(--cds-border-subtle); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
 .sw-menu :is(a, .me-menu a, button) { border: 0; border-radius: 6px; padding: 10px 12px; }
 .sw-menu a.on { box-shadow: none; background: var(--cds-highlight); } .sw-menu a.on b { color: var(--cds-link); }

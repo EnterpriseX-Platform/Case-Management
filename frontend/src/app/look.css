@@ -110,7 +110,7 @@ html[data-lk-gap="tight"] .side-a { min-height: 32px; } html[data-lk-gap="wide"]
 @media (min-width: 861px) {
   html[data-lk-nav="top"] .shell:not(.shell-wide) .side { right: 0; bottom: auto; width: auto; height: 48px; padding: 0 16px; display: flex; align-items: center; overflow: auto hidden; border-right: 0; border-bottom: 1px solid var(--cm-rail-line, var(--cds-border-subtle)); z-index: 40; scrollbar-width: thin; }
   html[data-lk-nav="top"] .side :is(.side-g, .side-h, .side-more) { display: none; } html[data-lk-nav="top"] .side .side-a { flex: none; margin: 0; height: 100%; padding: 0 16px; gap: 8px; font-size: 15px; border-radius: 0; }
-  html[data-lk-nav="top"] .side .side-a.on::before { top: auto; width: auto; height: 3px; right: 0; display: block; } html[data-lk-nav="top"] .side .side-edit { margin-left: auto; }
+  html[data-lk-nav="top"] .side .side-a.on::before { top: auto; width: auto; height: 3px; right: 0; display: block; } html[data-lk-nav="top"] .side .side-edit { margin: 0 0 0 auto; }
   html[data-lk-nav="top"]:is([data-lk-mark="tint"], [data-lk-mark="fill"]) .side .side-a.on::before { display: none; }
   html[data-lk-nav="top"] .shell:not(.shell-wide) .main { margin-left: 0; padding-top: calc(48px + var(--lk-top, 24px)); }
 }
