@@ -75,10 +75,10 @@ export default function TaskPage() {
   // a step without fields to read still needs the case in front of the person
   const bare = !mine.length && !!sent && !sent.forms.length;
   const voting = !!data.group && !data.group.done; // a step after a group is an ordinary one
-  const deciding = !!w.decision || voting || (short && (!!sent?.forms.length || !!unread));
+  const deciding = !!w.decision || voting || ownRead || (short && (!!sent?.forms.length || !!unread));
   // read on the left and answer on the right, unless the designer put a figure or an outside page beside the form
-  const may = !done && !taken && w.ui !== "external" && formLeads(data.screen), waits = may && (!!w.decision || voting || short) && !sent && !unread;
-  const beside = may && deciding && (bare || !!unread || !!sent?.forms.length);
+  const may = !done && !taken && w.ui !== "external" && formLeads(data.screen), waits = may && (!!w.decision || voting || ownRead || short) && !sent && !unread;
+  const beside = may && deciding && (bare || ownRead || !!unread || !!sent?.forms.length);
   const request = (
     <>
       <Request title={w.caseTitle} fields={data.fields} vars={data.vars} sent={sent} skip={here} asked={asked} deciding={deciding && !(beside && ownRead)} beside={beside}>
