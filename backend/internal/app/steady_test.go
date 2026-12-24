@@ -396,3 +396,35 @@ func TestDeadlineOfAMonth(t *testing.T) {
 		t.Fatalf("due %v", x.DueAt)
 	}
 }
+
+// What was drawn and silently not carried out: a loop at a step, one of two
+// steps with the same id, a deadline that hangs on nothing.
+func TestWhatIsNotRunAsDrawnIsRefused(t *testing.T) {
+	r := newRobust(t)
+	good := robustHead + `<startEvent id="s"/><userTask id="a" name="Check" cm:role="clerk"/><endEvent id="e"/>` + line("s", "a", "e") + flowEnd
+	for name, x := range map[string]struct{ old, new, node, why string }{
+		"loop":     {`cm:role="clerk"/>`, `cm:role="clerk"><standardLoopCharacteristics/></userTask>`, "a", "loop"},
+		"twice":    {`<endEvent id="e"/>`, `<endEvent id="e"/><userTask id="a" name="Pay" cm:role="clerk"/>`, "a", `the id "a"`},
+		"lines":    {`<endEvent id="e"/>`, `<endEvent id="e"/><sequenceFlow id="lsa" sourceRef="s" targetRef="e"/>`, "s", `the id "lsa"`},
+		"attached": {`<endEvent id="e"/>`, `<endEvent id="e"/><boundaryEvent id="late" attachedToRef="gone"><timerEventDefinition><timeDuration>P1D</timeDuration></timerEventDefinition></boundaryEvent><sequenceFlow id="l9" sourceRef="late" targetRef="e"/>`, "late", `attached to "gone"`},
+		"nothing":  {"", "", "", ""},
+	} {
+		id := r.draft("d-"+name, strings.Replace(good, x.old, x.new, 1)) // it can be kept as a draft
+		ps, err := r.s.VersionProblems(r.ctx, designer, id)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		found := false
+		for _, p := range ps {
+			if p.Level == "error" {
+				found = true
+				if x.why == "" || p.Node != x.node || !strings.Contains(p.Args["why"], x.why) {
+					t.Errorf("%s: %+v", name, p)
+				}
+			}
+		}
+		if found != (x.why != "") {
+			t.Errorf("%s: %+v", name, ps)
+		}
+	}
+}

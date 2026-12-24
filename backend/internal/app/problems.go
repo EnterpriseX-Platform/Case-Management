@@ -168,6 +168,9 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 	for _, u := range p.Unsupported() {
 		say("error", "flow", u.ID, "why", fmt.Sprintf("%s is not executable yet", u.Type))
 	}
+	for _, f := range p.Faults() {
+		say("error", "flow", f.Node, "why", f.Why)
+	}
 	binds, err := s.S.GetBindings(ctx, v.ID)
 	if err != nil {
 		return nil, err

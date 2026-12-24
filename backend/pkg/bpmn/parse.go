@@ -106,8 +106,10 @@ func walk(p *Process, parent *xnode, scope string) {
 			if ce := c.child("conditionExpression"); ce != nil {
 				f.Condition = strings.TrimSpace(ce.Text)
 			}
-			if p.Flows[f.ID] == nil {
+			if was := p.Flows[f.ID]; was == nil {
 				p.flows = append(p.flows, f.ID)
+			} else if was.Source != f.Source || was.Target != f.Target || was.Condition != f.Condition {
+				p.fault(f.Source, "two lines have the id %q: only the last one counts", f.ID)
 			}
 			p.Flows[f.ID] = f
 		case name == "laneSet":
@@ -158,6 +160,8 @@ func walk(p *Process, parent *xnode, scope string) {
 						mi.Completion = strings.TrimSpace(cc.Text)
 					}
 					n.MultiInstance = mi
+				case "standardLoopCharacteristics":
+					p.fault(n.ID, "the loop drawn at the step is not run: draw a line back to it")
 				case "extensionElements":
 					for _, e := range cc.Children {
 						if e.XMLName.Space == ExtNS {
@@ -191,6 +195,8 @@ func walk(p *Process, parent *xnode, scope string) {
 			}
 			if p.Nodes[n.ID] == nil {
 				p.nodes = append(p.nodes, n.ID)
+			} else {
+				p.fault(n.ID, "two steps have the id %q: only the last one counts", n.ID)
 			}
 			p.Nodes[n.ID] = n
 			if name == "subProcess" || name == "adHocSubProcess" || name == "transaction" {
@@ -198,6 +204,12 @@ func walk(p *Process, parent *xnode, scope string) {
 			}
 		}
 	}
+}
+
+// fault notes what the engine would do otherwise than drawn. It is no reason
+// not to read the drawing: cases may run on it.
+func (p *Process) fault(node, why string, args ...any) {
+	p.faults = append(p.faults, Fault{Node: node, Why: fmt.Sprintf(why, args...)})
 }
 
 func extAttr(x *xnode, local string) string {
