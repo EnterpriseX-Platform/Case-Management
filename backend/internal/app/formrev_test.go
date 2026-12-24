@@ -20,9 +20,13 @@ func TestFormOfKeepsRevision(t *testing.T) {
 	if err := s.S.PutVersion(ctx, &store.Version{ID: "v1", ProcessKey: "p", No: 1, Status: store.Published, FormRevs: map[string]int{"f": 1}}); err != nil {
 		t.Fatal(err)
 	}
+	living, err := s.S.GetForm(ctx, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ { // reading must not change what is stored
 		f, err := s.FormOf(ctx, "v1", "f")
-		if err != nil || f.Name != "old" || f.Key != "f" {
+		if err != nil || f.Name != "old" || f.Key != "f" || f.ID != living.ID {
 			t.Fatalf("%+v %v", f, err)
 		}
 	}

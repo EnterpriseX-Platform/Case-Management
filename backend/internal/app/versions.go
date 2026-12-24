@@ -43,6 +43,7 @@ func (s *Service) CreateProcess(ctx context.Context, by Actor, p store.ProcessDe
 		return nil, invalid("flow type must be stages, diagram or simple")
 	}
 	p.ID, p.CreatedAt = id.New(), s.Now()
+	defer s.flushIDs(ctx, store.KindProcess)
 	return &p, s.record(ctx, by, "process.create", "process", p.Key, nil, func(ctx context.Context) error { return s.S.PutProcess(ctx, &p) })
 }
 

@@ -79,7 +79,7 @@ func TestDashboardReaderFilters(t *testing.T) {
 	if got := sheet(app.DashExportInput{Reader: true}); got != "[[Agency B 2] [Agency A 1]]" {
 		t.Errorf("the reader took the filter away: %s", got)
 	}
-	if got := sheet(app.DashExportInput{Reader: true, Where: rule("data.agency", "in", "b"), As: map[string]string{by.ID: "sum"}}); got != "[[Agency B 520]]" {
+	if got := sheet(app.DashExportInput{Reader: true, Where: rule("data.agency", "in", "b"), As: map[string]string{dash.Widgets[0].ID: "sum"}}); got != "[[Agency B 520]]" {
 		t.Errorf("the file shows what the reader chose: %s", got)
 	}
 	for _, bad := range [][]store.ViewRule{rule("data.project", "in", "Road"), rule("data.agency", "ne", "a"), rule("data.project", app.OpGroup, "Road")} {
@@ -309,7 +309,7 @@ func TestDashboardNumberFormat(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, th)
 		}
 	}
-	file, err := r.s.ExportDashboard(r.ctx, dashBoss, d.ID, "xlsx", app.DashExportInput{Panel: "amounts"})
+	file, err := r.s.ExportDashboard(r.ctx, dashBoss, d.ID, "xlsx", app.DashExportInput{Panel: d.Widgets[0].ID})
 	if err != nil {
 		t.Fatal(err)
 	}

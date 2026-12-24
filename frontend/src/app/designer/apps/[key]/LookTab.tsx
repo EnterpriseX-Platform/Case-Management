@@ -9,6 +9,7 @@ import { has, useSession } from "@/lib/useSession";
 import Dropdown from "@lowcode/ui/Dropdown";
 import { LookPage, LookStudio } from "@lowcode/look/LookStudio";
 import { Err } from "@/components/ui";
+import { frameOf } from "./frame";
 import type { Shared } from "./page";
 
 export function LookTab({ d, c, edit, readOnly, nameOf }: Shared) {
@@ -34,7 +35,7 @@ export function LookTab({ d, c, edit, readOnly, nameOf }: Shared) {
     <Err e={e} />
     {parts.length > 1 && <div className="ls-of"><span>{t("Look of")}</span><Dropdown a={{ "aria-label": t("Look of") }} value={of || "*"} options={[{ value: "*", label: t("The whole app") }, ...parts.map((p) => ({ value: p.process, label: nameOf(p.process) + (p.theme ? `, ${t("has its own")}` : "") }))]} onChange={(v) => setOf(v === "*" ? "" : v ?? "")} />
       <span className="small muted">{t(part ? "Only what differs from the app; seen on the forms, work and cases of this micro app." : "On every page of the app. A micro app may differ in some points.")}</span></div>}
-    <LookStudio key={of} value={(part ? part.theme : c.theme) ?? {}} base={part ? over(under, c.theme) : under} under={part ? [own, c.theme ?? {}] : [own]} pages={pages} frame={`cm-draft:${d.key}`}
+    <LookStudio key={of} value={(part ? part.theme : c.theme) ?? {}} base={part ? over(under, c.theme) : under} under={part ? [own, c.theme ?? {}] : [own]} pages={pages} frame={frameOf(d)}
       logo={!part} footer={!part} readOnly={readOnly} me={me?.id} admin={has(me, "cm:admin")} onChange={save} onError={setE} />
   </>;
 }

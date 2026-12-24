@@ -13,6 +13,9 @@ func (s *Server) formRoutes(h route) {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := app.NewKey(in.Key); err != nil {
+			return nil, err
+		}
 		return s.S.CopyForm(r.Context(), actor(r), r.PathValue("key"), in.Key, in.Name)
 	})
 	h("GET /api/cases/{id}/print", func(w http.ResponseWriter, r *http.Request) (any, error) {

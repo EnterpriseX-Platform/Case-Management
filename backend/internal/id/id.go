@@ -23,6 +23,19 @@ func init() {
 
 const length = 24
 
+// Valid says whether s has the shape of an id of New.
+func Valid(s string) bool {
+	if len(s) != length || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < length; i++ {
+		if c := s[i]; (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
 // New returns a new CUID2-style id.
 func New() string {
 	var salt [32]byte

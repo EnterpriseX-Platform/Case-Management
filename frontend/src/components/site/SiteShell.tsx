@@ -1,10 +1,11 @@
 "use client";
 // The frame of the site of an app: its own name, look, menu and foot, and
 // nothing of the system behind it. Everything it needs a visitor may know.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import ById from "@/components/ById";
 import { currentLang, setLang, t } from "@/lib/i18n";
 import Link from "@/components/TLink";
-import { usePathname } from "@/lib/nav";
+import { usePagePath } from "@/lib/nav";
 import { sessionBack, sessionEnded, SESSION_ENDED } from "@/lib/api";
 import { forgetEnded, leaveSite, siteMenu, siteMenuAt, siteMenuHref, useSite, useVisitor, type Site, type SiteMenu, type Visitor } from "@/lib/site";
 import { siteNow, withTenant } from "@/lib/tenant";
@@ -31,7 +32,7 @@ function Entry({ m, on, onClick }: { m: SiteMenu; on: boolean; onClick?: () => v
 }
 
 function Who({ v }: { v: Visitor }) {
-  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), path = usePathname();
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), path = usePagePath();
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     if (!open) return;
@@ -47,7 +48,7 @@ function Who({ v }: { v: Visitor }) {
 const home = () => { const at = siteNow(); return at && !at.own ? withTenant(`/site/${encodeURIComponent(at.app)}`) : "/"; };
 
 function Header({ site, menu, at }: { site: Site; menu: SiteMenu[]; at: number }) {
-  const theme = useTheme(), who = useVisitor(), v = useSite().preview ? null : who, [sheet, setSheet] = useState(false), path = usePathname();
+  const theme = useTheme(), who = useVisitor(), v = useSite().preview ? null : who, [sheet, setSheet] = useState(false), path = usePagePath();
   const org = site.org || theme.org, logo = site.theme?.logo || theme.logo, other = currentLang() === "th" ? "en" : "th", asks = site.accounts !== "none", preview = useSite().preview;
   useEffect(() => setSheet(false), [path]);
   useEffect(() => { if (!preview) forgetEnded(); }, [preview]);
@@ -96,7 +97,7 @@ function Again() {
 }
 
 export default function SiteShell({ children }: { children: React.ReactNode }) {
-  const theme = useTheme(), { site, off, error, preview, again } = useSite(), path = usePathname(), busy = useWaiting();
+  const theme = useTheme(), { site, off, error, preview, again } = useSite(), path = usePagePath(), busy = useWaiting();
   // which site it is, and who is here, only the browser knows
   const [ready, setReady] = useState(false);
   useEffect(() => { document.documentElement.lang = currentLang(); setReady(true); }, []);
@@ -117,6 +118,6 @@ export default function SiteShell({ children }: { children: React.ReactNode }) {
     {busy && <div className="wait" role="progressbar" aria-label={t("Loading…")}><i /></div>}
     <main id="main" className="main st-main" tabIndex={-1}>{children}</main>
     <Footer site={site} />
-    <Again />
+    <Again /><Suspense><ById /></Suspense>
   </div></Outside.Provider>;
 }

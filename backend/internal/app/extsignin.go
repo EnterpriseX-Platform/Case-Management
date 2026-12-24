@@ -130,6 +130,7 @@ func (s *Service) SignInExternal(ctx context.Context, x ExternalIdentity, o Exte
 		if err := s.record(ctx, SystemActor("sso"), "user.create", "user", u.ID, map[string]any{"via": "sso", "roles": u.Roles}, func(ctx context.Context) error { return s.S.PutUser(ctx, u) }); err != nil {
 			return nil, err
 		}
+		s.flushIDs(ctx, store.KindUser)
 	} else if o.SyncRoles {
 		before := u.Roles
 		u.Roles = x.Roles

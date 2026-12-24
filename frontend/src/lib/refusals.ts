@@ -3,6 +3,7 @@
 // Thai wants another order). Texts without a name that pages use too stand in
 // th.ts. test/refusals.test.ts reads the server's code and says what is missing.
 export const REFUSALS: Record<string, string> = {
+  "the key {} looks like an id: choose a readable one": "คีย์ {} มีรูปแบบเหมือนรหัสที่ระบบสร้าง ให้ตั้งชื่อที่อ่านเข้าใจได้",
   "this organisation has case types already: create it without modules and add them inside it": "หน่วยงานนี้มีประเภทเรื่องอยู่แล้ว ให้สร้างโดยไม่เลือกโมดูล แล้วเพิ่มโมดูลภายในหน่วยงาน",
   "the organisation was not created. The module {} cannot be used: {}": "ยังไม่ได้สร้างหน่วยงาน เพราะโมดูล {} ใช้ไม่ได้: {}",
   "another module has an app at the address {}": "มีโมดูลอื่นใช้ที่อยู่แอป {} แล้ว",

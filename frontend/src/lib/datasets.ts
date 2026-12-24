@@ -9,7 +9,7 @@ export type Open = { title: Text; about: Text; licence: string; columns: string[
 export type Dataset = { key: string; name: string; about?: string; process: string; table?: string; columns: { field: string; label: string }[]; where?: Rule[]; roles?: string[]; open?: Open };
 export type DataCol = { field: string; name: string; label: string; kind: string; /** a number that is an amount */ money?: boolean };
 export type Rows = { cols: DataCol[]; rows: unknown[][]; note?: string };
-export type OpenTable = Rows & { app: string; key: string; title: Text; about: Text; licence: string; appName: Text; at: string; total: number; hidden: boolean; least: number };
+export type OpenTable = Rows & { app: string; appId?: string; key: string; title: Text; about: Text; licence: string; appName: Text; at: string; total: number; hidden: boolean; least: number };
 export type OpenState = { key: string; name: string; state: "wait" | "open"; by?: string; at?: string; mayApprove: boolean; mayEnd: boolean };
 
 export const LICENCES: { value: string; label: string; url: string }[] = [

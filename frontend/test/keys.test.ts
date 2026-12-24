@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { fieldKey, fromLabel, reserved } from "../packages/core/src/keys.ts";
+import { fieldKey, fromLabel, identKey, reserved, slugKey } from "../packages/core/src/keys.ts";
+import { isId } from "../src/lib/href.ts";
 
 test("a label in any language gives a key one can read", () => {
   assert.deepEqual(["Start date", "ชื่อโครงการ", "ความก้าวหน้า (ร้อยละ)", "กรรมการ", "???", "5 ปี"].map((x) => fieldKey(x, "field")),
@@ -19,6 +20,19 @@ test("a key is no word of the expression language, no value of the system, and n
 test("a key follows its label until somebody gave it another", () => {
   assert.ok(fromLabel("wanthi", "วันที่") && fromLabel("date2", "Date") && fromLabel("amount3", "Amount"));
   assert.ok(!fromLabel("total", "Amount"));
+});
+
+test("no key made from a name looks like an id", () => {
+  const long = "abcdefghijklmnopqrstuvwx", almost = long.slice(0, 23);
+  assert.ok(isId(long) && isId(almost + "2"));
+  assert.equal(slugKey(long, "item"), long + "-2");
+  assert.equal(slugKey(long, "item", [long + "-2"]), long + "-2-2");
+  assert.equal(slugKey(long, "item", [], "_"), long + "_2");
+  assert.equal(slugKey("ชื่อ", long), long + "-2");
+  assert.equal(identKey(long, "list"), long + "_2");
+  assert.equal(identKey(almost, "list", [almost]), almost + "2_2");
+  assert.deepEqual([slugKey("Leave request", "item"), slugKey("Leave request", "item", ["leave-request"]), slugKey("Leave request", "item", [], "_"), identKey("Start date", "list"), identKey(almost, "list")],
+    ["leave-request", "leave-request-2", "leave_request", "startDate", almost]);
 });
 
 test("who may make lists is asked of the rights, not of the names in the sign-in", () => {

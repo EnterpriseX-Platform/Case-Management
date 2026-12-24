@@ -10,12 +10,14 @@ import { Err, Field, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { has, useSession } from "@/lib/useSession";
 import { date } from "@lowcode/core/format";
+import { learn } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import { listError } from "@lowcode/core/listerrors";
 import { identKey } from "@lowcode/core/keys";
 import { listOptions, useLists } from "@lowcode/core/lists";
 import type { ListDef } from "@/lib/listedit";
 import { useRouter } from "@/lib/nav";
+import Technical, { wrongKey } from "../../Technical";
 
 export default function Lists() {
   const { lists, error } = useLists() as { lists?: ListDef[]; error?: string }; // our register tells more of a list than the parts ask for
@@ -46,15 +48,17 @@ export default function Lists() {
 
 function NewList({ lists, close }: { lists: ListDef[]; close: () => void }) {
   const r = useRouter(), [name, setName] = useState(""), [parent, setParent] = useState(""), [e, setE] = useState<string>(), [busy, setBusy] = useState(false);
+  const taken = lists.map((l) => l.key), [typed, setTyped] = useState<string>(), key = typed ?? (name.trim() ? identKey(name, "list", [...taken, "list"]) : ""); // "list" alone says nothing: list2, list3 …
+  const ready = !busy && !!name.trim() && !!key && !wrongKey(key, taken);
   const save = () => {
-    const key = identKey(name, "list", lists.map((l) => l.key).concat("list")); // "list" alone says nothing: list2, list3 …
     setBusy(true);
-    api.put(`/api/lists/${key}`, { rev: "", list: { key, name, columns: [], parent: parent || undefined } }).then(() => r.push(`/admin/lists/${key}`)).catch((x) => { setE(listError(x.message)); setBusy(false); });
+    api.put<{ id?: string }>(`/api/lists/${key}`, { rev: "", list: { key, name, columns: [], parent: parent || undefined } }).then((x) => { learn("list", key, x.id ?? ""); r.push(`/admin/lists/${key}`); }).catch((x) => { setE(listError(x.message)); setBusy(false); });
   };
-  return <Modal sheet title={t("New list")} onClose={close} footer={<><button className="btn-o" onClick={close}>{t("Cancel")}</button><button className="btn" disabled={busy || !name.trim()} onClick={save}>{t("Create")}</button></>}>
+  return <Modal sheet title={t("New list")} onClose={close} footer={<><button className="btn-o" onClick={close}>{t("Cancel")}</button><button className="btn" disabled={!ready} onClick={save}>{t("Create")}</button></>}>
     <Err e={e} />
-    <Field label={t("Name")}><input autoFocus value={name} placeholder={t("For example: District")} onChange={(x) => setName(x.target.value)} onKeyDown={(x) => { if (x.key === "Enter" && name.trim() && !busy) save(); }} /></Field>
+    <Field label={t("Name")}><input autoFocus value={name} placeholder={t("For example: District")} onChange={(x) => setName(x.target.value)} onKeyDown={(x) => { if (x.key === "Enter" && ready) save(); }} /></Field>
     {lists.length > 0 && <Field label={t("Each entry belongs to an entry of")} hint={t("For example, each district belongs to a province. Leave it empty if there is none.")}>
       <Dropdown options={listOptions(lists)} value={parent} placeholder={t("No other list")} onChange={setParent} /></Field>}
+    <Technical value={key} taken={taken} onChange={setTyped} />
   </Modal>;
 }

@@ -30,7 +30,7 @@ export type Shared = {
   access: Access; team: Duty[]; save: (b: { access?: Access; team?: Duty[] }) => void;
   /** Says that the list of who may use the app, as shown, was gone through. */
   review: () => void;
-  procs: ProcessDef[]; users: UserProfile[]; orgRoles: string[]; screens: Screen[]; dashboards: { id: string; name: string }[]; reports: { id: string; name: string; kind?: string; live?: number }[];
+  procs: ProcessDef[]; users: UserProfile[]; orgRoles: string[]; screens: Screen[]; dashboards: { id: string; /** the name definitions use */ key?: string; name: string }[]; reports: { id: string; key?: string; name: string; kind?: string; live?: number }[];
   versions: Record<string, Version[]>; needs: Record<string, Needs>; nameOf: (process: string) => string;
 };
 
@@ -51,7 +51,7 @@ export default function AppPage() {
   const { data: orgRoles } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
   const { data: screens } = useLoad(() => api.get<Screen[]>("/api/screens"));
   const { data: reports } = useLoad(() => api.get<Shared["reports"]>("/api/report-templates").catch(() => []));
-  const { data: dashboards } = useLoad(() => api.get<{ id: string; name: string }[]>("/api/dashboards").catch(() => []));
+  const { data: dashboards } = useLoad(() => api.get<Shared["dashboards"]>("/api/dashboards").catch(() => []));
   const [c, setC] = useState<AppContent>();
   const [access, setAccess] = useState<Access>({});
   const [team, setTeam] = useState<Duty[]>([]);
@@ -101,11 +101,11 @@ export default function AppPage() {
   const shared: Shared = { d, c, edit, access, team, save, review, readOnly: !d.mayEdit, procs, users, orgRoles, screens, dashboards, reports, versions, needs, nameOf: (k) => procs.find((p) => p.key === k)?.name ?? k };
   const bad = (k: string) => d.checks.filter((x: Check) => x.level === "error" && x.tab === k).length;
   const at = TABS.findIndex((x) => x.key === tab);
-  const preview = async () => { if (!await saver.flush()) return; setPreview({ app: key }); window.open(withTenant(`/a/${key}/home`), "_blank"); setPreview(null); };
+  const preview = async () => { if (!await saver.flush()) return; setPreview({ app: d.key, id: d.id }); window.open(withTenant(`/a/${d.key}/home`), "_blank"); setPreview(null); };
   return (
     <Page title={tx(c.name)} crumb={{ href: "/designer/apps", label: t("Apps") }} actions={<>
       <span className="small muted" role="status">{st.state === "saving" ? t("Saving…") : st.error ? t("Not stored yet") : st.state === "saved" ? t("Saved in the draft") : d.live ? `${t("Release")} ${d.live} ${t("is in use")}` : t("Not published yet")}</span>
-      {!!d.live && <a className="btn-s" href={withTenant(`/a/${key}/home`)}>{t("Open the app")}</a>}
+      {!!d.live && <a className="btn-s" href={withTenant(`/a/${d.key}/home`)}>{t("Open the app")}</a>}
       <button className="btn-s" onClick={preview}>{t("Preview")}</button></>}>
       <div className="steps-nav" role="tablist">{TABS.map((x, i) => (
         <button key={x.key} role="tab" aria-selected={x.key === tab} className={x.key === tab ? "on" : ""} onClick={() => open(x.key)}>

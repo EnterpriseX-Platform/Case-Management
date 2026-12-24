@@ -10,10 +10,11 @@ import (
 // its cases hold. Columns of tables stand as "<table>.<column>" (their
 // total) and "<table>.#" (the number of rows).
 type DashSubject struct {
-	Key    string            `json:"key"`
-	Name   string            `json:"name"`
-	Stages []store.Option    `json:"stages"`
-	Fields []store.DataField `json:"fields"`
+	Key       string            `json:"key"`
+	ProcessID string            `json:"processId,omitempty"`
+	Name      string            `json:"name"`
+	Stages    []store.Option    `json:"stages"`
+	Fields    []store.DataField `json:"fields"`
 	// Tables are the fields whose rows can be counted, with their columns.
 	Tables []store.DataField `json:"tables,omitempty"`
 	// Facts are what is known about the organisation of a case (org.*).
@@ -61,7 +62,7 @@ func (s *Service) subjects(ctx context.Context, by Actor, wanted func(*store.Ver
 		if err != nil {
 			return nil, err
 		}
-		d := DashSubject{Key: p.Key, Name: p.Name, Stages: []store.Option{}, Fields: []store.DataField{}, Facts: facts}
+		d := DashSubject{Key: p.Key, ProcessID: p.ID, Name: p.Name, Stages: []store.Option{}, Fields: []store.DataField{}, Facts: facts}
 		seen, stages := map[string]bool{}, map[string]bool{}
 		for _, v := range vs { // newest first: its words win
 			if v.Status != store.Published && v.Status != store.Deprecated {

@@ -18,11 +18,12 @@ import (
 
 // Retention is how long closed cases of one case type are kept.
 type Retention struct {
-	Process string    `json:"process"`
-	Years   int       `json:"years"`
-	Law     string    `json:"law,omitempty"`
-	By      string    `json:"by,omitempty"`
-	At      time.Time `json:"at"`
+	Process   string    `json:"process"`
+	ProcessID string    `json:"processId,omitempty"` // told, not kept; so in the lists below
+	Years     int       `json:"years"`
+	Law       string    `json:"law,omitempty"`
+	By        string    `json:"by,omitempty"`
+	At        time.Time `json:"at"`
 }
 
 func (s *Service) retentions(ctx context.Context) (map[string]*Retention, error) {
@@ -38,7 +39,11 @@ func (s *Service) Retentions(ctx context.Context, by Actor) (map[string]*Retenti
 	if !s.mayPrivacy(ctx, by) && !by.Has(RoleAuditor) {
 		return nil, ErrForbidden
 	}
-	return s.retentions(ctx)
+	rs, err := s.retentions(ctx)
+	for _, r := range rs {
+		r.ProcessID = s.ID(ctx, store.KindProcess, r.Process)
+	}
+	return rs, err
 }
 
 // SaveRetention sets it; 0 years = kept until somebody decides otherwise.
@@ -52,7 +57,7 @@ func (s *Service) SaveRetention(ctx context.Context, by Actor, r Retention) erro
 	if _, err := s.S.GetProcess(ctx, r.Process); err != nil {
 		return err
 	}
-	r.By, r.At = by.ID, s.Now()
+	r.ProcessID, r.By, r.At = "", by.ID, s.Now()
 	return s.record(ctx, by, "retention.save", "process", r.Process, map[string]any{"years": r.Years, "law": r.Law}, func(ctx context.Context) error {
 		if r.Years == 0 {
 			return s.S.DeleteDoc(ctx, "retention", r.Process)
@@ -101,6 +106,7 @@ func (s *Service) SetHold(ctx context.Context, by Actor, caseID string, on bool,
 type Destruction struct {
 	ID        string        `json:"id"`
 	Process   string        `json:"process,omitempty"` // "" = single cases, e.g. at a person's request
+	ProcessID string        `json:"processId,omitempty"`
 	Reason    string        `json:"reason"`
 	Request   string        `json:"request,omitempty"` // the person's request behind it
 	Status    string        `json:"status"`            // asked | refused | done
@@ -113,18 +119,37 @@ type Destruction struct {
 }
 
 type DestroyCase struct {
-	ID       string    `json:"id"`
-	Number   string    `json:"number"`
-	Process  string    `json:"process"`
-	ClosedAt time.Time `json:"closedAt"`
-	State    string    `json:"state,omitempty"` // "" | done | held | changed | failed
-	Files    int       `json:"files,omitempty"`
+	ID        string    `json:"id"`
+	Number    string    `json:"number"`
+	Process   string    `json:"process"`
+	ProcessID string    `json:"processId,omitempty"`
+	ClosedAt  time.Time `json:"closedAt"`
+	State     string    `json:"state,omitempty"` // "" | done | held | changed | failed
+	Files     int       `json:"files,omitempty"`
+}
+
+// typeIDsOf adds the ids of the case types to a list that is about to be told.
+func (s *Service) typeIDsOf(ctx context.Context, cs []DestroyCase) []DestroyCase {
+	for i := range cs {
+		cs[i].ProcessID = s.ID(ctx, store.KindProcess, cs[i].Process)
+	}
+	return cs
+}
+
+func (s *Service) shownDestruction(ctx context.Context, d *Destruction) *Destruction {
+	d.ProcessID, d.Cases = s.ID(ctx, store.KindProcess, d.Process), s.typeIDsOf(ctx, d.Cases)
+	return d
 }
 
 const destroyMost = 500 // cases in one list
 
 // DueCases are the closed cases of a type whose time is up.
 func (s *Service) DueCases(ctx context.Context, by Actor, process string) ([]DestroyCase, error) {
+	cs, err := s.dueCases(ctx, by, process)
+	return s.typeIDsOf(ctx, cs), err
+}
+
+func (s *Service) dueCases(ctx context.Context, by Actor, process string) ([]DestroyCase, error) {
 	if !s.mayPrivacy(ctx, by) {
 		return nil, ErrForbidden
 	}
@@ -155,6 +180,9 @@ func (s *Service) Destructions(ctx context.Context, by Actor) ([]*Destruction, e
 	}
 	ds, err := docs[Destruction](ctx, s, "destruction", "")
 	slices.SortFunc(ds, func(a, b *Destruction) int { return b.AskedAt.Compare(a.AskedAt) })
+	for _, d := range ds {
+		s.shownDestruction(ctx, d)
+	}
 	return ds, err
 }
 
@@ -168,7 +196,7 @@ func (s *Service) AskDestruction(ctx context.Context, by Actor, process string, 
 	}
 	d := &Destruction{ID: id.New(), Process: process, Reason: reason, Request: request, Status: "asked", AskedBy: by.ID, AskedAt: s.Now()}
 	if process != "" {
-		due, err := s.DueCases(ctx, by, process)
+		due, err := s.dueCases(ctx, by, process)
 		if err != nil {
 			return nil, err
 		}
@@ -206,7 +234,7 @@ func (s *Service) AskDestruction(ctx context.Context, by Actor, process string, 
 			s.notify(ctx, u, "destruction", reason, "/admin/privacy?tab=keep")
 		}
 	}
-	return d, nil
+	return s.shownDestruction(ctx, d), nil
 }
 
 // DecideDestruction destroys the cases of a list or refuses it. The one who
@@ -252,7 +280,7 @@ func (s *Service) DecideDestruction(ctx context.Context, by Actor, key string, a
 		return s.S.PutDoc(ctx, "destruction", key, d)
 	})
 	if err != nil || !approve {
-		return d, err
+		return s.shownDestruction(ctx, d), err
 	}
 	// each case on its own: one that cannot be destroyed does not hold up the
 	// rest, and a list that was interrupted goes on where it stopped
@@ -275,8 +303,9 @@ func (s *Service) DecideDestruction(ctx context.Context, by Actor, key string, a
 	if !failed {
 		d.Status = "done"
 	}
-	return d, s.record(ctx, by, "destroy.done", "destruction", key, map[string]any{"cases": len(d.Cases), "failed": failed},
+	err = s.record(ctx, by, "destroy.done", "destruction", key, map[string]any{"cases": len(d.Cases), "failed": failed},
 		func(ctx context.Context) error { return s.S.PutDoc(ctx, "destruction", key, d) })
+	return s.shownDestruction(ctx, d), err
 }
 
 // eraseCase removes the data of one case everywhere. What stays: its number,

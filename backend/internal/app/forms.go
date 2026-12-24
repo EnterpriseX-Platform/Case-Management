@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
@@ -259,16 +258,17 @@ func (s *Service) putForm(ctx context.Context, by Actor, f store.Form, note stri
 	if err == nil {
 		f.ID, f.Version = old.ID, old.Version+1
 	} else {
-		f.ID, f.Version = id.New(), 1
+		f.ID, f.Version = "", 1 // the store gives it one
 		old = nil
 	}
 	if err := checkWords(&f, old); err != nil {
 		return nil, err
 	}
 	f.UpdatedAt = s.Now()
-	return &f, s.record(ctx, by, "form.save", "form", f.Key, map[string]any{"version": f.Version}, func(ctx context.Context) error {
+	there := err == nil
+	err = s.record(ctx, by, "form.save", "form", f.Key, map[string]any{"version": f.Version}, func(ctx context.Context) error {
 		var was *store.Kept
-		if err == nil {
+		if there {
 			was = keptForm(old, "", "")
 		}
 		if err := s.keep(ctx, was, keptForm(&f, by.ID, note)); err != nil {
@@ -279,6 +279,8 @@ func (s *Service) putForm(ctx context.Context, by Actor, f store.Form, note stri
 		}
 		return s.S.PutForm(ctx, &f)
 	})
+	s.flushIDs(ctx, store.KindForm)
+	return &f, err
 }
 
 // Screen layout (stored in Screen.Layout):
@@ -342,17 +344,13 @@ func (s *Service) PutScreen(ctx context.Context, by Actor, sc store.Screen) (*st
 	}); err != nil {
 		return nil, err
 	}
-	old, err := s.S.GetScreen(ctx, sc.Key)
-	if err == nil {
-		sc.ID = old.ID
-	} else {
-		sc.ID = id.New()
-	}
 	sc.UpdatedAt = s.Now()
-	return &sc, s.record(ctx, by, "screen.save", "screen", sc.Key, nil, func(ctx context.Context) error {
+	err := s.record(ctx, by, "screen.save", "screen", sc.Key, nil, func(ctx context.Context) error {
 		if err := s.ownFiles(ctx, by, "page:"+sc.Key, pictures); err != nil {
 			return err
 		}
-		return s.S.PutScreen(ctx, &sc)
+		return s.S.PutScreen(ctx, &sc) // the id is the store's, whatever came with the page
 	})
+	s.flushIDs(ctx, store.KindScreen)
+	return &sc, err
 }

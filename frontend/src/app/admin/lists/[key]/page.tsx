@@ -45,11 +45,11 @@ export default function ListPage() {
   );
 }
 
-type Use = { kind: string; key: string; name: string; part?: string };
+type Use = { kind: string; /** a version: of its case type */ id?: string; /** a version: case type and version */ key: string; versionId?: string; name: string; part?: string };
 const KIND: Record<string, string> = { list: "List of choices", form: "Form", version: "Case data" };
 function Uses({ at }: { at: string }) {
   const { data, error } = useLoad(() => api.get<Use[]>(`${at}/uses`), [at]);
-  const href = (u: Use) => (u.kind === "list" ? `/admin/lists/${u.key}` : u.kind === "form" ? `/designer/forms/${u.key}` : `/studio/${u.key}/data`);
+  const href = (u: Use) => (u.kind === "list" ? `/admin/lists/${u.key}` : u.kind === "form" ? `/designer/forms/${u.key}` : `/studio/${u.id && u.versionId ? `${u.id}/${u.versionId}` : u.key}/data`);
   const builds = has(useSession(), "cm:designer"); // a keeper has no way into the builder
   if (error) return <Err e={error} />;
   if (data && !data.length) return <Empty>{t("No form uses this list yet. In a form, choose a dropdown and take its choices from this list.")}</Empty>;

@@ -5,7 +5,9 @@ import { Fragment, useEffect, useState } from "react";
 import { api, Audit, UserProfile } from "@/lib/api";
 import { actionName, AUDIT_GROUPS, changes } from "@/lib/audit";
 import { dt, fieldValue } from "@lowcode/core/format";
+import { keyOf } from "@/lib/href";
 import { t } from "@/lib/i18n";
+import { useIds } from "@/lib/useIds";
 import { useLoad } from "@lowcode/core/useLoad";
 import TrafficLog from "@/components/TrafficLog";
 import DateInput from "@lowcode/ui/DateInput";
@@ -33,6 +35,7 @@ export default function AuditPages() {
 }
 
 function AuditTrail({ tabs }: { tabs: React.ReactNode }) {
+  useIds(); // the app asked for is told by its name once that is known
   const [f, setF] = useState({ from: "", to: "", actor: "", action: "", ref: "", app: "", denied: "" });
   const [items, setItems] = useState<Audit[]>();
   const [more, setMore] = useState<AuditPage>();
@@ -68,11 +71,11 @@ function AuditTrail({ tabs }: { tabs: React.ReactNode }) {
       <div className="filters au-f">
         <DateInput label={t("From")} value={f.from} onChange={(v) => setF({ ...f, from: v })} />
         <DateInput label={t("To")} value={f.to} onChange={(v) => setF({ ...f, to: v })} />
-        <Dropdown options={[{ value: "", label: t("Everybody") }, ...(users ?? []).map((u) => ({ value: u.id, label: personLabel(u), hint: u.email }))]} value={f.actor} placeholder={t("Everybody")} allowCustom onChange={(v) => setF({ ...f, actor: v ?? "" })} />
+        <Dropdown options={[{ value: "", label: t("Everybody") }, ...(users ?? []).map((u) => ({ value: u.uid ?? u.id, label: personLabel(u), hint: u.email }))]} value={f.actor} placeholder={t("Everybody")} allowCustom onChange={(v) => setF({ ...f, actor: v ?? "" })} />
         <Dropdown options={[{ value: "", label: t("Everything") }, ...AUDIT_GROUPS.map(([value, l]) => ({ value, label: t(l) }))]} value={f.action} placeholder={t("Everything")} onChange={(v) => setF({ ...f, action: v })} />
         <input type="search" placeholder={t("Case no. or reference")} aria-label={t("Case no. or reference")} value={f.ref} onChange={(x) => setF({ ...f, ref: x.target.value })} />
         <button type="button" className={"chip-b" + (f.denied ? " on" : "")} aria-pressed={!!f.denied} onClick={() => setF({ ...f, denied: f.denied ? "" : "1" })}>{t("Refused only")}</button>
-        {f.app && <button type="button" className="chip-b on" onClick={() => setF({ ...f, app: "" })}>{f.app} ×</button>}
+        {f.app && <button type="button" className="chip-b on" onClick={() => setF({ ...f, app: "" })}>{keyOf("app", f.app)} ×</button>}
       </div>
       {items && !items.length ? <Nothing title={t("Nothing found")}>{t("Choose a longer time or fewer conditions.")}</Nothing> : <div className="tbl-fit"><table className="tbl st">
         <thead><tr><th>{t("Time")}</th><th>{t("Person")}</th><th>{t("What was done")}</th><th>{t("About")}</th><th>{t("IP address")}</th><th /></tr></thead>

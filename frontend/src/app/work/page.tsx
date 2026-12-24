@@ -26,7 +26,7 @@ import { Err, Status } from "@/components/ui";
 
 type Rule = WorkRule;
 type View = {
-  id?: string; name: string; owner?: string; shared?: boolean; roles?: string[]; default?: boolean; scope?: string;
+  id?: string; key?: string; name: string; owner?: string; shared?: boolean; roles?: string[]; default?: boolean; scope?: string;
   columns: string[]; filters?: Rule[]; groupBy?: string; sortBy?: string; sortDesc?: boolean; density?: string;
   highlight?: { when: Rule[]; color: string }[]; builtin?: boolean;
 };
@@ -179,7 +179,7 @@ export default function Inbox() {
       if (!n) return;
       name = n;
     }
-    const body: View = { ...v, name, builtin: undefined, id: undefined, owner: undefined, shared: asNew || v.builtin ? false : v.shared };
+    const body: View = { ...v, name, builtin: undefined, id: undefined, key: undefined, owner: undefined, shared: asNew || v.builtin ? false : v.shared };
     const id = asNew || v.builtin || (v.shared && !sup) ? "new" : v.id!;
     api.put<View>(`/api/views/${id}`, body).then((x) => { setView(x); setDirty(false); setMsg(t("Saved")); reloadViews(); }).catch((x) => setE(x.message));
   };

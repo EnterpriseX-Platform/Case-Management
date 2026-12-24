@@ -236,6 +236,7 @@ type SearchResult struct {
 	Number       string        `json:"number"`
 	Title        string        `json:"title"`
 	ProcessKey   string        `json:"processKey"`
+	ProcessID    string        `json:"processId,omitempty"`
 	CaseTypeName string        `json:"caseTypeName"`
 	Status       string        `json:"status"`
 	Stage        string        `json:"stage,omitempty"`
@@ -303,7 +304,7 @@ func (s *Service) Search(ctx context.Context, by Actor, in SearchInput) ([]Searc
 				names[c.ProcessKey] = p.Name
 			}
 		}
-		out = append(out, SearchResult{ID: c.ID, Number: c.Number, Title: c.Title, ProcessKey: c.ProcessKey, CaseTypeName: names[c.ProcessKey],
+		out = append(out, SearchResult{ID: c.ID, Number: c.Number, Title: c.Title, ProcessKey: c.ProcessKey, ProcessID: s.ID(ctx, store.KindProcess, c.ProcessKey), CaseTypeName: names[c.ProcessKey],
 			Status: c.Status, Stage: c.Stage, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Snippet: Snippet(text, q, 70)})
 	}
 	return out, nil

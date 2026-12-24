@@ -193,6 +193,7 @@ func (r *ImportRow) orgInto(o *store.Organization) {
 // saveOrgRows writes all of them or none: they hang on each other.
 func (s *Service) saveOrgRows(ctx context.Context, by Actor, _ *ImportJob, rows []*ImportRow) error {
 	defer s.orgsBelow.flush(s.tenantOf(ctx))
+	defer s.flushIDs(ctx, store.KindOrg)
 	return s.S.Tx(ctx, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "orgs"); err != nil {
 			return err

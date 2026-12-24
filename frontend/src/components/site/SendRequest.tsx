@@ -8,9 +8,10 @@ import TaskForm from "@/components/TaskForm";
 import Link from "@/components/TLink";
 import { Err } from "@/components/ui";
 import { api, Form, Work } from "@/lib/api";
+import { keyOf } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import { keep, kept, PublicForm, Receipt, sendFile, setMyCode, usePublicHome } from "@/lib/public";
-import { mySite, toBring, useSite, useVisitor, type Site } from "@/lib/site";
+import { mySite, offerOf, toBring, useSite, useVisitor, type Site } from "@/lib/site";
 import { date, dt } from "@lowcode/core/format";
 import { Outside, type OutsideForm } from "@lowcode/core/outside";
 import { tx } from "@lowcode/core/text";
@@ -30,12 +31,13 @@ const STEPS = ["What you need", "Fill in", "Look it over", "Sent"];
 const Progress = ({ at }: { at: number }) => <ol className="st-prog" aria-label={t("Steps")}>{STEPS.map((s, i) => <li key={s} className={i < at ? "done" : i === at ? "on" : ""} aria-current={i === at ? "step" : undefined}><i aria-hidden /><span>{t(s)}</span></li>)}</ol>;
 
 export default function SendRequest({ process }: { process: string }) {
-  const { site, preview } = useSite(), v = useVisitor(), offer = site?.services.find((o) => o.process === process), app = site?.app ?? "";
-  const path = `/api/public/services/${encodeURIComponent(app)}/${encodeURIComponent(process)}`, me = v?.id, asks = !!site && site.accounts !== "none";
+  const { site, preview } = useSite(), v = useVisitor(), offer = offerOf(site?.services, keyOf("process", process)), app = site?.app ?? "";
+  const path = `/api/public/services/${encodeURIComponent(app)}/${encodeURIComponent(offer?.process ?? process)}`, me = v?.id, asks = !!site && site.accounts !== "none";
   const { data, error } = useLoad(async () => {
     if (!app || v === undefined) return undefined;
     const f = await api.get<PublicForm>(path).catch((x) => { throw new Error(x.status === 404 ? "404" : x.message); });
-    const tab = kept({ app, process }), mine = me && asks ? await mySite.draft(process).catch(() => null) : null;
+    // kept under the name of the service, not under what the address says for it
+    const tab = kept({ app, process: f.process }), mine = me && asks ? await mySite.draft(f.process).catch(() => null) : null;
     // begun on another device, or in this tab before the sign-in: the later one counts
     const old: Old | undefined = mine && (!tab || Date.parse(mine.at) > tab.at) ? { data: mine.data, ticket: mine.ticket, at: Date.parse(mine.at) } : tab ? { data: tab.data, ticket: tab.form.ticket, at: tab.at } : undefined;
     return { f, old };
@@ -44,7 +46,7 @@ export default function SendRequest({ process }: { process: string }) {
   if (error === "404" && !preview) return <Gone title="This service is not open">{t("It may have been closed, or it has another name now.")}</Gone>;
   const title = tx(data?.f.title ?? offer?.title);
   if (!data) return <SitePage title={title || t("Online services")} back={{ href: "/services", label: t("All services") }}>{error === "404" ? <p className="st-quiet">{t("The form can be seen here once the app is published.")}</p> : <Err e={error} />}</SitePage>;
-  return <Sending key={`${process}/${me ?? ""}`} site={site} f={data.f} old={data.old} me={asks ? me : undefined} path={path} title={title} />;
+  return <Sending key={`${data.f.process}/${me ?? ""}`} site={site} f={data.f} old={data.old} me={asks ? me : undefined} path={path} title={title} />;
 }
 
 function Sending({ site, f, old, me, path, title }: { site: Site; f: PublicForm; old?: Old; me?: string; path: string; title: string }) {

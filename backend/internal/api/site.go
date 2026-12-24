@@ -12,7 +12,8 @@ package api
 //	GET  /api/public/site                     what the site shows; 404 while it is off
 //	GET  /api/public/site/pages/{key}         one page, figures filled in
 //	GET  /api/public/site/news                all its public news
-//	GET  /api/public/host?host=               {tenant, app, main} of a proven domain
+//	GET  /api/public/host?host=               {tenant, app, appId, main} of a proven domain
+//	GET  /api/public/host?app=                the same of an app by its id or key; 404 while its site is off
 //	GET  /api/public/site/signup              the privacy notice in force and how long a password has to be
 //	POST /api/public/site/signup              {name, email, password, notice}: always the same answer
 //	GET  /api/me/site                         {name, email, requests, drafts}; PUT {name}
@@ -28,6 +29,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
@@ -46,7 +48,12 @@ func (s *Server) siteRoutes(m *http.ServeMux, h func(string, func(http.ResponseW
 	})
 	h("GET /api/public/site/news", func(w W, r R) (any, error) { return s.S.SiteNews(r.Context(), site(r)) })
 	// the middleware asks at every request to a name it does not know
-	h("GET /api/public/host", func(w W, r R) (any, error) { return s.S.SiteAt(r.Context(), r.URL.Query().Get("host")) })
+	h("GET /api/public/host", func(w W, r R) (any, error) {
+		if q := r.URL.Query(); q.Has("app") {
+			return s.S.SiteOf(r.Context(), q.Get("app"))
+		}
+		return s.S.SiteAt(r.Context(), r.URL.Query().Get("host"))
+	})
 
 	// ---- the draft, for whoever builds the app
 	h("GET /api/apps/{key}/site", func(w W, r R) (any, error) { return s.S.DraftSite(r.Context(), actor(r), r.PathValue("key")) })
@@ -77,7 +84,7 @@ func (s *Server) siteRoutes(m *http.ServeMux, h func(string, func(http.ResponseW
 		if err := decode(r, &x); err != nil {
 			return nil, err
 		}
-		return s.S.SetOutsider(r.Context(), actor(r), r.PathValue("id"), x.Active)
+		return s.S.SetOutsider(r.Context(), actor(r), outsideID+strings.TrimPrefix(r.PathValue("id"), outsideID), x.Active)
 	})
 
 	// ---- an account

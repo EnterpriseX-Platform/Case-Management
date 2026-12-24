@@ -641,6 +641,7 @@ func (s *Service) SaveReportTemplate(ctx context.Context, by Actor, t *store.Rep
 	if err := s.S.Tx(ctx, func(ctx context.Context) error { return s.putTable(ctx, by, t, "") }); err != nil {
 		return nil, err
 	}
+	s.flushIDs(ctx, store.KindReport)
 	return t, nil
 }
 
@@ -696,6 +697,7 @@ func (s *Service) DeleteReportTemplate(ctx context.Context, by Actor, tid string
 	if len(us) > 0 {
 		return conflict("this report is in the menu of %s: take it out there first", us[0].Name)
 	}
+	defer s.flushIDs(ctx, store.KindReport)
 	return s.record(ctx, by, "report.delete", "report", tid, nil, func(ctx context.Context) error {
 		ks, err := s.S.ListKept(ctx, "report", tid)
 		if err != nil {
@@ -1116,8 +1118,8 @@ func (s *Service) sendTemplate(ctx context.Context, t *store.ReportTemplate) err
 			fmt.Fprintf(&b, "  %-30s %d\n", groupWords(run.lang, run.GroupBy, g.Key), g.Count)
 		}
 	}
-	if base := webBase(); base != "" {
-		fmt.Fprintf(&b, "%s%s%s\n", base, s.TenantPath(ctx), appLink(engine.AppOf(ctx), "/dashboards/reports/"+t.ID))
+	if webBase() != "" {
+		fmt.Fprintf(&b, "%s\n", s.webURL(ctx, appLink(engine.AppOf(ctx), "/dashboards/reports/"+t.ID)))
 	}
 	subject := firstNonEmpty(t.Schedule.Subject, exportSay(run.lang, "Report")+": "+t.Name)
 	if err := s.queueMail(ctx, t.Schedule.Emails, subject, b.String(), files); err != nil {

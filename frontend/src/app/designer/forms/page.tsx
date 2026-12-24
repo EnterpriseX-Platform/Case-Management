@@ -4,6 +4,7 @@ import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, Form } from "@/lib/api";
+import { learn } from "@/lib/href";
 import { dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
@@ -18,19 +19,21 @@ export default function Forms() {
   const { data, error } = useLoad(() => api.get<Form[]>("/api/forms"));
   const [creating, setCreating] = useState(false);
   const [e, setE] = useState<string>();
+  const keys = (data ?? []).map((x) => x.key);
+  const made = (f: Form) => { learn("form", f.key, f.id ?? ""); r.push(`/designer/forms/${f.key}`); };
   const create = (key: string, name: string) =>
-    api.put(`/api/forms/${key}`, { key, name, schema: { fields: [] } }).then(() => r.push(`/designer/forms/${key}`)).catch((x) => setE(x.message));
+    api.put<Form>(`/api/forms/${key}`, { key, name, schema: { fields: [] } }).then(made).catch((x) => setE(x.message));
   const { prompt, node } = useDialog();
   const copy = async (f: Form) => {
     const name = await prompt(t("Copy the form"), t("Name of the copy"), `${f.name || f.key} (2)`, { ok: t("Copy") });
     if (!name) return;
-    const key = slugKey(name, f.key, (data ?? []).map((x) => x.key));
-    api.post(`/api/forms/${f.key}/copy`, { key, name }).then(() => r.push(`/designer/forms/${key}`)).catch((x) => setE(x.message));
+    const key = slugKey(name, f.key, keys);
+    api.post<Form>(`/api/forms/${f.key}/copy`, { key, name }).then(made).catch((x) => setE(x.message));
   };
   return (
     <Page title={t("Forms")} actions={!creating && <button className="btn" onClick={() => setCreating(true)}>{t("New form")}</button>}>
       <Err e={error ?? e} />
-      {creating && <NewItem label={t("New form")} onCreate={create} onCancel={() => setCreating(false)} />}
+      {creating && <NewItem label={t("New form")} taken={keys} onCreate={create} onCancel={() => setCreating(false)} />}
       {data?.length ? (
         <div className="tbl-fit"><table className="tbl">
           <thead><tr><th>{t("Form")}</th><th className="r">{t("Fields")}</th><th>{t("Updated")}</th><th><span className="sr">{t("Actions")}</span></th></tr></thead>

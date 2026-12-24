@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { viewingAs, useMyAccess } from "./access";
 import { api, type Session } from "./api";
 import type { MyApp } from "./app";
+import { learn } from "./href";
 import { entriesOf, opensApp, SYSTEM_APPS, type SystemApp, type Wearer } from "./menus";
 import { useNews } from "./news";
 import { tenant, tkey } from "./tenant";
@@ -13,7 +14,7 @@ import { has } from "./useSession";
 
 function useMyApps(me?: string): MyApp[] {
   const [a, setA] = useState<MyApp[]>([]);
-  useEffect(() => { if (me && tenant()) api.get<MyApp[]>("/api/my/apps").then((x) => setA(x ?? [])).catch(() => {}); }, [me]);
+  useEffect(() => { if (me && tenant()) api.get<MyApp[]>("/api/my/apps").then((x) => { for (const a of x ?? []) learn("app", a.key, a.id ?? ""); setA(x ?? []); }).catch(() => {}); }, [me]);
   return a;
 }
 

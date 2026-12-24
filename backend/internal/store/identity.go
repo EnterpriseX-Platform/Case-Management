@@ -15,9 +15,10 @@ import (
 )
 
 // Organization is an external agency (or internal unit) people belong to.
-// Other records refer to it by Code, never by an id, because a code keeps
+// Other records refer to it by Code, never by its id, because a code keeps
 // its meaning across effective periods.
 type Organization struct {
+	ID            string     `json:"id,omitempty"`
 	Code          string     `json:"code"`
 	Name          string     `json:"name"`
 	Type          string     `json:"type,omitempty"` // one of Settings.Organizations.Types
@@ -110,6 +111,7 @@ type Session struct {
 // Registration is a self-registered account waiting for e-mail
 // verification and approval.
 type Registration struct {
+	ID           string     `json:"id,omitempty"`
 	Email        string     `json:"email"`
 	Name         string     `json:"name"`
 	Phone        string     `json:"phone,omitempty"`
@@ -242,12 +244,14 @@ func memDel(m *Memory, kind, key string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	delete(x.docs[kind], key)
+	m.forget(kind, key)
 }
 
 func orgKey(code string) string { return strings.ToUpper(strings.TrimSpace(code)) }
 
 func (m *Memory) PutOrg(ctx context.Context, o *Organization) error {
 	m = m.at(ctx)
+	o.ID = m.ident(KindOrg, orgKey(o.Code))
 	return memPut(m, "org", orgKey(o.Code), o)
 }
 func (m *Memory) GetOrg(ctx context.Context, code string) (*Organization, error) {
@@ -289,6 +293,7 @@ func (m *Memory) DeleteSession(ctx context.Context, id string) error {
 }
 func (m *Memory) PutRegistration(ctx context.Context, r *Registration) error {
 	m = m.at(ctx)
+	r.ID = m.ident(KindRegistration, credKey(r.Email))
 	return memPut(m, "registration", credKey(r.Email), r)
 }
 func (m *Memory) GetRegistration(ctx context.Context, email string) (*Registration, error) {
@@ -348,13 +353,13 @@ func (p *Postgres) PurgeSignIns(ctx context.Context, before time.Time) (int, err
 }
 
 func (p *Postgres) PutOrg(ctx context.Context, o *Organization) error {
-	return p.putDoc(ctx, "org", orgKey(o.Code), o)
+	return p.putNamed(ctx, "org", orgKey(o.Code), o, &o.ID)
 }
 func (p *Postgres) GetOrg(ctx context.Context, code string) (*Organization, error) {
-	return one[Organization](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='org' AND key=$2`, p.tenant(ctx), orgKey(code))
+	return one[Organization](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='org' AND key=$2`, p.tenant(ctx), orgKey(code))
 }
 func (p *Postgres) ListOrgs(ctx context.Context) ([]*Organization, error) {
-	return many[Organization](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='org' ORDER BY key`, p.tenant(ctx))
+	return many[Organization](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='org' ORDER BY key`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteOrg(ctx context.Context, code string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='org' AND key=$2`, p.tenant(ctx), orgKey(code))
@@ -376,13 +381,13 @@ func (p *Postgres) DeleteSession(ctx context.Context, id string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='session' AND key=$2`, p.tenant(ctx), id)
 }
 func (p *Postgres) PutRegistration(ctx context.Context, r *Registration) error {
-	return p.putDoc(ctx, "registration", credKey(r.Email), r)
+	return p.putNamed(ctx, "registration", credKey(r.Email), r, &r.ID)
 }
 func (p *Postgres) GetRegistration(ctx context.Context, email string) (*Registration, error) {
-	return one[Registration](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='registration' AND key=$2`, p.tenant(ctx), credKey(email))
+	return one[Registration](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='registration' AND key=$2`, p.tenant(ctx), credKey(email))
 }
 func (p *Postgres) ListRegistrations(ctx context.Context) ([]*Registration, error) {
-	return many[Registration](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='registration' ORDER BY key`, p.tenant(ctx))
+	return many[Registration](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='registration' ORDER BY key`, p.tenant(ctx))
 }
 
 func (p *Postgres) AddSignIn(ctx context.Context, e *SignInEvent) error {

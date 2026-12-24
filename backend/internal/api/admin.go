@@ -13,6 +13,7 @@ import (
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/importer"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
 const maxImportFile = 20 << 20
@@ -20,21 +21,25 @@ const maxImportFile = 20 << 20
 func (s *Server) adminRoutes(m *http.ServeMux, h route) {
 	// a file, or cells copied from a spreadsheet as "pasted", with the job as JSON
 	h("POST /api/imports/read", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		_, table, _, err := importUpload(w, r)
+		_, table, _, err := s.importUpload(w, r)
 		if err != nil {
 			return nil, err
 		}
-		return s.S.ReadImport(r.Context(), actor(r), r.FormValue("target"), table)
+		target, err := s.targetKey(r.Context(), r.FormValue("target"))
+		if err != nil {
+			return nil, err
+		}
+		return s.S.ReadImport(r.Context(), actor(r), target, table)
 	})
 	h("POST /api/imports/check", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		_, table, j, err := importUpload(w, r)
+		_, table, j, err := s.importUpload(w, r)
 		if err != nil {
 			return nil, err
 		}
 		return s.S.CheckImport(r.Context(), actor(r), j, table)
 	})
 	h("POST /api/imports/run", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		name, table, j, err := importUpload(w, r)
+		name, table, j, err := s.importUpload(w, r)
 		if err != nil {
 			return nil, err
 		}
@@ -52,6 +57,10 @@ func (s *Server) adminRoutes(m *http.ServeMux, h route) {
 	h("PUT /api/import-jobs", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in app.ImportJob
 		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		var err error
+		if in.Target, err = s.targetKey(r.Context(), in.Target); err != nil {
 			return nil, err
 		}
 		return s.S.SaveImportJob(r.Context(), actor(r), in)
@@ -85,6 +94,11 @@ func (s *Server) adminRoutes(m *http.ServeMux, h route) {
 		var in app.ManyChange
 		if err := decode(r, &in); err != nil {
 			return nil, err
+		}
+		for i := range in.IDs {
+			if err := s.S.Keys(r.Context(), store.KindUser, &in.IDs[i]); err != nil {
+				return nil, err
+			}
 		}
 		n, err := s.S.ChangePeople(r.Context(), actor(r), in)
 		return map[string]int{"changed": n}, err
@@ -134,7 +148,7 @@ func (s *Server) adminRoutes(m *http.ServeMux, h route) {
 		return nil, nil
 	})
 	h("POST /api/holidays/read", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		_, table, _, err := importUpload(w, r)
+		_, table, _, err := s.importUpload(w, r)
 		if err != nil {
 			return nil, err
 		}
@@ -174,7 +188,7 @@ func (s *Server) adminRoutes(m *http.ServeMux, h route) {
 
 // importUpload reads the table and the job of an import. Nobody gets the
 // server to read a file who may not import anything.
-func importUpload(w http.ResponseWriter, r *http.Request) (name string, table [][]string, j app.ImportJob, err error) {
+func (s *Server) importUpload(w http.ResponseWriter, r *http.Request) (name string, table [][]string, j app.ImportJob, err error) {
 	if by := actor(r); !by.Has(app.RoleAdmin) && !by.Has(app.RoleDesigner) {
 		return "", nil, j, app.ErrForbidden
 	}
@@ -185,6 +199,9 @@ func importUpload(w http.ResponseWriter, r *http.Request) (name string, table []
 	if x := r.FormValue("job"); x != "" {
 		if err := json.Unmarshal([]byte(x), &j); err != nil {
 			return "", nil, j, fmt.Errorf("%w: %v", app.ErrInvalid, err)
+		}
+		if j.Target, err = s.targetKey(r.Context(), j.Target); err != nil {
+			return "", nil, j, err
 		}
 	}
 	if x := r.FormValue("pasted"); x != "" {

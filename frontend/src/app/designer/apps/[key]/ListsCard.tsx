@@ -17,6 +17,9 @@ import { fiscal, t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
 import type { Shared } from "./page";
 
+const A = "abcdefghijklmnopqrstuvwxyz0123456789"; // an id as the server makes them: a letter first
+const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(24)), (n, i) => A[n % (i ? 36 : 26)]).join("");
+
 export function ListsCard({ c, edit, readOnly }: Shared) {
   const lists = c.lists ?? [], [at, setAt] = useState<string>();
   const { data: all } = useLoad(() => api.get<Subject[]>("/api/case-lists/fields").catch(() => [] as Subject[]));
@@ -26,7 +29,7 @@ export function ListsCard({ c, edit, readOnly }: Shared) {
   const fields = useListFields(subjects);
   const roles = (c.roles ?? []).map((r) => ({ value: r.key, label: tx(r.name) || r.key }));
   const put = (id: string, x: Partial<CaseView>) => edit((n) => ({ ...n, lists: (n.lists ?? []).map((l) => (l.id === id ? { ...l, ...x } : l)) }));
-  const add = (v: CaseView) => { const id = `lst-${Date.now().toString(36)}`; edit((n) => ({ ...n, lists: [...(n.lists ?? []), { ...v, id, kind: "cases" }] })); setAt(id); };
+  const add = (v: CaseView) => { const id = newId(); edit((n) => ({ ...n, lists: [...(n.lists ?? []), { ...v, id, kind: "cases" }] })); setAt(id); };
   const used = (id: string) => (c.menu ?? []).some((m) => (m.kind === "list" && m.ref === id) || m.count === id);
   const words = (v: CaseView) => [v.scope === "mine" ? t("Opened by the person") : v.scope === "org" ? t("Of the person's organisation") : v.scope === "held" ? t("The person has work in") : "", v.answered ? t("The person has given points or a vote") : "", v.q ? `“${v.q}”` : "", ...(v.filters ?? []).map((r) => ruleWords(r, withGroups(fields, v.summary).rules))].filter(Boolean).join(", ") || t("All cases of the app");
   return (

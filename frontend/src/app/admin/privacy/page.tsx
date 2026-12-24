@@ -7,6 +7,7 @@ import { AppNotice, tx } from "@/lib/app";
 import { date, dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { BASES, Destruction, kindText, Matter, Purpose, purposesChanged } from "@/lib/privacy";
+import { identKey } from "@lowcode/core/keys";
 import { useLoad } from "@lowcode/core/useLoad";
 import { has, useSession } from "@/lib/useSession";
 import Dropdown from "@lowcode/ui/Dropdown";
@@ -17,6 +18,7 @@ import { part, withPart } from "@/lib/app";
 import { useDialog } from "@lowcode/ui/useDialog";
 import Nothing from "@/components/Nothing";
 import { Err, Field, Page } from "@/components/ui";
+import Technical, { wrongKey } from "../../Technical";
 
 const TABS = [["requests", "Requests and breaches"], ["purposes", "Purposes"], ["notice", "Privacy notice"], ["register", "Record of processing"], ["keep", "Keeping and destroying"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -104,10 +106,11 @@ function Purposes() {
   const [p, setP] = useState<Purpose & { fresh?: boolean }>();
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
-  const cur = p ?? data?.[0];
+  const cur = p ?? data?.[0], fresh = !!p?.fresh, [typed, setTyped] = useState<string>();
+  const taken = (data ?? []).map((x) => x.key), key = !fresh ? cur?.key ?? "" : typed ?? identKey(part(cur!.name, "en") || part(cur!.name, "th"), "purpose", taken);
   const set = (x: Partial<Purpose>) => { setMsg(undefined); setP({ ...cur!, ...x }); };
-  const save = () => api.put<Purpose>(`/api/purposes/${cur!.key}`, cur).then((x) => { setP(x); setE(undefined); setMsg(t("Saved")); purposesChanged(); reload(); }).catch((x) => setE(x.message));
-  const add = () => { let n = 1; while (data?.some((x) => x.key === `purpose${n}`)) n++; setMsg(undefined); setP({ key: `purpose${n}`, name: "", text: "", basis: "public", no: 0, at: "", fresh: true }); };
+  const save = () => api.put<Purpose>(`/api/purposes/${key}`, { ...cur, key, fresh: undefined }).then((x) => { setP(x); setE(undefined); setMsg(t("Saved")); purposesChanged(); reload(); }).catch((x) => setE(x.message));
+  const add = () => { setMsg(undefined); setTyped(undefined); setP({ key: "", name: "", text: "", basis: "public", no: 0, at: "", fresh: true }); };
   const line = (k: "name", l: string) => <div className="row2"><Field label={`${t(l)} (ไทย)`}><input value={part(cur![k], "th")} onChange={(x) => set({ [k]: withPart(cur![k], "th", x.target.value) })} /></Field>
     <Field label={`${t(l)} (English)`}><input value={part(cur![k], "en")} onChange={(x) => set({ [k]: withPart(cur![k], "en", x.target.value) })} /></Field></div>;
   return <><Err e={error ?? e} />
@@ -127,7 +130,8 @@ function Purposes() {
         <div className="row2"><Field label={t("Sent abroad")}><input value={cur.abroad ?? ""} placeholder={t("No")} onChange={(x) => set({ abroad: x.target.value })} /></Field>
           <Field label={t("Kept for")}><input value={cur.keep ?? ""} onChange={(x) => set({ keep: x.target.value })} /></Field></div>
         <Toggle label={t("Not used for new forms")} on={!!cur.off} set={(off) => set({ off })} />
-        <div className="bar"><button className="btn" onClick={save}>{t("Save")}</button>{msg && <span className="ok-t small">{msg}</span>}{cur.no > 1 && <span className="small muted">{t("Wording")} {cur.no}</span>}</div>
+        {fresh && <Technical value={key} taken={taken} onChange={setTyped} />}
+        <div className="bar"><button className="btn" disabled={!key || (fresh && !!wrongKey(key, taken))} onClick={save}>{t("Save")}</button>{msg && <span className="ok-t small">{msg}</span>}{cur.no > 1 && <span className="small muted">{t("Wording")} {cur.no}</span>}</div>
       </aside> : data && <aside className="md-side"><p className="muted">{t("Add the first purpose.")}</p></aside>}
     </div></>;
 }

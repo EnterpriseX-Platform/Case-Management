@@ -8,7 +8,8 @@ export type SimilarCase = { id?: string; number: string; name: string; title?: s
 export type SimilarField = { field: string; label: string; text: string; cases: SimilarCase[] };
 
 /** Sections kept to be used again in other forms. */
-export type Parts = { all: () => Promise<FormPart[]>; keep: (key: string, p: { name: string; fields: Field[] }) => Promise<unknown>; drop: (key: string) => Promise<unknown> };
+export type Parts = { all: () => Promise<FormPart[]>; keep: (key: string, p: { name: string; fields: Field[] }) => Promise<unknown>; drop: (key: string) => Promise<unknown>;
+  /** what is wrong with a key for a new one, in words; without it only what is there already is refused */ wrong?: (key: string, taken: string[]) => string | undefined };
 /** Answers of other records that look alike. */
 export type Similar = { like: (work: string, field: string, text: string) => Promise<SimilarCase[]>; of: (record: string) => Promise<SimilarField[]>; /** what is asked for in records of a kind */ asks: (kind: string) => Promise<DataFieldDef[]> };
 /** Marks a point to correct as dealt with. */

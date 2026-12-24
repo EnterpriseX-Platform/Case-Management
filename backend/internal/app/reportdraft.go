@@ -48,7 +48,7 @@ func readerCopy(t *store.ReportTemplate, by Actor) *store.ReportTemplate {
 
 func keptReport(t *store.ReportTemplate, note string) *store.Kept {
 	c := *t
-	c.Draft = nil
+	c.Draft, c.UID = nil, ""
 	raw, _ := json.Marshal(c)
 	return &store.Kept{Kind: "report", Key: t.ID, Rev: t.Rev, Name: t.Name, By: firstNonEmpty(t.UpdatedBy, t.Owner), At: t.UpdatedAt, Note: note, Data: raw}
 }
@@ -223,6 +223,7 @@ func (s *Service) SaveReportDraft(ctx context.Context, by Actor, tid string, in 
 		return nil, ErrForbidden
 	}
 	t := &store.ReportTemplate{ID: id.New(), Owner: by.ID, Name: c.Name, Description: c.Description, Kind: documentKind, Rev: 1, Draft: c, UpdatedAt: s.Now(), UpdatedBy: by.ID}
+	defer s.flushIDs(ctx, store.KindReport)
 	return t, s.record(ctx, by, "report.draft", "report", t.ID, map[string]any{"name": t.Name}, func(ctx context.Context) error { return s.S.PutReportTemplate(ctx, t) })
 }
 
@@ -384,6 +385,7 @@ func (s *Service) frozenReports(ctx context.Context, menu []store.AppMenu, parts
 // ImportReport saves a report that comes in a file. One that is there already
 // gets the new content; whose it is, who sees it and where it is sent stay.
 func (s *Service) ImportReport(ctx context.Context, by Actor, t *store.ReportTemplate) error {
+	defer s.flushIDs(ctx, store.KindReport)
 	x, err := s.findReport(ctx, t.ID)
 	if err != nil && !isNotFound(err) {
 		return err
@@ -464,8 +466,8 @@ func (s *Service) sendReportDoc(ctx context.Context, by Actor, t *store.ReportTe
 			body += "  " + f.Label + ": " + f.Value + "\n"
 		}
 	}
-	if base := webBase(); base != "" {
-		body += base + s.TenantPath(ctx) + appLink(engine.AppOf(ctx), "/dashboards/reports/"+t.ID) + "\n"
+	if webBase() != "" {
+		body += s.webURL(ctx, appLink(engine.AppOf(ctx), "/dashboards/reports/"+t.ID)) + "\n"
 	}
 	if err := s.queueMail(ctx, t.Schedule.Emails, firstNonEmpty(t.Schedule.Subject, t.Name), body, files); err != nil {
 		return err

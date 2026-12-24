@@ -322,6 +322,7 @@ func (s *Service) SaveAccessPolicy(ctx context.Context, by Actor, p *store.Acces
 		return nil, err
 	}
 	s.flushAccess(ctx)
+	s.flushIDs(ctx, store.KindAccess)
 	return p, nil
 }
 
@@ -330,6 +331,7 @@ func (s *Service) DeleteAccessPolicy(ctx context.Context, by Actor, role string)
 		return ErrForbidden
 	}
 	s.flushAccess(ctx)
+	defer s.flushIDs(ctx, store.KindAccess)
 	return s.record(ctx, by, "access.delete", "access", role, nil, func(ctx context.Context) error { return s.S.DeleteAccess(ctx, role) })
 }
 

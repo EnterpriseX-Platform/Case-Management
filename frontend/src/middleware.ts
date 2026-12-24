@@ -6,7 +6,7 @@
 // A domain bound to the site of an app shows that site at its root
 // (lib/siteaddr.ts says which address leads where).
 import { NextRequest, NextResponse } from "next/server";
-import { Host, hostMemory, ownRoute, Place, plainHost, platformHosts, SITE_HEADER, siteTell } from "./lib/siteaddr";
+import { Host, hostAnswer, hostMemory, ownRoute, Place, plainHost, platformHosts, SITE_HEADER, siteById, siteByKey, siteTell } from "./lib/siteaddr";
 
 // top-level app pages (an address starting with one of these has no tenant)
 const APP = new Set(["home", "work", "cases", "documents", "calendar", "studio", "designer", "dashboards", "explore", "alerts", "incidents",
@@ -41,13 +41,12 @@ const API = process.env.API_URL || "http://localhost:8080";
 const MAIN = (process.env.PUBLIC_WEB_URL ?? "").replace(/\/+$/, "");
 /** The names of the system itself; it is not asked for these. */
 const itself = platformHosts(MAIN, process.env.PLATFORM_HOSTS);
-const siteOf = hostMemory(async (host) => {
-  const r = await fetch(`${API}/api/public/host?host=${encodeURIComponent(host)}`, { cache: "no-store", signal: AbortSignal.timeout(1500) });
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error(String(r.status));
-  const x = (await r.json()) as Host;
-  return x?.tenant && x.app ? x : null;
-});
+/** The server counts by the address of the visitor: without it all of them would share what one may ask. */
+const askHost = async (q: string, ip: string, head: Record<string, string> = {}) =>
+  hostAnswer(await fetch(`${API}/api/public/host?${q}`, { headers: { ...head, ...(ip ? { "X-Forwarded-For": ip } : {}) }, cache: "no-store", signal: AbortSignal.timeout(1500) }));
+const siteOf = hostMemory((host, ip) => askHost(`host=${encodeURIComponent(host)}`, ip));
+/** The site of an app by "tenant/key", for an address that does not hold the id yet. */
+const appOf = hostMemory((at, ip) => { const [t, app] = at.split("/"); return askHost(`app=${encodeURIComponent(app)}`, ip, { "X-Tenant": decode(t) }); });
 
 /** Shows a page: rewrites when it stands at another address, with its headers. */
 function page(req: NextRequest, to?: URL, site?: Place) {
@@ -69,9 +68,10 @@ function page(req: NextRequest, to?: URL, site?: Place) {
 
 const decode = (x: string) => { try { return decodeURIComponent(x); } catch { return x; } };
 
+const clientIP = (h: Headers) => h.get("cf-connecting-ip") || h.get("x-real-ip") || (h.get("x-forwarded-for") ?? "").split(",")[0].trim();
+
 function withClientIP(req: NextRequest) {
-  const h = new Headers(req.headers);
-  const ip = h.get("cf-connecting-ip") || h.get("x-real-ip") || (h.get("x-forwarded-for") ?? "").split(",")[0].trim();
+  const h = new Headers(req.headers), ip = clientIP(h);
   h.delete("x-client-ip"); // never trust one sent by the browser
   if (ip) h.set("x-client-ip", ip);
   return h;
@@ -79,14 +79,14 @@ function withClientIP(req: NextRequest) {
 
 /** An address asked for at the domain of a site. */
 function ownDomain(req: NextRequest, at: Host) {
-  const to = ownRoute(at, req.nextUrl.pathname), u = req.nextUrl.clone();
+  const site = { tenant: at.tenant, app: at.app, also: at.appId }, to = ownRoute(site, req.nextUrl.pathname), u = req.nextUrl.clone();
   if (to.do === "api") { // this domain is about this app and no other
     const h = withClientIP(req);
     h.set("x-tenant", at.tenant); h.set("x-app", at.app);
     h.set("x-own-domain", "1"); // what the server says about our own names is not for this one
     return NextResponse.next({ request: { headers: h } });
   }
-  if (to.do === "show") { u.pathname = to.page; return page(req, u, { ...at, own: true }); }
+  if (to.do === "show") { u.pathname = to.page; return page(req, u, { ...site, own: true }); }
   const main = (at.main || MAIN).replace(/\/+$/, "");
   if (to.do === "main" && main) return NextResponse.redirect(main + to.to + req.nextUrl.search);
   u.pathname = to.do === "go" ? to.to : "/";
@@ -97,7 +97,8 @@ export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const host = plainHost(req.headers.get("x-forwarded-host") || req.headers.get("host"));
   if (host && !itself(host)) {
-    const at = await siteOf(host);
+    let at: Host | null;
+    try { at = await siteOf(host, clientIP(req.headers)); } catch { return new NextResponse("Too many requests. Try again in a moment.", { status: 429, headers: { "Retry-After": "2" } }); } // whose name it is stays open: this visitor asked too often
     if (at) return ownDomain(req, at);
   }
   if (pathname.startsWith("/api/")) return NextResponse.next({ request: { headers: withClientIP(req) } });
@@ -134,6 +135,11 @@ export async function middleware(req: NextRequest) {
     u.pathname = rest[1] === "runtime" ? "/platform/runtime" : "/platform"; return NextResponse.redirect(u);
   }
   if (rest[0] === "site" && !rest[1]) { u.pathname = `/${first}/public`; return NextResponse.redirect(u); } // the site of which app?
+  const byKey = siteByKey(pathname);
+  if (byKey) { // an old address of a site: on to the one with the id, for this once (a browser would keep a 308 for good)
+    const to = siteById(pathname, await appOf(`${first}/${byKey.app}`, clientIP(req.headers)).catch(() => null));
+    if (to) { u.pathname = to; return NextResponse.redirect(u, 307); }
+  }
   u.pathname = "/" + (rest.join("/") || "home");
   u.search = search;
   const res = page(req, u, rest[0] === "site" ? { tenant: decode(first), app: decode(rest[1]), own: false } : undefined);

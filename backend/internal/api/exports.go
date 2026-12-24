@@ -28,6 +28,13 @@ func (s *Server) exportRoutes(h route) {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		err := s.S.Keys(r.Context(), store.KindProcess, &in.Process)
+		if err == nil {
+			err = s.S.Keys(r.Context(), store.KindUser, &in.Assignee)
+		}
+		if err != nil {
+			return nil, err
+		}
 		f, err := s.S.ExportCases(r.Context(), actor(r), in, r.URL.Query().Get("format"))
 		if err != nil {
 			return nil, err

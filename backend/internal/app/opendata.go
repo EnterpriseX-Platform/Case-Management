@@ -216,6 +216,7 @@ func (s *Service) liveOpen(ctx context.Context, app, key string) (*store.Dataset
 // OpenTable is an open data set as it goes out.
 type OpenTable struct {
 	App     string     `json:"app"`
+	AppID   string     `json:"appId,omitempty"`
 	Key     string     `json:"key"`
 	Title   store.Text `json:"title"`
 	About   store.Text `json:"about"`
@@ -329,7 +330,7 @@ func (s *Service) OpenDataList(ctx context.Context) []OpenTable {
 		for i := range la.content.Datasets {
 			d := &la.content.Datasets[i]
 			if ok := s.approvedOpen(ctx, la.app.Key, d); ok != nil {
-				out = append(out, OpenTable{App: la.app.Key, Key: d.Key, Title: d.Open.Title, About: d.Open.About, Licence: d.Open.Licence, AppName: la.content.Name, At: ok.At, Least: d.Open.Least, Cols: []DataCol{}, Rows: [][]any{}})
+				out = append(out, OpenTable{App: la.app.Key, AppID: la.app.ID, Key: d.Key, Title: d.Open.Title, About: d.Open.About, Licence: d.Open.Licence, AppName: la.content.Name, At: ok.At, Least: d.Open.Least, Cols: []DataCol{}, Rows: [][]any{}})
 			}
 		}
 	}
@@ -377,7 +378,7 @@ func (s *Service) openTable(ctx context.Context, app string, d *store.Dataset) (
 	if err != nil {
 		return nil, err
 	}
-	x := &OpenTable{App: app, Key: d.Key, Title: d.Open.Title, About: d.Open.About, Licence: d.Open.Licence, At: s.Now(), Least: d.Open.Least}
+	x := &OpenTable{App: app, AppID: s.ID(ctx, store.KindApp, app), Key: d.Key, Title: d.Open.Title, About: d.Open.About, Licence: d.Open.Licence, At: s.Now(), Least: d.Open.Least}
 	if la := s.liveApps(ctx)[app]; la != nil {
 		x.AppName = la.content.Name
 	}

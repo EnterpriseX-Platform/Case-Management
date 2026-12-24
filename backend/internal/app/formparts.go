@@ -13,6 +13,7 @@ import (
 // FormPart is a section kept to be used again: a heading with its questions.
 // Inserted into a form it is a copy, so a change here changes no form.
 type FormPart struct {
+	ID     string    `json:"id,omitempty"`
 	Key    string    `json:"key"`
 	Name   string    `json:"name"`
 	Fields []any     `json:"fields"`
@@ -45,13 +46,16 @@ func (s *Service) SaveFormPart(ctx context.Context, by Actor, p FormPart) (*Form
 	if err != nil {
 		return nil, err
 	}
-	p.Fields, p.By, p.At = listIn(f.Schema["fields"]), by.ID, s.Now()
-	return &p, s.record(ctx, by, "formpart.save", "formpart", p.Key, map[string]any{"name": p.Name}, func(ctx context.Context) error {
+	p.ID, p.Fields, p.By, p.At = "", listIn(f.Schema["fields"]), by.ID, s.Now()
+	err = s.record(ctx, by, "formpart.save", "formpart", p.Key, map[string]any{"name": p.Name}, func(ctx context.Context) error {
 		if err := s.ownFiles(ctx, by, "formpart:"+p.Key, refs); err != nil {
 			return err
 		}
 		return s.S.PutDoc(ctx, "formpart", p.Key, p)
 	})
+	s.flushIDs(ctx, store.KindFormPart)
+	p.ID = s.ID(ctx, store.KindFormPart, p.Key)
+	return &p, err
 }
 
 func (s *Service) DeleteFormPart(ctx context.Context, by Actor, key string) error {
@@ -62,6 +66,7 @@ func (s *Service) DeleteFormPart(ctx context.Context, by Actor, key string) erro
 	if err := s.S.GetDoc(ctx, "formpart", key, &p); err != nil {
 		return err
 	}
+	defer s.flushIDs(ctx, store.KindFormPart)
 	return s.record(ctx, by, "formpart.delete", "formpart", key, map[string]any{"name": p.Name}, func(ctx context.Context) error {
 		return s.S.DeleteDoc(ctx, "formpart", key)
 	})

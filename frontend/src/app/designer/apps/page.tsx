@@ -7,6 +7,7 @@ import { useRouter } from "@/lib/nav";
 import { api, ProcessDef } from "@/lib/api";
 import { Text, tx } from "@/lib/app";
 import { dt } from "@lowcode/core/format";
+import { type IdTable, type Kind, learn } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
 import { has, useSession } from "@/lib/useSession";
@@ -16,6 +17,9 @@ import Modules from "@/components/Modules";
 import NewItem from "@/components/NewItem";
 import Nothing from "@/components/Nothing";
 import { Err, Page } from "@/components/ui";
+
+/** What an import or a base module made, so that the links to it hold ids at once. */
+const learnAll = (ids?: IdTable) => { for (const [kind, m] of Object.entries(ids ?? {})) for (const [key, id] of Object.entries(m ?? {})) learn(kind as Kind, key, id); };
 
 type Row = { key: string; name: Text; status: string; live?: number; waiting?: number; changed?: boolean; parts?: string[]; updatedAt: string; mayDecide?: boolean };
 
@@ -31,14 +35,14 @@ export default function Apps() {
   const [e, setE] = useState<string>();
   const file = useRef<HTMLInputElement>(null);
   const make = has(s, "cm:designer");
-  const create = (key: string, name: string) => api.post("/api/apps", { key, name }).then(() => r.push(`/designer/apps/${key}`)).catch((x) => setE(x.message));
+  const create = (key: string, name: string) => api.post<{ key: string; id?: string }>("/api/apps", { key, name }).then((x) => { learn("app", x.key, x.id ?? ""); r.push(`/designer/apps/${x.key}`); }).catch((x) => setE(x.message));
   const load = async (f?: File) => {
     if (!f) return;
     const fd = new FormData();
     fd.append("file", f); fd.append("commit", "1");
     try {
-      const j = await api.upload<{ summary?: Record<string, unknown> }>("/api/imports", fd);
-      const key = j.summary?.app as string | undefined;
+      const j = await api.upload<{ summary?: { app?: string; ids?: IdTable } }>("/api/imports", fd), key = j.summary?.app;
+      learnAll(j.summary?.ids);
       if (key) r.push(`/designer/apps/${key}?tab=publish`); else setE(t("The file holds no app; its micro apps were imported as drafts."));
     } catch (x: any) { setE(x.message); }
   };
@@ -52,7 +56,8 @@ export default function Apps() {
     }
     setE(undefined); setBusy(m.key);
     try {
-      const x = await api.post<{ app?: string }>(`/api/starters/${m.key}`, { again });
+      const x = await api.post<{ app?: string; ids?: IdTable }>(`/api/starters/${m.key}`, { again });
+      learnAll(x.ids);
       r.push(x.app ? `/designer/apps/${x.app}?tab=publish` : "/studio");
     } catch (x: any) {
       setBusy("");
@@ -67,7 +72,7 @@ export default function Apps() {
       <button className="btn" onClick={() => setCreating(true)}>{t("New app")}</button>
       <More><button className="btn-s" onClick={modules}>{t("Begin from a base module")}</button><button className="btn-s" onClick={() => file.current?.click()}>{t("From a file")}</button></More></>}>
       <Err e={error ?? e} />
-      {creating && <NewItem label={t("New app")} keyLabel={t("Address: /a/…")} onCreate={create} onCancel={() => setCreating(false)} />}
+      {creating && <NewItem label={t("New app")} taken={(data ?? []).map((a) => a.key)} onCreate={create} onCancel={() => setCreating(false)} />}
       {shelf && <section className="card" style={{ marginBottom: 16 }}>
         <h2>{t("Begin from a base module")}</h2>
         <p className="muted">{t("The module comes as a draft: look at it, change what you need, say who uses it, then ask for it to be published.")}</p>
@@ -82,7 +87,7 @@ export default function Apps() {
           <thead><tr><th>{t("App")}</th><th>{t("Micro apps")}</th><th>{t("In use")}</th><th>{t("Updated")}</th></tr></thead>
           <tbody>{data.map((a) => (
             <tr key={a.key}>
-              <td><Link href={`/designer/apps/${a.key}${a.waiting && a.mayDecide ? "?tab=publish" : ""}`}>{tx(a.name)}</Link><div className="small muted">/a/{a.key}</div></td>
+              <td><Link href={`/designer/apps/${a.key}${a.waiting && a.mayDecide ? "?tab=publish" : ""}`}>{tx(a.name)}</Link><div className="small muted mono dev-only">{a.key}</div></td>
               <td>{(a.parts ?? []).map(name).join(", ") || "-"}</td>
               <td>{a.live ? `${t("Release")} ${a.live}` : t("Not published yet")}{a.status === "paused" && <>, {t("closed")}</>}
                 {a.waiting ? <div className="small">{t("Release")} {a.waiting} {t("waits for approval")}</div> : a.changed ? <div className="small muted">{t("The draft has changes")}</div> : null}</td>

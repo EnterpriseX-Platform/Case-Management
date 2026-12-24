@@ -26,6 +26,9 @@ import TextPanel from "@lowcode/dashboards/TextPanel";
 import { periodName, periodNote } from "@lowcode/dashboards/words";
 import { newPanel, PanelSide, useGridDrag } from "@lowcode/dashboards/panels";
 import { Err } from "@/components/ui";
+import { idOf, isId, keyOf } from "@/lib/href";
+import { useIds } from "@/lib/useIds";
+import { nameIn } from "../../named";
 import { layout, ROW_H } from "@lowcode/dashboards/grid";
 import { Annotation, Dash, DashDraft, DashVar, Pos, Report, Widget } from "@lowcode/dashboards/model";
 import { interpolate, interpolateText, jsonLine, LabelInfo, LogResult, resolved, TimeRange, VarValues } from "@/lib/logql";
@@ -58,7 +61,10 @@ export default function DashboardPage() {
   const [stale, setStale] = useState(false); // somebody else saved a newer one
   const [msg, setMsg] = useState<string>();
   const [range, setRange] = useState<TimeRange>({ from: "now-30d", to: "now" });
-  const [proc, setProc] = useState("");
+  const [proc, setProc] = useState(""); // as the address says it: an id or a name
+  const subjects = subs ?? [], named = nameIn(proc, subjects, (x) => x.processId) ?? keyOf("process", proc); // figures and fields go by the name
+  const unnamed = !subs && isId(named); // the figures wait for the name, else each is asked for twice
+  useIds();
   // the dashboard's own of these three; what is chosen while looking is only for looking
   const own = useRef<{ range: TimeRange; proc: string; refresh: number }>({ range: { from: "now-30d", to: "now" }, proc: "", refresh: 0 });
   const sent = useRef<{ d: Dash; own: typeof own.current } | null>(null); // on its way to the server
@@ -83,7 +89,7 @@ export default function DashboardPage() {
   };
 
   // what is on the page: the one in use, or the change of it that waits
-  const loaded = live && (change && live.draft ? { ...live.draft.content, id: live.id, owner: live.owner } : live);
+  const loaded = live && (change && live.draft ? { ...live.draft.content, id: live.id, key: live.key, owner: live.owner } : live);
   const linked = useRef(false); // the address said the period
   const looked = `${live?.id}.${!!(change && live?.draft)}`, which = `${looked}.${live?.rev}`, last = useRef("");
   useEffect(() => {
@@ -112,11 +118,11 @@ export default function DashboardPage() {
     const q = writeReader(new URLSearchParams(location.search), reader, d), o = own.current;
     ["from", "to", "process", "edit"].forEach((k) => q.delete(k));
     if (range.from !== o.range.from || range.to !== o.range.to) { q.set("from", range.from); q.set("to", range.to); }
-    if (proc !== o.proc) q.set("process", proc || "-");
+    if (named !== o.proc) q.set("process", named ? idOf("process", named) : "-");
     const to = location.pathname + (q.size ? `?${q}` : "") + location.hash;
     if (to !== location.pathname + location.search + location.hash) history.replaceState(history.state, "", to);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reader, range, proc, edit, which]);
+  }, [reader, range, named, edit, which]);
   useEffect(() => { if (typeof window !== "undefined" && new URLSearchParams(location.search).get("edit") === "1") { setEdit(true); setChange(true); } }, []);
   useEffect(() => {
     if (!refresh || edit) return;
@@ -202,15 +208,14 @@ export default function DashboardPage() {
   const moving = range.to === "now" && /^now-\d+d$/.test(range.from);
   // while building the page is as it opens
   const chosen = edit ? firstChoices(d) : reader.where;
-  const filter = { days, ...(moving ? {} : { from: from.toISOString(), to: to.toISOString() }), process: proc || undefined, where: [...(d.where ?? []), ...chosen] };
+  const filter = { days, ...(moving ? {} : { from: from.toISOString(), to: to.toISOString() }), process: named || undefined, where: [...(d.where ?? []), ...chosen] };
   const zoom = (f: number, tt: number) => setRange({ from: new Date(f).toISOString(), to: new Date(tt).toISOString() });
-  const subjects = subs ?? [];
-  const caseFields = dashFields(subjects, proc || undefined, false);
+  const caseFields = dashFields(subjects, named || undefined, false);
   // the choice of a case type is offered while something on the page follows it
   const follows = d.widgets.some((w) => !["query", "text"].includes(w.type) && !w.process);
   // the reader may filter by a date the period applies to and by facts of the case
-  const readerFields = [...caseFields, ...(d.widgets.some((w) => ["work", "sla"].includes(w.type) || w.source === "work") ? dashFields(subjects, proc || undefined, true).filter((f) => !caseFields.some((x) => x.value === f.value)) : [])];
-  const words = { period: periodName(from, to), caseType: subjects.find((x) => x.key === proc)?.name ?? t("All"), filters: [...(d.where ?? []).map((x) => ruleWords(x, caseFields)), ...chosen.map((x) => chipWords(x, readerFields, d.filters))].join(", ") || t("All") };
+  const readerFields = [...caseFields, ...(d.widgets.some((w) => ["work", "sla"].includes(w.type) || w.source === "work") ? dashFields(subjects, named || undefined, true).filter((f) => !caseFields.some((x) => x.value === f.value)) : [])];
+  const words = { period: periodName(from, to), caseType: subjects.find((x) => x.key === named)?.name ?? t("All"), filters: [...(d.where ?? []).map((x) => ruleWords(x, caseFields)), ...chosen.map((x) => chipWords(x, readerFields, d.filters))].join(", ") || t("All") };
   const setWhere = (where: Reader["where"]) => setReader({ ...reader, where });
   const varNames = (d.variables ?? []).map((v) => v.name);
 
@@ -228,7 +233,7 @@ export default function DashboardPage() {
   const download = (format: string, panel?: string) => {
     if (!d.id) return;
     const q = new URLSearchParams({ format, from: range.from, to: range.to });
-    if (proc) q.set("process", proc);
+    if (named) q.set("process", idOf("process", named));
     if (panel) q.set("panel", panel);
     forFile(q, reader);
     Object.entries(varVals).forEach(([k, v]) => q.set(`var-${k}`, v.includes("$__all") ? ".*" : v.join("|")));
@@ -251,6 +256,7 @@ export default function DashboardPage() {
   });
 
   const show = (w: Widget, vars: VarValues, beside?: boolean) => w.type === "query" ? <PanelView p={w as QueryPanel} range={range} vars={vars} marks={marks} tick={tick} onZoom={zoom} />
+    : unnamed ? <div className="db-wait" />
     : w.type === "text" ? <TextPanel text={w.text} widgets={d.widgets} filter={filter} tick={tick} words={words} />
     : <WidgetView w={w} filter={filter} tick={tick} still={edit} beside={beside} read={{ as: w.id ? reader.as[w.id] : undefined, onAs: w.id ? (x) => setReader({ ...reader, as: { ...reader.as, [w.id!]: x } }) : undefined,
       focus: (rules) => { setLarge(undefined); setWhere(focusOn(reader.where, rules)); scrollTo({ top: 0 }); } }} />;
@@ -293,7 +299,7 @@ export default function DashboardPage() {
                 }} />}
           </label>
         ))}
-        {follows && subjects.length > 1 && <Dropdown placeholder={t("All case types")} options={[{ value: "", label: t("All case types") }, ...subjects.map((p) => ({ value: p.key, label: p.name }))]} value={proc} onChange={(v) => choose({ proc: v })} />}
+        {follows && subjects.length > 1 && <Dropdown placeholder={t("All case types")} options={[{ value: "", label: t("All case types") }, ...subjects.map((p) => ({ value: p.key, label: p.name }))]} value={named} onChange={(v) => choose({ proc: v })} />}
         {!edit && <ReaderFilters d={d} fields={readerFields} where={reader.where} onChange={setWhere} />}
         {edit && <button type="button" className="link small" onClick={() => { setSettings(true); setSel(-1); }}>{t("Filters for the reader")}{d.filters?.length ? ` (${d.filters.length})` : ""}</button>}
         {edit ? <RuleList rules={d.where} fields={caseFields} add={t("Filter for the whole page")} onChange={(where) => upd({ where })} />
@@ -347,7 +353,7 @@ export default function DashboardPage() {
 
 function exportDash(d: Dash) {
   const a = document.createElement("a");
-  const { id, owner, updatedAt, rev, draft, official, report, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { id, key, owner, updatedAt, rev, draft, official, report, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
   a.href = URL.createObjectURL(new Blob([JSON.stringify(rest, null, 2)], { type: "application/json" }));
   a.download = `${d.name.replace(/[^\w-]+/g, "-").toLowerCase()}.json`; a.click();
 }

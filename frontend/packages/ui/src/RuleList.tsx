@@ -10,7 +10,7 @@ export type Rule = { field: string; op: string; value?: string };
 export const MOVES = "#moves";
 export const STATUS = [{ value: "running", label: "In progress" }, { value: "completed", label: "Completed" }, { value: "cancelled", label: "Cancelled" }, { value: "failed", label: "Stopped by an error" }];
 
-export type Subject = { key: string; name: string; stages: { value: string; label: string }[]; fields: DataFieldDef[]; /** fields whose rows can be counted */ tables?: DataFieldDef[]; /** facts about the organisation of a case, with their whole names */ facts?: DataFieldDef[] };
+export type Subject = { key: string; processId?: string; name: string; stages: { value: string; label: string }[]; fields: DataFieldDef[]; /** fields whose rows can be counted */ tables?: DataFieldDef[]; /** facts about the organisation of a case, with their whole names */ facts?: DataFieldDef[] };
 type Opt = { value: string; label: string };
 export type DashField = { value: string; label: string; type: string; /** a number that is an amount */ money?: boolean; hint?: string; options?: { value: string; label: string }[] };
 

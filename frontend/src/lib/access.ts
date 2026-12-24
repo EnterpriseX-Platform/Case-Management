@@ -1,7 +1,7 @@
 "use client";
 // The signed-in person's access (case types and areas), loaded once per page.
 import { useEffect, useState } from "react";
-import { appKey, tp } from "./tenant";
+import { appHere, tp } from "./tenant";
 import { api, getSession, MyAccess, Right, SESSION_BACK } from "./api";
 
 let cache: MyAccess | null = null;
@@ -9,8 +9,8 @@ let cacheOf = ""; // the app the rights were read in
 let inflight: Promise<MyAccess> | null = null;
 
 export function useMyAccess(): MyAccess | null {
-  if (typeof window !== "undefined" && cacheOf !== appKey()) { cacheOf = appKey(); cache = null; inflight = null; }
-  const here = typeof window === "undefined" ? "" : appKey();
+  if (typeof window !== "undefined" && cacheOf !== appHere()) { cacheOf = appHere(); cache = null; inflight = null; }
+  const here = typeof window === "undefined" ? "" : appHere();
   const [a, setA] = useState<MyAccess | null>(cache);
   useEffect(() => {
     const load = () => {

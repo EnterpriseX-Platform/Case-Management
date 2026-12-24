@@ -95,6 +95,7 @@ func Parse(fileName string, data []byte, o Options) (*Bundle, error) {
 		if err := json.Unmarshal(data, &f); err != nil {
 			return nil, fmt.Errorf("form json: %w", err)
 		}
+		f.ID = ""
 		b.Forms = append(b.Forms, f)
 	case "cases":
 		if o.ProcessKey == "" {
@@ -337,7 +338,7 @@ func parsePack(data []byte) (*Bundle, error) {
 			if err := json.Unmarshal(files[name], &d); err != nil {
 				return nil, fmt.Errorf("pack %s: %w", name, err)
 			}
-			if d.ID == "" {
+			if d.ID == "" { // its name, not an id
 				d.ID = strings.TrimSuffix(path.Base(name), ".json")
 			}
 			b.Dashboards = append(b.Dashboards, d)
@@ -366,8 +367,92 @@ func parsePack(data []byte) (*Bundle, error) {
 		}
 		b.App = &a
 	}
+	b.dropIDs()
 	return b, nil
 }
+
+// dropIDs: a pack holds names. What is there keeps its id, what is new gets
+// one where it is imported. Those of the lists go when they are imported.
+func (b *Bundle) dropIDs() {
+	for i := range b.Forms {
+		b.Forms[i].ID = ""
+	}
+	screens := func(l []store.Screen) {
+		for i := range l {
+			l[i].ID = ""
+		}
+	}
+	dashboards := func(l []store.Dashboard) {
+		for i := range l {
+			l[i].UID = ""
+		}
+	}
+	reports := func(l []store.ReportTemplate) {
+		for i := range l {
+			l[i].UID = ""
+		}
+	}
+	screens(b.Screens)
+	dashboards(b.Dashboards)
+	reports(b.Reports)
+	if b.App == nil {
+		return
+	}
+	c := &b.App.Content
+	screens(c.Screens)
+	dashboards(c.Dashboards)
+	reports(c.Reports)
+	for _, l := range [][]store.WorkView{c.Lists, c.Views} {
+		for i := range l {
+			l[i].UID = ""
+		}
+	}
+}
+
+// ids are those of what the bundle holds, by kind and name, as it is stored
+// now: {"form":{"request":"…"}}.
+func (b *Bundle) ids(ctx context.Context, st store.IDStore) (map[string]map[string]string, error) {
+	held := map[string][]string{}
+	for _, p := range b.Processes {
+		held["process"] = append(held["process"], p.Key)
+	}
+	for i := range b.Forms {
+		held["form"] = append(held["form"], b.Forms[i].Key)
+	}
+	for i := range b.Screens {
+		held["screen"] = append(held["screen"], b.Screens[i].Key)
+	}
+	for i := range b.Dashboards {
+		held["dashboard"] = append(held["dashboard"], b.Dashboards[i].ID)
+	}
+	for i := range b.Reports {
+		held["report"] = append(held["report"], b.Reports[i].ID)
+	}
+	for i := range b.Lists {
+		held["list"] = append(held["list"], b.Lists[i].Key)
+	}
+	if b.App != nil {
+		held["app"] = []string{b.App.Key}
+	}
+	out := map[string]map[string]string{}
+	for word, keys := range held {
+		all, err := st.Idents(ctx, wordKinds[word])
+		if err != nil {
+			return nil, err
+		}
+		out[word] = map[string]string{}
+		for _, k := range keys {
+			if x := all[k]; x != "" {
+				out[word][k] = x
+			}
+		}
+	}
+	return out, nil
+}
+
+// wordKinds are the kinds of the store by the words of answers.
+var wordKinds = map[string]string{"process": store.KindProcess, "form": store.KindForm, "screen": store.KindScreen,
+	"dashboard": store.KindDashboard, "report": store.KindReport, "list": store.KindList, "app": store.KindApp}
 
 // Summary describes what a commit would create.
 func (b *Bundle) Summary() map[string]any {
@@ -463,6 +548,11 @@ func Commit(ctx context.Context, s *app.Service, by app.Actor, b *Bundle, fileNa
 			created++
 		}
 		job.Summary["casesCreated"] = created
+		ids, err := b.ids(ctx, s.S)
+		if err != nil {
+			return err
+		}
+		job.Summary["ids"] = ids
 		return nil
 	})
 	if err != nil {

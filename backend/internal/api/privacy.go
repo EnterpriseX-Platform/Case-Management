@@ -133,6 +133,9 @@ func (s *Server) privacyRoutes(h route) {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := s.S.Keys(r.Context(), store.KindProcess, &in.Process); err != nil {
+			return nil, err
+		}
 		return s.S.AskDestruction(r.Context(), actor(r), in.Process, in.Cases, in.Reason, in.Request)
 	})
 	h("POST /api/privacy/destructions/{id}", func(w W, r R) (any, error) {

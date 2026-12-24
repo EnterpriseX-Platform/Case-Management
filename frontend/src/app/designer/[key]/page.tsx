@@ -68,7 +68,7 @@ export default function Versions() {
   const next = () => (data?.length ? copy(data.reduce((a, b) => (b.no > a.no ? b : a))) : newDraft(p?.flowType === "diagram" ? DIAGRAM : BLANK, ""));
 
   return (
-    <Page title={inStudio ? t("Versions") : p?.name ?? key} actions={has(s, "cm:designer") && <button className="btn" disabled={!data || !p} onClick={next}>{t("New version")}</button>}>
+    <Page title={inStudio ? t("Versions") : p?.name ?? ""} actions={has(s, "cm:designer") && <button className="btn" disabled={!data || !p} onClick={next}>{t("New version")}</button>}>
       {dlg.node}
       <Err e={error ?? e} />
       {warn.map((w) => <div key={w} className="warn">{w}</div>)}

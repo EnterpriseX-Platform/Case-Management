@@ -46,7 +46,7 @@ export default function TrafficLog({ problems }: { problems: Record<string, stri
     <div className="filters au-f">
       <DateInput label={t("From")} value={f.from} onChange={(v) => setF({ ...f, from: v })} />
       <DateInput label={t("To")} value={f.to} onChange={(v) => setF({ ...f, to: v })} />
-      <Dropdown options={[{ value: "", label: t("Everybody") }, ...(users ?? []).map((u) => ({ value: u.id, label: personLabel(u), hint: u.email }))]} value={f.actor} placeholder={t("Everybody")} allowCustom onChange={(v) => setF({ ...f, actor: v ?? "" })} />
+      <Dropdown options={[{ value: "", label: t("Everybody") }, ...(users ?? []).map((u) => ({ value: u.uid ?? u.id, label: personLabel(u), hint: u.email }))]} value={f.actor} placeholder={t("Everybody")} allowCustom onChange={(v) => setF({ ...f, actor: v ?? "" })} />
       <input type="search" placeholder={t("IP address")} aria-label={t("IP address")} value={f.ip} onChange={(x) => setF({ ...f, ip: x.target.value })} />
     </div>
     {data && !data.items.length ? <Empty>{t("Nothing found")}</Empty> : data && <div className="tbl-fit"><table className="tbl st tr-log">

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setIds } from "../src/lib/href.ts";
 import { litEntry } from "../src/lib/menulit.ts";
 
 const menu = [{ key: "h", kind: "home" }, { key: "w", kind: "work" }, { key: "n1", kind: "new", ref: "a" }, { key: "n2", kind: "new", ref: "b" }, { key: "l1", kind: "list", ref: "late" }, { key: "l2", kind: "list", ref: "all" }, { key: "c", kind: "cases" },
@@ -25,4 +26,17 @@ test("a case stays with the list it was opened from", () => {
   assert.equal(lit("/cases/9", { from: "h" }), "c");
   assert.equal(lit("/cases/9"), "c");
   assert.equal(litEntry([menu[0], menu[4]], href, { path: "/cases/9" }), "l1");
+});
+
+test("the same entry is lit when the address says the id", () => {
+  const a = "e8tx28ky2fako4d7c5r2bxlu", d = "yfowocfbfu37oytdmeddphqx";
+  assert.equal(lit(`/dashboards/${d}`), undefined); // nobody knows it yet
+  setIds({ process: { a }, dashboard: { 1: d } });
+  assert.equal(lit(`/dashboards/${d}`), "d");
+  assert.equal(lit(`/dashboards/${d}/more`), "d2");
+  assert.equal(lit("/dashboards/1"), "d");
+  assert.equal(lit("/cases/new", { type: a }), "n1");
+  assert.equal(lit("/cases/new", { type: "a" }), "n1");
+  assert.equal(lit("/cases/new", { type: d }), undefined);
+  setIds({});
 });

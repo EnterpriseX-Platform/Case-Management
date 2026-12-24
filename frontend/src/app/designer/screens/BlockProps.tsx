@@ -44,8 +44,8 @@ export default function BlockProps({ w, set, ofCase, process }: { w: Widget; set
       <label className="fb-prop"><span>{t("What the picture shows")}</span><input value={w.alt ?? ""} onChange={(x) => set({ alt: x.target.value || undefined })} /></label>
       <p className="small muted">{t("Read aloud to people who cannot see it. Leave empty when it is only decoration.")}</p></>}
     {w.widget === "iframe" && <label className="fb-prop"><span>{t("Address")}</span><input placeholder="https://" value={w.url ?? ""} onChange={(x) => set({ url: x.target.value })} /></label>}
-    {w.widget === "dashboard" && <div className="fb-prop"><span>{t("Dashboard")}</span><Dropdown options={(dashboards ?? []).map((d) => ({ value: d.id!, label: d.name }))} value={w.ref ?? ""} onChange={(v) => set({ ref: v, panel: undefined, look: undefined })} /></div>}
-    {w.widget === "dashboard" && w.ref && <OnePanel w={w} set={set} panels={(dashboards ?? []).find((d) => d.id === w.ref)?.widgets ?? []} />}
+    {w.widget === "dashboard" && <div className="fb-prop"><span>{t("Dashboard")}</span><Dropdown options={(dashboards ?? []).map((d) => ({ value: d.key ?? d.id!, label: d.name }))} value={w.ref ?? ""} onChange={(v) => set({ ref: v, panel: undefined, look: undefined })} /></div>}
+    {w.widget === "dashboard" && w.ref && <OnePanel w={w} set={set} panels={(dashboards ?? []).find((d) => (d.key ?? d.id) === w.ref)?.widgets ?? []} />}
     {w.widget === "dashboard" && w.ref && ofCase && <OnlyCase w={w} set={set} process={process} />}
     {w.widget === "documents" && <DocFolders w={w} set={set} />}
     {w.widget === "activities" && <WhichCalendar w={w} set={set} />}

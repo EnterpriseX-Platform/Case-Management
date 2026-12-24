@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fromPublic, hostMemory, inside, ownRoute, placeOf, plainHost, platformHosts, siteHref, siteLocal, siteTell, siteTold, typedHost, type Place } from "../src/lib/siteaddr.ts";
-import { siteMenu, siteMenuAt, siteMenuHref, siteOfDraft, sortRequests, toBring, type SiteMenu } from "../src/lib/sitemodel.ts";
+import { setIds } from "../src/lib/href.ts";
+import { Busy, fromPublic, hostAnswer, hostMemory, inside, ownRoute, placeOf, plainHost, platformHosts, siteById, siteByKey, siteHref, siteLocal, siteTell, siteTold, typedHost, type Host, type Place } from "../src/lib/siteaddr.ts";
+import { offerOf, siteMenu, siteMenuAt, siteMenuHref, siteOfDraft, sortRequests, toBring, type SiteMenu } from "../src/lib/sitemodel.ts";
 
 const under: Place = { tenant: "acme", app: "fund", own: false }, own: Place = { ...under, own: true };
 
@@ -149,4 +150,81 @@ test("the names of the system: whole ones and all below a dot, as the server rea
 
 test("a domain as people type it", () => {
   for (const [typed, host] of [["https://Fund.go.th/th/home", "fund.go.th"], [" fund.go.th. ", "fund.go.th"], ["ทุน.ไทย", "xn--o3ce6g.xn--o3cw4h"], ["localhost", ""], ["10.0.0.1", ""], ["two words", ""]]) assert.equal(typedHost(typed), host, typed);
+});
+
+const id = "j8u94xliv2w4aasdx0iuy33t", loan = "e8tx28ky2fako4d7c5r2bxlu", about = "eph8wtow9k9sbmg5o74gh9a5";
+test("the app of a site goes by its name and by its id", () => {
+  for (const p of [{ ...under, also: id }, { ...own, also: id }, { ...own, app: id, also: "fund" }]) assert.deepEqual(siteTold(siteTell(p)), p);
+  const at = { tenant: "acme", app: "fund", also: id };
+  for (const app of ["fund", id]) {
+    assert.deepEqual(ownRoute(at, `/acme/site/${app}/s/loan`), { do: "go", to: "/s/loan" });
+    assert.deepEqual(ownRoute(at, `/acme/public/s/${app}/loan`), { do: "go", to: "/s/loan" });
+    assert.equal(fromPublic("fund", `/public/data/${app}/open`, id), "/data/open");
+    assert.equal(siteHref({ ...own, also: id }, `/acme/site/${app}/track`), "/track");
+    assert.equal(siteHref({ ...under, also: id }, `/acme/site/${app}/track`), `/acme/site/${app}/track`);
+    assert.equal(siteLocal({ ...under, also: id }, `/acme/site/${app}/me/1`), "/me/1");
+  }
+  assert.equal(fromPublic("fund", `/public/s/${id}/loan`), undefined); // not known to be this one
+  assert.deepEqual(ownRoute({ tenant: "acme", app: "fund" }, `/acme/site/${id}/s/loan`), { do: "main", to: `/acme/site/${id}/s/loan` });
+  assert.deepEqual(ownRoute(at, "/staff"), { do: "main", to: "/acme/a/fund" });
+});
+
+const answer = (status: number, x?: unknown) => ({ status, ok: status < 400, json: async () => x });
+test("what the server says about a host or an app", async () => {
+  assert.equal(await hostAnswer(answer(404)), null);
+  assert.equal(await hostAnswer(answer(200, null)), null);
+  assert.equal(await hostAnswer(answer(200, { tenant: "acme" })), null);
+  assert.deepEqual(await hostAnswer(answer(200, { tenant: "acme", app: "fund", appId: id })), { tenant: "acme", app: "fund", appId: id });
+  await assert.rejects(hostAnswer(answer(429)), Busy);
+  await assert.rejects(hostAnswer(answer(503)), (x: unknown) => !(x instanceof Busy));
+});
+test("an old address of a site leads to the one with the id", () => {
+  assert.deepEqual(siteByKey("/acme/site/fund/s/loan"), under);
+  for (const x of [`/acme/site/${id}/s/loan`, "/acme/site/Fund/s/loan", "/acme/site/%E0%B8%81", "/acme/site/f", "/acme/a/fund/home", "/acme/site"]) assert.equal(siteByKey(x), undefined, x);
+  assert.equal(siteById("/acme/site/fund/s/loan", { tenant: "acme", app: "fund", appId: id }), `/acme/site/${id}/s/loan`);
+  assert.equal(siteById("/acme/site/fund", { tenant: "acme", app: "fund", appId: id }), `/acme/site/${id}`);
+  assert.equal(siteById("/acme/site/fund", { tenant: "acme", app: "fund" }), undefined); // an older server
+  assert.equal(siteById("/acme/site/fund", null), undefined);
+});
+test("apps are remembered like domains: also those that are not there, and shortly an outage", async () => {
+  let now = 0, asked = 0, up = true;
+  const f = hostMemory(async (k) => { asked++; if (!up) throw new Error("away"); return k === "acme/fund" ? { tenant: "acme", app: "fund", appId: id } : null; }, { now: () => now });
+  assert.equal((await f("acme/fund"))?.appId, id);
+  assert.equal(await f("acme/tax"), null); await f("acme/tax");
+  assert.equal(asked, 2);
+  up = false;
+  assert.equal(await f("other/fund"), null); await f("other/fund");
+  assert.equal(asked, 3);
+  up = true; now = 6000;
+  await f("other/fund"); assert.equal(asked, 4);
+});
+test("who asks too often is refused alone, and nothing of it is remembered", async () => {
+  let now = 0, asked = 0, busy = true;
+  const f = hostMemory(async (app, ip): Promise<Host> => { asked++; if (busy && ip === "1") throw new Busy(); return { tenant: "acme", app }; }, { now: () => now });
+  const [mine, other] = await Promise.allSettled([f("fund", "1"), f("fund", "2")]);
+  assert.ok(mine.status === "rejected" && mine.reason instanceof Busy);
+  assert.ok(other.status === "fulfilled" && other.value?.app === "fund");
+  assert.equal((await f("fund", "1"))?.app, "fund"); // known by now
+  assert.equal(asked, 2);
+  await assert.rejects(f("tax", "1"), Busy);
+  busy = false;
+  assert.equal((await f("tax", "1"))?.app, "tax"); // at once, not after a wait
+  assert.equal(asked, 4);
+  busy = true; now = 61_000;
+  assert.equal((await f("fund", "1"))?.app, "fund"); await f("fund", "1"); // what was known before counts, and is asked for again
+  assert.equal(asked, 6);
+});
+
+test("a service is found by its id and by its name, and what is kept goes by the name", () => {
+  const all = [{ ...some.services[0], processId: loan }, { ...some.services[0], process: "grant" }];
+  assert.deepEqual([loan, "loan", "grant"].map((x) => offerOf(all, x)?.process), ["loan", "loan", "grant"]);
+  assert.equal(offerOf(all, id), undefined);
+  assert.equal(offerOf(undefined, "loan"), undefined);
+});
+test("the menu of a site is lit by ids as well", () => {
+  const m: SiteMenu[] = [{ kind: "home", label: "a" }, { kind: "services", label: "b" }, { kind: "service", to: "loan", label: "c" }, { kind: "page", to: "about", label: "d" }];
+  assert.equal(siteMenuAt(m, `/s/${loan}`), 1);
+  setIds({ process: { loan }, screen: { about } });
+  assert.deepEqual([`/s/${loan}?x=1`, "/s/loan", `/p/${about}`, "/p/about"].map((x) => siteMenuAt(m, x)), [2, 2, 3, 3]);
+  setIds({});
 });

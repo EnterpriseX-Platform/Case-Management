@@ -34,6 +34,9 @@ func (s *Server) appRoutes(m *http.ServeMux, h func(string, func(http.ResponseWr
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := app.NewKey(in.Key); err != nil {
+			return nil, err
+		}
 		return s.S.CreateApp(r.Context(), actor(r), in.Key, in.Name)
 	})
 	h("GET /api/apps/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -102,6 +105,9 @@ func (s *Server) appRoutes(m *http.ServeMux, h func(string, func(http.ResponseWr
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := s.S.Keys(r.Context(), store.KindProcess, &in.Process); err != nil {
+			return nil, err
+		}
 		n, err := s.S.AdoptCases(r.Context(), actor(r), r.PathValue("key"), in.Process)
 		return map[string]int{"cases": n}, err
 	})
@@ -115,11 +121,17 @@ func (s *Server) appRoutes(m *http.ServeMux, h func(string, func(http.ResponseWr
 		return s.S.RequestRelease(r.Context(), actor(r), r.PathValue("key"), in.Note)
 	})
 	h("GET /api/apps/{key}/releases/{no}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		no, _ := strconv.Atoi(r.PathValue("no"))
+		no, err := strconv.Atoi(r.PathValue("no"))
+		if err != nil {
+			return nil, store.ErrNotFound
+		}
 		return s.S.AppRelease(r.Context(), actor(r), r.PathValue("key"), no)
 	})
 	h("POST /api/apps/{key}/releases/{no}/{action}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		no, _ := strconv.Atoi(r.PathValue("no"))
+		no, err := strconv.Atoi(r.PathValue("no"))
+		if err != nil {
+			return nil, store.ErrNotFound
+		}
 		var in struct {
 			Reason string `json:"reason"`
 		}
@@ -156,7 +168,7 @@ func (s *Server) appRoutes(m *http.ServeMux, h func(string, func(http.ResponseWr
 
 // asService answers a call of another system: only cases, work, files, data sets
 // and the description of all this, and only in the app its account belongs to.
-func (s *Server) asService(m http.Handler, w http.ResponseWriter, r *http.Request, tok string) {
+func (s *Server) asService(m *http.ServeMux, w http.ResponseWriter, r *http.Request, tok string) {
 	a, key, err := s.S.VerifyService(app.WithOrigin(r.Context(), s.clientIP(r)), tok)
 	if err != nil {
 		askSecret(w, r)
@@ -166,7 +178,11 @@ func (s *Server) asService(m http.Handler, w http.ResponseWriter, r *http.Reques
 	if sw, ok := w.(*statusWriter); ok {
 		sw.by = &a
 	}
-	if x := r.Header.Get("X-App"); !app.ServicePath(r.URL.Path) && r.URL.Path != specPath(key) || (x != "" && x != key) || r.Header.Get("X-App-Draft") != "" || r.Header.Get("X-View-As") != "" {
+	if r, err = s.byName(m, r); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if x := s.S.KeyOr(r.Context(), store.KindApp, r.Header.Get("X-App")); !app.ServicePath(r.URL.Path) && r.URL.Path != specPath(key) || (x != "" && x != key) || r.Header.Get("X-App-Draft") != "" || r.Header.Get("X-View-As") != "" {
 		writeErr(w, app.ErrForbidden)
 		return
 	}

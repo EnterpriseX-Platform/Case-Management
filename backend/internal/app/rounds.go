@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
@@ -23,6 +22,7 @@ import (
 // RoundPlan is every round of one case type.
 type RoundPlan struct {
 	Process   string    `json:"process"`
+	ProcessID string    `json:"processId,omitempty"` // told, not kept
 	Rev       int       `json:"rev"`
 	On        bool      `json:"on"` // off: new cases at any time
 	Rounds    []Round   `json:"rounds"`
@@ -284,6 +284,7 @@ func (s *Service) RoundPlans(ctx context.Context, by Actor) ([]RoundRow, error) 
 			x.RoundPlan = *plans[i]
 			x.State, x.By = plans[i].state(s.Now(), "", ""), s.nameOf(ctx, plans[i].UpdatedBy)
 		}
+		x.ProcessID = p.ID
 		for k, la := range s.liveApps(ctx) {
 			if la.parts[p.Key] == nil {
 				continue
@@ -302,7 +303,9 @@ func (s *Service) RoundPlans(ctx context.Context, by Actor) ([]RoundRow, error) 
 	return out, nil
 }
 
-func (p *RoundPlan) clean() error {
+// clean puts a plan in order; was is the one that is there.
+func (p *RoundPlan) clean(was *RoundPlan) error {
+	p.ProcessID = ""
 	if len(p.Rounds) > maxRounds {
 		return invalid("at most %d rounds", maxRounds)
 	}
@@ -330,9 +333,7 @@ func (p *RoundPlan) clean() error {
 		if r.FiscalYear != 0 && (r.FiscalYear < 1900 || r.FiscalYear > 2400) {
 			return invalid("%s: check the fiscal year", r.Name)
 		}
-		if r.ID == "" || seen[r.ID] {
-			r.ID = id.New()
-		}
+		r.ID = partID(r.ID, !seen[r.ID] && slices.ContainsFunc(was.Rounds, func(x Round) bool { return x.ID == r.ID }))
 		seen[r.ID] = true
 		if len(r.Except) > maxRoundExcept {
 			return invalid("%s: at most %d exceptions", r.Name, maxRoundExcept)
@@ -358,7 +359,11 @@ func (s *Service) SaveRounds(ctx context.Context, by Actor, key string, in Round
 	if !s.mayRounds(ctx, by, key) {
 		return nil, ErrForbidden
 	}
-	if err := in.clean(); err != nil {
+	was, err := s.roundPlan(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if err := in.clean(was); err != nil {
 		return nil, err
 	}
 	for _, r := range in.Rounds {
@@ -371,7 +376,7 @@ func (s *Service) SaveRounds(ctx context.Context, by Actor, key string, in Round
 		}
 	}
 	data := map[string]any{"on": in.On, "rounds": in.Rounds, "message": in.Message, "days": in.Days, "roles": in.Roles}
-	return &in, s.record(ctx, by, "rounds.save", "process", key, data, func(ctx context.Context) error {
+	err = s.record(ctx, by, "rounds.save", "process", key, data, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "rounds "+key); err != nil {
 			return err
 		}
@@ -386,6 +391,8 @@ func (s *Service) SaveRounds(ctx context.Context, by Actor, key string, in Round
 		data["before"] = old.Rounds
 		return s.S.PutDoc(ctx, "rounds", key, in)
 	})
+	in.ProcessID = s.ID(ctx, store.KindProcess, key)
+	return &in, err
 }
 
 // packedRounds are the rounds as they travel in a file: without the
@@ -409,7 +416,7 @@ func (s *Service) ImportRounds(ctx context.Context, by Actor, key string, in Rou
 	if err != nil || old.Rev > 0 {
 		return err
 	}
-	if err := in.clean(); err != nil {
+	if err := in.clean(old); err != nil {
 		return err
 	}
 	in.Process, in.Rev, in.UpdatedBy, in.UpdatedAt = key, 1, by.ID, s.Now()

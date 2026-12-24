@@ -43,7 +43,7 @@ func (s *Service) keep(ctx context.Context, was, k *store.Kept) error {
 
 func keptDashboard(d *store.Dashboard, note string) *store.Kept {
 	c := *d
-	c.Draft = nil
+	c.Draft, c.UID = nil, ""
 	raw, _ := json.Marshal(c)
 	return &store.Kept{Kind: "dashboard", Key: d.ID, Rev: d.Rev, Name: d.Name, By: firstNonEmpty(d.UpdatedBy, d.Owner), At: d.UpdatedAt, Note: note, Data: raw}
 }
@@ -119,7 +119,7 @@ func (s *Service) putDashboard(ctx context.Context, by Actor, d *store.Dashboard
 		if d.Rev != x.Rev {
 			return s.staleErr(ctx, firstNonEmpty(x.UpdatedBy, x.Owner))
 		}
-		d.Owner = x.Owner
+		d.Owner, d.UID = x.Owner, x.UID
 		if x.Official {
 			x.Draft = &store.DashDraft{Content: d, Status: "draft", By: by.ID, At: s.Now()}
 			x.Rev++
@@ -137,6 +137,7 @@ func (s *Service) putDashboard(ctx context.Context, by Actor, d *store.Dashboard
 	if err != nil {
 		return nil, err
 	}
+	s.flushIDs(ctx, store.KindDashboard)
 	return out, nil
 }
 
@@ -146,6 +147,31 @@ func ownsDashboard(by Actor) func(x *store.Dashboard) error {
 			return ErrForbidden
 		}
 		return nil
+	}
+}
+
+// panelIDs gives new panels an id like all others, unless the builder did.
+// The texts that name a figure of theirs follow.
+func panelIDs(d, was *store.Dashboard) {
+	there := map[string]bool{}
+	for x := was; x != nil; {
+		for _, w := range x.Widgets {
+			there[w.ID] = true
+		}
+		if x.Draft == nil {
+			break
+		}
+		x = x.Draft.Content
+	}
+	for i := range d.Widgets {
+		sent := d.Widgets[i].ID
+		if there[sent] || id.Valid(sent) {
+			continue
+		}
+		d.Widgets[i].ID = id.New()
+		for j := range d.Widgets {
+			d.Widgets[j].Text = strings.ReplaceAll(d.Widgets[j].Text, "fig."+sent+".", "fig."+d.Widgets[i].ID+".")
+		}
 	}
 }
 
@@ -164,6 +190,7 @@ func (s *Service) SaveDashboard(ctx context.Context, by Actor, d *store.Dashboar
 	if err := s.checkRefs(ctx, d, was); err != nil {
 		return nil, err
 	}
+	panelIDs(d, was)
 	d.Owner = ""
 	return s.putDashboard(ctx, by, d, "", ownsDashboard(by))
 }
@@ -311,6 +338,16 @@ func keptScreen(sc *store.Screen, note string) *store.Kept {
 
 // SaveScreen saves a page of the builder over the version it was made from.
 func (s *Service) SaveScreen(ctx context.Context, by Actor, sc store.Screen) (*store.Screen, error) {
+	kinds := map[string]string{"dashboard": store.KindDashboard, "report": store.KindReport}
+	blocks(sc.Layout, func(b map[string]any) { // a page holds names, whatever its writer knew
+		what, _ := b["widget"].(string)
+		if what == "tile" {
+			what, _ = b["source"].(string)
+		}
+		if ref, ok := b["ref"].(string); ok && kinds[what] != "" {
+			b["ref"] = s.KeyOr(ctx, kinds[what], ref)
+		}
+	})
 	return s.saveScreen(ctx, by, sc, "", true)
 }
 

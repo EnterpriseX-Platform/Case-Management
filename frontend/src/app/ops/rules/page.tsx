@@ -14,7 +14,7 @@ import { personLabel } from "@lowcode/core/people";
 
 type Cond = { field: string; op: string; value?: string };
 type Action = { mode: string; queue?: string; role?: string; user?: string; skill?: string; maxPerPerson?: number; urgency?: number; sla?: string; goal?: string };
-type Rule = { id?: string; name: string; order?: number; active: boolean; when: Cond[]; any?: boolean; then: Action };
+type Rule = { id?: string; key?: string; name: string; order?: number; active: boolean; when: Cond[]; any?: boolean; then: Action };
 type Step = { caseType: string; step: string; name: string; role?: string };
 type Preview = { rule?: string; assignee?: string; queue?: string; role?: string; urgency: number; sla?: string; pool?: string[]; note?: string };
 
@@ -92,7 +92,7 @@ export default function RulesPage() {
       for (let i = 0; i < rules.length; i++) out.push(await api.put<Rule>(`/api/assign-rules/${rules[i].id ?? "new"}`, { ...rules[i], order: i + 1 }));
       const keep = new Set(out.map((r) => r.id));
       for (const r of saved ?? []) if (r.id && !keep.has(r.id)) await api.del(`/api/assign-rules/${r.id}`);
-      await api.post("/api/assign-rules/order", { ids: out.map((r) => r.id) });
+      await api.post("/api/assign-rules/order", { ids: out.map((r) => r.key ?? r.id) });
       setDirty(false); setMsg(t("Rules published")); reload();
     } catch (x: any) { setE(x.message); }
   };

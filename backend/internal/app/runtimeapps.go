@@ -62,7 +62,7 @@ func (s *Service) LiveApps(ctx context.Context, by Actor) (*LiveApps, error) {
 			if err != nil {
 				return nil, err
 			}
-			x := LiveApp{Tenant: t.Key, App: a.Key, Name: r.Content.Name, Status: a.Status, Release: a.Live, Last: a.Last, Note: r.Note, Since: r.DecidedAt, By: r.DecidedBy, Path: "/" + t.Key + "/designer/apps/" + a.Key}
+			x := LiveApp{Tenant: t.Key, App: a.Key, Name: r.Content.Name, Status: a.Status, Release: a.Live, Last: a.Last, Note: r.Note, Since: r.DecidedAt, By: r.DecidedBy, Path: "/" + t.Key + "/designer/apps/" + firstNonEmpty(a.ID, a.Key)}
 			// gone back to: only the trail knows when and by whom
 			if at, ok := s.S.(store.AuditTrail); ok {
 				es, err := at.SearchAudit(ctx, store.AuditQuery{Entity: "app", Ref: a.Key, Action: "app.back", Limit: 1})

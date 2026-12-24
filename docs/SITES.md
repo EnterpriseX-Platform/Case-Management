@@ -14,6 +14,13 @@ with the next release, like everything else of the app.
 Both work at the same time and show the same pages. Once a domain is proven,
 letters, e-mails and the "official address" of the pages use it.
 
+`{app}` is the id of the app; pages and services behind it have theirs too.
+An address with the key goes on working and turns into the one with the id.
+`GET /api/public/host?app={id or key}` answers `{tenant, app, appId, main}`
+for an app whose site is open, `404` for any other. The entries of the news
+feed link by id; their `guid` keeps the address with the key, by which readers
+know what they have shown already.
+
 ## A domain of its own
 
 1. An administrator writes the name down under Site, Domains. The page shows
@@ -77,7 +84,9 @@ A request sent without an account can be taken into one with its code. A
 request is in one account at most.
 
 `GET /api/site-accounts` lists the accounts, `PUT /api/site-accounts/{id}`
-with `{"active": false}` closes one at once (administrators).
+with `{"active": false}` closes one at once (administrators). The id is the one
+of the list; inside, and in the audit trail, it has `web:` in front, which is
+accepted as well.
 
 The link of the letter opens an account only together with the password that
 was typed when it was asked for: anybody can ask with the address of somebody

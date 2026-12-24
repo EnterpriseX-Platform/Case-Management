@@ -523,6 +523,7 @@ func (s *Service) RunSites(ctx context.Context) (int, error) {
 type SiteAt struct {
 	Tenant string `json:"tenant"`
 	App    string `json:"app"`
+	AppID  string `json:"appId,omitempty"`
 	Main   string `json:"main"`
 }
 
@@ -541,7 +542,20 @@ func (s *Service) SiteAt(ctx context.Context, host string) (*SiteAt, error) {
 	if !s.TenantActive(ctx, h.Tenant) {
 		return nil, store.ErrNotFound
 	}
-	return &SiteAt{Tenant: h.Tenant, App: h.App, Main: webBase()}, nil
+	return &SiteAt{Tenant: h.Tenant, App: h.App, AppID: s.ID(store.WithTenant(ctx, h.Tenant), store.KindApp, h.App), Main: webBase()}, nil
+}
+
+// SiteOf is the same for an app by its id or name, when its site is open. It
+// looks only into what is remembered: anybody may ask, with any name.
+func (s *Service) SiteOf(ctx context.Context, app string) (*SiteAt, error) {
+	if !appKeyRe.MatchString(app) {
+		return nil, store.ErrNotFound
+	}
+	la, err := s.liveSite(ctx, s.RememberedKey(ctx, store.KindApp, app))
+	if err != nil {
+		return nil, err
+	}
+	return &SiteAt{Tenant: s.domainTenant(ctx), App: la.app.Key, AppID: la.app.ID, Main: webBase()}, nil
 }
 
 // siteDomain is the domain the site of an app is named by, "" = none: the

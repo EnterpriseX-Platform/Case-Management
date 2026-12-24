@@ -40,6 +40,7 @@ func (s *Service) TouchUser(ctx context.Context, a Actor) {
 	u, err := s.S.GetUser(ctx, a.ID)
 	if err != nil {
 		u = &store.UserProfile{ID: a.ID, Active: true}
+		defer s.flushIDs(ctx, store.KindUser)
 	}
 	u.Name = firstNonEmpty(a.Name, u.Name, a.ID)
 	u.Roles = a.Roles
@@ -874,6 +875,7 @@ func (s *Service) saveProfile(ctx context.Context, by Actor, u *store.UserProfil
 			return nil, err
 		}
 		cur = &store.UserProfile{ID: u.ID, Name: u.Name, Active: true}
+		defer s.flushIDs(ctx, store.KindUser)
 	}
 	was, leave := *cur, cur.OOO
 	if until != nil && by.Has(RoleAdmin) {
@@ -971,6 +973,7 @@ func (s *Service) SaveQueue(ctx context.Context, by Actor, q *store.Queue) error
 	if old, err := s.S.GetQueue(ctx, q.Key); err == nil {
 		q.Cursor = old.Cursor
 	}
+	defer s.flushIDs(ctx, store.KindQueue)
 	return s.record(ctx, by, "queue.save", "queue", q.Key, nil, func(ctx context.Context) error { return s.S.PutQueue(ctx, q) })
 }
 

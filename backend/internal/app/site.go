@@ -167,12 +167,13 @@ func (s *Service) accountsWork() bool { return s.BuiltIn && s.ResetOpen() }
 // PublicSite is what a visitor may know of an app.
 type PublicSite struct {
 	App      string             `json:"app"`
+	AppID    string             `json:"appId,omitempty"`
 	Org      string             `json:"org"`
 	Title    store.Text         `json:"title"`
 	Tagline  store.Text         `json:"tagline"`
 	Theme    *store.Theme       `json:"theme,omitempty"` // of the app with that of the site on top; differences from the organisation's
 	Home     *store.Screen      `json:"home"`            // null: made from the services
-	Pages    []store.SitePage   `json:"pages"`
+	Pages    []SitePlace        `json:"pages"`
 	Menu     []store.SiteMenu   `json:"menu"`
 	Accounts string             `json:"accounts"`
 	SignUp   bool               `json:"signUp"` // an account can be made now (this place sends e-mail)
@@ -184,6 +185,14 @@ type PublicSite struct {
 	Notice   bool               `json:"notice"`
 	Data     bool               `json:"data"`
 	Domain   string             `json:"domain"` // the canonical one, "" = none
+	// IDs are those of what the site shows, for its addresses: screen, process, app.
+	IDs IDTable `json:"ids"`
+}
+
+// SitePlace is a page of the site with its id.
+type SitePlace struct {
+	store.SitePage
+	ID string `json:"id,omitempty"`
 }
 
 // liveSite is the app when it is published, open and has its site on.
@@ -260,8 +269,8 @@ func (s *Service) draftSite(ctx context.Context, by Actor, key string) (*store.A
 
 func (s *Service) siteOf(ctx context.Context, app string, c *store.AppContent, scs []*store.Screen) (*PublicSite, error) {
 	x := c.Site
-	out := &PublicSite{App: app, Org: s.officeName(ctx), Title: x.Title, Tagline: x.Tagline, Theme: themeOver(c.Theme, x.Theme),
-		Pages: x.Pages, Menu: []store.SiteMenu{}, Accounts: firstNonEmpty(x.Accounts, "none"), Contact: x.Contact, Links: x.Links, Staff: x.Staff,
+	out := &PublicSite{App: app, AppID: s.ID(ctx, store.KindApp, app), Org: s.officeName(ctx), Title: x.Title, Tagline: x.Tagline, Theme: themeOver(c.Theme, x.Theme),
+		Pages: []SitePlace{}, IDs: IDTable{"screen": {}, "process": {}, "app": {}}, Menu: []store.SiteMenu{}, Accounts: firstNonEmpty(x.Accounts, "none"), Contact: x.Contact, Links: x.Links, Staff: x.Staff,
 		Services: s.contentOffers(ctx, app, c), Domain: s.siteDomain(ctx, app)}
 	if out.Title.String() == "" {
 		out.Title = c.Name
@@ -270,9 +279,6 @@ func (s *Service) siteOf(ctx context.Context, app string, c *store.AppContent, s
 		out.Accounts = "none"
 	}
 	out.SignUp = out.Accounts != "none" && s.accountsWork()
-	if out.Pages == nil {
-		out.Pages = []store.SitePage{}
-	}
 	if out.Links == nil {
 		out.Links = []store.SiteLink{}
 	}
@@ -280,7 +286,17 @@ func (s *Service) siteOf(ctx context.Context, app string, c *store.AppContent, s
 		if x.Home != "" && sc.Key == x.Home {
 			out.Home = s.outsideScreen(ctx, app, c, sc)
 		}
+		if contains(siteScreens(c), sc.Key) {
+			out.IDs.put("screen", sc.Key, sc.ID)
+		}
 	}
+	for _, p := range x.Pages {
+		out.Pages = append(out.Pages, SitePlace{SitePage: p, ID: out.IDs["screen"][p.Key]})
+	}
+	for _, o := range out.Services {
+		out.IDs.put("process", o.Process, o.ProcessID)
+	}
+	out.IDs.put("app", app, out.AppID)
 	news, err := s.SiteNews(ctx, app)
 	if err != nil {
 		return nil, err
@@ -317,8 +333,21 @@ func (s *Service) SiteNews(ctx context.Context, app string) ([]NewsItem, error) 
 	return slices.DeleteFunc(news, func(n NewsItem) bool { return n.App != "" && n.App != app }), err
 }
 
-// SiteAddress is the address of a site, for what is made for other programs.
+// SiteAddress is the address of a site with the names of things in it. Programs
+// that read a feed know its entries by it: it must never change. SiteLink is
+// the one to go to.
 func (s *Service) SiteAddress(ctx context.Context, app string) (string, error) {
+	if _, err := s.liveSite(ctx, app); err != nil {
+		return "", err
+	}
+	d, at := s.sitePlace(ctx, app, "")
+	if d != "" {
+		return "https://" + d, nil
+	}
+	return webBase() + s.TenantPath(ctx) + at, nil
+}
+
+func (s *Service) SiteLink(ctx context.Context, app string) (string, error) {
 	if _, err := s.liveSite(ctx, app); err != nil {
 		return "", err
 	}
@@ -352,7 +381,7 @@ func (s *Service) outsideScreen(ctx context.Context, app string, c *store.AppCon
 			name = p.Title.String()
 		}
 	}
-	out := &store.Screen{Key: sc.Key, Name: name, Kind: sc.Kind, UpdatedAt: sc.UpdatedAt}
+	out := &store.Screen{ID: sc.ID, Key: sc.Key, Name: name, Kind: sc.Kind, UpdatedAt: sc.UpdatedAt}
 	rows, _ := sc.Layout["rows"].([]any)
 	kept := []any{}
 	for _, r := range rows {

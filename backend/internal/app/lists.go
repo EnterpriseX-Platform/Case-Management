@@ -33,6 +33,7 @@ const (
 
 // List is a register of entries with columns of its own.
 type List struct {
+	ID      string       `json:"id,omitempty"`
 	Key     string       `json:"key"`
 	Name    string       `json:"name"`
 	Note    string       `json:"note,omitempty"`
@@ -160,7 +161,13 @@ func (s *Service) putList(ctx context.Context, by Actor, l *List, rows []ListEnt
 	if err := s.S.PutDoc(ctx, "listrows", l.Key, listRows{Rev: l.Rev, Rows: rows}); err != nil {
 		return err
 	}
-	return s.S.PutDoc(ctx, "list", l.Key, l)
+	l.ID = "" // the store gives it
+	if err := s.S.PutDoc(ctx, "list", l.Key, l); err != nil {
+		return err
+	}
+	s.flushIDs(ctx, store.KindList)
+	l.ID = s.ID(ctx, store.KindList, l.Key)
+	return nil
 }
 
 // ---- who may do what
@@ -421,6 +428,7 @@ func (s *Service) shapeList(ctx context.Context, l, was *List, rows []ListEntry)
 
 // DeleteList takes away a list nothing uses.
 func (s *Service) DeleteList(ctx context.Context, by Actor, key string) error {
+	defer s.flushIDs(ctx, store.KindList)
 	return s.S.Tx(ctx, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "list "+key); err != nil {
 			return err
@@ -936,7 +944,8 @@ func (s *Service) ListUses(ctx context.Context, by Actor, key string) ([]Use, er
 	if _, _, err := s.seeList(ctx, by, key); err != nil {
 		return nil, err
 	}
-	return s.listUses(ctx, key, false)
+	us, err := s.listUses(ctx, key, false)
+	return s.usesWithIDs(ctx, us), err
 }
 
 // listUses; kept: also the copies of forms that published versions work with.
@@ -1028,7 +1037,7 @@ func (p *packer) addList(ctx context.Context, key string) error {
 			return err
 		}
 		f := ListFile{List: *l, Entries: d.rows}
-		f.Keepers, f.By, f.Rev, f.At = nil, "", "", time.Time{}
+		f.ID, f.Keepers, f.By, f.Rev, f.At = "", nil, "", "", time.Time{}
 		if err := p.put("lists/"+key+".json", f); err != nil {
 			return err
 		}
@@ -1106,7 +1115,7 @@ func (s *Service) importList(ctx context.Context, by Actor, f *ListFile) (notes 
 		}
 		if fresh {
 			x := f.List
-			x.Keepers, x.By = nil, by.ID
+			x.ID, x.Keepers, x.By = "", nil, by.ID
 			if !by.Has(RoleAdmin) {
 				x.Keepers = []string{by.ID}
 			}

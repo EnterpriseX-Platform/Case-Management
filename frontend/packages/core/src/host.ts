@@ -7,7 +7,7 @@ import type { ComponentType } from "react";
 import type { Choice as ListedChoice } from "./choice";
 import type { FileLimits, FileMeta, Form, Named, Purpose } from "./types";
 
-export type Person = { id: string; name?: string; active?: boolean; /** what tells people of one name apart */ same?: string };
+export type Person = { /** the name fields and rules hold */ id: string; /** its id where the system has one: for addresses */ uid?: string; name?: string; active?: boolean; /** what tells people of one name apart */ same?: string };
 export type ColType = "text" | "number" | "date" | "choice";
 export type ListColumn = { key: string; name: string; type: ColType; options?: string[]; /** a form may bring it along */ give?: boolean };
 /** A list whose entries can be the choices of a field. */

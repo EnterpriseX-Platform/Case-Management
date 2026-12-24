@@ -67,7 +67,7 @@ func (s *Service) SaveView(ctx context.Context, by Actor, v *store.WorkView) (*s
 			}
 		}
 		if old == nil {
-			v.Owner = by.ID
+			v.ID, v.Owner = id.New(), by.ID
 		} else {
 			if old.Owner != by.ID && !(old.Shared && s.mayShare(ctx, by, old)) {
 				return nil, ErrForbidden
@@ -87,6 +87,7 @@ func (s *Service) SaveView(ctx context.Context, by Actor, v *store.WorkView) (*s
 	if err := s.record(ctx, by, "view.save", "view", v.ID, map[string]any{"name": v.Name, "shared": v.Shared}, func(ctx context.Context) error { return s.S.PutView(ctx, v) }); err != nil {
 		return nil, err
 	}
+	s.flushIDs(ctx, store.KindView)
 	return v, nil
 }
 
@@ -103,6 +104,7 @@ func (s *Service) DeleteView(ctx context.Context, by Actor, viewID string) error
 			if err := s.listFree(ctx, v); err != nil {
 				return err
 			}
+			defer s.flushIDs(ctx, store.KindView)
 			return s.record(ctx, by, "view.delete", "view", viewID, map[string]any{"name": v.Name}, func(ctx context.Context) error { return s.S.DeleteView(ctx, viewID) })
 		}
 	}
@@ -154,7 +156,8 @@ func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, 
 		}
 	}
 	names := s.People(ctx, holders...)
-	versions := map[string]string{}
+	versions, types := map[string]string{}, map[string]string{}
+	typeIDs, appIDs := s.idsOf(ctx, store.KindProcess), s.idsOf(ctx, store.KindApp)
 	for _, w := range ws {
 		vars, ok := cases[w.CaseID]
 		if !ok {
@@ -167,7 +170,7 @@ func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, 
 					}
 				}
 				vars["_processKey"], vars["_stage"] = c.ProcessKey, c.Stage
-				versions[w.CaseID] = c.VersionID
+				versions[w.CaseID], types[w.CaseID] = c.VersionID, typeIDs.id[c.ProcessKey]
 				if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil {
 					if st := theStage(v, c.Stage); st != nil {
 						vars["_stageName"], vars["_stageColor"] = st.Name, st.Color
@@ -176,7 +179,8 @@ func (s *Service) WithCaseData(ctx context.Context, by Actor, ws []*store.Work, 
 			}
 			cases[w.CaseID] = vars
 		}
-		out = append(out, map[string]any{"work": w, "data": vars, "who": firstNonEmpty(names[w.Assignee], w.Assignee)})
+		shown := ShownWork{Work: w, ProcessID: types[w.CaseID], AppID: appIDs.id[w.App]}
+		out = append(out, map[string]any{"work": shown, "data": vars, "who": firstNonEmpty(names[w.Assignee], w.Assignee)})
 	}
 	s.markMany(ctx, by, ws, versions, out)
 	return out

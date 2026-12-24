@@ -61,7 +61,7 @@ function Decide({ r, yes, admin, roles, orgs, types, onClose, onDone }: Props) {
   const [org, setOrg] = useState(r.organization ?? "");
   const [until, setUntil] = useState("");
   const [e, setE] = useState<string>();
-  const send = () => api.post(`/api/registrations/${encodeURIComponent(r.email)}/${yes ? "approve" : "reject"}`, yes
+  const send = () => api.post(`/api/registrations/${encodeURIComponent(r.id ?? r.email)}/${yes ? "approve" : "reject"}`, yes
     ? { until, ...(userType && userType !== r.userType ? { userType } : {}), ...(admin && own.length ? { roles: own } : {}), ...(admin && org !== (r.organization ?? "") ? { organization: org } : {}) } : { reason })
     .then(() => onDone(`${r.name}: ${yes ? t("approved") : t("rejected")}`)).catch((x) => setE(say(x.message)));
   return <Modal title={`${yes ? t("Approve") : t("Reject")}: ${r.name}`} onClose={onClose} footer={<>

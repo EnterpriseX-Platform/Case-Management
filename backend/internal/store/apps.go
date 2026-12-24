@@ -57,6 +57,7 @@ func (t *Text) UnmarshalJSON(b []byte) error {
 // copy of the content. Who may open the app and who looks after it is not part
 // of a release and counts at once.
 type App struct {
+	ID     string     `json:"id,omitempty"`
 	Key    string     `json:"key"`
 	Status string     `json:"status"`         // draft (never published) | live | paused
 	Live   int        `json:"live,omitempty"` // number of the release in use
@@ -296,6 +297,7 @@ func (m *Memory) PutApp(ctx context.Context, a *App) error {
 	if m.apps == nil {
 		m.apps = map[string]*App{}
 	}
+	a.ID = m.ident(KindApp, a.Key)
 	m.apps[a.Key] = cp(a)
 	return nil
 }
@@ -330,6 +332,7 @@ func (m *Memory) DeleteApp(ctx context.Context, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.apps, key)
+	m.forget(KindApp, key)
 	for k, r := range m.appRels {
 		if r.App == key {
 			delete(m.appRels, k)
@@ -417,9 +420,11 @@ func (m *Memory) AdoptCases(ctx context.Context, app, processKey, prefix string,
 
 // ---- postgres
 
-func (p *Postgres) PutApp(ctx context.Context, a *App) error { return p.putDoc(ctx, "app", a.Key, a) }
+func (p *Postgres) PutApp(ctx context.Context, a *App) error {
+	return p.putNamed(ctx, "app", a.Key, a, &a.ID)
+}
 func (p *Postgres) GetApp(ctx context.Context, key string) (*App, error) {
-	return one[App](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='app' AND key=$2`, p.tenant(ctx), key)
+	return one[App](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='app' AND key=$2`, p.tenant(ctx), key)
 }
 func (p *Postgres) LockApp(ctx context.Context, key string) (*App, error) {
 	if err := p.exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('app:'||$1||':'||$2, 0))`, p.tenant(ctx), key); err != nil {
@@ -428,7 +433,7 @@ func (p *Postgres) LockApp(ctx context.Context, key string) (*App, error) {
 	return p.GetApp(ctx, key)
 }
 func (p *Postgres) ListApps(ctx context.Context) ([]*App, error) {
-	return many[App](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='app' ORDER BY key`, p.tenant(ctx))
+	return many[App](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='app' ORDER BY key`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteApp(ctx context.Context, key string) error {
 	return errors.Join(

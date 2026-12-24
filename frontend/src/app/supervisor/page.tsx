@@ -16,7 +16,7 @@ type Overview = {
   days: { day: string; started: number; completed: number }[]; running: number; completed: number; started: number;
   cycleP50Hours: number; cycleP90Hours: number; sla: Record<string, number>;
   byStage: { key: string; name: string; count: number }[] | null;
-  workload: { user: string; name: string; open: number; overdue: number; away: boolean; done: number }[] | null;
+  workload: { user: string; /** missing from an older server */ uid?: string; name: string; open: number; overdue: number; away: boolean; done: number }[] | null;
   unassigned: number; incidents: number;
 };
 
@@ -77,7 +77,7 @@ export default function Overview() {
                 <thead><tr><th>{t("Person")}</th><th className="r">{t("Open")}</th><th className="r">{t("Overdue")}</th><th className="r">{t("Done")}</th></tr></thead>
                 <tbody>{(o.workload ?? []).map((p) => (
                   <tr key={p.user}>
-                    <td><Link href={`/ops/cases?assignee=${encodeURIComponent(p.user)}`}>{p.name}</Link>{p.away && <span className="small muted"> ({t("away")})</span>}</td>
+                    <td><Link href={`/ops/cases?assignee=${encodeURIComponent(p.uid ?? p.user)}`}>{p.name}</Link>{p.away && <span className="small muted"> ({t("away")})</span>}</td>
                     <td className="r">{p.open}</td><td className={"r" + (p.overdue ? " late-t" : "")}>{p.overdue}</td><td className="r">{p.done}</td>
                   </tr>
                 ))}</tbody>

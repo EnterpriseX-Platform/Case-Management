@@ -25,7 +25,7 @@ export function MenuTab(s: Shared) {
   const roles = (c.roles ?? []).map((r) => ({ value: r.key, label: tx(r.name) || r.key }));
   const portals = screens.filter((x) => x.kind === "portal");
   const targets = (kind: string) => (kind === "new" ? (c.parts ?? []).map((p) => ({ value: p.process, label: nameOf(p.process) }))
-    : kind === "dashboard" ? dashboards.map((x) => ({ value: x.id, label: x.name })) : kind === "report" ? reports.filter((x) => x.kind !== "document" || x.live).map((x) => ({ value: x.id, label: x.name })) : kind === "page" ? portals.map((x) => ({ value: x.key, label: x.name })) : kind === "list" ? lists.map((x) => ({ value: x.id!, label: x.name })) : []);
+    : kind === "dashboard" ? dashboards.map((x) => ({ value: x.key ?? x.id, label: x.name })) : kind === "report" ? reports.filter((x) => x.kind !== "document" || x.live).map((x) => ({ value: x.key ?? x.id, label: x.name })) : kind === "page" ? portals.map((x) => ({ value: x.key, label: x.name })) : kind === "list" ? lists.map((x) => ({ value: x.id!, label: x.name })) : []);
   // the number beside an entry: what waits for the person, or how many cases a list has
   const counts = (m: AppMenu) => [{ value: "none", label: t("No number") }, { value: "work", label: t("Work waiting for the person") }, ...(m.kind === "list" ? [{ value: "own", label: t("The cases of this list") }] : []), ...lists.filter((x) => m.kind !== "list" || x.id !== m.ref).map((x) => ({ value: x.id!, label: `${t("Cases in")} “${x.name}”` }))];
   const usualCount = (m: AppMenu) => (m.kind === "work" ? "work" : "none");

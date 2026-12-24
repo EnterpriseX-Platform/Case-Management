@@ -26,7 +26,7 @@ function OneService({ app, process }: { app: string; process: string }) {
   const old = useRef<ReturnType<typeof kept>>(null);
   const since = useRef(0);
   const { data: f, error } = useLoad(() => api.get<PublicForm>(path).then((x) => {
-    old.current = kept({ app, process });
+    old.current = kept({ app: x.app, process: x.process }); // under its names, whatever the address says
     since.current = old.current?.at ?? Date.now();
     return old.current ? { ...x, ticket: old.current.form.ticket } : x;
   }).catch((x) => { throw new Error(x.status === 404 ? t("This service is not open") : x.message); }), [path]);
@@ -36,9 +36,9 @@ function OneService({ app, process }: { app: string; process: string }) {
   const ctx = useMemo<OutsideForm | null>(() => f ? {
     purposes: f.purposes, limits: f.limits,
     upload: (x) => sendFile(`${path}/files`, x, { "X-Ticket": f.ticket }),
-    draft: (d) => keep({ app, process }, f.ticket, d, since.current),
-    send: (data) => api.post<Receipt>(path, { ticket: f.ticket, notice: f.notice?.sum ?? "", data }).then((r) => { keep({ app, process }, "", null, 0); setMyCode(r.code); setDone(r); window.scrollTo(0, 0); }),
-  } : null, [f, path, app, process]);
+    draft: (d) => keep(f, f.ticket, d, since.current),
+    send: (data) => api.post<Receipt>(path, { ticket: f.ticket, notice: f.notice?.sum ?? "", data }).then((r) => { keep(f, "", null, 0); setMyCode(r.code); setDone(r); window.scrollTo(0, 0); }),
+  } : null, [f, path]);
   if (!f || !ctx) return <Page title={t("Online services")} crumb={{ href: "/public", label: t("Online services") }}><Err e={error} /></Page>;
   if (done) return <Sent r={done} title={tx(f.title)} />;
   const crumb = { href: "/public", label: t("Online services") };

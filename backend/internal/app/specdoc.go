@@ -452,7 +452,9 @@ func specHooks(types []any) specObj {
 	}
 	out := specObj{}
 	for _, e := range EventTypes {
-		c := so("type", "object", "properties", so("id", so("type", "string"), "number", so("type", "string"), "processKey", so("type", "string"), "app", so("type", "string"),
+		c := so("type", "object", "properties", so("id", so("type", "string"), "number", so("type", "string"),
+			"processKey", so("type", "string"), "processId", so("type", "string", "description", "The id of the case type. It never changes; the key is what a designer named it"),
+			"app", so("type", "string"), "appId", so("type", "string", "description", "The id of the app the case was opened in"),
 			"title", so("type", "string"), "status", so("type", "string"), "stage", so("type", "string"), "fiscalYear", so("type", "integer")))
 		if len(types) > 0 {
 			p := c.get("properties").(specObj)

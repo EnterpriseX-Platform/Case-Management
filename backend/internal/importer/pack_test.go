@@ -3,6 +3,7 @@ package importer_test
 import (
 	"context"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
@@ -19,14 +20,20 @@ func TestPackDashboardsCanBeSaved(t *testing.T) {
 	}
 	s, ctx := app.New(store.NewMemory(), nil, []byte("x")), context.Background()
 	by := app.Actor{ID: "adm", Roles: []string{app.RoleAdmin, app.RoleDesigner, app.RoleApprover}}
+	var ids any
 	for range 2 {
 		b, err := importer.Parse("dbis.cmpack", data, importer.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := importer.Commit(ctx, s, by, b, "dbis.cmpack"); err != nil {
+		job, err := importer.Commit(ctx, s, by, b, "dbis.cmpack")
+		if err != nil {
 			t.Fatal(err)
 		}
+		if ids != nil && !reflect.DeepEqual(ids, job.Summary["ids"]) {
+			t.Fatalf("other ids the second time: %v, were %v", job.Summary["ids"], ids)
+		}
+		ids = job.Summary["ids"]
 	}
 	ds, err := s.Dashboards(ctx, by)
 	if err != nil || len(ds) == 0 {
@@ -40,8 +47,10 @@ func TestPackDashboardsCanBeSaved(t *testing.T) {
 		}
 		n := *d
 		n.ID, n.Rev = "", 0 // as somebody would who makes it anew
-		if _, err := s.SaveDashboard(ctx, by, &n); err != nil {
+		if x, err := s.SaveDashboard(ctx, by, &n); err != nil {
 			t.Errorf("%s: %v", d.Name, err)
+		} else if x.UID != x.ID || x.UID == d.UID { // it is named by its id, not by the one it was copied from
+			t.Errorf("%s: made anew with %q, %q", d.Name, x.ID, x.UID)
 		}
 		if _, err := s.SaveDashboard(ctx, by, d); err != nil {
 			t.Errorf("%s: %v", d.Name, err)

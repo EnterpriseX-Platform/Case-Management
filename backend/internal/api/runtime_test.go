@@ -442,6 +442,10 @@ func TestLiveApps(t *testing.T) {
 	if err != nil || len(out.Items) != 2 || len(out.Tenants) != 2 {
 		t.Fatalf("%+v %v", out, err)
 	}
+	permits, err := k.s.S.GetApp(store.WithTenant(ctx, "agency"), "permits")
+	if err != nil || permits.ID == "" {
+		t.Fatalf("%+v %v", permits, err)
+	}
 	var b, p app.LiveApp
 	for _, x := range out.Items {
 		if x.App == "budget" {
@@ -450,7 +454,7 @@ func TestLiveApps(t *testing.T) {
 			p = x
 		}
 	}
-	if !b.Back || b.By != "ann" || !b.Since.Equal(back) || b.Release != 2 || p.Tenant != "agency" || p.Back || p.Path != "/agency/designer/apps/permits" || !p.Since.Equal(at) {
+	if !b.Back || b.By != "ann" || !b.Since.Equal(back) || b.Release != 2 || p.Tenant != "agency" || p.Back || p.Path != "/agency/designer/apps/"+permits.ID || !p.Since.Equal(at) {
 		t.Fatalf("%+v\n%+v", b, p)
 	}
 	if j, _ := json.Marshal(out); strings.Contains(string(j), "not told") {

@@ -11,18 +11,19 @@ import type { Drawings } from "@lowcode/flow/sources";
 import type { CaseData, FormPart, Parts as FormParts, Similar, SimilarCase, SimilarField, Tick } from "@lowcode/forms/sources";
 import type { KeptLook, Looks } from "@lowcode/look/sources";
 import { useTheme } from "@lowcode/look/theme";
+import { wrongKey } from "@/app/Technical";
 import TLink from "@/components/TLink";
 import { api, Case, CaseModel, fetchBlob, Organization, ProcessDef, Queue, SESSION_BACK, sessionEnded, Step, Version } from "@/lib/api";
 import "@/lib/i18n";
 import { useRouter } from "@/lib/nav";
 import { publicFile } from "@/lib/publicfile";
-import { appKey, siteNow, tkey, withTenant } from "@/lib/tenant";
+import { appHere, siteNow, tkey, withTenant } from "@/lib/tenant";
 
 const some = <T,>(p: Promise<T[] | null>) => p.then((x) => x ?? []);
 const e = encodeURIComponent;
 
 configure({
-  space: appKey,
+  space: appHere,
   Link: TLink,
   useGo: () => useRouter().push,
   useBrand: () => { const x = useTheme(); return { logo: x.logo, name: x.org || x.product }; },
@@ -72,6 +73,7 @@ configure({
     all: () => some(api.get<FormPart[]>("/api/form-parts")),
     keep: (key, p) => api.put(`/api/form-parts/${e(key)}`, p),
     drop: (key) => api.del(`/api/form-parts/${e(key)}`),
+    wrong: wrongKey,
   } satisfies FormParts,
   "forms:similar": {
     like: (work, field, text) => some(api.post<SimilarCase[]>(`/api/work/${work}/similar`, { field, text })),

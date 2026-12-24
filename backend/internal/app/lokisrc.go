@@ -12,12 +12,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/logql"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
@@ -42,6 +42,7 @@ func (s *Service) SaveSources(ctx context.Context, by Actor, in []store.LogSourc
 	if !by.Has(RoleAdmin) {
 		return nil, ErrForbidden
 	}
+	was := s.observability(ctx).Sources
 	for i := range in {
 		x := &in[i]
 		if strings.TrimSpace(x.Name) == "" {
@@ -67,9 +68,7 @@ func (s *Service) SaveSources(ctx context.Context, by Actor, in []store.LogSourc
 		if strings.Contains(x.Secret, "${") || strings.ContainsAny(x.Secret, " /") {
 			return nil, invalid("data source %s: give the secret's name only (its value is set as CM_SECRET_<NAME>)", x.Name)
 		}
-		if x.ID == "" {
-			x.ID = id.New()
-		}
+		x.ID = partID(x.ID, slices.ContainsFunc(was, func(y store.LogSource) bool { return y.ID == x.ID }))
 	}
 	if err := s.updateObservability(ctx, by, "observability.sources", "sources", map[string]any{"count": len(in)}, func(o *store.Observability) { o.Sources = in }); err != nil {
 		return nil, err

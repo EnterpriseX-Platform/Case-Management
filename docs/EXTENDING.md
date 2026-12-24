@@ -70,7 +70,7 @@ the server reaches, also inside the network. Set it in production.
 
 ## The API of one app
 
-`GET /api/apps/{key}/openapi.json` describes, as OpenAPI 3.1, what another
+`GET /api/apps/{id or key}/openapi.json` describes, as OpenAPI 3.1, what another
 system can call in an app: opening a case of each type, the form of every
 step, files, data sets, the webhooks and the messages the flows wait for. It is
 made from the release in use, so it changes when a release changes a form.
@@ -86,6 +86,16 @@ described the server took such values unread.
 What the description cannot say: a form somebody changed since a case was
 opened (an older case keeps its form: read `form` in `GET /work/{id}`), and
 rules across answers other than in words.
+
+## Solution packs
+
+A pack holds names and no ids: a form, a page or an app is known by its `key`,
+and menus, flows and rules point at it by that. For a dashboard or a report the
+field `id` is this name; without it the name of the file counts. What is there
+already keeps its id when the pack is imported, what is new gets one; the `id`
+of a form, page, list or app and every `uid` in a pack count for nothing. So the same pack can go into any organisation, any number
+of times. Whoever needs the ids afterwards finds them in the answer of the
+import (`ids`) or at `GET /api/ids`.
 
 ## Webhooks
 
@@ -118,7 +128,8 @@ Each delivery is a `POST` with a JSON body:
 ```json
 { "event": "case.completed", "at": "2026-11-27T10:15:00Z", "id": "…",
   "case": { "id": "…", "number": "CLAIM-2026-00012", "processKey": "insurance-claim",
-            "title": "…", "status": "completed", "stage": "closed" },
+            "processId": "…", "app": "claims", "appId": "…",
+            "title": "…", "status": "completed", "stage": "closed", "fiscalYear": 2027 },
   "data": { "…": "case data, when the webhook includes it" } }
 ```
 

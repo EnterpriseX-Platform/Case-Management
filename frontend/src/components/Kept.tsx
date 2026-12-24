@@ -10,7 +10,7 @@ import { useLoad } from "@lowcode/core/useLoad";
 import { Err } from "./ui";
 
 type Version = { rev: number; name: string; by?: string; at: string; note?: string };
-type Use = { kind: string; key: string; name: string; part?: string };
+type Use = { kind: string; /** a version: of its case type */ id?: string; key: string; versionId?: string; name: string; part?: string };
 
 const said = (note?: string) => (!note ? "" : note === "import" ? t("from a file") : note.startsWith("back:") ? `${t("went back to")} ${dt(note.slice(5))}` : note);
 
@@ -36,7 +36,8 @@ export const Newer = ({ load }: { load: () => void }) => (
 );
 
 const KIND: Record<string, string> = { screen: "Page", app: "App", dashboard: "Dashboard", report: "Report", version: "Micro app" };
-const href = (u: Use) => (u.kind === "screen" ? `/designer/screens/${u.key}` : u.kind === "app" ? `/designer/apps/${u.key}` : u.kind === "dashboard" ? `/dashboards/${u.key}` : u.kind === "report" ? `/dashboards/reports/${u.key}` : `/studio/${u.key}/screens`);
+const PLACE: Record<string, string> = { screen: "designer/screens", app: "designer/apps", dashboard: "dashboards", report: "dashboards/reports" };
+const href = (u: Use) => (PLACE[u.kind] ? `/${PLACE[u.kind]}/${encodeURIComponent(u.id || u.key)}` : `/studio/${u.id && u.versionId ? `${u.id}/${u.versionId}` : u.key}/screens`);
 
 /** Where something is used; nothing is drawn for who may not know. */
 export function UsedIn({ kind, id }: { kind: "dashboard" | "screen" | "report" | "form" | "process" | "field"; id: string }) {

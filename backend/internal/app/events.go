@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,7 +53,8 @@ func (s *Service) emit(ctx context.Context, c *store.Case, event string, extra m
 	now := s.Now()
 	base := map[string]any{
 		"event": event, "at": now.UTC().Format(time.RFC3339Nano), "id": id.New(),
-		"case": map[string]any{"id": c.ID, "number": c.Number, "processKey": c.ProcessKey, "app": c.App, "title": c.Title,
+		"case": map[string]any{"id": c.ID, "number": c.Number, "processKey": c.ProcessKey, "processId": s.ID(ctx, store.KindProcess, c.ProcessKey),
+			"app": c.App, "appId": s.ID(ctx, store.KindApp, c.App), "title": c.Title,
 			"status": c.Status, "stage": c.Stage, "fiscalYear": c.FiscalYear},
 	}
 	for k, v := range extra {
@@ -211,14 +213,17 @@ func (s *Service) SaveWebhook(ctx context.Context, by Actor, h *store.Webhook) (
 	if h.Secret != "" && !keyPattern.MatchString(strings.ToLower(strings.ReplaceAll(h.Secret, "_", "-"))) {
 		return nil, invalid("secret must be a name such as erp_webhook (its value is set on the server as %s)", s.secretEnv(ctx, "erp_webhook"))
 	}
-	if h.ID == "" {
-		h.ID = id.New()
+	hs, err := s.S.ListWebhooks(ctx)
+	if err != nil {
+		return nil, err
 	}
+	h.ID = partID(h.ID, slices.ContainsFunc(hs, func(x *store.Webhook) bool { return x.ID == h.ID }))
 	h.UpdatedAt = s.Now()
 	if err := s.record(ctx, by, "webhook.save", "webhook", h.ID, map[string]any{"name": h.Name, "url": h.URL, "events": h.Events}, func(ctx context.Context) error { return s.S.PutWebhook(ctx, h) }); err != nil {
 		return nil, err
 	}
 	s.flushHooks(ctx)
+	s.flushIDs(ctx, store.KindWebhook)
 	return h, nil
 }
 
@@ -227,6 +232,7 @@ func (s *Service) DeleteWebhook(ctx context.Context, by Actor, hookID string) er
 		return ErrForbidden
 	}
 	s.flushHooks(ctx)
+	defer s.flushIDs(ctx, store.KindWebhook)
 	return s.record(ctx, by, "webhook.delete", "webhook", hookID, nil, func(ctx context.Context) error { return s.S.DeleteWebhook(ctx, hookID) })
 }
 

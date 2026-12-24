@@ -21,7 +21,7 @@ type View = Rule & { status: { state: string; since: string; value: number; labe
 type Contact = { id?: string; name: string; emails?: string[]; webhook?: string };
 type Silence = { id?: string; matchers: Record<string, string>; until: string; comment?: string };
 type Obs = { contacts?: Contact[]; silences?: Silence[] };
-type Hook = { id: string; name: string };
+type Hook = { id: string; /** the name contacts hold */ key?: string; name: string };
 
 const TABS = [["rules", "Rules"], ["contacts", "Contact points"], ["silences", "Silences"]] as const;
 const STATE_CLS: Record<string, string> = { firing: "al-fire", pending: "al-pend", normal: "al-ok", error: "al-fire", paused: "al-off", silenced: "al-off", nodata: "al-pend" };
@@ -139,7 +139,7 @@ function Contacts({ list, hooks, onSaved }: { list: Contact[]; hooks: Hook[]; on
         <tbody>{cs.map((c, i) => <tr key={i}>
           <td><input aria-label={t("Name")} value={c.name} onChange={(x) => u(i, { name: x.target.value })} /></td>
           <td><ManyInput kind={LIST} label={t("E-mail addresses")} value={c.emails ?? NONE} placeholder="a@example.com, b@example.com" onChange={(emails) => u(i, { emails })} /></td>
-          <td><Dropdown options={[{ value: "", label: t("None") }, ...hooks.map((h) => ({ value: h.id, label: h.name }))]} value={c.webhook ?? ""} placeholder={t("None")} onChange={(v) => u(i, { webhook: v || undefined })} /></td>
+          <td><Dropdown options={[{ value: "", label: t("None") }, ...hooks.map((h) => ({ value: h.key ?? h.id, label: h.name }))]} value={c.webhook ?? ""} placeholder={t("None")} onChange={(v) => u(i, { webhook: v || undefined })} /></td>
           <td><button className="fb-x" aria-label={`${t("Remove")} ${c.name}`} onClick={() => remove(i)}>×</button></td></tr>)}</tbody></table></div>}
       <div className="actions mt"><button className="link" onClick={() => setCs([...cs, { name: "" }])}>+ {t("Add a contact point")}</button><span className="fb-sp" />
         <button className="btn" onClick={() => api.put("/api/alerts-contacts", cs).then(() => { setE(undefined); onSaved(); }).catch((x) => setE(x.message))}>{t("Save")}</button></div>

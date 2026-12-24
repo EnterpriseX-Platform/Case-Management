@@ -84,6 +84,7 @@ func (s *Service) EnsureDefaultDashboard(ctx context.Context) {
 		if err := s.S.PutDashboard(ctx, d); err != nil {
 			return
 		}
+		s.flushIDs(ctx, store.KindDashboard)
 	}
 	if err := s.S.UpdateSettings(ctx, func(st *store.Settings) error {
 		st.DashboardsSeeded = true
@@ -233,6 +234,7 @@ func (s *Service) DeleteDashboard(ctx context.Context, by Actor, dashID string) 
 				}
 				return conflict("this dashboard is shown in %s: take it out there first", strings.Join(names, ", "))
 			}
+			defer s.flushIDs(ctx, store.KindDashboard)
 			return s.record(ctx, by, "dashboard.delete", "dashboard", dashID, map[string]any{"name": d.Name}, func(ctx context.Context) error {
 				ks, err := s.S.ListKept(ctx, "dashboard", dashID)
 				if err != nil {

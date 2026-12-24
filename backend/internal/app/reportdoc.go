@@ -244,7 +244,7 @@ func (s *Service) runReportDoc(ctx context.Context, by Actor, t *store.ReportTem
 		free, w.ofCase = f, true // its own figures, whenever it was opened
 	}
 	words := s.docWords(ctx, t.Lang)
-	out := &ReportDoc{ID: t.ID, Name: t.Name, Lang: words.lang, Wide: t.Wide, Answers: ans, Asked: []LetterValue{}, Blocks: []DocBlock{}, At: s.Now()}
+	out := &ReportDoc{ID: firstNonEmpty(t.UID, t.ID), Name: t.Name, Lang: words.lang, Wide: t.Wide, Answers: ans, Asked: []LetterValue{}, Blocks: []DocBlock{}, At: s.Now()}
 	out.Period = words.period(w)
 	theme := s.Theme(ctx)
 	office := firstNonEmpty(theme.Org, theme.Product)

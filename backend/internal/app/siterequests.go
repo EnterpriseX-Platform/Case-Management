@@ -65,7 +65,9 @@ type SiteRequest struct {
 	ID        string     `json:"id"`
 	Number    string     `json:"number"`
 	App       string     `json:"app"`
+	AppID     string     `json:"appId,omitempty"`
 	Process   string     `json:"process"`
+	ProcessID string     `json:"processId,omitempty"`
 	Service   store.Text `json:"service"`
 	Title     store.Text `json:"title"`
 	Status    string     `json:"status"`
@@ -76,8 +78,10 @@ type SiteRequest struct {
 }
 
 type SiteBegun struct {
-	Process string    `json:"process"`
-	At      time.Time `json:"at"`
+	Process   string    `json:"process"`
+	ProcessID string    `json:"processId,omitempty"`
+	AppID     string    `json:"appId,omitempty"`
+	At        time.Time `json:"at"`
 }
 
 type MySite struct {
@@ -103,6 +107,7 @@ func (s *Service) MySite(ctx context.Context, by Actor, app string) (*MySite, er
 	}
 	slices.SortFunc(links, func(a, b *siteCase) int { return b.At.Compare(a.At) })
 	names := s.processNames(ctx)
+	apps, types := s.idsOf(ctx, store.KindApp), s.idsOf(ctx, store.KindProcess)
 	titles := map[string]store.Text{}
 	for _, o := range s.offers(ctx) {
 		titles[o.App+"\x00"+o.Process] = o.Title
@@ -118,7 +123,7 @@ func (s *Service) MySite(ctx context.Context, by Actor, app string) (*MySite, er
 		if err != nil {
 			return nil, err
 		}
-		r := SiteRequest{ID: c.ID, Number: c.Number, App: l.App, Process: l.Process, Status: c.Status, UpdatedAt: c.UpdatedAt}
+		r := SiteRequest{ID: c.ID, Number: c.Number, App: l.App, AppID: apps.id[l.App], Process: l.Process, ProcessID: types.id[l.Process], Status: c.Status, UpdatedAt: c.UpdatedAt}
 		if r.Service = titles[l.App+"\x00"+l.Process]; r.Service.String() == "" {
 			r.Service = store.Text{Th: names[l.Process]}
 		}
@@ -143,7 +148,7 @@ func (s *Service) MySite(ctx context.Context, by Actor, app string) (*MySite, er
 	ds, err := docs[siteDraft](ctx, s, "sitedraft", by.ID+"/")
 	for _, d := range ds {
 		if app == "" || d.App == app {
-			out.Drafts = append(out.Drafts, SiteBegun{d.Process, d.At})
+			out.Drafts = append(out.Drafts, SiteBegun{Process: d.Process, ProcessID: types.id[d.Process], AppID: apps.id[d.App], At: d.At})
 		}
 	}
 	return out, err
@@ -363,19 +368,30 @@ func (s *Service) OutsideConsent(ctx context.Context, by Actor, app, purpose str
 
 // ---- addresses
 
-// siteURL is the address of a page for people outside: at the domain of the
-// site, else at its place under the system, else the pages of the
+// sitePlace is where a page for people outside stands: at the domain of the
+// site, else at its place under the system, else among the pages of the
 // organisation (an app without a site).
-func (s *Service) siteURL(ctx context.Context, app, path string) string {
+func (s *Service) sitePlace(ctx context.Context, app, path string) (domain, place string) {
 	if app != "" {
 		if _, err := s.liveSite(ctx, app); err == nil {
-			if d := s.siteDomain(ctx, app); d != "" {
-				return "https://" + d + path
-			}
-			return s.webURL(ctx, "/site/"+url.PathEscape(app)+path)
+			return s.siteDomain(ctx, app), "/site/" + url.PathEscape(app) + path
 		}
 	}
-	return s.webURL(ctx, "/public"+path)
+	return "", "/public" + path
+}
+
+// siteURL is the address of such a page as it goes out. On a domain of its own
+// the site has no app in the address.
+func (s *Service) siteURL(ctx context.Context, app, path string) string {
+	d, at := s.sitePlace(ctx, app, path)
+	if d == "" {
+		return s.webURL(ctx, at)
+	}
+	if path == "" {
+		return "https://" + d
+	}
+	_, inside, _ := strings.Cut(strings.TrimPrefix(s.Outward(ctx, at), "/site/"), "/")
+	return "https://" + d + "/" + inside
 }
 
 // visitorURL is where somebody finds what they sent in.

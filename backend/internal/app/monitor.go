@@ -50,6 +50,7 @@ type NameCount struct {
 
 type PersonLoad struct {
 	User    string `json:"user"`
+	UID     string `json:"uid,omitempty"`
 	Name    string `json:"name"`
 	Open    int    `json:"open"`
 	Overdue int    `json:"overdue"`
@@ -235,10 +236,10 @@ func (s *Service) MonitorOverview(ctx context.Context, by Actor, processKey stri
 	users, _ := s.S.ListUsers(ctx)
 	for _, u := range users {
 		if p := people[u.ID]; p != nil {
-			p.Name, p.Away = firstNonEmpty(u.Name, u.ID), u.Away(now)
+			p.UID, p.Name, p.Away = u.UID, firstNonEmpty(u.Name, u.ID), u.Away(now)
 		} else if u.Away(now) {
 			p := person(u.ID)
-			p.Name, p.Away = firstNonEmpty(u.Name, u.ID), true
+			p.UID, p.Name, p.Away = u.UID, firstNonEmpty(u.Name, u.ID), true
 		}
 	}
 	for _, p := range people {
@@ -373,6 +374,8 @@ type ExplorerFilter struct {
 
 type ExplorerRow struct {
 	*store.Case
+	ProcessID string     `json:"processId,omitempty"`
+	AppID     string     `json:"appId,omitempty"`
 	StageName string     `json:"stageName,omitempty"`
 	Steps     []string   `json:"steps"`         // where the case waits now (step names)
 	Assignee  string     `json:"assignee"`      // current assignee(s)
@@ -401,12 +404,13 @@ func (s *Service) Explore(ctx context.Context, by Actor, f ExplorerFilter) ([]Ex
 		return people[id]
 	}
 	var out []ExplorerRow
+	types, apps := s.idsOf(ctx, store.KindProcess), s.idsOf(ctx, store.KindApp)
 	real := false
 	for c, err := range s.eachCase(ctx, store.CaseFilter{ProcessKey: f.Process, VersionID: f.Version, Status: f.Status, Stage: f.Stage, Text: strings.TrimSpace(f.Q), Test: &real}) {
 		if err != nil {
 			return nil, err
 		}
-		row := ExplorerRow{Case: c, StageName: firstNonEmpty(names[c.Stage], c.Stage), Incident: c.Incidents > 0}
+		row := ExplorerRow{Case: c, ProcessID: types.id[c.ProcessKey], AppID: apps.id[c.App], StageName: firstNonEmpty(names[c.Stage], c.Stage), Incident: c.Incidents > 0}
 		atNode := false
 		for _, t := range c.Instance.Tokens {
 			if t.Node == f.Node {
@@ -453,9 +457,9 @@ func (s *Service) Explore(ctx context.Context, by Actor, f ExplorerFilter) ([]Ex
 
 // Inspection is everything the process inspector shows about one case.
 type Inspection struct {
-	Case      *store.Case          `json:"case"`
-	Version   *store.Version       `json:"version"`
-	Work      []*store.Work        `json:"work"`
+	Case      *ShownCase           `json:"case"`
+	Version   *ShownVersion        `json:"version"`
+	Work      []ShownWork          `json:"work"`
 	Jobs      []*store.JobRec      `json:"jobs"`
 	Timers    []*engine.Timer      `json:"timers"`
 	Incidents []*store.IncidentRec `json:"incidents"`
@@ -473,11 +477,12 @@ func (s *Service) Inspect(ctx context.Context, by Actor, caseID string) (*Inspec
 	if err != nil {
 		return nil, err
 	}
-	in := &Inspection{Case: c, Steps: map[string]string{}}
-	in.Version, _ = s.S.GetVersion(ctx, c.VersionID)
-	in.Fields = s.CaseFields(ctx, in.Version)
-	if in.Version != nil { // the choices often stand on the form only
-		asked := s.askedIn(ctx, in.Version, false)
+	in := &Inspection{Case: &s.withCaseIDs(ctx, []*store.Case{c})[0], Steps: map[string]string{}}
+	v, _ := s.S.GetVersion(ctx, c.VersionID)
+	in.Fields = s.CaseFields(ctx, v)
+	if v != nil { // the choices often stand on the form only
+		in.Version = &ShownVersion{Version: v, ProcessID: in.Case.ProcessID}
+		asked := s.askedIn(ctx, v, false)
 		for i, f := range in.Fields {
 			if j := slices.IndexFunc(asked, func(x store.DataField) bool { return x.Key == f.Key }); j >= 0 && len(f.Options)+len(f.Columns) == 0 {
 				in.Fields[i].Options, in.Fields[i].Columns = asked[j].Options, asked[j].Columns
@@ -493,7 +498,11 @@ func (s *Service) Inspect(ctx context.Context, by Actor, caseID string) (*Inspec
 		}
 		sort.Slice(in.Targets, func(i, j int) bool { return in.Steps[in.Targets[i]] < in.Steps[in.Targets[j]] })
 	}
-	in.Work, _ = s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+	in.Work = make([]ShownWork, len(ws))
+	for i, w := range ws {
+		in.Work[i] = ShownWork{Work: w, ProcessID: in.Case.ProcessID, AppID: in.Case.AppID}
+	}
 	in.Jobs, _ = s.S.ListJobs(ctx, c.ID)
 	in.Timers, _ = s.S.ListTimers(ctx, c.ID)
 	in.Incidents, _ = s.S.ListIncidents(ctx, "", c.ID)

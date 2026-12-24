@@ -11,23 +11,30 @@ func (p *Postgres) putDoc(ctx context.Context, kind, key string, v any) error {
 		ON CONFLICT (tenant_id,kind,key) DO UPDATE SET data=EXCLUDED.data`, p.tenant(ctx), kind, key, js(v))
 }
 
+// putNamed is putDoc for a kind with ids: the id the database gave it goes to
+// id, "" for a row without one.
+func (p *Postgres) putNamed(ctx context.Context, kind, key string, v any, id *string) error {
+	return p.q(ctx).QueryRow(ctx, `INSERT INTO cm_doc(tenant_id,kind,key,data) VALUES($1,$2,$3,$4)
+		ON CONFLICT (tenant_id,kind,key) DO UPDATE SET data=EXCLUDED.data RETURNING coalesce(id,'')`, p.tenant(ctx), kind, key, js(v)).Scan(id)
+}
+
 func (p *Postgres) PutUser(ctx context.Context, u *UserProfile) error {
-	return p.putDoc(ctx, "user", u.ID, u)
+	return p.putNamed(ctx, "user", u.ID, u, &u.UID)
 }
 func (p *Postgres) GetUser(ctx context.Context, id string) (*UserProfile, error) {
-	return one[UserProfile](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='user' AND key=$2`, p.tenant(ctx), id)
+	return one[UserProfile](ctx, p.q(ctx), `SELECT `+withUID+` FROM cm_doc WHERE tenant_id=$1 AND kind='user' AND key=$2`, p.tenant(ctx), id)
 }
 func (p *Postgres) ListUsers(ctx context.Context) ([]*UserProfile, error) {
-	return many[UserProfile](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='user' ORDER BY key`, p.tenant(ctx))
+	return many[UserProfile](ctx, p.q(ctx), `SELECT `+withUID+` FROM cm_doc WHERE tenant_id=$1 AND kind='user' ORDER BY key`, p.tenant(ctx))
 }
 func (p *Postgres) PutQueue(ctx context.Context, q *Queue) error {
-	return p.putDoc(ctx, "queue", q.Key, q)
+	return p.putNamed(ctx, "queue", q.Key, q, &q.ID)
 }
 func (p *Postgres) GetQueue(ctx context.Context, k string) (*Queue, error) {
-	return one[Queue](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='queue' AND key=$2`, p.tenant(ctx), k)
+	return one[Queue](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='queue' AND key=$2`, p.tenant(ctx), k)
 }
 func (p *Postgres) ListQueues(ctx context.Context) ([]*Queue, error) {
-	return many[Queue](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='queue' ORDER BY key`, p.tenant(ctx))
+	return many[Queue](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='queue' ORDER BY key`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteQueue(ctx context.Context, k string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='queue' AND key=$2`, p.tenant(ctx), k)
@@ -108,20 +115,20 @@ func (p *Postgres) DeleteOutbox(ctx context.Context, id string) error {
 }
 
 func (p *Postgres) PutView(ctx context.Context, v *WorkView) error {
-	return p.putDoc(ctx, "view", v.ID, v)
+	return p.putNamed(ctx, "view", v.ID, v, &v.UID)
 }
 func (p *Postgres) ListViews(ctx context.Context) ([]*WorkView, error) {
-	return many[WorkView](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='view' ORDER BY key`, p.tenant(ctx))
+	return many[WorkView](ctx, p.q(ctx), `SELECT `+withUID+` FROM cm_doc WHERE tenant_id=$1 AND kind='view' ORDER BY key`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteView(ctx context.Context, id string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='view' AND key=$2`, p.tenant(ctx), id)
 }
 
 func (p *Postgres) PutWebhook(ctx context.Context, h *Webhook) error {
-	return p.putDoc(ctx, "webhook", h.ID, h)
+	return p.putNamed(ctx, "webhook", h.ID, h, &h.UID)
 }
 func (p *Postgres) ListWebhooks(ctx context.Context) ([]*Webhook, error) {
-	return many[Webhook](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='webhook' ORDER BY key`, p.tenant(ctx))
+	return many[Webhook](ctx, p.q(ctx), `SELECT `+withUID+` FROM cm_doc WHERE tenant_id=$1 AND kind='webhook' ORDER BY key`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteWebhook(ctx context.Context, id string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='webhook' AND key=$2`, p.tenant(ctx), id)
@@ -135,30 +142,30 @@ func (p *Postgres) ListOutbox(ctx context.Context, kind, status string, limit in
 }
 
 func (p *Postgres) PutAssignRule(ctx context.Context, r *AssignRule) error {
-	return p.putDoc(ctx, "assignrule", r.ID, r)
+	return p.putNamed(ctx, "assignrule", r.ID, r, &r.UID)
 }
 func (p *Postgres) ListAssignRules(ctx context.Context) ([]*AssignRule, error) {
-	return many[AssignRule](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='assignrule' ORDER BY (data->>'order')::int, key`, p.tenant(ctx))
+	return many[AssignRule](ctx, p.q(ctx), `SELECT `+withUID+` FROM cm_doc WHERE tenant_id=$1 AND kind='assignrule' ORDER BY (data->>'order')::int, key`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteAssignRule(ctx context.Context, id string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='assignrule' AND key=$2`, p.tenant(ctx), id)
 }
 
 func (p *Postgres) PutAccess(ctx context.Context, a *AccessPolicy) error {
-	return p.putDoc(ctx, "access", a.Role, a)
+	return p.putNamed(ctx, "access", a.Role, a, &a.ID)
 }
 func (p *Postgres) ListAccess(ctx context.Context) ([]*AccessPolicy, error) {
-	return many[AccessPolicy](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='access' ORDER BY key`, p.tenant(ctx))
+	return many[AccessPolicy](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_doc WHERE tenant_id=$1 AND kind='access' ORDER BY key`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteAccess(ctx context.Context, role string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='access' AND key=$2`, p.tenant(ctx), role)
 }
 
 func (p *Postgres) PutDashboard(ctx context.Context, d *Dashboard) error {
-	return p.putDoc(ctx, "dashboard", d.ID, d)
+	return p.putNamed(ctx, "dashboard", d.ID, d, &d.UID)
 }
 func (p *Postgres) ListDashboards(ctx context.Context) ([]*Dashboard, error) {
-	return many[Dashboard](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='dashboard' ORDER BY data->>'name'`, p.tenant(ctx))
+	return many[Dashboard](ctx, p.q(ctx), `SELECT `+withUID+` FROM cm_doc WHERE tenant_id=$1 AND kind='dashboard' ORDER BY data->>'name'`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteDashboard(ctx context.Context, id string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='dashboard' AND key=$2`, p.tenant(ctx), id)

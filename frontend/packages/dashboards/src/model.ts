@@ -28,7 +28,7 @@ export type Pos = { x: number; y: number; w: number; h: number };
 export type DashVar = { name: string; label?: string; type: string; query?: string; options?: string[]; multi?: boolean; includeAll?: boolean; default?: string[]; hidden?: boolean };
 export type Annotation = { name: string; query: string; color?: string; text?: string; hidden?: boolean };
 export type Dash = {
-  id?: string; name: string; owner?: string; roles?: string[]; days?: number; process?: string; where?: Rule[]; widgets: Widget[]; refresh?: number; updatedAt?: string;
+  /** for addresses */ id?: string; /** the name menus and pages hold for it */ key?: string; name: string; owner?: string; roles?: string[]; days?: number; process?: string; where?: Rule[]; widgets: Widget[]; refresh?: number; updatedAt?: string;
   from?: string; to?: string; variables?: DashVar[]; annotations?: Annotation[]; folder?: string; report?: Report; filters?: ReaderFilter[];
   rev?: number; official?: boolean; draft?: DashDraft;
 };

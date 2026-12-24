@@ -36,15 +36,30 @@ func mayOwn(by Actor, a *store.App) bool { return by.Has(RoleAdmin) || by.duty(a
 
 // AppSummary is an app in the list of those who look after apps.
 type AppSummary struct {
-	Key      string     `json:"key"`
-	Name     store.Text `json:"name"`
-	Status   string     `json:"status"`
-	Live     int        `json:"live,omitempty"`
-	Waiting  int        `json:"waiting,omitempty"` // release that waits for approval
-	Changed  bool       `json:"changed,omitempty"` // the draft differs from what is live
-	Parts    []string   `json:"parts,omitempty"`
-	Updated  string     `json:"updatedAt"`
-	MayApply bool       `json:"mayDecide,omitempty"`
+	ID      string     `json:"id,omitempty"`
+	Key     string     `json:"key"`
+	Name    store.Text `json:"name"`
+	Status  string     `json:"status"`
+	Live    int        `json:"live,omitempty"`
+	Waiting int        `json:"waiting,omitempty"` // release that waits for approval
+	Changed bool       `json:"changed,omitempty"` // the draft differs from what is live
+	Parts   []string   `json:"parts,omitempty"`
+	// ProcessIDs are the ids of the case types in Parts, by key.
+	ProcessIDs map[string]string `json:"processIds,omitempty"`
+	Updated    string            `json:"updatedAt"`
+	MayApply   bool              `json:"mayDecide,omitempty"`
+}
+
+// partIDs are the ids of the case types an app is made of, by key: the parts
+// themselves are a definition and hold names.
+func (s *Service) partIDs(ctx context.Context, parts []store.AppPart) map[string]string {
+	out := map[string]string{}
+	for _, p := range parts {
+		if x := s.ID(ctx, store.KindProcess, p.Process); x != "" {
+			out[p.Process] = x
+		}
+	}
+	return out
 }
 
 func (s *Service) Apps(ctx context.Context, by Actor) ([]AppSummary, error) {
@@ -57,7 +72,7 @@ func (s *Service) Apps(ctx context.Context, by Actor) ([]AppSummary, error) {
 		if !s.mayDesign(by, a) && !s.mayDecide(by, a) && !by.duty(a, "auditor", "dpo") {
 			continue
 		}
-		x := AppSummary{Key: a.Key, Name: a.Draft.Name, Status: a.Status, Live: a.Live,
+		x := AppSummary{ID: a.ID, Key: a.Key, Name: a.Draft.Name, Status: a.Status, Live: a.Live, ProcessIDs: s.partIDs(ctx, a.Draft.Parts),
 			Updated: a.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"), MayApply: s.mayDecide(by, a)}
 		for _, p := range a.Draft.Parts {
 			x.Parts = append(x.Parts, p.Process)
@@ -91,14 +106,16 @@ func sameContent(a, b store.AppContent) bool {
 // AppDetail is everything the assembly page needs.
 type AppDetail struct {
 	*store.App
-	Releases  []*store.AppRelease `json:"releases"`
-	Checks    []store.AppCheck    `json:"checks"`
-	LiveNow   *store.AppContent   `json:"liveNow,omitempty"`
-	Outside   map[string]int      `json:"outside,omitempty"` // cases of its case types that are in no app
-	MayEdit   bool                `json:"mayEdit"`
-	MayOwn    bool                `json:"mayOwn"`
-	MayDecide bool                `json:"mayDecide"`
-	Solo      bool                `json:"solo"`
+	// ProcessIDs are the ids of the case types in the draft, by key.
+	ProcessIDs map[string]string   `json:"processIds,omitempty"`
+	Releases   []*store.AppRelease `json:"releases"`
+	Checks     []store.AppCheck    `json:"checks"`
+	LiveNow    *store.AppContent   `json:"liveNow,omitempty"`
+	Outside    map[string]int      `json:"outside,omitempty"` // cases of its case types that are in no app
+	MayEdit    bool                `json:"mayEdit"`
+	MayOwn     bool                `json:"mayOwn"`
+	MayDecide  bool                `json:"mayDecide"`
+	Solo       bool                `json:"solo"`
 }
 
 func (s *Service) AppDetail(ctx context.Context, by Actor, key string) (*AppDetail, error) {
@@ -106,7 +123,7 @@ func (s *Service) AppDetail(ctx context.Context, by Actor, key string) (*AppDeta
 	if err != nil {
 		return nil, err
 	}
-	d := &AppDetail{App: a, MayEdit: s.mayDesign(by, a), MayOwn: mayOwn(by, a), MayDecide: s.mayDecide(by, a), Solo: s.soloPublish(ctx), Checks: []store.AppCheck{}}
+	d := &AppDetail{App: a, ProcessIDs: s.partIDs(ctx, a.Draft.Parts), MayEdit: s.mayDesign(by, a), MayOwn: mayOwn(by, a), MayDecide: s.mayDecide(by, a), Solo: s.soloPublish(ctx), Checks: []store.AppCheck{}}
 	if !d.MayEdit && !d.MayDecide && !by.duty(a, "auditor", "dpo") {
 		return nil, ErrForbidden
 	}
@@ -156,7 +173,7 @@ func (s *Service) CreateApp(ctx context.Context, by Actor, key string, name stor
 		Draft: store.AppContent{Name: name, Menu: []store.AppMenu{
 			{Key: "work", Label: store.Text{Th: "งานของฉัน", En: "My work"}, Kind: "work"},
 			{Key: "cases", Label: store.Text{Th: "เรื่องทั้งหมด", En: "All cases"}, Kind: "cases"}}}}
-	return a, s.record(ctx, by, "app.create", "app", key, map[string]any{"name": name.String()}, func(ctx context.Context) error {
+	err := s.record(ctx, by, "app.create", "app", key, map[string]any{"name": name.String()}, func(ctx context.Context) error {
 		if _, err := s.S.LockApp(ctx, key); err == nil {
 			return conflict("there is already an app at this address")
 		} else if !isNotFound(err) {
@@ -164,6 +181,8 @@ func (s *Service) CreateApp(ctx context.Context, by Actor, key string, name stor
 		}
 		return s.S.PutApp(ctx, a)
 	})
+	s.flushIDs(ctx, store.KindApp)
+	return a, err
 }
 
 // AppEdit is a save of the assembly page. What is nil stays as it is.
@@ -189,6 +208,7 @@ func (s *Service) SaveApp(ctx context.Context, by Actor, key string, in AppEdit)
 		}
 		var what []string
 		if in.Draft != nil {
+			s.namesInApp(ctx, in.Draft)
 			if err := cleanContent(in.Draft); err != nil {
 				return err
 			}
@@ -262,6 +282,33 @@ func (s *Service) SaveApp(ctx context.Context, by Actor, key string, in AppEdit)
 	}
 	s.flushApps(ctx)
 	return out, nil
+}
+
+// namesInApp puts names where a caller wrote ids: a definition, its releases
+// and its packs hold names.
+func (s *Service) namesInApp(ctx context.Context, c *store.AppContent) {
+	kinds := map[string]string{"dashboard": store.KindDashboard, "page": store.KindScreen, "report": store.KindReport, "new": store.KindProcess, "service": store.KindProcess}
+	name := func(kind string, ref *string) {
+		if k := kinds[kind]; k != "" {
+			*ref = s.KeyOr(ctx, k, *ref)
+		}
+	}
+	for i := range c.Menu {
+		name(c.Menu[i].Kind, &c.Menu[i].Ref)
+	}
+	for i := range c.Homes {
+		name(c.Homes[i].Kind, &c.Homes[i].Ref)
+	}
+	if c.Site == nil {
+		return
+	}
+	name("page", &c.Site.Home)
+	for i := range c.Site.Pages {
+		name("page", &c.Site.Pages[i].Key)
+	}
+	for i := range c.Site.Menu {
+		name(c.Site.Menu[i].Kind, &c.Site.Menu[i].To)
+	}
 }
 
 // offerBack gives work held by people who may no longer open the app back to
@@ -468,6 +515,7 @@ func (s *Service) DeleteApp(ctx context.Context, by Actor, key string) error {
 		return s.S.DeleteApp(ctx, key)
 	})
 	s.flushApps(ctx)
+	s.flushIDs(ctx, store.KindApp)
 	return err
 }
 
@@ -568,6 +616,7 @@ func keysOf(m map[string]bool) []string {
 
 // VersionUse is an app that uses a version of a case type.
 type VersionUse struct {
+	AppID     string     `json:"appId,omitempty"`
 	App       string     `json:"app"`
 	Name      store.Text `json:"name"`
 	VersionID string     `json:"versionId"`
@@ -589,7 +638,7 @@ func (s *Service) ProcessUses(ctx context.Context, processKey string) ([]Version
 					continue
 				}
 				for _, x := range p.Each() {
-					u := VersionUse{App: a.Key, Name: c.Name, VersionID: x.VersionID, VersionNo: x.VersionNo, Live: live}
+					u := VersionUse{AppID: a.ID, App: a.Key, Name: c.Name, VersionID: x.VersionID, VersionNo: x.VersionNo, Live: live}
 					if !slices.ContainsFunc(out, func(o VersionUse) bool { return o.App == u.App && o.VersionID == u.VersionID }) {
 						out = append(out, u)
 					}

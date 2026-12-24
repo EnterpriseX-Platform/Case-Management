@@ -5,11 +5,14 @@ import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, ProcessDef, Version } from "@/lib/api";
 import { BLANK, DIAGRAM } from "@lowcode/flow/flowxml";
+import { learn } from "@/lib/href";
 import { fiscal, t } from "@/lib/i18n";
 import Nothing from "@/components/Nothing";
 import { useLoad } from "@lowcode/core/useLoad";
 import { Err, Field, Page, Status } from "@/components/ui";
 import DropZone from "@lowcode/ui/DropZone";
+import { slugKey } from "@lowcode/core/keys";
+import Technical, { wrongKey } from "../Technical";
 
 const SIMPLE = {
   stages: [
@@ -48,35 +51,36 @@ export default function Studio() {
     return Promise.all((ps ?? []).map(async (p) => ({ p, v: ((await api.get<Version[]>(`/api/processes/${p.key}/versions`)) ?? [])[0] })));
   });
   // key and prefix follow the name until the designer edits them
-  const [n, setN] = useState<{ key: string; name: string; prefix: string; keySet?: boolean; prefixSet?: boolean; type: FlowType; bpmn?: string; file?: string } | null>(null);
+  const [n, setN] = useState<{ key?: string; name: string; prefix: string; prefixSet?: boolean; type: FlowType; bpmn?: string; file?: string } | null>(null);
   // names in any language: when nothing latin is left, fall back to a neutral key / prefix
   const [rnd] = useState(() => Math.random().toString(36).slice(2, 6));
-  const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || (x.trim() ? `app-${rnd}` : "");
+  const taken = (data ?? []).map((x) => x.p.key), key = n?.key ?? (n?.name.trim() ? slugKey(n.name, `app-${rnd}`, taken) : "");
   const prefixOf = (x: string) => (x.toUpperCase().split(/[^A-Z0-9]+/).find(Boolean) ?? (x.trim() ? "CASE" : "")).slice(0, 12);
   const [e, setE] = useState<string>();
   const create = async () => {
     if (!n) return;
     try {
       const type: FlowType = n.bpmn ? "diagram" : n.type;
-      await api.post("/api/processes", { key: n.key, name: n.name, numberPrefix: n.prefix || undefined, flowType: type });
-      const res = await api.post<{ version: Version }>(`/api/processes/${n.key}/versions`, { bpmn: type === "diagram" ? n.bpmn ?? DIAGRAM : BLANK });
+      const made = await api.post<ProcessDef>("/api/processes", { key, name: n.name, numberPrefix: n.prefix || undefined, flowType: type });
+      learn("process", made.key, made.id ?? "");
+      const res = await api.post<{ version: Version }>(`/api/processes/${made.key}/versions`, { bpmn: type === "diagram" ? n.bpmn ?? DIAGRAM : BLANK });
       if (type !== "diagram") await api.put(`/api/versions/${res.version.id}/lifecycle`, type === "simple" ? SIMPLE : STARTER);
-      r.push(`/studio/${n.key}/${res.version.id}/${type === "diagram" ? "flow" : "lifecycle"}`);
+      r.push(`/studio/${made.key}/${res.version.id}/${type === "diagram" ? "flow" : "lifecycle"}`);
     } catch (x: any) { setE(x.message); }
   };
   const years = !!data?.some((x) => x.v?.fiscalYear);
   return (
-    <Page title={t("Micro apps")} actions={<button className="btn" onClick={() => setN({ key: "", name: "", prefix: "", type: "stages" })}>{t("New micro app")}</button>}>
+    <Page title={t("Micro apps")} actions={<button className="btn" onClick={() => setN({ name: "", prefix: "", type: "stages" })}>{t("New micro app")}</button>}>
       <Err e={error ?? e} />
       {n && (
         <div className="card">
           <div className="new-app">
             <Field label={t("Name")}><input autoFocus value={n.name} onChange={(x) => setN({ ...n, name: x.target.value,
-              key: n.keySet ? n.key : slug(x.target.value), prefix: n.prefixSet ? n.prefix : prefixOf(x.target.value) })} /></Field>
-            <Field label={t("Short name in the address")} hint={t("Small letters and numbers, kept for good")}><input className="mono" value={n.key} onChange={(x) => setN({ ...n, key: x.target.value.toLowerCase(), keySet: true })} /></Field>
+              prefix: n.prefixSet ? n.prefix : prefixOf(x.target.value) })} /></Field>
             <Field label={t("Case number prefix")}><input className="mono" maxLength={12} value={n.prefix}
               onChange={(x) => setN({ ...n, prefix: x.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""), prefixSet: true })} /></Field>
           </div>
+          <Technical value={key} taken={taken} onChange={(k) => setN({ ...n, key: k.toLowerCase() })} />
           <h3 className="mt">{t("How should the work flow?")}</h3>
           <div className="flow-types">
             {TYPES.map((x) => (
@@ -90,11 +94,11 @@ export default function Studio() {
             <DropZone accept=".bpmn,.xml" label={n.file ? `${t("BPMN file")}: ${n.file}` : t("Or import a BPMN file (opens as a diagram)")}
               onFiles={async (fs) => { const x = await fs[0].text(); if (!x.includes("definitions")) { setE(t("This is not a BPMN file")); return; } setE(undefined); setN({ ...n, type: "diagram", bpmn: x, file: fs[0].name }); }} />
           </div>
-          <div className="bar"><button className="btn" disabled={!n.key || !n.name} onClick={create}>{t("Create")}</button><button className="link" onClick={() => setN(null)}>{t("Cancel")}</button></div>
+          <div className="bar"><button className="btn" disabled={!key || !!wrongKey(key, taken) || !n.name} onClick={create}>{t("Create")}</button><button className="link" onClick={() => setN(null)}>{t("Cancel")}</button></div>
         </div>
       )}
       {!data && !error && <p className="muted" role="status">{t("Loading…")}</p>}
-      {data?.length === 0 && !n && <Nothing title={t("No micro app yet")} actions={<button type="button" className="btn" onClick={() => setN({ key: "", name: "", prefix: "", type: "stages" })}>{t("New micro app")}</button>}>
+      {data?.length === 0 && !n && <Nothing title={t("No micro app yet")} actions={<button type="button" className="btn" onClick={() => setN({ name: "", prefix: "", type: "stages" })}>{t("New micro app")}</button>}>
         {t("A micro app is one kind of work: its steps, its forms and who does what. Several of them make an app.")}</Nothing>}
       {!!data?.length && <div className="tbl-wrap"><table className="tbl tbl-apps">
         <thead><tr><th>{t("Micro app")}</th><th>{t("Case numbers start with")}</th><th>{t("Latest version")}</th><th>{t("Status")}</th>{years && <th>{t("Fiscal year")}</th>}</tr></thead>

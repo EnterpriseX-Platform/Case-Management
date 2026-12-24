@@ -89,6 +89,9 @@ func (s *Server) startRoutes(h route) {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := s.S.Keys(r.Context(), store.KindProcess, &in.Type); err != nil {
+			return nil, err
+		}
 		return s.S.Continuable(r.Context(), actor(r), in.Type, in.Year, in.Vars)
 	})
 	h("GET /api/pick-asks", func(w http.ResponseWriter, r *http.Request) (any, error) {

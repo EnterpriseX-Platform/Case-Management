@@ -15,6 +15,7 @@ import (
 
 // AppView is an app as one person sees it.
 type AppView struct {
+	ID          string           `json:"id,omitempty"`
 	Key         string           `json:"key"`
 	Name        store.Text       `json:"name"`
 	Short       store.Text       `json:"short,omitzero"`
@@ -37,10 +38,11 @@ type AppView struct {
 }
 
 type AppPartView struct {
-	Process string       `json:"process"`
-	Name    string       `json:"name"`
-	Create  bool         `json:"create,omitempty"`
-	Theme   *store.Theme `json:"theme,omitempty"`
+	Process   string       `json:"process"`
+	ProcessID string       `json:"processId,omitempty"`
+	Name      string       `json:"name"`
+	Create    bool         `json:"create,omitempty"`
+	Theme     *store.Theme `json:"theme,omitempty"`
 }
 
 // rolesHere are the keys of the app roles a person has. In a preview the
@@ -82,7 +84,7 @@ func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, err
 	c := la.content
 	mine := s.rolesHere(ctx, by, la, as)
 	all := len(as) == 0 && (superuser(by) || by.duty(la.app, "owner")) // sees every entry
-	v := &AppView{Key: la.app.Key, Name: c.Name, Short: c.Short, Description: c.Description, Release: la.app.Live, Preview: preview, Paused: la.app.Status == "paused",
+	v := &AppView{ID: la.app.ID, Key: la.app.Key, Name: c.Name, Short: c.Short, Description: c.Description, Release: la.app.Live, Preview: preview, Paused: la.app.Status == "paused",
 		Theme: c.Theme, Notice: c.Notice, Menu: []store.AppMenu{}, Parts: []AppPartView{}, Roles: []store.AppRole{}, MayEdit: s.mayDesign(by, la.app), All: all}
 	if c.Period != nil {
 		v.Period = s.periodView(ctx, by, la.app.Key, c.Period)
@@ -95,7 +97,7 @@ func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, err
 	}
 	creates := map[string]bool{}
 	for _, p := range c.Parts {
-		x := AppPartView{Process: p.Process, Name: p.Process, Theme: p.Theme}
+		x := AppPartView{Process: p.Process, ProcessID: s.idsOf(ctx, store.KindProcess).id[p.Process], Name: p.Process, Theme: p.Theme}
 		if d, err := s.S.GetProcess(ctx, p.Process); err == nil {
 			x.Name = d.Name
 		}
@@ -131,6 +133,7 @@ func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, err
 
 // MyApp is an app in the list of those a person can open.
 type MyApp struct {
+	ID          string       `json:"id,omitempty"`
 	Key         string       `json:"key"`
 	Name        store.Text   `json:"name"`
 	Description string       `json:"description,omitempty"`
@@ -145,7 +148,7 @@ func (s *Service) MyApps(ctx context.Context, by Actor) ([]MyApp, error) {
 		if la.app.Status != "live" || !s.member(by, la) {
 			continue
 		}
-		a := MyApp{Key: key, Name: la.content.Name, Description: la.content.Description, Theme: la.content.Theme}
+		a := MyApp{ID: la.app.ID, Key: key, Name: la.content.Name, Description: la.content.Description, Theme: la.content.Theme}
 		for _, d := range AppDuties {
 			if by.duty(la.app, d) {
 				a.Duties = append(a.Duties, d)
@@ -400,6 +403,24 @@ func AppNotifications(ctx context.Context, ns []*store.Notification) []*store.No
 		return ns
 	}
 	return slices.DeleteFunc(ns, func(n *store.Notification) bool { return n.App != app && !strings.HasPrefix(n.Link, "/a/"+app+"/") })
+}
+
+// ShownNotice is a notice as it goes out: it is kept with the names of things,
+// and leads to them by their ids.
+type ShownNotice struct {
+	*store.Notification
+	Link  string `json:"link,omitempty"`
+	AppID string `json:"appId,omitempty"`
+}
+
+// Notices are the notices of the app a request is made in, ready to go out.
+func (s *Service) Notices(ctx context.Context, ns []*store.Notification) []ShownNotice {
+	out := []ShownNotice{}
+	apps := s.idsOf(ctx, store.KindApp)
+	for _, n := range AppNotifications(ctx, ns) {
+		out = append(out, ShownNotice{Notification: n, Link: s.Outward(ctx, n.Link), AppID: apps.id[n.App]})
+	}
+	return out
 }
 
 // LooksAfterApps reports whether a person has a duty in some app.

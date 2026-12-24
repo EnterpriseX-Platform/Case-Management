@@ -171,7 +171,8 @@ func (s *Shelf) Bundle(key string) (*importer.Bundle, error) {
 }
 
 // module is a pack as CreateTenant takes it.
-func (s *Shelf) module(key string) (app.Module, *importer.Bundle, *[]string, error) {
+// Import writes what it did into the job.
+func (s *Shelf) module(key string) (app.Module, *importer.Bundle, *store.ImportJob, error) {
 	in, b, err := s.open(key)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, store.ErrNotFound) {
 		return app.Module{}, nil, nil, fmt.Errorf("%w: there is no module %q", app.ErrInvalid, key)
@@ -179,17 +180,17 @@ func (s *Shelf) module(key string) (app.Module, *importer.Bundle, *[]string, err
 	if err != nil {
 		return app.Module{}, nil, nil, fmt.Errorf("%w: the module %q cannot be read: %v", app.ErrInvalid, key, err)
 	}
-	notes := &[]string{}
+	done := &store.ImportJob{}
 	return app.Module{Key: key, Version: in.Version, Title: in.Title, App: b.App,
 		Import: func(ctx context.Context, svc *app.Service, by app.Actor) ([]string, error) {
 			job, err := importer.Commit(ctx, svc, by, b, path.Base(key)+" "+in.Version)
 			if err != nil {
 				return nil, err
 			}
-			*notes = job.Issues
+			*done = *job
 			vids, _ := job.Summary["versions"].([]string)
 			return vids, nil
-		}}, b, notes, nil
+		}}, b, done, nil
 }
 
 // Modules are the chosen modules, each once and in the order of the shelf.
@@ -265,11 +266,13 @@ func (s *Shelf) State(ctx context.Context, svc *app.Service, by app.Actor) ([]St
 
 // Added says what an import into a living organisation made: drafts.
 type Added struct {
-	Key       string   `json:"key"`
-	Version   string   `json:"version"`
-	App       string   `json:"app,omitempty"`
-	CaseTypes []Item   `json:"caseTypes"`
-	Issues    []string `json:"issues,omitempty"`
+	Key       string `json:"key"`
+	Version   string `json:"version"`
+	App       string `json:"app,omitempty"`
+	CaseTypes []Item `json:"caseTypes"`
+	// IDs of what it holds, by kind and key: {"form":{"request":"…"}}
+	IDs    map[string]map[string]string `json:"ids"`
+	Issues []string                     `json:"issues,omitempty"`
 }
 
 // Add imports a module into a living organisation, as drafts: its people
@@ -281,7 +284,7 @@ func (s *Shelf) Add(ctx context.Context, svc *app.Service, by app.Actor, key str
 	if !maySee(by) || by.Preview {
 		return nil, app.ErrForbidden
 	}
-	m, b, notes, err := s.module(key)
+	m, b, done, err := s.module(key)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +310,8 @@ func (s *Shelf) Add(ctx context.Context, svc *app.Service, by app.Actor, key str
 		return nil, err
 	}
 	in, _, _ := s.open(key)
-	return &Added{Key: key, Version: m.Version, App: in.App, CaseTypes: in.CaseTypes, Issues: *notes}, nil
+	ids, _ := done.Summary["ids"].(map[string]map[string]string)
+	return &Added{Key: key, Version: m.Version, App: in.App, CaseTypes: in.CaseTypes, IDs: ids, Issues: done.Issues}, nil
 }
 
 // clashes are the names of what is there already of a pack. Lists of choices are left

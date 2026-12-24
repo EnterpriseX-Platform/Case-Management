@@ -100,7 +100,7 @@ func cleanLists(c *store.AppContent) error {
 			return invalid("a list needs a name")
 		}
 		if v.ID == "" || seen[v.ID] {
-			v.ID = "lst-" + id.New()
+			v.ID = id.New()
 		}
 		seen[v.ID] = true
 		// it belongs to the app now, not to who made it

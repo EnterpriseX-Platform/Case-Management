@@ -14,10 +14,26 @@ import (
 
 // Use is one place that uses a thing.
 type Use struct {
-	Kind string `json:"kind"` // screen | app | dashboard | report | version
-	Key  string `json:"key"`
-	Name string `json:"name"`
-	Part string `json:"part,omitempty"` // the panel of a dashboard, the number of a version
+	Kind      string `json:"kind"`         // screen | form | list | app | dashboard | report | version
+	ID        string `json:"id,omitempty"` // of what kind says; version: that of the case type
+	Key       string `json:"key"`          // version: <case type>/<version>
+	VersionID string `json:"versionId,omitempty"`
+	Name      string `json:"name"`
+	Part      string `json:"part,omitempty"` // the panel of a dashboard, the number of a version
+}
+
+// usesWithIDs adds the ids to places that were found by name.
+func (s *Service) usesWithIDs(ctx context.Context, us []Use) []Use {
+	kinds := map[string]string{"screen": store.KindScreen, "form": store.KindForm, "list": store.KindList, "app": store.KindApp, "dashboard": store.KindDashboard,
+		"report": store.KindReport, "version": store.KindProcess}
+	for i := range us {
+		u, key := &us[i], us[i].Key
+		if u.Kind == "version" {
+			key, u.VersionID, _ = strings.Cut(key, "/")
+		}
+		u.ID = s.ID(ctx, kinds[u.Kind], key)
+	}
+	return us
 }
 
 // blocks calls do for every block of a page.
@@ -156,7 +172,8 @@ func (s *Service) Uses(ctx context.Context, by Actor, kind, key string) ([]Use, 
 	if !by.Has(RoleDesigner) && !by.Has(RoleApprover) && !s.canBuildDashboards(ctx, by) {
 		return nil, ErrForbidden
 	}
-	return s.uses(ctx, kind, key)
+	us, err := s.uses(ctx, kind, key)
+	return s.usesWithIDs(ctx, us), err
 }
 
 func (s *Service) uses(ctx context.Context, kind, key string) ([]Use, error) {

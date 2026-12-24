@@ -149,6 +149,7 @@ func (s *Service) SaveOrg(ctx context.Context, by Actor, o *store.Organization) 
 	}
 	o.UpdatedAt = s.Now()
 	defer s.orgsBelow.flush(s.tenantOf(ctx))
+	defer s.flushIDs(ctx, store.KindOrg)
 	if err := s.record(ctx, by, "org.save", "organization", o.Code, orgChange(o), func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "orgs"); err != nil { // two moves at once could make a loop
 			return err
@@ -188,6 +189,7 @@ func (s *Service) DeleteOrg(ctx context.Context, by Actor, code string) error {
 		}
 	}
 	defer s.orgsBelow.flush(s.tenantOf(ctx))
+	defer s.flushIDs(ctx, store.KindOrg)
 	return s.record(ctx, by, "org.delete", "organization", code, nil, func(ctx context.Context) error {
 		if err := s.S.Lock(ctx, "orgs"); err != nil {
 			return err
@@ -300,6 +302,7 @@ func (s *Service) ImportOrgs(ctx context.Context, by Actor, r io.Reader, dryRun 
 	}
 	now := s.Now()
 	defer s.orgsBelow.flush(s.tenantOf(ctx))
+	defer s.flushIDs(ctx, store.KindOrg)
 	if err := s.record(ctx, by, "org.import", "organization", "", map[string]any{"created": res.Created, "updated": res.Updated}, func(ctx context.Context) error {
 		for _, o := range rows {
 			o.UpdatedAt = now

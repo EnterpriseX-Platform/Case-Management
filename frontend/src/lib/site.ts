@@ -3,11 +3,12 @@
 // of a visitor, the domains. The shapes are in sitemodel.ts, addresses in siteaddr.ts.
 import { useEffect, useState } from "react";
 import { api, ApiError, getSession, Screen, setSession, SESSION_BACK } from "./api";
+import { keyOf, learn, setIds } from "./href";
 import { t } from "./i18n";
 import { clearLocal } from "./localAuth";
 import { setMyCode, type PublicCase } from "./public";
 import type { Site, SiteRequest } from "./sitemodel";
-import { siteNow, stripTenant, tenant, withTenant } from "./tenant";
+import { appHere, siteNow, stripTenant, tenant, withTenant } from "./tenant";
 
 export * from "./siteaddr";
 export * from "./sitemodel";
@@ -27,7 +28,7 @@ export const siteDomains = {
 };
 
 // ---- the account of a visitor
-export type MySite = { name: string; email: string; requests: SiteRequest[]; /** begun and not sent */ drafts?: { process: string; at: string }[] };
+export type MySite = { name: string; email: string; requests: SiteRequest[]; /** begun and not sent */ drafts?: { process: string; processId?: string; at: string }[] };
 export type SiteDraft = { data: Record<string, unknown>; ticket?: string; at: string };
 const mine = (id: string) => `/api/me/site/${encodeURIComponent(id)}`, draft = (process: string) => `/api/me/site/drafts/${encodeURIComponent(process)}`;
 export const mySite = {
@@ -65,11 +66,14 @@ const subs = new Set<() => void>();
 const say = () => subs.forEach((f) => f());
 const inPreview = () => typeof window !== "undefined" && window.parent !== window && window.name.startsWith("cm-draft:");
 
+/** What a site says of its own ids; an older server says nothing. */
+const know = (site: Site) => { if (site.ids) setIds(site.ids); learn("app", site.app, site.appId ?? ""); };
+
 function load(again = false) {
-  const at = siteNow(), of = at ? `${at.tenant}/${at.app}` : "";
+  const at = siteNow(), of = at ? `${at.tenant}/${appHere()}` : ""; // the same site when its address turns to the id
   if (!of || (state.of === of && !again)) return;
   if (state.of !== of) state = { of };
-  api.get<Site>("/api/public/site").then((site) => { if (state.of === of) { state = { of, site }; say(); } })
+  api.get<Site>("/api/public/site").then((site) => { if (state.of === of) { know(site); state = { of, site }; say(); } })
     .catch((x: ApiError) => { if (state.of === of) { state = { of, off: x.status === 404, error: x.message || " " }; say(); } });
 }
 if (typeof window !== "undefined") {
@@ -77,7 +81,7 @@ if (typeof window !== "undefined") {
   if (inPreview()) {
     window.addEventListener("message", (e) => {
       if (e.origin !== location.origin || e.source !== window.parent || !e.data?.cmSite) return;
-      told = e.data.cmSite; say();
+      told = e.data.cmSite; if (told) know(told.site); say();
     });
     window.parent.postMessage({ cmSitePlease: true }, location.origin);
   }
@@ -95,8 +99,11 @@ export function useSite(): { site?: Site; error?: string; off?: boolean; /** sho
 }
 
 /** One page of the site: its own copy in the designer, else from the server. */
-export const sitePage = (key: string): Promise<Screen> => (told ? (told.pages[key] ? Promise.resolve(told.pages[key]) : Promise.reject(new ApiError(404, "")))
-  : api.get<Screen>(`/api/public/site/pages/${encodeURIComponent(key)}`));
+export function sitePage(ref: string): Promise<Screen> {
+  if (!told) return api.get<Screen>(`/api/public/site/pages/${encodeURIComponent(ref)}`);
+  const page = told.pages[keyOf("screen", ref)]; // kept by name
+  return page ? Promise.resolve(page) : Promise.reject(new ApiError(404, ""));
+}
 
 /** Whether an app has a site, for the old addresses that lead to it; asked once. */
 const have = new Map<string, Promise<boolean>>();

@@ -10,7 +10,7 @@ import Modal from "@lowcode/ui/Modal";
 import { api, WORK_CHANGED } from "@/lib/api";
 import { menuHref, tx, type AppView } from "@/lib/app";
 import { fiscal, t } from "@/lib/i18n";
-import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
+import { usePagePath, usePathname, useRouter, useSearchParams } from "@/lib/nav";
 import { chooseYear, usePeriod } from "@/lib/period";
 import { litEntry } from "@/lib/menulit";
 import { pin, pinned, usePlaces, type Place } from "@/lib/places";
@@ -20,7 +20,7 @@ export type Entry = { key: string; label: string; href: string; group?: string; 
 export const appEntries = (app: AppView | null): Entry[] => (app?.menu ?? []).map((m) => ({ key: m.key, label: tx(m.label), href: menuHref(m), group: tx(m.group) }));
 
 function useMenuCounts(app: AppView, year: number) {
-  const [n, setN] = useState<Record<string, number>>({}), path = usePathname();
+  const [n, setN] = useState<Record<string, number>>({}), path = usePagePath();
   const any = app.menu.some((m) => m.kind === "work" ? m.count !== "none" : m.count && m.count !== "none");
   useEffect(() => {
     if (!any) return setN({});
@@ -89,7 +89,7 @@ export function PinCase({ id, me }: { id: string; me?: string }) {
 
 /** The search of the header: cases, and the entries of the menu while one types. */
 export function HeaderSearch({ entries, me }: { entries: Entry[]; me?: string }) {
-  const router = useRouter(), path = usePathname(), id = useId();
+  const router = useRouter(), path = usePagePath(), id = useId();
   const [q, setQ] = useState(""), [open, setOpen] = useState(false), [hi, setHi] = useState(-1);
   const box = useRef<HTMLFormElement>(null);
   const { pins, recent } = useShortcuts(entries, me);

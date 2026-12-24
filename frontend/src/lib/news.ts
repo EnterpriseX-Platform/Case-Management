@@ -2,11 +2,11 @@
 // News of the organisation and, inside an app, of the app.
 import { useEffect, useState } from "react";
 import { api, FileRef } from "./api";
-import { appKey } from "./tenant";
+import { appHere } from "./tenant";
 import type { Text } from "@lowcode/core/text";
 
 export type NewsItem = {
-  id: string; app?: string; title: Text; summary?: Text; body?: Text; category?: string; image?: FileRef; imageAlt?: string; files?: FileRef[];
+  id: string; app?: string; appId?: string; title: Text; summary?: Text; body?: Text; category?: string; image?: FileRef; imageAlt?: string; files?: FileRef[];
   at: string; pinned?: boolean; urgent?: boolean; older?: boolean; read?: boolean; mustRead?: boolean; acked?: string;
 };
 export type NewsList = { items: NewsItem[]; mayWrite?: boolean; mayApprove?: boolean; waiting?: number };
@@ -26,7 +26,7 @@ let cache: { app: string; data: Promise<NewsList> } | undefined;
 /** The news people see here; one request for the whole page. */
 export function useNews(me?: string): NewsList | undefined {
   const [n, setN] = useState<NewsList>();
-  const app = typeof window === "undefined" ? "" : appKey();
+  const app = typeof window === "undefined" ? "" : appHere();
   useEffect(() => {
     if (!me) return;
     let on = true;

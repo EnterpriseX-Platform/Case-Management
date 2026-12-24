@@ -1,7 +1,9 @@
 // The tenant is the first segment of every address: /{tenant}/home, /{tenant}/cases/…
 // Pages are written without it; links, navigation and API calls add it here.
+// So do the ids: a link says a thing by its name, its address by the id (href.ts).
+import { idOf, keyOf, same, toIds } from "./href.ts";
 import { quiet } from "./idle.ts";
-import { placeOf, SITE_PAGES, siteHref, siteLocal, type Place } from "./siteaddr.ts";
+import { isApp, placeOf, SITE_PAGES, siteHref, siteLocal, type Place } from "./siteaddr.ts";
 
 const ROOT_PAGES = new Set(["", "admin", "platform", "start", "idp", "welcome"]); // addresses outside every tenant
 /** Whether this page stands outside every tenant, also while it talks to one. On the domain of a site no page does: its "/" is the site. */
@@ -16,8 +18,11 @@ export function setTenantOverride(t: string) { override = t; }
  *  say which: the layout writes it on <html> (the middleware told it). */
 export function siteNow(): Place | null {
   if (typeof window === "undefined") return null;
-  const { siteTenant, siteApp } = document.documentElement.dataset;
-  return siteTenant && siteApp ? { tenant: siteTenant, app: siteApp, own: true } : placeOf(window.location.pathname);
+  const { siteTenant, siteApp, siteAlso } = document.documentElement.dataset;
+  const at: Place | null = siteTenant && siteApp ? { tenant: siteTenant, app: siteApp, own: true } : placeOf(window.location.pathname);
+  if (!at) return null;
+  const also = (at.own && siteAlso) || [idOf("app", at.app), keyOf("app", at.app)].find((x) => x !== at.app);
+  return also ? { ...at, also } : at;
 }
 
 /** The tenant of the current address ("" outside a tenant). */
@@ -33,13 +38,22 @@ export function tenant(): string {
 const IN_APP = new Set(["home", "work", "cases", "documents", "calendar", "dashboards", "notifications", "news", "profile", "my-data", "search", "p", "look"]);
 const page = (href: string) => href.split(/[/?#]/)[1] ?? "";
 
-/** The app of the current address ("" outside every app). */
+/** The app of the current address, as that says it: by its id, or by its key ("" outside every app). */
 export function appKey(): string {
   if (typeof window === "undefined" || !tenant()) return "";
   const at = siteNow();
   if (at) return at.app;
   const [, , a, key] = window.location.pathname.split("/");
   return a === "a" ? key ?? "" : "";
+}
+
+let met = "";
+/** The app of the address under the word it was first met by. It stays the same
+ *  when the address turns from the name to the id, or the table arrives: for
+ *  caches and effects, which would begin again otherwise. */
+export function appHere(): string {
+  const now = appKey();
+  return met = same("app", met, now) ? met : now;
 }
 
 /** The app of a path without its tenant, and the rest: /a/dbis/work → ["dbis", "/work"]. */
@@ -51,8 +65,8 @@ export function splitApp(path: string): [string, string] {
 /** An app address with the tenant in front: /cases/1 → /acme/cases/1. Inside an
  *  app its own pages stay in it: /acme/a/dbis/cases/1; on the site of an app
  *  the pages of the site (siteaddr.ts). */
-export function tp(href: string): string {
-  const at = siteNow();
+export function tp(link: string): string {
+  const at = siteNow(), t = tenant(), href = t && link.startsWith(`/${t}/`) ? link : toIds(link);
   if (at) return siteHref(at, href);
   const app = appKey();
   return withTenant(app && href.startsWith("/") && IN_APP.has(page(href)) ? `/a/${app}${href}` : href);
@@ -63,22 +77,31 @@ export function otherFrame(href: string): boolean {
   if (typeof window === "undefined" || !href.startsWith("/")) return false;
   const at = siteNow(), to = placeOf(href);
   if (!at) return !!to;
-  return at.own ? !SITE_PAGES.has(page(href)) : !to || to.tenant !== at.tenant || to.app !== at.app;
+  return at.own ? !SITE_PAGES.has(page(href)) : !to || to.tenant !== at.tenant || !isApp(at, to.app);
 }
 
 /** An address outside every app, also when the current page is in one. */
 export function withTenant(href: string): string {
   const t = tenant();
   if (!t || !href.startsWith("/") || href.startsWith("//") || href.startsWith(`/${t}/`) || href === `/${t}` || href.startsWith("/api/")) return href;
-  return `/${t}${href}`;
+  return `/${t}${toIds(href)}`;
 }
 
-// Looking at the draft of an app: this tab only.
+/** The current address as what stands in front of every link and the link itself, app and "#" included; null outside every tenant. */
+export function hereLink(): [string, string] | null {
+  if (!tenant() || outside()) return null;
+  const { pathname, search, hash } = window.location, front = siteNow()?.own ? "" : "/" + pathname.split("/")[1];
+  return [front, pathname.slice(front.length) + search + hash];
+}
+
+// Looking at the draft of an app: this tab only. The mark holds both names of
+// the app, and either counts: a frame begins without the table of ids.
 const DRAFT = "cm.appDraft";
-type Draft = { app: string; as?: string };
+type Draft = { app: string; id?: string; as?: string };
 export function draftOf(app = appKey()): Draft | null {
-  if (typeof window !== "undefined" && window.name === `cm-draft:${app}`) return { app }; // the preview beside the designer
-  try { const d: Draft = JSON.parse(sessionStorage.getItem(DRAFT) ?? "null"); return d && d.app === app ? d : null; } catch { return null; }
+  const [mark, key, id] = (typeof window === "undefined" ? "" : window.name || "").split(":");
+  if (mark === "cm-draft" && app && (app === key || app === id)) return id ? { app: key, id } : { app: key }; // the preview beside the designer
+  try { const d: Draft | null = JSON.parse(sessionStorage.getItem(DRAFT) ?? "null"); return d && (d.app === app || (!!d.id && d.id === app)) ? d : null; } catch { return null; }
 }
 export function setDraft(d: Draft | null) {
   try { if (d) sessionStorage.setItem(DRAFT, JSON.stringify(d)); else sessionStorage.removeItem(DRAFT); } catch { /* storage blocked */ }

@@ -13,7 +13,7 @@ import { useLoad } from "@lowcode/core/useLoad";
 export default function OpenData() {
   const { site } = useSite(), { data, error } = useLoad(() => api.get<OpenTable[]>("/api/public/data"));
   if (!site) return null;
-  const mine = (data ?? []).filter((x) => x.app === site.app);
+  const mine = (data ?? []).filter((x) => x.app === site.app || (!!site.appId && x.appId === site.appId));
   return <SitePage title={t("Open data")} intro={t("Figures anybody may take and use.")}><Err e={error} />
     {mine.length ? <ul className="st-rows">{mine.map((x) => <li key={x.key}><Link href={`/data/${encodeURIComponent(x.key)}`}><span><b>{tx(x.title)}</b>{tx(x.about) && <span>{tx(x.about)}</span>}</span><small>{t(LICENCES.find((l) => l.value === x.licence)?.label ?? "")}</small></Link></li>)}</ul>
       : data && <Nothing title={t("There is no open data yet")} />}</SitePage>;

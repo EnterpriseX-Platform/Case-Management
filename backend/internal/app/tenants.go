@@ -191,6 +191,7 @@ func (s *Service) CreateTenant(ctx context.Context, by Actor, in store.TenantDef
 		}
 		return err
 	})
+	s.flushIDs(tctx(ctx), store.KindUser, store.KindProcess, store.KindForm, store.KindScreen, store.KindApp, store.KindDashboard, store.KindReport, store.KindList)
 	if err != nil {
 		// what was remembered of it on the way was never there
 		s.flushApps(tctx(ctx))

@@ -234,15 +234,21 @@ func (p *Postgres) exec(ctx context.Context, sql string, args ...any) error {
 	return err
 }
 
+// putKeyed saves into one of the tables whose rows have a key and an id: the
+// id the row has goes to id.
+func (p *Postgres) putKeyed(ctx context.Context, table, key string, v any, id *string) error {
+	return p.q(ctx).QueryRow(ctx, `INSERT INTO `+table+`(tenant_id,key,data) VALUES($1,$2,$3)
+		ON CONFLICT (tenant_id,key) DO UPDATE SET data=EXCLUDED.data RETURNING coalesce(id,'')`, p.tenant(ctx), key, js(v)).Scan(id)
+}
+
 func (p *Postgres) PutProcess(ctx context.Context, d *ProcessDef) error {
-	return p.exec(ctx, `INSERT INTO cm_process(tenant_id,key,data) VALUES($1,$2,$3)
-		ON CONFLICT (tenant_id,key) DO UPDATE SET data=EXCLUDED.data`, p.tenant(ctx), d.Key, js(d))
+	return p.putKeyed(ctx, "cm_process", d.Key, d, &d.ID)
 }
 func (p *Postgres) GetProcess(ctx context.Context, key string) (*ProcessDef, error) {
-	return one[ProcessDef](ctx, p.q(ctx), `SELECT data FROM cm_process WHERE tenant_id=$1 AND key=$2`, p.tenant(ctx), key)
+	return one[ProcessDef](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_process WHERE tenant_id=$1 AND key=$2`, p.tenant(ctx), key)
 }
 func (p *Postgres) ListProcesses(ctx context.Context) ([]*ProcessDef, error) {
-	return many[ProcessDef](ctx, p.q(ctx), `SELECT data FROM cm_process WHERE tenant_id=$1 ORDER BY key`, p.tenant(ctx))
+	return many[ProcessDef](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_process WHERE tenant_id=$1 ORDER BY key`, p.tenant(ctx))
 }
 
 func (p *Postgres) PutVersion(ctx context.Context, v *Version) error {
@@ -275,25 +281,23 @@ func (p *Postgres) GetBindings(ctx context.Context, vid string) ([]Binding, erro
 }
 
 func (p *Postgres) PutForm(ctx context.Context, f *Form) error {
-	return p.exec(ctx, `INSERT INTO cm_form(tenant_id,key,data) VALUES($1,$2,$3)
-		ON CONFLICT (tenant_id,key) DO UPDATE SET data=EXCLUDED.data`, p.tenant(ctx), f.Key, js(f))
+	return p.putKeyed(ctx, "cm_form", f.Key, f, &f.ID)
 }
 func (p *Postgres) GetForm(ctx context.Context, key string) (*Form, error) {
-	return one[Form](ctx, p.q(ctx), `SELECT data FROM cm_form WHERE tenant_id=$1 AND key=$2`, p.tenant(ctx), key)
+	return one[Form](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_form WHERE tenant_id=$1 AND key=$2`, p.tenant(ctx), key)
 }
 func (p *Postgres) ListForms(ctx context.Context) ([]*Form, error) {
-	return many[Form](ctx, p.q(ctx), `SELECT data FROM cm_form WHERE tenant_id=$1 ORDER BY key`, p.tenant(ctx))
+	return many[Form](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_form WHERE tenant_id=$1 ORDER BY key`, p.tenant(ctx))
 }
 
 func (p *Postgres) PutScreen(ctx context.Context, s *Screen) error {
-	return p.exec(ctx, `INSERT INTO cm_screen(tenant_id,key,data) VALUES($1,$2,$3)
-		ON CONFLICT (tenant_id,key) DO UPDATE SET data=EXCLUDED.data`, p.tenant(ctx), s.Key, js(s))
+	return p.putKeyed(ctx, "cm_screen", s.Key, s, &s.ID)
 }
 func (p *Postgres) GetScreen(ctx context.Context, key string) (*Screen, error) {
-	return one[Screen](ctx, p.q(ctx), `SELECT data FROM cm_screen WHERE tenant_id=$1 AND key=$2`, p.tenant(ctx), key)
+	return one[Screen](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_screen WHERE tenant_id=$1 AND key=$2`, p.tenant(ctx), key)
 }
 func (p *Postgres) ListScreens(ctx context.Context) ([]*Screen, error) {
-	return many[Screen](ctx, p.q(ctx), `SELECT data FROM cm_screen WHERE tenant_id=$1 ORDER BY key`, p.tenant(ctx))
+	return many[Screen](ctx, p.q(ctx), `SELECT `+withID+` FROM cm_screen WHERE tenant_id=$1 ORDER BY key`, p.tenant(ctx))
 }
 
 // PutCase inserts a new case or updates it only if nobody else changed it

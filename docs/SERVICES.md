@@ -288,6 +288,27 @@ sign-in are tied by issuer and subject on the first sign-in; Users → Untie sin
 sign-on starts over. When a second factor is required, the outside sign-in has to
 confirm one (`amr`), or an administrator accepts it without under Security.
 
+## Ids and names
+
+Everything has an id (24 characters, never the same twice) and most things have
+a name beside it, the `key`. Addresses, links and `id` in answers are ids.
+Definitions and packs hold names, so they can be moved to another organisation,
+where the ids are other ones; rights and the audit trail hold them as well.
+
+- Paths, queries and the header `X-App` take the id or the key. An id nobody
+  has is `404` in a path, whatever the method; a filter finds nothing with it.
+- Dashboards, reports, views, webhooks and assignment rules have the id in `id`
+  and the name in `key`. What an app holds of them (menus, releases, its lists)
+  names them by `key`.
+- A person's `id` is what they sign in with, as work and the audit trail note
+  it; `uid` is the one for addresses. `POST /api/users` adds a person without
+  an e-mail address in the path (`409` when there is one already).
+- `GET /api/ids` gives the ids of what the caller may list, by kind and key;
+  with `X-App` only of what belongs to that app.
+- An id that is sent for something new is not used, and a new case type, app
+  or copy of a form cannot have a key that looks like an id.
+- Data sets keep their name in addresses: spreadsheets hold them.
+
 ## Audit trail
 
 An action and its audit entry are written in one transaction: when the entry
@@ -530,7 +551,8 @@ folder in `backend/internal/starters/<key>/` in the format of a solution pack
 The folders are built into the server. No code names a module: a new folder is
 a new module, and what it brings are ordinary case types, forms, pages,
 dashboards, reports, lists and an app, changed on the builder's screens. Keys
-inside begin with `<key>-`. The folder as a zip also goes through
+inside begin with `<key>-`, and one thing points at another by its key: ids
+are given on import. The folder as a zip also goes through
 Admin → Import.
 
 **When an organisation is created** (`/platform`, or
@@ -634,7 +656,8 @@ The owner of an app lets another system in at App > Who uses it > Other systems:
 a name, roles of the app and an end within a year. The secret (`cms_…`) is
 shown once and kept only as a hash. The system sends it as
 `Authorization: Bearer …` and reaches `/api/cases`, `/api/work` and `/api/files`
-of that app only. What it does stands in the audit trail under its own name.
+of that app only (`X-App` is not needed; with it, the id or the key of the app).
+What it does stands in the audit trail under its own name.
 Ending it works at once.
 
 ### Sessions, password policy, sign-in log

@@ -15,6 +15,7 @@ import Icon from "@lowcode/ui/Icon";
 import Offers from "@/components/Offers";
 import Nothing from "@/components/Nothing";
 import { Err, Field, Page } from "@/components/ui";
+import { nameIn } from "../../named";
 import { Earlier } from "@/lib/continue";
 import { answersOf, isAmount, needsMore, OfferCard, PickAsk, unanswered } from "@/lib/pick";
 import { roundFor, roundText } from "@/lib/rounds";
@@ -22,21 +23,24 @@ import { date } from "@lowcode/core/format";
 import { said } from "@lowcode/core/said";
 import { tx } from "@lowcode/core/text";
 
-/** Another entry of the menu changes only ?type=: the form begins again. */
+/** Another entry of the menu changes only ?type=: the form begins again. It goes by the name, so that
+ *  it stays when the address turns from the name to the id. */
 export default function NewCase() {
   const type = useSearchParams().get("type") ?? "";
-  return <NewForm key={type} asked={type} />;
+  const { data: procs, error } = useLoad(() => api.get<ProcessDef[] | null>("/api/processes").then((x) => x ?? []));
+  if (!procs) return error ? <Page title={t("New case")}><Err e={error} /></Page> : null;
+  const asked = nameIn(type, procs, (p) => p.id) ?? "";
+  return <NewForm key={asked} asked={asked} procs={procs} />;
 }
 
 /** asked: the case type chosen on the menu or a home tile. */
-function NewForm({ asked }: { asked: string }) {
+function NewForm({ asked, procs }: { asked: string; procs: ProcessDef[] }) {
   const r = useRouter();
   const acc = useMyAccess();
   const canCreate = (k: string) => mayCreate(acc, k);
-  const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
   const [key, setKey] = useState(asked);
   // one kind only: there is nothing to choose
-  const can = procs && acc ? procs.filter((p) => mayCreate(acc, p.key)) : undefined, alone = can?.length === 1 ? can[0].key : undefined;
+  const can = acc ? procs.filter((p) => mayCreate(acc, p.key)) : undefined, alone = can?.length === 1 ? can[0].key : undefined;
   useEffect(() => { if (alone && !key) setKey(alone); }, [alone, key]);
   useAbout(key);
   const { data: vers } = useLoad(() => (key ? api.get<Version[]>(`/api/processes/${key}/versions`) : Promise.resolve([])), [key]);
@@ -53,7 +57,7 @@ function NewForm({ asked }: { asked: string }) {
   const apps = acc?.caseTypes[key]?.apps;
   useEffect(() => { if (apps?.length === 1) location.replace(withTenant(`/a/${apps[0]}/cases/new?type=${encodeURIComponent(key)}`)); }, [apps, key]);
   const fixed = key === alone || !!asked && asked === key && canCreate(key); // chosen on the menu or a tile: not asked again
-  const typeName = (procs ?? []).find((p) => p.key === key)?.name ?? "";
+  const typeName = procs.find((p) => p.key === key)?.name ?? "";
   const heading = useMenuLabel("new", key || "-", fixed && typeName ? typeName : t("New case"));
   // rounds: a case is opened in one that is open, and gets its fiscal year
   const state = useRounds()?.[key];
@@ -86,7 +90,7 @@ function NewForm({ asked }: { asked: string }) {
         r.push(mine ? `/work/${mine.id}` : `/cases/${c.id}`);
       }).catch((x) => { sending.current = false; setBusy(false); setE(said(x)); });
   };
-  const def = (procs ?? []).find((p) => p.key === key);
+  const def = procs.find((p) => p.key === key);
   if (!key) return <Choose types={alone ? undefined : can} choose={(k) => { setKey(k); setFy(""); }} />;
   const top = { title: heading === t("New case") && typeName ? typeName : heading, actions: !fixed && <button type="button" className="btn-s" onClick={() => { setKey(""); setFy(""); setFrom(undefined); }}>{t("Choose another kind")}</button> };
   const offers = !closed && canCreate(key) ? ask?.offers : undefined;

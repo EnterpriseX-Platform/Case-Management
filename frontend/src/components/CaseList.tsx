@@ -78,9 +78,9 @@ export default function CaseList({ title, search, create }: { title: (list?: str
     const amounts = (subjects ?? []).flatMap((x) => x.fields).filter((f) => f.type === "money" && !f.key.includes(".")).map((f) => "data." + f.key);
     return { id: "all", name: "Search", columns: ["title", "caseType", "stage", ...Array.from(new Set(amounts)).slice(0, 4)] };
   }, [subjects]);
-  const known = search ? hitView : listId === "all" ? ALL : listId === "mine" ? MINE : saved?.lists.find((l) => l.id === listId);
+  const known = search ? hitView : listId === "all" ? ALL : listId === "mine" ? MINE : saved?.lists.find((l) => l.id === listId || l.key === listId);
   const base: CaseView = edit?.id === (known?.id ?? listId) ? edit! : known ?? { id: listId, name: "", columns: [] };
-  const changed = base === edit;
+  const changed = base === edit, at = known?.id ?? listId; // the list of the address, however that calls it
   const ready = search ? !!subjects && !!(ask.q || ask.rules.length) : !!saved;
   const req = JSON.stringify(body(base, ask, year, changed, search));
   const { data, error } = useLoad(async () => (ready && (!inApp || app) ? { req, a: await api.post<Answer>("/api/case-lists/cases", JSON.parse(req)) } : undefined), [req, ready, inApp, app?.key]);
@@ -125,7 +125,7 @@ export default function CaseList({ title, search, create }: { title: (list?: str
   // the orders of the menu; an order from a heading or an old link stands there too
   const sorts = search ? [] : (list.sorts ?? []).map((x) => ({ value: sortWord(x.key, x.dir === "desc"), label: say(x.label) || fields.columns.find((c) => c.value === x.key)?.label || x.key }));
   const order = ask.sort ? sortWord(ask.sort, ask.desc) : sortWord(list.sortBy, list.sortDesc);
-  const save = (v: CaseView) => api.put<CaseView>(`/api/views/${v.id ?? "new"}`, v).then((n) => { setEdit(undefined); setOpen(""); reload(); router.push(`/cases?list=${encodeURIComponent(n.id!)}`); });
+  const save = (v: CaseView) => api.put<CaseView>(`/api/views/${v.id ?? "new"}`, v).then((n) => { setEdit(undefined); setOpen(""); reload(); router.push(`/cases?list=${encodeURIComponent(n.key || n.id!)}`); });
   const remove = async () => {
     if (!known?.id || !(await dlg.confirm(`${t("Delete the list")} “${listName(known)}”?`, { danger: true, ok: t("Delete") }))) return;
     api.del(`/api/views/${known.id}`).then(() => { setEdit(undefined); reload(); go({ list: undefined, q: "", rules: [] }); }).catch((x) => setE(x.message));
@@ -159,7 +159,7 @@ export default function CaseList({ title, search, create }: { title: (list?: str
       <div className={calm ? "cl-box" : undefined}>
       <div className={search || calm ? undefined : "cx-top"}>
       {!search && tabs.length > 0 && <div className="wq-views cx-tabs" role="tablist" aria-label={t("Lists")}>
-        {tabs.map((l) => <button key={l.id} ref={l.id === listId ? inSight : undefined} type="button" role="tab" aria-selected={l.id === listId} className={l.id === listId ? "on" : ""}
+        {tabs.map((l) => <button key={l.id} ref={l.id === at ? inSight : undefined} type="button" role="tab" aria-selected={l.id === at} className={l.id === at ? "on" : ""}
           onClick={() => { setEdit(undefined); go({ list: l.id, sort: undefined, desc: false, rules: [], q: "" }); }}>{listName(l)}{counts[l.id!] !== undefined && <span className="cl-count">{counts[l.id!].toLocaleString()}</span>}</button>)}
       </div>}
       {search && <form className="search-row" role="search" onSubmit={(x) => { x.preventDefault(); go({ q: q.trim() }); }}>

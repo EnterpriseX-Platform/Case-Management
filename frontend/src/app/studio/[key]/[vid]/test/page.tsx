@@ -95,7 +95,7 @@ export default function TestRun() {
         setStartErrs(v);
         if (Object.keys(v).length) return;
       } else extra = JSON.parse(vars || "{}");
-      const c = await api.post<Case>("/api/cases", { processKey: key, versionId: vid, test: true, title: `Test ${new Date().toLocaleTimeString()}`, vars: { ...(startForm && !asJson ? startData : {}), ...extra } });
+      const c = await api.post<Case>("/api/cases", { processKey: v?.processKey ?? key, versionId: vid, test: true, title: `Test ${new Date().toLocaleTimeString()}`, vars: { ...(startForm && !asJson ? startData : {}), ...extra } });
       setCaseId(c.id); setE(undefined); reloadRuns(); setTimeout(() => load(c.id), 1500);
     } catch (x: any) { setE(x.message); }
   };

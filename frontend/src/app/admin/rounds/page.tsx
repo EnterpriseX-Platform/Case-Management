@@ -19,14 +19,14 @@ import { Text, tx } from "@lowcode/core/text";
 import { useLoad } from "@lowcode/core/useLoad";
 import { roleOptions } from "@/lib/rolenames";
 
-type Row = RoundPlan & { name: string; state?: RoundState; mayEdit?: boolean; appRoles?: { key: string; name: Text; app: Text }[]; by?: string; updatedAt?: string };
+type Row = RoundPlan & { processId?: string; name: string; state?: RoundState; mayEdit?: boolean; appRoles?: { key: string; name: Text; app: Text }[]; by?: string; updatedAt?: string };
 
 export default function RoundsPage() {
   const { data, error, reload } = useLoad(() => api.get<Row[]>("/api/round-plans"));
   const [key, setKey] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => { setKey(new URLSearchParams(location.search).get("type") ?? ""); }, []);
-  const row = data?.find((x) => x.process === key);
+  const row = data?.find((x) => x.process === key) ?? (key ? data?.find((x) => x.processId === key) : undefined);
   if (row) return <Plan key={`${row.process}.${row.rev}`} row={row} back={() => setKey("")} saved={reload} />;
   const hit = (data ?? []).filter((x) => !q.trim() || x.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (

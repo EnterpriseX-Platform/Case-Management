@@ -6,6 +6,7 @@ import AppSign from "@/components/AppSign";
 import Icon from "@lowcode/ui/Icon";
 import { isHex, onColor } from "@lowcode/core/colour";
 import { tx, type MyApp } from "@/lib/app";
+import { keyOf } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import type { MenuItem, SystemApp } from "@/lib/menus";
 import { withTenant } from "@/lib/tenant";
@@ -29,7 +30,7 @@ export default function AppSwitch({ name, short, sign, here, apps, mine, first, 
   const label = <span className="as-n">{short ? <><b className="as-l">{name}</b><b className="as-sh">{short}</b></> : <><small>{t("App")}</small><b>{name}</b></>}</span>;
   if (apps.length + mine.length < 2) return <div className="as"><span className="as-b as-one">{sign}{label}</span></div>;
   const paint = (own?: string) => { const c = isHex(own) ? own! : accent; return { ["--cds-interactive" as string]: c, ...(isHex(c) ? { ["--cds-text-on-color" as string]: onColor(c!) } : {}) }; };
-  const made = apps.map((a) => ({ key: `/${a.key}`, name: tx(a.name), who: a.description, n: a.work, href: withTenant(`/a/${a.key}/home`),
+  const made = apps.map((a) => ({ key: `/${keyOf("app", a.key)}`, name: tx(a.name), who: a.description, n: a.work, href: withTenant(`/a/${a.id || a.key}/home`),
     sign: <span className="as-s" style={paint(a.theme?.accent)}><AppSign name={tx(a.name)} logo={a.theme?.logo} sign={a.theme?.design?.sign} size={32} /></span> }));
   const to = (a: SystemApp) => { const i = first(a); return i?.platform ? i.href : into(i ? hrefOf(i) : withTenant("/home"), a.key); };
   const own = (care: boolean) => mine.filter((a) => !!a.care === care).map((a) => ({ key: a.key, name: t(a.name), who: t(a.who), n: 0, href: to(a), sign: <span className="as-s as-own"><Icon name={a.icon} /></span> }));

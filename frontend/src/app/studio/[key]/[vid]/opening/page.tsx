@@ -25,7 +25,7 @@ export default function Opening() {
   const { data: v } = useLoad(() => api.get<Version>(`/api/versions/${vid}`), [vid]);
   const { data: types } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
   const { data: roles } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
-  const round = useRounds()?.[key];
+  const rounds = useRounds(), round = p ? rounds?.[p.key] : undefined; // kept by the name, the address may hold the id
   // protected answers do not go into something everybody reads
   const fields = (asked ?? []).filter((d) => d.start && SHORT.includes(d.type) && !d.mask && !d.personal && !d.hiddenFor?.length).map((d) => ({ value: d.key, label: d.label || d.key, options: d.options }));
   if (!p || !asked || !model || !v) return null;
@@ -33,7 +33,7 @@ export default function Opening() {
     <>
       <NumberFormat key={`${key}.${JSON.stringify(p.number ?? null)}`} p={p} fields={fields} disabled={!has(s, "cm:designer")} onSaved={reload} />
       <TitleFrom vid={vid} value={model.titleFrom} fields={asked} disabled={v.status !== "draft" || !has(s, "cm:designer")} onSaved={again} />
-      <ContinueSettings key={`${vid}.${JSON.stringify(model.continue ?? null)}`} vid={vid} value={model.continue} own={key} types={types ?? []} fields={asked} disabled={v.status !== "draft" || !has(s, "cm:designer")} onSaved={again} />
+      <ContinueSettings key={`${vid}.${JSON.stringify(model.continue ?? null)}`} vid={vid} value={model.continue} own={p.key} types={types ?? []} fields={asked} disabled={v.status !== "draft" || !has(s, "cm:designer")} onSaved={again} />
       <OfferSettings key={`${vid}.${JSON.stringify(model.offers ?? null)}`} vid={vid} value={model.offers} fields={model.data} roles={roleOptions(roles ?? [])} rounds={(round?.open ?? []).map((x) => ({ value: x.name, label: x.name }))} disabled={v.status !== "draft" || !has(s, "cm:designer")} onSaved={again} />
       <section className="card">
         <div className="st-h"><h2>{t("Rounds")}</h2><Link className="btn-s" href={`/admin/rounds?type=${encodeURIComponent(key)}`}>{t("Open the rounds")}</Link></div>

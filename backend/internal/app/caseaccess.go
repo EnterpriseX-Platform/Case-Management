@@ -135,6 +135,8 @@ func (v *Viewer) Card(ctx context.Context, c *store.Case) *store.Case {
 // who has it and by when.
 type CaseRow struct {
 	*store.Case
+	ProcessID  string    `json:"processId,omitempty"`
+	AppID      string    `json:"appId,omitempty"`
 	StageName  string    `json:"stageName,omitempty"`
 	StageColor string    `json:"stageColor,omitempty"`
 	Now        []CaseNow `json:"now"`
@@ -154,10 +156,11 @@ func (s *Service) CaseRows(ctx context.Context, cs []*store.Case) ([]CaseRow, er
 	if len(cs) == 0 {
 		return out, nil
 	}
+	types, apps := s.idsOf(ctx, store.KindProcess), s.idsOf(ctx, store.KindApp)
 	ids, at := make([]string, len(cs)), map[string]int{}
 	for i, c := range cs {
 		ids[i], at[c.ID] = c.ID, i
-		out[i] = CaseRow{Case: c, Now: []CaseNow{}}
+		out[i] = CaseRow{Case: c, ProcessID: types.id[c.ProcessKey], AppID: apps.id[c.App], Now: []CaseNow{}}
 		if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil && v.Model != nil {
 			for _, st := range v.Model.Stages {
 				if st.Key == c.Stage {

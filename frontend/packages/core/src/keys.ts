@@ -1,16 +1,19 @@
 // Keys for things people name in any language. Latin letters and digits are
 // kept; a name with none (Thai, for example) gets a neutral key from `base`.
-// The result never collides with `taken`.
+// The result never collides with `taken`, and never looks like an id: what
+// stands in an address would be taken for one.
 export function slugKey(name: string, base: string, taken: Iterable<string> = [], sep = "-"): string {
   const latin = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, sep).replace(new RegExp(`^${sep}+|${sep}+$`, "g"), "");
-  return unique(latin || base, taken, sep);
+  return noId(unique(latin || base, taken, sep), taken, sep);
 }
+/** An id is a letter and 23 letters or digits; a dash or an underscore makes it a name again. */
+const noId = (key: string, taken: Iterable<string>, sep: string) => (/^[a-z][a-z0-9]{23}$/.test(key) ? unique(`${key}${sep}2`, taken, sep) : key);
 
 /** camelCase identifier ("Start date" → startDate), or `base` + number for names without latin letters. */
 export function identKey(name: string, base: string, taken: Iterable<string> = []): string {
   const c = name.replace(/[^A-Za-z0-9]+(.)?/g, (_, ch: string | undefined) => (ch ? ch.toUpperCase() : "")).replace(/^[^A-Za-z_]+/, "");
   const id = c ? c.replace(/^./, (x) => x.toLowerCase()) : "";
-  return unique(id || base, taken, "");
+  return noId(unique(id || base, taken, ""), taken, "_"); // a list has such a key, and an address
 }
 
 /**

@@ -254,6 +254,9 @@ func TestModuleAddedLaterIsADraft(t *testing.T) {
 	if err != nil || a.App != "buy" || len(a.CaseTypes) != 2 {
 		t.Fatalf("%+v %v", a, err)
 	}
+	if x := a.IDs["app"]["buy"]; !id.Valid(x) || x != s.ID(o.ctx, store.KindApp, "buy") || a.IDs["process"]["purchase-request"] != s.ID(o.ctx, store.KindProcess, "purchase-request") {
+		t.Fatalf("%v", a.IDs)
+	}
 	draft := func(n int) {
 		t.Helper()
 		vs, _ := s.S.ListVersions(o.ctx, "purchase-request")

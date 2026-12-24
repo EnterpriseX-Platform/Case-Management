@@ -240,8 +240,13 @@ func (l *limiter) has(key string, now time.Time) (bool, time.Duration) {
 func (s *Server) rss(w http.ResponseWriter, r *http.Request) {
 	site := firstNonEmpty(r.URL.Query().Get("app"), r.Header.Get("X-App"))
 	base, err := s.S.SiteAddress(r.Context(), site)
+	link := base
+	if err == nil {
+		link, err = s.S.SiteLink(r.Context(), site)
+	}
 	if err != nil { // the organisation's own page, with the news of everybody
 		site, base = "", strings.TrimRight(s.webBase(r), "/")+"/"+s.tenantKey(r)+"/public"
+		link = base
 	}
 	news, err := s.S.SiteNews(r.Context(), site)
 	if err != nil {
@@ -265,14 +270,15 @@ func (s *Server) rss(w http.ResponseWriter, r *http.Request) {
 		Items []item `xml:"item"`
 	}
 	name := s.S.TenantName(r.Context())
-	c := channel{Title: name, Link: base, Lang: firstNonEmpty(lang, "th")}
+	c := channel{Title: name, Link: link, Lang: firstNonEmpty(lang, "th")}
 	c.Text = c.Title
 	for i, n := range news {
 		if i == 50 {
 			break
 		}
-		l := base + "/news/" + url.PathEscape(n.ID)
-		c.Items = append(c.Items, item{n.Title.In(c.Lang), l, l, n.Summary.In(c.Lang), n.Category, n.At.Format(time.RFC1123Z)})
+		// a reader knows an entry by its guid: that one never changes
+		at := "/news/" + url.PathEscape(n.ID)
+		c.Items = append(c.Items, item{n.Title.In(c.Lang), link + at, base + at, n.Summary.In(c.Lang), n.Category, n.At.Format(time.RFC1123Z)})
 	}
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=300")

@@ -59,6 +59,8 @@ func pageOf(path string) string {
 
 // NotePage counts one opened page. It is written with the traffic data.
 func (s *Service) NotePage(ctx context.Context, app, path string) {
+	// counts go on under the names
+	app, path = s.RememberedKey(ctx, store.KindApp, app), s.Inward(ctx, path)
 	if !pageName.MatchString(strings.Map(func(r rune) rune { // an app key may hold numbers
 		if r >= '0' && r <= '9' {
 			return 'a'

@@ -30,9 +30,10 @@ export default function DashboardsPage() {
   const [making, setMaking] = useState<"new" | "file">();
   const [q, setQ] = useState(""), [owner, setOwner] = useState(""), [app, setApp] = useState(""), [e, setE] = useState<string>();
   const create = () => setMaking("new"), open = (id: string) => r.push(`/dashboards/${id}?edit=1`);
-  const ownerOf = (d: Dash) => (d.owner === s?.id ? t("Yours") : (more?.cards[d.id!]?.owner === "system" ? t("The system") : more?.cards[d.id!]?.owner ?? ""));
+  const cardOf = (d: Dash) => more?.cards[d.id!] ?? more?.cards[d.key ?? ""];
+  const ownerOf = (d: Dash) => { const o = cardOf(d)?.owner; return d.owner === s?.id ? t("Yours") : o === "system" ? t("The system") : o ?? ""; };
   const owners = useMemo(() => Array.from(new Map((data ?? []).map((d) => [d.owner ?? "", ownerOf(d)]))).map(([value, label]) => ({ value, label })), [data, more, s]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = (data ?? []).filter((d) => (!owner || d.owner === owner) && (!app || more?.cards[d.id!]?.apps.includes(app))
+  const shown = (data ?? []).filter((d) => (!owner || d.owner === owner) && (!app || cardOf(d)?.apps.includes(app))
     && q.toLowerCase().split(/\s+/).every((x) => `${d.name} ${d.folder ?? ""} ${ownerOf(d)} ${(d.widgets ?? []).map((w) => w.title).join(" ")}`.toLowerCase().includes(x)));
   const copy = (d: Dash) => api.post<Dash>(`/api/dashboards/${d.id}/copy`, { name: `${d.name} (${t("copy")})` }).then((x) => open(x.id!)).catch((x) => setE(x.message));
   const clear = () => { setQ(""); setOwner(""); setApp(""); };

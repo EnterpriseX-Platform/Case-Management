@@ -4,6 +4,7 @@
 import { slugKey } from "@lowcode/core/keys";
 import { useEffect, useState } from "react";
 import { api, Organization, Queue, SignUpSettings, UserAttribute, UserProfile, UserType } from "@/lib/api";
+import { learn } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import { useDialog } from "@lowcode/ui/useDialog";
 import { useLoad } from "@lowcode/core/useLoad";
@@ -17,6 +18,7 @@ import { authConfig } from "@/lib/localAuth";
 import { roleOptions } from "@/lib/rolenames";
 import { roleText } from "@/lib/app";
 import { personLabel } from "@lowcode/core/people";
+import Technical, { wrongKey } from "../../Technical";
 
 export default function UsersQueues() {
   const { data: users, reload: reloadU } = useLoad(() => api.get<UserProfile[]>("/api/users"));
@@ -26,7 +28,8 @@ export default function UsersQueues() {
   useEffect(() => { authConfig().then((c) => setAuth({ local: c.mode === "local", mail: c.mode === "local" && !!c.reset })); }, []);
   const { local } = auth;
   const dlg = useDialog();
-  const [q, setQ] = useState<Queue | null>(null);
+  const [q, setQ] = useState<Queue | null>(null), [typed, setTyped] = useState<string>(); // a queue without a key is a new one
+  const taken = (queues ?? []).map((x) => x.key), qKey = q?.key || (typed ?? (q?.name.trim() ? slugKey(q.name, "queue", taken) : ""));
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   const uo = (users ?? []).map((u) => ({ value: u.id, label: personLabel(u), hint: u.id }));
@@ -37,7 +40,7 @@ export default function UsersQueues() {
   const { data: signUp, reload: reloadS } = useLoad(() => api.get<SignUpSettings>("/api/auth/signup-settings").catch(() => ({ open: false }) as SignUpSettings));
   const reloadAll = () => { reloadU(); reloadR(); reloadS(); };
   const ok = (m: string) => { setMsg(m); setE(undefined); };
-  const saveQueue = () => q && api.put(`/api/queues/${q.key}`, q).then(() => { ok(t("Saved")); setQ(null); reloadQ(); }).catch((x) => setE(x.message));
+  const saveQueue = () => q && api.put<Queue>(`/api/queues/${qKey}`, { ...q, key: qKey }).then((x) => { learn("queue", qKey, x.id ?? ""); ok(t("Saved")); setQ(null); reloadQ(); }).catch((x) => setE(x.message));
   return (
     <Page title={t("Users & queues")}>
       {dlg.node}
@@ -55,24 +58,24 @@ export default function UsersQueues() {
       {tab === "attributes" && <AttributesEditor attrs={attrs ?? []} onSaved={() => { ok(t("Saved")); reloadA(); }} onError={setE} />}
       {tab === "queues" && (
         <>
-          <div className="bar" style={{ marginTop: 0, marginBottom: 16 }}><button className="btn" onClick={() => setQ({ key: "", name: "", members: [], roles: [], supervisors: [] })}>{t("New queue")}</button></div>
+          <div className="bar" style={{ marginTop: 0, marginBottom: 16 }}><button className="btn" onClick={() => { setTyped(undefined); setQ({ key: "", name: "", members: [], roles: [], supervisors: [] }); }}>{t("New queue")}</button></div>
           {q && (
             <section className="card">
               <div className="row3">
-                <Field label={t("Name")}><input value={q.name} onChange={(x) => setQ({ ...q, name: x.target.value, key: q.key || slugKey(x.target.value, "queue") })} /></Field>
-                <Field label={t("Key")}><input className="mono" value={q.key} onChange={(x) => setQ({ ...q, key: x.target.value.toLowerCase() })} /></Field>
+                <Field label={t("Name")}><input value={q.name} onChange={(x) => setQ({ ...q, name: x.target.value })} /></Field>
                 <Field label={t("Members by role")}><Dropdown multiple allowCustom options={roles} value={q.roles ?? []} onChange={(v) => setQ({ ...q, roles: v })} placeholder="—" /></Field>
                 <Field label={t("Members")}><Dropdown multiple options={uo} value={q.members ?? []} onChange={(v) => setQ({ ...q, members: v })} placeholder="—" /></Field>
                 <Field label={t("Supervisors")}><Dropdown multiple options={uo} value={q.supervisors ?? []} onChange={(v) => setQ({ ...q, supervisors: v })} placeholder="—" /></Field>
               </div>
-              <div className="bar"><button className="btn" disabled={!q.key || !q.name} onClick={saveQueue}>{t("Save")}</button><button className="link" onClick={() => setQ(null)}>{t("Cancel")}</button></div>
+              {!q.key && <Technical value={qKey} taken={taken} onChange={(k) => setTyped(k.toLowerCase())} />}
+              <div className="bar"><button className="btn" disabled={!qKey || (!q.key && !!wrongKey(qKey, taken)) || !q.name} onClick={saveQueue}>{t("Save")}</button><button className="link" onClick={() => setQ(null)}>{t("Cancel")}</button></div>
             </section>
           )}
           <table className="tbl mt">
             <thead><tr><th>{t("Queue")}</th><th>{t("Members by role")}</th><th>{t("Members")}</th><th>{t("Supervisors")}</th><th /></tr></thead>
             <tbody>{(queues ?? []).map((x) => (
               <tr key={x.key}>
-                <td>{x.name}<div className="small muted mono">{x.key}</div></td>
+                <td>{x.name}<div className="small muted mono dev-only">{x.key}</div></td>
                 <td className="small">{(x.roles ?? []).map(roleText).join(", ") || "-"}</td>
                 <td className="small">{(x.members ?? []).join(", ") || "-"}</td>
                 <td className="small">{(x.supervisors ?? []).join(", ") || "-"}</td>
@@ -100,9 +103,9 @@ function SignInSettings({ roles, mail, onSaved, onError }: { roles: string[]; ma
   const addUser = async () => {
     try {
       const email = nu.email.trim().toLowerCase();
-      await api.put(`/api/users/${encodeURIComponent(email)}`, { id: email, name: nu.name || email, email, roles: nu.roles, active: true });
-      if (nu.password) await api.put(`/api/users/${encodeURIComponent(email)}/password`, { password: nu.password, temporary: true });
-      else await api.post(`/api/people/${encodeURIComponent(email)}/invite`);
+      const u = await api.post<UserProfile>("/api/users", { email, name: nu.name || email, roles: nu.roles, active: true }), at = encodeURIComponent(u.uid ?? u.id);
+      if (nu.password) await api.put(`/api/users/${at}/password`, { password: nu.password, temporary: true });
+      else await api.post(`/api/people/${at}/invite`);
       setNu({ email: "", name: "", roles: [], password: "" });
       onSaved(`${email}: ${nu.password ? t("account created; the password must be changed at the first sign-in") : t("The link was sent")}`);
     } catch (x) { onError((x as Error).message); }

@@ -12,6 +12,7 @@ import { nameWords } from "@/lib/words";
 import ExportCases from "@/components/ExportCases";
 import Nothing from "@/components/Nothing";
 import { Err, Page, Status } from "@/components/ui";
+import { nameIn } from "../../named";
 
 type Row = Case & { steps?: string[] | null; stageName?: string; assignee: string; who?: string; dueAt?: string; overdue: boolean; incident: boolean };
 const KEYS = ["process", "version", "node", "stage", "status", "assignee", "sla", "q"] as const;
@@ -26,16 +27,17 @@ export default function Explorer() {
   }, []);
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const { data: procs } = useLoad(() => api.get<ProcessDef[]>("/api/processes"));
+  const type = nameIn(f.process ?? "", procs ?? [], (p) => p.id) ?? f.process; // rights and the choice go by the name
   const { data, error } = useLoad(() => api.get<Row[]>(`/api/monitor/cases?${qs}`), [qs]);
   const set = (k: string, v: string) => setF({ ...f, [k]: v });
   const extra = (["version", "node", "stage", "assignee"] as const).filter((k) => f[k]);
   // what the links of the overview ask for, by name and never by its key
   const chosen = (k: string) => (k === "stage" ? nameWords(data?.[0]?.stageName) : k === "assignee" ? data?.find((x) => x.who)?.who : undefined) || t("the chosen one");
   return (
-    <Page title={t("Cases")} actions={<ExportCases filter={{ process: f.process, stage: f.stage, status: f.status, assignee: f.assignee, sla: f.sla === "overdue" ? "overdue" : undefined, q: f.q }} title={t("Cases")} />}>
+    <Page title={t("Cases")} actions={(!f.process || procs) && <ExportCases filter={{ process: type, stage: f.stage, status: f.status, assignee: f.assignee, sla: f.sla === "overdue" ? "overdue" : undefined, q: f.q }} title={t("Cases")} />}>
       <div className="filters">
         <input placeholder={t("Case no. or title")} value={f.q ?? ""} onChange={(e) => set("q", e.target.value)} style={{ maxWidth: 240 }} />
-        <Dropdown placeholder={t("All case types")} value={f.process} onChange={(v) => set("process", v)} options={(procs ?? []).map((p) => ({ value: p.key, label: p.name }))} />
+        <Dropdown placeholder={t("All case types")} value={type} onChange={(v) => set("process", v)} options={(procs ?? []).map((p) => ({ value: p.key, label: p.name }))} />
         <Dropdown value={f.status} onChange={(v) => set("status", v)} placeholder={t("All statuses")}
           options={[{ value: "running", label: t("In progress") }, { value: "completed", label: t("Completed") }, { value: "cancelled", label: t("Cancelled") }, { value: "failed", label: t("Failed") }]} />
         <Dropdown value={f.sla} onChange={(v) => set("sla", v)} placeholder={t("Any SLA")} options={[{ value: "overdue", label: t("Overdue") }, { value: "incident", label: t("With an incident") }]} />

@@ -139,7 +139,7 @@ func TestDashboardExport(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(f.Data, []byte("%PDF")) {
 		t.Fatalf("pdf %v", err)
 	}
-	x, err := s.ExportDashboard(ctx, exportAdmin, d.ID, "xlsx", app.DashExportInput{Panel: "w1"})
+	x, err := s.ExportDashboard(ctx, exportAdmin, d.ID, "xlsx", app.DashExportInput{Panel: d.Widgets[0].ID})
 	if err != nil {
 		t.Fatal(err)
 	}

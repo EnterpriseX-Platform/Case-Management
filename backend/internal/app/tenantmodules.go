@@ -36,6 +36,7 @@ type ModuleMade struct {
 	Version   string     `json:"version"`
 	Title     store.Text `json:"title"`
 	App       string     `json:"app,omitempty"`
+	AppID     string     `json:"appId,omitempty"`
 	Release   int        `json:"release,omitempty"`
 	CaseTypes []string   `json:"caseTypes"` // names
 	Roles     []RoleMade `json:"roles,omitempty"`
@@ -104,7 +105,7 @@ func (s *Service) beginWithOne(ctx context.Context, first Actor, chosenBy string
 		return nil, err
 	}
 	if m.App != nil {
-		out.App = m.App.Key
+		out.App, out.AppID = m.App.Key, s.ID(ctx, store.KindApp, m.App.Key)
 		if out.Release, out.Site, err = s.firstRelease(ctx, first, m, access); err != nil {
 			return nil, err
 		}

@@ -10,7 +10,8 @@ import (
 // registered automatically when they first call the API (identity and roles
 // come from the IAM); skills, capacity and out-of-office are kept here.
 type UserProfile struct {
-	ID    string `json:"id"`
+	ID    string `json:"id"`            // the sign-in name
+	UID   string `json:"uid,omitempty"` // the id in addresses
 	Name  string `json:"name"`
 	Email string `json:"email,omitempty"` // where notifications go; never used to sign in
 	Login string `json:"login,omitempty"` // the built-in account's e-mail (empty: Email or ID, whichever has the account)
@@ -76,6 +77,7 @@ func (u *UserProfile) Away(now time.Time) bool {
 // Queue is a shared work basket: members are users with one of its roles
 // and/or listed explicitly.
 type Queue struct {
+	ID          string   `json:"id,omitempty"`
 	Key         string   `json:"key"`
 	Name        string   `json:"name"`
 	Roles       []string `json:"roles,omitempty"`
@@ -344,7 +346,8 @@ type OutboxMsg struct {
 // WorkView is a saved way of looking at the work list: columns, filters,
 // grouping, sorting and highlight rules. Personal, or shared with roles.
 type WorkView struct {
-	ID        string          `json:"id"`
+	ID        string          `json:"id"` // its name: what menus hold
+	UID       string          `json:"uid,omitempty"`
 	Name      string          `json:"name"`
 	Owner     string          `json:"owner"`
 	Shared    bool            `json:"shared,omitempty"`
@@ -518,7 +521,8 @@ type ViewHighlight struct {
 // Webhook sends case events to another system. The signing secret is never
 // stored: Secret names a variable of the server (see app/secrets.go).
 type Webhook struct {
-	ID          string     `json:"id"`
+	ID          string     `json:"id"` // its name
+	UID         string     `json:"uid,omitempty"`
 	Name        string     `json:"name"`
 	URL         string     `json:"url"`
 	Events      []string   `json:"events"`                // e.g. case.completed; "*" = all
@@ -534,7 +538,8 @@ type Webhook struct {
 
 // Dashboard is a page of widgets built without code, shared with roles.
 type Dashboard struct {
-	ID      string     `json:"id"`
+	ID      string     `json:"id"` // its name: what menus and pages hold
+	UID     string     `json:"uid,omitempty"`
 	Name    string     `json:"name"`
 	Owner   string     `json:"owner"`
 	Roles   []string   `json:"roles,omitempty"` // shared with (empty = only the owner)
@@ -710,6 +715,7 @@ type Measure struct {
 // ("case:<key>") or an area ("area:operations", "area:studio",
 // "area:dashboards").
 type AccessPolicy struct {
+	ID      string        `json:"id,omitempty"`
 	Role    string        `json:"role"`
 	Entries []AccessEntry `json:"entries"`
 	// OnlyListed: people with this role see no case types other than the
@@ -738,7 +744,8 @@ type AccessEntry struct {
 // checked in order and the first that matches decides: who gets the work,
 // a cap per person, extra urgency and SLA. Built in the admin screen.
 type AssignRule struct {
-	ID        string       `json:"id"`
+	ID        string       `json:"id"` // its name
+	UID       string       `json:"uid,omitempty"`
 	Name      string       `json:"name"`
 	Order     int          `json:"order"`
 	Active    bool         `json:"active"`

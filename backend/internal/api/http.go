@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"os"
 	"reflect"
@@ -116,12 +117,24 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			if v != nil {
-				writeJSON(w, http.StatusOK, v)
+				writeJSON(w, http.StatusOK, outward(s.S.WithIDs(r.Context(), v)))
 			}
 		})
 	}
 
-	h("GET /api/me", func(w http.ResponseWriter, r *http.Request) (any, error) { return actor(r), nil })
+	h("GET /api/me", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		me := struct {
+			app.Actor
+			UID string `json:"uid,omitempty"`
+		}{Actor: actor(r)}
+		if !me.Outside {
+			if u, err := s.S.S.GetUser(r.Context(), me.ID); err == nil {
+				me.UID = u.UID
+			}
+		}
+		return me, nil
+	})
+	h("GET /api/ids", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.IDTable(r.Context(), actor(r)) })
 	h("GET /api/user-attributes", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.UserAttributes(r.Context()), nil })
 	h("PUT /api/user-attributes", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in []store.UserAttribute
@@ -139,7 +152,7 @@ func (s *Server) Handler() http.Handler {
 		out := []map[string]any{}
 		for _, u := range us {
 			if u.Active && len(out) < 60 {
-				out = append(out, map[string]any{"id": u.ID, "name": u.Name, "roles": u.Roles})
+				out = append(out, map[string]any{"id": u.ID, "uid": u.UID, "name": u.Name, "roles": u.Roles})
 			}
 		}
 		writeJSON(w, http.StatusOK, out)
@@ -173,6 +186,9 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		u.ID = actor(r).ID
+		if err := s.personKeys(r.Context(), &u); err != nil {
+			return nil, err
+		}
 		out, err := s.S.SaveProfile(r.Context(), actor(r), &u)
 		if err != nil || strings.EqualFold(strings.TrimSpace(u.Email), out.Email) {
 			return out, err
@@ -196,7 +212,7 @@ func (s *Server) Handler() http.Handler {
 			// people pickers only: no roles, attributes or sign-in times
 			out := make([]map[string]any, 0, len(us))
 			for _, u := range us {
-				x := map[string]any{"id": u.ID, "name": u.Name, "active": u.Active}
+				x := map[string]any{"id": u.ID, "uid": u.UID, "name": u.Name, "active": u.Active}
 				if same[u.ID] != "" {
 					x["same"] = same[u.ID]
 				}
@@ -213,6 +229,45 @@ func (s *Server) Handler() http.Handler {
 			out = append(out, person{u, same[u.ID]})
 		}
 		return out, err
+	})
+	h("POST /api/users", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		if !actor(r).Has(app.RoleAdmin) {
+			return nil, app.ErrForbidden
+		}
+		u := store.UserProfile{Active: true}
+		if err := decode(r, &u); err != nil {
+			return nil, err
+		}
+		email := strings.ToLower(strings.TrimSpace(u.Email))
+		if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
+			return nil, fmt.Errorf("%w: %q is not an e-mail address", app.ErrInvalid, email)
+		}
+		u.ID, u.Email = email, email
+		if err := s.personKeys(r.Context(), &u); err != nil {
+			return nil, err
+		}
+		var out *store.UserProfile
+		err := s.S.S.Tx(r.Context(), func(ctx context.Context) (err error) {
+			if err := s.S.S.LockDoc(ctx, "user", email); err != nil {
+				return err
+			}
+			_, person := s.S.S.GetUser(ctx, email)
+			_, account := s.S.S.GetCredential(ctx, email)
+			if person == nil || account == nil {
+				return fmt.Errorf("%w: an account with this e-mail already exists", app.ErrConflict)
+			}
+			for _, err := range []error{person, account} {
+				if !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+			}
+			out, err = s.S.SaveProfile(ctx, actor(r), &u)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return out, nil
 	})
 	h("GET /api/role-names", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		// role names in use, for sharing and assignment settings
@@ -250,6 +305,9 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		u.ID = r.PathValue("id")
+		if err := s.personKeys(r.Context(), &u); err != nil {
+			return nil, err
+		}
 		return s.S.SaveProfile(r.Context(), actor(r), &u)
 	})
 	h("GET /api/queues", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -268,7 +326,8 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		q.Key = r.PathValue("key")
-		return q, s.S.SaveQueue(r.Context(), actor(r), &q)
+		err := s.S.SaveQueue(r.Context(), actor(r), &q) // gives it its id
+		return q, err
 	})
 	h("DELETE /api/queues/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		if !actor(r).Has(app.RoleAdmin) && !actor(r).Has(app.RoleSupervisor) {
@@ -401,10 +460,10 @@ func (s *Server) Handler() http.Handler {
 	})
 	h("GET /api/notifications", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		ns, err := s.S.S.ListNotifications(r.Context(), actor(r).ID, 50)
-		if ns == nil {
-			ns = []*store.Notification{}
+		if err != nil {
+			return nil, err
 		}
-		return app.AppNotifications(r.Context(), ns), err
+		return s.S.Notices(r.Context(), ns), nil
 	})
 	h("POST /api/notifications/read", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
@@ -424,6 +483,11 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if in.Op == "reassign" { // the target of others is a queue or a role
+			if err := s.S.Keys(r.Context(), store.KindUser, &in.Target); err != nil {
+				return nil, err
+			}
+		}
 		n, err := s.S.Bulk(r.Context(), actor(r), in.IDs, in.Op, in.Target, in.Amount)
 		return map[string]any{"updated": n}, err
 	})
@@ -433,6 +497,9 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/processes", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var p store.ProcessDef
 		if err := decode(r, &p); err != nil {
+			return nil, err
+		}
+		if err := app.NewKey(strings.ToLower(p.Key)); err != nil {
 			return nil, err
 		}
 		return s.S.CreateProcess(r.Context(), actor(r), p)
@@ -700,6 +767,9 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := s.S.Keys(r.Context(), store.KindProcess, &in.ProcessKey); err != nil {
+			return nil, err
+		}
 		return s.shown(r)(s.S.StartCase(r.Context(), actor(r), in))
 	})
 	h("GET /api/cases/{id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -839,6 +909,7 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &v); err != nil {
 			return nil, err
 		}
+		v.ID = ""
 		if id := r.PathValue("id"); id != "new" {
 			v.ID = id
 		}
@@ -933,6 +1004,9 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := s.S.Keys(r.Context(), store.KindUser, &in.Assignee); err != nil {
+			return nil, err
+		}
 		return s.S.Reassign(r.Context(), actor(r), r.PathValue("id"), in.Assignee, in.Role)
 	})
 	h("PUT /api/work/{id}/draft", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -983,6 +1057,7 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &d); err != nil {
 			return nil, err
 		}
+		d.ID = ""
 		if id := r.PathValue("id"); id != "new" {
 			d.ID = id
 		}
@@ -1024,6 +1099,13 @@ func (s *Server) Handler() http.Handler {
 			Drill  *app.Drill
 		}
 		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		types := []*string{&in.Widget.Process, &in.Filter.Process}
+		for i := range in.Widget.Measures {
+			types = append(types, &in.Widget.Measures[i].Process)
+		}
+		if err := s.S.Keys(r.Context(), store.KindProcess, types...); err != nil {
 			return nil, err
 		}
 		if in.Drill != nil {
@@ -1164,6 +1246,7 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &ar); err != nil {
 			return nil, err
 		}
+		ar.ID = ""
 		if id := r.PathValue("id"); id != "new" {
 			ar.ID = id
 		}
@@ -1177,6 +1260,11 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		for i := range in.IDs {
+			if err := s.S.Keys(r.Context(), store.KindAssignRule, &in.IDs[i]); err != nil {
+				return nil, err
+			}
+		}
 		return map[string]bool{"ok": true}, s.S.OrderAssignRules(r.Context(), actor(r), in.IDs)
 	})
 	h("POST /api/assign-rules/preview", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -1188,6 +1276,9 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := s.S.Keys(r.Context(), store.KindProcess, &in.CaseType); err != nil {
+			return nil, err
+		}
 		return s.S.PreviewAssign(r.Context(), actor(r), in.CaseType, in.Step, in.Stage, in.Role, in.Data, in.Rules)
 	})
 	h("GET /api/work/steps", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.WorkSteps(r.Context()) })
@@ -1197,6 +1288,7 @@ func (s *Server) Handler() http.Handler {
 		if err := decode(r, &hk); err != nil {
 			return nil, err
 		}
+		hk.ID = ""
 		if id := r.PathValue("id"); id != "new" {
 			hk.ID = id
 		}
@@ -1292,8 +1384,12 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		fy, _ := strconv.Atoi(r.FormValue("fiscalYear"))
+		process := r.FormValue("processKey")
+		if err := s.S.Keys(r.Context(), store.KindProcess, &process); err != nil {
+			return nil, err
+		}
 		b, err := importer.Parse(hdr.Filename, data, importer.Options{Kind: r.FormValue("kind"),
-			ProcessKey: r.FormValue("processKey"), Name: r.FormValue("name"), FiscalYear: fy})
+			ProcessKey: process, Name: r.FormValue("name"), FiscalYear: fy})
 		if err != nil {
 			return nil, err
 		}
@@ -1454,7 +1550,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Handler {
 	s.limOnce.Do(func() { s.lim = newLimiter() })
 	return http.HandlerFunc(func(w0 http.ResponseWriter, r *http.Request) {
-		start := time.Now()
+		start, called := time.Now(), r.URL // byName puts names into a copy: the log shows what was called
 		tid, tp := traceparent(r.Header.Get("traceparent"))
 		r = r.WithContext(app.WithTrace(r.Context(), tid, tp))
 		w0.Header().Set("traceparent", tp)
@@ -1471,15 +1567,15 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 				if who.Outside { // use of the system is counted for the people who work here
 					who.ID = ""
 				}
-				s.S.NoteTraffic(r.Context(), store.TrafficUse{At: start, User: who.ID, IP: s.clientIP(r), Method: r.Method, Path: r.URL.Path, Status: w.code, App: r.Header.Get("X-App"), Agent: r.UserAgent()})
+				s.S.NoteTraffic(r.Context(), store.TrafficUse{At: start, User: who.ID, IP: s.clientIP(r), Method: r.Method, Path: called.Path, Status: w.code, App: r.Header.Get("X-App"), Agent: r.UserAgent()})
 			}
 			switch {
 			case w.code >= 500:
-				slog.ErrorContext(r.Context(), "http", "method", r.Method, "path", r.URL.Path, "status", w.code, "ms", ms)
+				slog.ErrorContext(r.Context(), "http", "method", r.Method, "path", called.Path, "status", w.code, "ms", ms)
 			case ms > 1000:
-				slog.WarnContext(r.Context(), "slow request", "method", r.Method, "path", r.URL.Path, "status", w.code, "ms", ms)
+				slog.WarnContext(r.Context(), "slow request", "method", r.Method, "path", called.Path, "status", w.code, "ms", ms)
 			default:
-				slog.DebugContext(r.Context(), "http", "method", r.Method, "path", r.URL.Path, "status", w.code, "ms", ms)
+				slog.DebugContext(r.Context(), "http", "method", r.Method, "path", called.Path, "status", w.code, "ms", ms)
 			}
 		}()
 		if o := r.Header.Get("X-HTTP-Method-Override"); o != "" && r.Method == http.MethodPost {
@@ -1502,6 +1598,11 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
 			r.URL.Path = "/api/" + strings.TrimPrefix(r.URL.Path, "/api/v1/")
 			r.URL.RawPath = ""
+		}
+		// the app may come by its id. A stranger causes no question to the
+		// database with it; whoever may enter it gets one below.
+		if x := r.Header.Get("X-App"); x != "" {
+			r.Header.Set("X-App", s.S.RememberedKey(r.Context(), store.KindApp, x))
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/callback/") && r.Method == http.MethodPost {
 			r.SetPathValue("id", strings.TrimPrefix(r.URL.Path, "/api/callback/"))
@@ -1540,6 +1641,10 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 					return
 				}
 				httpRequests.Add(1)
+				if r, err = s.byName(m, r); err != nil {
+					writeErr(w, err)
+					return
+				}
 				m.ServeHTTP(w, r)
 				return
 			}
@@ -1571,6 +1676,8 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 			// the app the page belongs to: lists show only its cases, and what
 			// is opened belongs to it
 			if key := r.Header.Get("X-App"); key != "" {
+				key = s.S.KeyOr(r.Context(), store.KindApp, key) // made a moment ago
+				r.Header.Set("X-App", key)
 				ctx, err := s.S.EnterApp(r.Context(), a, key, r.Header.Get("X-App-Draft") == "1")
 				if err != nil {
 					writeErr(w, err)
@@ -1591,7 +1698,12 @@ func (s *Server) middleware(m *http.ServeMux, callback http.HandlerFunc) http.Ha
 			}
 		}
 		httpRequests.Add(1)
-		m.ServeHTTP(w, r)
+		named, err := s.byName(m, r)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		m.ServeHTTP(w, named)
 	})
 }
 

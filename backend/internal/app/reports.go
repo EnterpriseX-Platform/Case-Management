@@ -281,8 +281,8 @@ func (s *Service) sendReport(ctx context.Context, d *store.Dashboard) error {
 
 // dashboardLink is the line with the address of a dashboard, when there is one.
 func (s *Service) dashboardLink(ctx context.Context, d *store.Dashboard) string {
-	if base := webBase(); base != "" {
-		return base + s.TenantPath(ctx) + appLink(engine.AppOf(ctx), "/dashboards/"+d.ID) + "\n"
+	if webBase() != "" {
+		return s.webURL(ctx, appLink(engine.AppOf(ctx), "/dashboards/"+d.ID)) + "\n"
 	}
 	return ""
 }

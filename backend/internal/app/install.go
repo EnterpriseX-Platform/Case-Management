@@ -45,10 +45,12 @@ type ManifestIcon struct {
 
 const defaultAccent, defaultHeader = "#0f62fe", "#161616"
 
+// manifest names the page that opens by start. The id keeps the names of
+// things: a phone takes a page with another id for another app.
 func (s *Service) manifest(ctx context.Context, start, name string, t *store.Theme) *WebManifest {
 	base := s.TenantPath(ctx)
 	accent := firstNonEmpty(t.Accent, defaultAccent)
-	m := &WebManifest{ID: base + start, Name: name, ShortName: cut(name, 24), Lang: "th", StartURL: base + start, Scope: base + "/", Display: "standalone",
+	m := &WebManifest{ID: base + start, Name: name, ShortName: cut(name, 24), Lang: "th", StartURL: base + s.Outward(ctx, start), Scope: base + "/", Display: "standalone",
 		Theme: firstNonEmpty(t.Header, defaultHeader), Background: "#ffffff"}
 	for _, n := range []int{192, 512} {
 		x := strconv.Itoa(n)

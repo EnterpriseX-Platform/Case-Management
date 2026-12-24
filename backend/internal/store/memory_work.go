@@ -33,6 +33,7 @@ func (m *Memory) PutUser(ctx context.Context, u *UserProfile) error {
 	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	u.UID = m.ident(KindUser, u.ID)
 	m.wk().users[u.ID] = cp(u)
 	return nil
 }
@@ -60,6 +61,7 @@ func (m *Memory) PutQueue(ctx context.Context, q *Queue) error {
 	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	q.ID = m.ident(KindQueue, q.Key)
 	m.wk().queues[q.Key] = cp(q)
 	return nil
 }
@@ -88,6 +90,7 @@ func (m *Memory) DeleteQueue(ctx context.Context, k string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().queues, k)
+	m.forget(KindQueue, k)
 	return nil
 }
 func (m *Memory) GetSettings(ctx context.Context) (*Settings, error) {
@@ -227,6 +230,7 @@ func (m *Memory) PutView(ctx context.Context, v *WorkView) error {
 	if m.wk().views == nil {
 		m.wk().views = map[string]*WorkView{}
 	}
+	v.UID = m.ident(KindView, v.ID)
 	m.wk().views[v.ID] = cp(v)
 	return nil
 }
@@ -246,6 +250,7 @@ func (m *Memory) DeleteView(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().views, id)
+	m.forget(KindView, id)
 	return nil
 }
 
@@ -256,6 +261,7 @@ func (m *Memory) PutWebhook(ctx context.Context, h *Webhook) error {
 	if m.wk().hooks == nil {
 		m.wk().hooks = map[string]*Webhook{}
 	}
+	h.UID = m.ident(KindWebhook, h.ID)
 	m.wk().hooks[h.ID] = cp(h)
 	return nil
 }
@@ -275,6 +281,7 @@ func (m *Memory) DeleteWebhook(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().hooks, id)
+	m.forget(KindWebhook, id)
 	return nil
 }
 func (m *Memory) ListOutbox(ctx context.Context, kind, status string, limit int) ([]*OutboxMsg, error) {
@@ -301,6 +308,7 @@ func (m *Memory) PutAssignRule(ctx context.Context, r *AssignRule) error {
 	if m.wk().rules == nil {
 		m.wk().rules = map[string]*AssignRule{}
 	}
+	r.UID = m.ident(KindAssignRule, r.ID)
 	m.wk().rules[r.ID] = cp(r)
 	return nil
 }
@@ -325,6 +333,7 @@ func (m *Memory) DeleteAssignRule(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().rules, id)
+	m.forget(KindAssignRule, id)
 	return nil
 }
 
@@ -335,6 +344,7 @@ func (m *Memory) PutAccess(ctx context.Context, a *AccessPolicy) error {
 	if m.wk().access == nil {
 		m.wk().access = map[string]*AccessPolicy{}
 	}
+	a.ID = m.ident(KindAccess, a.Role)
 	m.wk().access[a.Role] = cp(a)
 	return nil
 }
@@ -354,6 +364,7 @@ func (m *Memory) DeleteAccess(ctx context.Context, role string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().access, role)
+	m.forget(KindAccess, role)
 	return nil
 }
 
@@ -364,6 +375,7 @@ func (m *Memory) PutDashboard(ctx context.Context, d *Dashboard) error {
 	if m.wk().dash == nil {
 		m.wk().dash = map[string]*Dashboard{}
 	}
+	d.UID = m.ident(KindDashboard, d.ID)
 	m.wk().dash[d.ID] = cp(d)
 	return nil
 }
@@ -383,6 +395,7 @@ func (m *Memory) DeleteDashboard(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().dash, id)
+	m.forget(KindDashboard, id)
 	return nil
 }
 

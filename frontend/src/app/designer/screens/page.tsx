@@ -5,6 +5,7 @@ import Link from "@/components/TLink";
 import { useRouter } from "@/lib/nav";
 import { useState } from "react";
 import { api, Screen } from "@/lib/api";
+import { learn } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
 import NewItem from "@/components/NewItem";
@@ -20,12 +21,12 @@ export default function Screens() {
   const [creating, setCreating] = useState<"task" | "portal" | "case">();
   const [e, setE] = useState<string>();
   const create = (key: string, name: string) =>
-    api.put(`/api/screens/${key}`, { key, name, kind: creating, layout: { rows: creating === "portal" ? [] : creating === "case" ? [{ cols: [{ width: 12, widget: "caseInfo" }] }] : [{ cols: [{ width: 12, widget: "form" }] }, { cols: [{ width: 12, widget: "caseInfo" }] }] } })
-      .then(() => r.push(`/designer/screens/${key}`)).catch((x) => setE(x.message));
+    api.put<Screen>(`/api/screens/${key}`, { key, name, kind: creating, layout: { rows: creating === "portal" ? [] : creating === "case" ? [{ cols: [{ width: 12, widget: "caseInfo" }] }] : [{ cols: [{ width: 12, widget: "form" }] }, { cols: [{ width: 12, widget: "caseInfo" }] }] } })
+      .then((x) => { learn("screen", x.key, x.id ?? ""); r.push(`/designer/screens/${x.key}`); }).catch((x) => setE(x.message));
   return (
     <Page title={t("Screens")} actions={!creating && <><button className="btn" onClick={() => setCreating("portal")}>{t("New page")}</button><More><button className="btn-o" onClick={() => setCreating("task")}>{t("New work page")}</button><button className="btn-o" onClick={() => setCreating("case")}>{t("New case page")}</button></More></>}>
       <Err e={error ?? e} />
-      {creating && <NewItem label={t(creating === "portal" ? "New page" : creating === "case" ? "New case page" : "New work page")} onCreate={create} onCancel={() => setCreating(undefined)} />}
+      {creating && <NewItem label={t(creating === "portal" ? "New page" : creating === "case" ? "New case page" : "New work page")} taken={(data ?? []).map((x) => x.key)} onCreate={create} onCancel={() => setCreating(undefined)} />}
       {data?.length ? (
         <div className="tbl-fit"><table className="tbl">
           <thead><tr><th>{t("Screen")}</th><th>{t("Used for")}</th><th>{t("Roles")}</th></tr></thead>

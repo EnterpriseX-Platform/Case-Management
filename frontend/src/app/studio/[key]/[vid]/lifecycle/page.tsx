@@ -11,6 +11,7 @@ import { slugKey } from "@lowcode/core/keys";
 import { nodeId, Problem, problemText, stepOf, whyText } from "@lowcode/core/problems";
 import Link from "@/components/TLink";
 import { CHECKED, problemPage, readiness as readiness_ } from "@/lib/readiness";
+import { learn } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import { part } from "@lowcode/core/text";
 import { roleText } from "@/lib/app";
@@ -177,13 +178,14 @@ export default function LifecyclePage() {
   // chosen later on Screens & routing: that is what counts, so it is told here
   const put = step && !dirty ? routed?.find((x) => x.nodeId === bid(step.key))?.binding : undefined;
   const elsewhere = (now?: string, there?: string, words = there) => (there && there !== now ? `${t("Set on Screens & routing")}: ${words}` : undefined);
+  const putForm = async (key: string, name: string, schema: Form["schema"]) => { const f = await api.put<Form>(`/api/forms/${key}`, { key, name, schema }); learn("form", key, f.id ?? ""); };
   const freeKey = () => slugKey(`${v!.processKey}-${step!.key}`, "form", forms!.map((f) => f.key)); // never writes over another form
   const createForm = async () => {
     if (!step || !mkForm?.length || !v || !forms) return;
     const key = freeKey();
     const fields = mkForm.map((k) => caseFields.find((f) => f.key === k)!).filter(Boolean).map(fieldFromData);
     try {
-      await api.put(`/api/forms/${key}`, { key, name: step.name, schema: { fields } });
+      await putForm(key, step.name, { fields });
       setStep({ form: key });
       setMkForm(null);
       reloadForms();
@@ -194,7 +196,7 @@ export default function LifecyclePage() {
     if (!step || !v || !forms) return;
     const key = freeKey();
     try {
-      await api.put(`/api/forms/${key}`, { key, name: step.name, schema: { fields: [commentField(bid(step.key))] } });
+      await putForm(key, step.name, { fields: [commentField(bid(step.key))] });
       setStep({ form: key });
       reloadForms();
     } catch (x: any) { setE(whyText(x.message)); }
@@ -204,7 +206,7 @@ export default function LifecyclePage() {
     if (!step || !mine || !v || !forms) return;
     const key = freeKey();
     try {
-      await api.put(`/api/forms/${key}`, { key, name: `${mine.name} - ${step.name}`, schema: ownForm(mine, bid(step.key), askedByRequest) });
+      await putForm(key, `${mine.name} - ${step.name}`, ownForm(mine, bid(step.key), askedByRequest));
       setStep({ form: key });
       reloadForms();
     } catch (x: any) { setE(whyText(x.message)); }

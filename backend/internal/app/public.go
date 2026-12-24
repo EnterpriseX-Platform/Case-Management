@@ -51,12 +51,14 @@ type Visitor struct {
 
 // PublicOffer is one service as the public sees it.
 type PublicOffer struct {
-	App     string     `json:"app"`
-	Process string     `json:"process"`
-	Title   store.Text `json:"title"`
-	Intro   store.Text `json:"intro"`
-	Days    int        `json:"days,omitempty"`
-	AppName store.Text `json:"appName"`
+	App       string     `json:"app"`
+	AppID     string     `json:"appId,omitempty"`
+	Process   string     `json:"process"`
+	ProcessID string     `json:"processId,omitempty"`
+	Title     store.Text `json:"title"`
+	Intro     store.Text `json:"intro"`
+	Days      int        `json:"days,omitempty"`
+	AppName   store.Text `json:"appName"`
 	// Round says when it takes requests; nil means at any time.
 	Round *RoundState `json:"round,omitempty"`
 }
@@ -79,11 +81,12 @@ func (s *Service) contentOffers(ctx context.Context, app string, c *store.AppCon
 	out := []PublicOffer{}
 	names := s.processNames(ctx)
 	rounds, _ := s.RoundsNow(ctx, webActor(""))
+	appID, types := s.ID(ctx, store.KindApp, app), s.idsOf(ctx, store.KindProcess)
 	for _, p := range c.Parts {
 		if p.Public == nil {
 			continue
 		}
-		o := PublicOffer{App: app, Process: p.Process, Title: p.Public.Title, Intro: p.Public.Intro, Days: p.Public.Days, AppName: c.Name, Round: rounds[p.Process]}
+		o := PublicOffer{App: app, AppID: appID, Process: p.Process, ProcessID: types.id[p.Process], Title: p.Public.Title, Intro: p.Public.Intro, Days: p.Public.Days, AppName: c.Name, Round: rounds[p.Process]}
 		if o.Title.String() == "" {
 			o.Title = store.Text{Th: names[p.Process]}
 		}
@@ -641,6 +644,7 @@ type PublicStep struct {
 // PublicCase is what the person may see of their case.
 type PublicCase struct {
 	App      string           `json:"app"`
+	AppID    string           `json:"appId,omitempty"`
 	Number   string           `json:"number"`
 	Title    store.Text       `json:"title"`
 	Status   string           `json:"status"`
@@ -674,7 +678,7 @@ func (s *Service) Track(ctx context.Context, code string) (*PublicCase, error) {
 		return nil, err
 	}
 	names := s.processNames(ctx)
-	out := &PublicCase{App: v.App, Number: c.Number, Title: store.Text{Th: names[v.Process]}, Status: c.Status, At: v.At, From: v.From, Stages: []StageView{}, Steps: []PublicStep{},
+	out := &PublicCase{App: v.App, AppID: s.ID(ctx, store.KindApp, v.App), Number: c.Number, Title: store.Text{Th: names[v.Process]}, Status: c.Status, At: v.At, From: v.From, Stages: []StageView{}, Steps: []PublicStep{},
 		Files: []PublicDoc{}, Letters: []*Issued{}, Consents: []MyConsent{}, Limits: s.FileLimits(ctx)}
 	for _, o := range s.offers(ctx) {
 		if o.App == v.App && o.Process == v.Process {
@@ -869,8 +873,9 @@ func (s *Service) TrackAsk(ctx context.Context, code, kind, text string) error {
 
 // ---- letters
 
+// webURL is the address of a page, for a letter: with ids, however the path was kept.
 func (s *Service) webURL(ctx context.Context, path string) string {
-	return webBase() + s.TenantPath(ctx) + path
+	return webBase() + s.TenantPath(ctx) + s.Outward(ctx, path)
 }
 
 func (s *Service) mailReceipt(ctx context.Context, v *Visitor, r *Receipt) {

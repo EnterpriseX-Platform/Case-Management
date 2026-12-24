@@ -11,6 +11,7 @@ import Dropdown from "@lowcode/ui/Dropdown";
 import Icon from "@lowcode/ui/Icon";
 import Mark from "@lowcode/ui/Mark";
 import AppSign from "@/components/AppSign";
+import ById from "./ById";
 import IdleNotice from "./IdleNotice";
 import { appKey, herePath, outside, setDraft, tenant, withTenant } from "@/lib/tenant";
 import { NewsBar } from "./News";
@@ -22,10 +23,12 @@ import { appOf, hasPage, isAt, only, PICTURE } from "@/lib/menus";
 import { cameFrom, into, stayIn, useMenus } from "@/lib/useMenus";
 import AppSwitch, { hrefOf } from "./AppSwitch";
 import Link from "@/components/TLink";
-import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
+import { keyOf, same } from "@/lib/href";
+import { usePagePath, useRouter, useSearchParams } from "@/lib/nav";
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { api, Incident, Notification, WORK_CHANGED } from "@/lib/api";
 import { signOut } from "@/lib/oidc";
+import { useIds } from "@/lib/useIds";
 import { useSession } from "@/lib/useSession";
 import { setInstall } from "@/lib/install";
 import { visited } from "@/lib/recent";
@@ -72,7 +75,7 @@ export const letters = (name = "") => {
 
 /** The person at the right end: their page, the language, the way out. */
 function Me({ name, org }: { name: string; org?: string }) {
-  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), path = usePathname(), other = currentLang() === "th" ? "en" : "th";
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), path = usePagePath(), other = currentLang() === "th" ? "en" : "th";
   useEffect(() => setOpen(false), [path]);
   useAway(box, () => setOpen(false));
   return <div className="hdr-me" ref={box}>
@@ -99,7 +102,7 @@ function useAway(box: React.RefObject<HTMLElement | null>, shut: () => void) {
 
 function useCounts(ws: string, me?: string) {
   const [c, setC] = useState<{ work?: number; incidents?: number }>({});
-  const path = usePathname();
+  const path = usePagePath();
   useEffect(() => {
     if (!me) return;
     // everything the person can act on now: theirs, and what waits for their team
@@ -117,7 +120,7 @@ function useCounts(ws: string, me?: string) {
 /** What one sees while looking at the draft of an app. */
 function DraftBar({ app }: { app: AppView }) {
   return <div className="viewas">{t("Preview of the draft")} <b>{tx(app.name)}</b>, <span className="va-dd"><Dropdown placeholder="Seen as yourself" value={app.roles.length === 1 ? app.roles[0].key : undefined} options={(app.allRoles ?? []).map((r) => ({ value: r.key, label: `${t("seen as")} ${tx(r.name) || r.key}` }))}
-      onChange={(v) => { setDraft({ app: app.key, as: v || undefined }); location.assign(withTenant(`/a/${app.key}/home`)); }} /></span>, {t("no case can be opened from here")}{" "}
+      onChange={(v) => { setDraft({ app: app.key, id: app.id, as: v || undefined }); location.assign(withTenant(`/a/${app.key}/home`)); }} /></span>, {t("no case can be opened from here")}{" "}
     <button className="link" onClick={() => { const k = app.key; setDraft(null); location.assign(withTenant(`/designer/apps/${k}?tab=publish`)); }}>{t("Stop")}</button></div>;
 }
 
@@ -139,8 +142,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const theme = useTheme();
   const named = useRoleNames(s?.id);
   const asRole = typeof window !== "undefined" ? viewingAs() : "";
-  const path = usePathname();
+  const path = usePagePath(); // one page stays one page when its address turns to ids: counted once, and the menu stays open
   const router = useRouter();
+  useIds();
   const [nav, setNav] = useState(false); // the side menu on narrow screens
   // the tenant is known only in the browser: render nothing until then, so the
   // server page and the first browser render match (no second copy left behind)
@@ -198,17 +202,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   // what the search and the pins know: the menu of the app, or that of every app of the platform
   const entries = withApp ? appEntries(app) : mine.flatMap((a) => entriesOf(a).map((i) => ({ key: i.href, label: t(i.label), href: i.href, group: t(a.name), out: i.platform }))).filter((x, n, all) => all.findIndex((y) => y.key === x.key) === n);
 
+  const at = appKey(); // the id, or the name of an old address
   const sign = withApp && app && <AppSign name={first} logo={logo} sign={look.design?.sign} size={28} />;
   const brand = <>{logo ? <img className="hdr-logo" src={logo} alt="" /> : <Mark size={28} />}<b>{theme.product || "Case Management"}</b></>;
 
   return (
     <div className={"shell" + (withApp ? " shell-app" : "") + (inApp ? " shell-wide" : "") + (off && !inApp ? " side-off" : "")}>
-      <SignInAgain /><IdleNotice me={s.id} />{!withApp && <Suspense><Stay path={path} app={ws.key} read={read} /></Suspense>}
+      <SignInAgain /><IdleNotice me={s.id} /><Suspense><ById me={s.id} /></Suspense>{!withApp && <Suspense><Stay path={path} app={ws.key} read={read} /></Suspense>}
       <a className="skip" href="#main">{t("Skip to content")}</a>
       <header className="hdr">
         <button className="hdr-menu" aria-label={t(nav || (!off && !inApp) ? "Put the menu away" : "Menu")} aria-expanded={inApp ? nav : nav || !off} aria-controls="side" onClick={fold}><Icon name={nav ? "close" : "menu"} size={22} /></button>
         {!withApp && <Link href="/home" className="hdr-brand" aria-label={theme.product || "Case Management"}>{brand}</Link>}
-        <AppSwitch short={withApp ? tx(app?.short) : undefined} name={withApp ? first || (appError ? t("Choose an app") : "") : t(ws.name)} sign={sign} here={withApp ? `/${appKey()}` : ws.key} apps={apps} mine={mine} first={(a) => entriesOf(a)[0]} accent={theme.accent} />
+        <AppSwitch short={withApp ? tx(app?.short) : undefined} name={withApp ? first || (appError ? t("Choose an app") : "") : t(ws.name)} sign={sign} here={withApp ? `/${keyOf("app", at)}` : ws.key} apps={apps} mine={mine} first={(a) => entriesOf(a)[0]} accent={theme.accent} />
         {theme.org && <span className="hdr-org">{theme.org}</span>}
         <HeaderSearch entries={entries} me={s.id} />
         <Link href="/search" className="hdr-i hdr-small" aria-label={t("Search")}><Icon name="search" size={22} /></Link>
@@ -224,7 +229,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <aside id="side" className={"side" + (nav ? " open" : "") + (inApp ? " side-app" : "")}>
           {withApp && app && <Suspense><AppMenuNav app={app} /></Suspense>}
           {withApp && app?.mayEdit && !app.preview && <a className="side-a side-edit" href={withTenant(`/designer/apps/${app.key}`)}><span>{t("Change this app")}</span></a>}
-          {withApp && !app?.preview && apps.filter((a) => a.key === appKey()).map((a) => <Fragment key={a.key}>
+          {withApp && !app?.preview && apps.filter((a) => a.id === at || same("app", a.key, at)).map((a) => <Fragment key={a.key}>
             {a.duties?.some((d) => ["owner", "auditor", "dpo"].includes(d)) && <a className="side-a" href={withTenant(`/admin/audit?app=${a.key}`)}><span>{t("Audit log")}</span></a>}
             {a.duties?.includes("dpo") && <a className="side-a" href={withTenant("/admin/privacy")}><span>{t("Personal data")}</span></a>}</Fragment>)}
           {!withApp && items.map((i) => {

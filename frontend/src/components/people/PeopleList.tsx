@@ -25,7 +25,7 @@ export default function PeopleList({ orgs, choices, onChanged }: { orgs: Organiz
   const [page, setPage] = useState(1);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [every, setEvery] = useState(false); // all the filter picks, also on other pages
-  const [open, setOpen] = useState<string>();
+  const [open, setOpen] = useState<string>(); // by uid: a path says no sign-in name
   const [bulk, setBulk] = useState(false);
   const [msg, setMsg] = useState<string>();
   const [e, setE] = useState<string>();
@@ -70,7 +70,7 @@ export default function PeopleList({ orgs, choices, onChanged }: { orgs: Organiz
         const rights = (u.roles ?? []).filter((r) => RIGHTS[r]).map((r) => t(RIGHTS[r]));
         return <tr key={u.id} className={u.state === "active" ? "" : "pp-off"}>
           <td className="fl-tick"><input type="checkbox" aria-label={u.name || u.id} checked={every || sel.has(u.id)} onChange={() => flip(u.id)} /></td>
-          <td><button className="link" onClick={() => setOpen(u.id)}>{u.name || u.id}</button><div className="small muted">{u.position ? `${u.position}, ` : ""}{u.id}</div></td>
+          <td><button className="link" onClick={() => setOpen(u.uid ?? u.id)}>{u.name || u.id}</button><div className="small muted">{u.position ? `${u.position}, ` : ""}{u.id}</div></td>
           {!!orgs.length && <td className="small">{orgName(u.organization) || "-"}</td>}
           <td className="small">{[...rights, ...ownRoles(u.roles).map(roleText)].join(", ") || "-"}</td>
           <td className="small nw">{t(STATES[u.state])}{u.until && u.state === "active" && <div className="muted">{t("until")} {date(u.until)}</div>}</td>

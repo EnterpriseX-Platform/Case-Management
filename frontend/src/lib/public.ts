@@ -3,6 +3,7 @@
 // tab only, and never stands in an address.
 import { useEffect, useState } from "react";
 import { api, ApiError, FileLimits, FileMeta, FileRef, StageView } from "./api";
+import { learn } from "./href";
 import type { Issued } from "./letters";
 import type { Point } from "@lowcode/forms/differences";
 import type { NewsItem } from "./news";
@@ -15,13 +16,13 @@ import type { Text } from "@lowcode/core/text";
 import type { Theme } from "@lowcode/look/theme";
 import { useLoad } from "@lowcode/core/useLoad";
 
-export type Offer = { app: string; process: string; title: Text; intro: Text; days?: number; appName: Text; round?: RoundState };
+export type Offer = { app: string; /** the ids are missing from an older server */ appId?: string; process: string; processId?: string; title: Text; intro: Text; days?: number; appName: Text; round?: RoundState };
 export type PublicHome = { services: Offer[]; news: NewsItem[]; org: string; notice: NoticeNow | null };
 export type PublicForm = Offer & { /** missing while no round is open */ schema: Schema | null; purposes: Purpose[]; notice: NoticeNow | null; limits: FileLimits; ticket: string; rules?: DataRuleDef[]; look?: Theme[] };
 export type Receipt = { number: string; code: string; at: string; from: string; due?: string; mailed?: boolean };
 export type PublicStep = { id: string; name: string; note?: string; due?: string; schema: Schema; data: Record<string, unknown>; purposes: Purpose[]; points?: Point[] };
 export type PublicCase = {
-  /** the app it was sent to */ app?: string; number: string; title: Text; status: string; at: string; from: string; due?: string; closed?: string; stages: StageView[]; steps: PublicStep[];
+  /** the app it was sent to */ app?: string; appId?: string; number: string; title: Text; status: string; at: string; from: string; due?: string; closed?: string; stages: StageView[]; steps: PublicStep[];
   files: { id: string; name: string; size: number; contentType: string; at: string }[]; letters?: Issued[]; consents: MyData["consents"]; matters: Matter[]; limits: FileLimits; look?: Theme[];
   /** missing: this service has no messages */ talk?: { id: string; at: string; mine: boolean; reply?: string; text: string; gone?: boolean; files?: { id: string; name: string; size: number }[] }[] | null;
 };
@@ -67,7 +68,7 @@ let home: { t: string; data: Promise<PublicHome> } | undefined;
 export function usePublicHome() {
   return useLoad(() => {
     const t = tenant();
-    if (!home || home.t !== t) home = { t, data: api.get<PublicHome>("/api/public") };
+    if (!home || home.t !== t) home = { t, data: api.get<PublicHome>("/api/public").then((x) => { for (const o of x.services ?? []) { learn("app", o.app, o.appId ?? ""); learn("process", o.process, o.processId ?? ""); } return x; }) };
     const h = home;
     h.data.catch(() => { if (home === h) home = undefined; });
     return h.data;

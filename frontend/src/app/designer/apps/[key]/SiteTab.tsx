@@ -7,6 +7,7 @@ import { Err, Field } from "@/components/ui";
 import { api, fetchBlob, type Screen } from "@/lib/api";
 import { tx } from "@/lib/app";
 import { checkText, move, part, withPart } from "@/lib/appdraft";
+import { learn } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import type { FileAnswer } from "@/lib/publicfile";
 import { qrPath } from "@/lib/qr";
@@ -26,15 +27,21 @@ import Dropdown from "@lowcode/ui/Dropdown";
 import Modal from "@lowcode/ui/Modal";
 import { Toggle } from "@lowcode/ui/Toggle";
 import { useDialog } from "@lowcode/ui/useDialog";
+import { frameOf } from "./frame";
 import type { Shared } from "./page";
 
 /** A page was made or filled: the preview reads the pages again. */
 const PAGES = "cm-site-pages";
+/** The site as the preview gets it, with the ids of what stands on it: its addresses hold them. */
+function draftSite({ d, c, screens, procs, nameOf }: Pick<Shared, "d" | "c" | "screens" | "procs" | "nameOf">) {
+  const x = siteOfDraft(d.key, c, screens, nameOf), of = (all: { key: string; id?: string }[]) => Object.fromEntries(all.flatMap((y) => (y.id ? [[y.key, y.id]] : [])));
+  return { ...x, site: { ...x.site, appId: d.id, ids: { app: of([d]), screen: of([...Object.values(x.pages), ...(x.site.home ? [x.site.home] : [])]), process: of(procs.filter((p) => c.parts?.some((y) => y.public && y.process === p.key))) } } };
+}
 /** Answers the preview, in whichever tab it stands: the site as the draft has it now. */
-export function SiteAnswers({ d, c, screens, nameOf }: Shared) {
-  const asked = useRef(new Set<Window>()), now = useRef({ c, screens, nameOf });
-  now.current = { ...now.current, c, nameOf };
-  const tell = useCallback(() => asked.current.forEach((w) => { try { w.postMessage({ cmSite: siteOfDraft(d.key, now.current.c, now.current.screens, now.current.nameOf) }, location.origin); } catch { asked.current.delete(w); } }), [d.key]);
+export function SiteAnswers({ d, c, screens, procs, nameOf }: Shared) {
+  const asked = useRef(new Set<Window>()), now = useRef({ d, c, screens, procs, nameOf });
+  now.current = { ...now.current, d, c, procs, nameOf };
+  const tell = useCallback(() => asked.current.forEach((w) => { try { w.postMessage({ cmSite: draftSite(now.current) }, location.origin); } catch { asked.current.delete(w); } }), []);
   // a page may have been changed in its own editor meanwhile
   const fresh = useCallback(() => api.get<Screen[]>("/api/screens").then((x) => { now.current.screens = x; }).catch(() => {}).then(tell), [tell]);
   useEffect(() => {
@@ -69,7 +76,7 @@ export function SiteTab(s: Shared) {
       <Address app={d.key} live={!!d.live} />
       <Toggle label={t("Site is on")} on={site.on} disabled={readOnly} set={(on) => set({ on })} /></div>
     {d.checks.some((x) => x.tab === "site") && <ul className="ap-checks">{d.checks.filter((x) => x.tab === "site").map((x, i) => <li key={i} className={x.level}><span>{checkText(x)}</span></li>)}</ul>}
-    {at === "look" ? <SiteLook {...s} site={site} set={set} /> : at === "address" ? <Domains app={d.key} live={!!d.live} /> : <div className="sb-2"><Words {...s} site={site} set={set} show={setPath} /><Preview app={d.key} path={path} /></div>}
+    {at === "look" ? <SiteLook {...s} site={site} set={set} /> : at === "address" ? <Domains app={d.key} live={!!d.live} /> : <div className="sb-2"><Words {...s} site={site} set={set} show={setPath} /><Preview app={d.key} frame={frameOf(d)} path={path} /></div>}
   </>;
 }
 type Part = Shared & { site: SiteSettings; set: (x: Partial<SiteSettings>) => void };
@@ -107,7 +114,7 @@ function Words({ d, c, readOnly: off, screens, nameOf, site, set, show }: Part &
   /** An empty page of the screen designer that belongs to the site from now on. */
   const create = async (title: string) => {
     const key = slugKey(title, `page-${Math.random().toString(36).slice(2, 7)}`), full = portals.some((x) => x.key === key) ? `${key}-${Math.random().toString(36).slice(2, 5)}` : key;
-    try { const x = await api.put<Screen>(`/api/screens/${full}`, { key: full, name: title, kind: "portal", layout: { rows: [] } }); setMade([...made, { ...x, key: full, name: title, kind: "portal" } as Screen]); setE(undefined);
+    try { const x = await api.put<Screen>(`/api/screens/${full}`, { key: full, name: title, kind: "portal", layout: { rows: [] } }); learn("screen", full, x.id ?? ""); setMade([...made, { ...x, key: full, name: title, kind: "portal" } as Screen]); setE(undefined);
       set({ pages: [...pages, { key: full, title }] }); window.dispatchEvent(new Event(PAGES)); show(`/p/${full}`); setName(undefined);
     } catch (x) { setE((x as Error).message); }
   };
@@ -165,7 +172,7 @@ function Templates({ off, app, c, site, nameOf, onMade, onError }: { off: boolea
       const old = mine ?? (from && { key: own, name: from.name, kind: from.kind, layout: from.layout });
       const x = makePages(key, { key: app, name: tx(site.title) ? site.title : c.name, intro: site.tagline }, { for: "site", services: known, old: old ?? null });
       const more = x.pages.filter((p) => !now.some((y) => y.key === p.key)); // a second page somebody worked on is left as it is
-      for (const p of [x.home, ...more]) await api.put(`/api/screens/${encodeURIComponent(p.key)}`, p);
+      for (const p of [x.home, ...more]) learn("screen", p.key, (await api.put<Screen>(`/api/screens/${encodeURIComponent(p.key)}`, p)).id ?? "");
       onMade(x); setOpen(false);
     } catch (x) { onError((x as Error).message); }
     setBusy("");
@@ -176,19 +183,19 @@ function Templates({ off, app, c, site, nameOf, onMade, onError }: { off: boolea
 }
 
 const SCREENS = { computer: [1366, 820], phone: [390, 780] } as const;
-function Preview({ app, path }: { app: string; path: string }) {
+function Preview({ app, frame, path }: { app: string; frame: string; path: string }) {
   const [on, setOn] = useState<keyof typeof SCREENS>("computer"), box = useRef<HTMLDivElement>(null), [w, setW] = useState(600), [W, least] = SCREENS[on], k = Math.min(1, w / W);
   // as much of the page as the window has room for
   const tall = Math.round(Math.max(least * k, Math.min(window.innerHeight - 160, 820))), H = Math.round(tall / k);
   useEffect(() => { if (!box.current) return; const o = new ResizeObserver(([x]) => setW(x.contentRect.width)); o.observe(box.current); return () => o.disconnect(); }, []);
   return <div className="sb-pv"><div className="seg">{([["computer", "Computer"], ["phone", "Phone"]] as const).map(([x, l]) => <button key={x} type="button" aria-pressed={x === on} className={x === on ? "on" : ""} onClick={() => setOn(x)}>{t(l)}</button>)}</div>
-    <div ref={box} className="sb-box" style={{ height: tall }}><iframe name={`cm-draft:${app}`} title={t("Preview of the site")} src={withTenant(`/site/${app}${path}`)} style={{ width: W, height: H, transform: `scale(${k})`, left: Math.max(0, (w - W * k) / 2) }} /></div></div>;
+    <div ref={box} className="sb-box" style={{ height: tall }}><iframe name={frame} title={t("Preview of the site")} src={withTenant(`/site/${app}${path}`)} style={{ width: W, height: H, transform: `scale(${k})`, left: Math.max(0, (w - W * k) / 2) }} /></div></div>;
 }
 
 function SiteLook({ d, c, readOnly, site, set }: Part) {
   const { now: _n, portal: _p, ...org } = useTheme(), me = useSession(), [e, setE] = useState<string>(), at = `/site/${d.key}`;
   return <><Err e={e} /><p className="small muted">{t("It begins with the look of the app. What you change here counts only on the site.")}</p>
-    <LookStudio value={site.theme ?? {}} base={over(over(org, { header: "#ffffff" }), c.theme)} under={[{ header: "#ffffff" }, c.theme ?? {}]} frame={`cm-draft:${d.key}`} footer readOnly={readOnly} me={me?.id} admin={has(me, "cm:admin")} onError={setE}
+    <LookStudio value={site.theme ?? {}} base={over(over(org, { header: "#ffffff" }), c.theme)} under={[{ header: "#ffffff" }, c.theme ?? {}]} frame={frameOf(d)} footer readOnly={readOnly} me={me?.id} admin={has(me, "cm:admin")} onError={setE}
       pages={[{ value: at, label: t("First page"), tab: t("First page") }, { value: `${at}/services`, label: t("Services"), tab: t("Services") }, { value: `${at}/me`, label: t("My requests"), tab: t("My requests") }, { value: `${at}/track`, label: t("Follow a request") }]}
       onChange={(x: Theme) => set({ theme: Object.keys(x).length ? x : undefined })} /></>;
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/app"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
 
@@ -93,14 +94,15 @@ func TestAlertRules(t *testing.T) {
 	boss := app.Actor{ID: "boss", Roles: []string{app.RoleSupervisor}}
 	now := time.Now()
 	s.Now = func() time.Time { return now }
-	if _, err := s.SaveContacts(ctx, boss, []store.Contact{{ID: "ops", Name: "Ops", Emails: []string{"ops@example.test"}}}); err != nil {
-		t.Fatal(err)
+	cs, err := s.SaveContacts(ctx, boss, []store.Contact{{ID: "ops", Name: "Ops", Emails: []string{"ops@example.test"}}})
+	if err != nil || !id.Valid(cs[0].ID) {
+		t.Fatalf("a contact with an id of its own making: %+v %v", cs, err)
 	}
 	if _, err := s.SaveAlertRule(ctx, boss, store.AlertRule{Name: "bad", Query: `{a="b"}`, Op: ">"}); err == nil {
 		t.Fatal("log query accepted as an alert")
 	}
 	r, err := s.SaveAlertRule(ctx, boss, store.AlertRule{Name: "Busy", Query: `sum(count_over_time({case_type="ops", event="case.started"}[5m]))`,
-		Op: ">", Threshold: 1, Every: "1m", For: "2m", Contacts: []string{"ops"}, Message: "{{ $value }} cases started"})
+		Op: ">", Threshold: 1, Every: "1m", For: "2m", Contacts: []string{cs[0].ID}, Message: "{{ $value }} cases started"})
 	if err != nil {
 		t.Fatal(err)
 	}

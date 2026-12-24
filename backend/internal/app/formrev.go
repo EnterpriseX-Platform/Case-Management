@@ -21,7 +21,7 @@ func (s *Service) FormOf(ctx context.Context, versionID, key string) (*store.For
 	if v, err := s.S.GetVersion(ctx, versionID); err == nil {
 		if rev := v.FormRevs[key]; rev > 0 {
 			if f, err := s.S.GetForm(ctx, fmt.Sprintf("%s%s%d", key, revMark, rev)); err == nil {
-				f.Key = key
+				f.ID, f.Key = s.ID(ctx, store.KindForm, key), key
 				return f, nil
 			}
 		}
@@ -80,7 +80,7 @@ func (s *Service) keepForms(ctx context.Context, v *store.Version, p *bpmn.Proce
 		}
 		c := *f
 		c.Key = fmt.Sprintf("%s%s%d", k, revMark, f.Version)
-		c.ID = c.Key
+		c.ID = "" // the store gives the copy one of its own
 		if err := s.S.PutForm(ctx, &c); err != nil {
 			return err
 		}

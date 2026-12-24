@@ -39,6 +39,9 @@ type Memory struct {
 	news      map[string]*News
 	newsReads map[string]*NewsRead
 
+	idMu sync.Mutex // taken last, whatever else is held
+	ids  map[string]map[string]string
+
 	kidMu sync.Mutex
 	kids  map[string]*Memory // the other tenants' data, by tenant key (home store only)
 	child bool
@@ -94,6 +97,7 @@ func (m *Memory) PutProcess(ctx context.Context, p *ProcessDef) error {
 	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	p.ID = m.ident(KindProcess, p.Key)
 	m.procs[p.Key] = cp(p)
 	return nil
 }
@@ -166,6 +170,7 @@ func (m *Memory) PutForm(ctx context.Context, f *Form) error {
 	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	f.ID = m.ident(KindForm, f.Key)
 	m.forms[f.Key] = cp(f)
 	return nil
 }
@@ -194,6 +199,7 @@ func (m *Memory) PutScreen(ctx context.Context, s *Screen) error {
 	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	s.ID = m.ident(KindScreen, s.Key)
 	m.screens[s.Key] = cp(s)
 	return nil
 }

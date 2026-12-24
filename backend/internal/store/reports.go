@@ -17,7 +17,8 @@ type MailFile struct {
 // columns, grouping (by period or by a field) and totals. It runs on screen,
 // exports to PDF / Excel and can be e-mailed on a schedule.
 type ReportTemplate struct {
-	ID          string     `json:"id"`
+	ID          string     `json:"id"` // its name: what menus hold
+	UID         string     `json:"uid,omitempty"`
 	Name        string     `json:"name"`
 	Description string     `json:"description,omitempty"`
 	Owner       string     `json:"owner"`
@@ -94,10 +95,10 @@ type ReportHead struct {
 }
 
 func (p *Postgres) PutReportTemplate(ctx context.Context, t *ReportTemplate) error {
-	return p.putDoc(ctx, "report_template", t.ID, t)
+	return p.putNamed(ctx, "report_template", t.ID, t, &t.UID)
 }
 func (p *Postgres) ListReportTemplates(ctx context.Context) ([]*ReportTemplate, error) {
-	return many[ReportTemplate](ctx, p.q(ctx), `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind='report_template' ORDER BY data->>'name'`, p.tenant(ctx))
+	return many[ReportTemplate](ctx, p.q(ctx), `SELECT `+withUID+` FROM cm_doc WHERE tenant_id=$1 AND kind='report_template' ORDER BY data->>'name'`, p.tenant(ctx))
 }
 func (p *Postgres) DeleteReportTemplate(ctx context.Context, id string) error {
 	return p.exec(ctx, `DELETE FROM cm_doc WHERE tenant_id=$1 AND kind='report_template' AND key=$2`, p.tenant(ctx), id)
@@ -110,6 +111,7 @@ func (m *Memory) PutReportTemplate(ctx context.Context, t *ReportTemplate) error
 	if m.wk().rtpl == nil {
 		m.wk().rtpl = map[string]*ReportTemplate{}
 	}
+	t.UID = m.ident(KindReport, t.ID)
 	m.wk().rtpl[t.ID] = cp(t)
 	return nil
 }
@@ -129,5 +131,6 @@ func (m *Memory) DeleteReportTemplate(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.wk().rtpl, id)
+	m.forget(KindReport, id)
 	return nil
 }

@@ -2,6 +2,7 @@
 // Screen builder: blocks are dragged from the left onto the page as people
 // will see it, and set on the right. The preview shows a real case.
 import Link from "@/components/TLink";
+import { keyOf } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import { useParams } from "@/lib/nav";
 import { useEffect, useState } from "react";
@@ -28,7 +29,7 @@ export default function ScreenBuilder() {
   const { key } = useParams<{ key: string }>();
   const dlg = useDialog();
   const [look, setLook] = useState(false), [device, setDevice] = useState<Device>("computer"), [lang, setLang] = useState<"th" | "en">("th");
-  const h = useBuilder<Screen>({ key, name: "", kind: "task", layout: { rows: [{ cols: [{ width: 12, widget: "form" }] }] } },
+  const h = useBuilder<Screen>({ key: keyOf("screen", key), name: "", kind: "task", layout: { rows: [{ cols: [{ width: 12, widget: "form" }] }] } },
     { on: !look, ask: () => dlg.confirm(t("Leave without saving?"), { ok: t("Leave"), danger: true, body: t("What you changed here is lost.") }) });
   const s = h.now, dirty = h.dirty;
   const [rev, setRev] = useState<number>(); // of the one the server has

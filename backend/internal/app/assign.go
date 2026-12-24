@@ -9,6 +9,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -252,10 +253,13 @@ func (s *Service) SaveAssignRule(ctx context.Context, by Actor, r *store.AssignR
 	if r.Then.MaxPerPerson < 0 || r.Then.Urgency < -100 || r.Then.Urgency > 100 {
 		return nil, invalid("cap must be 0 or more and urgency between -100 and 100")
 	}
-	if r.ID == "" {
+	rs, err := s.S.ListAssignRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(rs, func(x *store.AssignRule) bool { return x.ID == r.ID }) {
 		r.ID = id.New()
 		if r.Order == 0 {
-			rs, _ := s.S.ListAssignRules(ctx)
 			r.Order = len(rs) + 1
 		}
 	}
@@ -264,6 +268,7 @@ func (s *Service) SaveAssignRule(ctx context.Context, by Actor, r *store.AssignR
 		return nil, err
 	}
 	s.flushRules(ctx)
+	s.flushIDs(ctx, store.KindAssignRule)
 	return r, nil
 }
 
@@ -272,6 +277,7 @@ func (s *Service) DeleteAssignRule(ctx context.Context, by Actor, ruleID string)
 		return ErrForbidden
 	}
 	s.flushRules(ctx)
+	defer s.flushIDs(ctx, store.KindAssignRule)
 	return s.record(ctx, by, "assignrule.delete", "assignrule", ruleID, nil, func(ctx context.Context) error { return s.S.DeleteAssignRule(ctx, ruleID) })
 }
 

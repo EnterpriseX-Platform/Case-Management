@@ -197,6 +197,13 @@ func TestTenantsAreSeparate(t *testing.T) {
 		var k map[string]string
 		e = docs.GetIdP(ctx, "key", "signing", &k)
 		add("GetIdP", k, e)
+		for kind, key := range map[string]string{store.KindProcess: "p", store.KindForm: "f", store.KindScreen: "s", store.KindUser: "u", store.KindQueue: "q",
+			store.KindView: "vw", store.KindWebhook: "h", store.KindAssignRule: "r", store.KindDashboard: "d", store.KindReport: "rt", store.KindOrg: "O", store.KindRegistration: "r@x"} {
+			i, e := st.Ident(ctx, kind, key)
+			add("Ident of "+kind, i, e)
+			all, e := st.Idents(ctx, kind)
+			add("Idents of "+kind, all, e)
+		}
 		if sc, ok := st.(store.Scaler); ok {
 			_ = sc.RollupDaily(ctx, now)
 			m, e := sc.DailyMetrics(ctx, now.AddDate(0, 0, -1), now.AddDate(0, 0, 1), "")
@@ -209,7 +216,7 @@ func TestTenantsAreSeparate(t *testing.T) {
 
 	put(a, secret)
 	kinds := read(a)
-	if len(kinds) < 45 {
+	if len(kinds) < 69 {
 		t.Fatalf("the test reads only %d kinds back in the writing tenant: %v", len(kinds), kinds)
 	}
 	for _, other := range []context.Context{b, base} { // another tenant, and the home one
@@ -219,6 +226,16 @@ func TestTenantsAreSeparate(t *testing.T) {
 	}
 	// the same ids in the other tenant change nothing in the first
 	put(b, "tenant-b")
+	for k, v := range read(b) {
+		if strings.HasPrefix(k, "Ident") && v == kinds[k] {
+			t.Errorf("%s is the same in both: %s", k, v)
+		}
+	}
+	for k, v := range read(a) {
+		if strings.HasPrefix(k, "Ident") && v != kinds[k] {
+			t.Errorf("%s of a changed: %s, was %s", k, v, kinds[k])
+		}
+	}
 	for k, v := range read(a) {
 		if strings.Contains(v, "tenant-b") {
 			t.Errorf("%s of a shows b's data: %s", k, v)

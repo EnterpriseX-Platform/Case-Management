@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/engine"
 )
@@ -74,10 +75,36 @@ func (s *Service) liveApps(ctx context.Context) map[string]*liveApp {
 			if err != nil {
 				return nil, fmt.Errorf("release %d of app %s: %w", a.Live, a.Key, err)
 			}
+			s.stampIDs(ctx, &r.Content)
 			out[a.Key] = newLiveApp(a, &r.Content)
 		}
 		return out, nil
 	})
+}
+
+// stampIDs gives the copies in a release the ids their things have now. A thing
+// deleted since keeps the id of then; one that never had any goes by its name.
+// It asks the tables alone: ID would ask for the apps that are being prepared.
+func (s *Service) stampIDs(ctx context.Context, c *store.AppContent) {
+	then := func(ref string) string {
+		if id.Valid(ref) {
+			return ref
+		}
+		return ""
+	}
+	pages, dashes, reports := s.idsOf(ctx, store.KindScreen), s.idsOf(ctx, store.KindDashboard), s.idsOf(ctx, store.KindReport)
+	for i := range c.Screens {
+		x := &c.Screens[i]
+		x.ID = firstNonEmpty(pages.id[x.Key], then(x.ID), x.Key)
+	}
+	for i := range c.Dashboards {
+		x := &c.Dashboards[i]
+		x.UID = firstNonEmpty(dashes.id[x.ID], then(x.UID), then(x.ID))
+	}
+	for i := range c.Reports {
+		x := &c.Reports[i]
+		x.UID = firstNonEmpty(reports.id[x.ID], then(x.UID), then(x.ID))
+	}
 }
 
 func (s *Service) flushApps(ctx context.Context) { s.apps.flush(s.tenantOf(ctx)) }

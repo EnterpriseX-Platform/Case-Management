@@ -4,7 +4,8 @@
 import type { PartPick } from "./pick";
 import { useEffect, useState } from "react";
 import { api, SESSION_BACK } from "./api";
-import { appKey, draftOf, setDraft, siteNow } from "./tenant";
+import { learn } from "./href";
+import { appHere, draftOf, setDraft, siteNow } from "./tenant";
 import { tx, type Text } from "@lowcode/core/text";
 import { orgRoleName } from "./rolenames";
 import { type Theme } from "@lowcode/look/theme";
@@ -33,10 +34,10 @@ export type AppContent = {
   /** its site on the web, for everyone */ site?: SiteSettings;
 };
 export type AppView = {
-  key: string; name: Text; short?: Text; description?: string; release: number; preview?: boolean; paused?: boolean; menu: AppMenu[]; home?: AppHome;
-  parts: { process: string; name: string; create?: boolean; theme?: Theme }[]; roles: AppRole[]; theme?: Theme; notice?: AppNotice; mayEdit?: boolean; allRoles?: AppRole[]; /** sees what is for every role */ all?: boolean; period?: Period; /** by entry of the menu: what its number counts, where that is another list */ counted?: Record<string, Text>;
+  /** missing from an older server */ id?: string; key: string; name: Text; short?: Text; description?: string; release: number; preview?: boolean; paused?: boolean; menu: AppMenu[]; home?: AppHome;
+  parts: { process: string; processId?: string; name: string; create?: boolean; theme?: Theme }[]; roles: AppRole[]; theme?: Theme; notice?: AppNotice; mayEdit?: boolean; allRoles?: AppRole[]; /** sees what is for every role */ all?: boolean; period?: Period; /** by entry of the menu: what its number counts, where that is another list */ counted?: Record<string, Text>;
 };
-export type MyApp = { key: string; name: Text; description?: string; theme?: Theme; work: number; duties?: string[] };
+export type MyApp = { id?: string; key: string; name: Text; description?: string; theme?: Theme; work: number; duties?: string[] };
 
 /** Where a menu entry leads. */
 export function menuHref(m: AppMenu): string {
@@ -60,7 +61,7 @@ export function menuHref(m: AppMenu): string {
 type State = { id: string; app: AppView | null; error?: string };
 let state: State = { id: "", app: null };
 const subs = new Set<() => void>();
-const idNow = () => { const k = appKey(); const d = k ? draftOf(k) : null; return k ? `${k}|${d ? "draft" : ""}|${d?.as ?? ""}` : ""; };
+const idNow = () => { const k = appHere(); const d = k ? draftOf() : null; return k ? `${k}|${d ? "draft" : ""}|${d?.as ?? ""}` : ""; };
 
 const told = () => subs.forEach((f) => f());
 /** again: the same app once more; what is shown stays until the answer comes. */
@@ -71,7 +72,7 @@ function load(again = false) {
   if (!id || siteNow()) return; // the pages for the public have what they need from the site
   const as = draftOf()?.as;
   api.get<AppView>(`/api/app${as ? `?as=${encodeURIComponent(as)}` : ""}`)
-    .then((app) => { if (state.id === id) { state = { id, app }; told(); } })
+    .then((app) => { learn("app", app.key, app.id ?? ""); if (state.id === id) { state = { id, app }; told(); } })
     .catch((e) => {
       if (state.id !== id) return;
       if (e.status === 401) return; // the sign-in on top of the page asks again

@@ -89,6 +89,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, linkBase strin
 	}
 	u := &store.UserProfile{ID: email, Name: strings.TrimSpace(in.Name), Email: email, Roles: roles, Active: false,
 		Organization: org, Phone: strings.TrimSpace(in.Phone), Position: strings.TrimSpace(in.Position), UserType: in.UserType}
+	defer s.flushIDs(ctx, store.KindUser, store.KindRegistration)
 	if err := s.S.PutUser(ctx, u); err != nil {
 		return nil, err
 	}

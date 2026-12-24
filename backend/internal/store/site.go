@@ -65,7 +65,8 @@ type SiteStore interface {
 }
 
 func (m *Memory) DropDocsBefore(ctx context.Context, kind string, before time.Time) error {
-	x := m.at(ctx).id()
+	m = m.at(ctx)
+	x := m.id()
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	for k, b := range x.docs[docKind(kind)] {
@@ -74,6 +75,7 @@ func (m *Memory) DropDocsBefore(ctx context.Context, kind string, before time.Ti
 		}
 		if json.Unmarshal(b, &v) == nil && !v.At.IsZero() && v.At.Before(before) {
 			delete(x.docs[docKind(kind)], k)
+			m.forget(docKind(kind), k)
 		}
 	}
 	return nil

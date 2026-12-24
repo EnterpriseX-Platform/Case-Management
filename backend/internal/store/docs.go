@@ -33,7 +33,15 @@ func (p *Postgres) Lock(ctx context.Context, name string) error {
 func docKind(k string) string { return "x." + k }
 
 func (m *Memory) PutDoc(ctx context.Context, kind, key string, v any) error {
-	return memPut(m.at(ctx), docKind(kind), key, v)
+	m, k := m.at(ctx), docKind(kind)
+	if !withIDs[k] {
+		return memPut(m, k, key, v)
+	}
+	raw, err := laid(v, m.ident(k, key))
+	if err != nil {
+		return err
+	}
+	return memPut(m, k, key, raw)
 }
 
 func (m *Memory) GetDoc(ctx context.Context, kind, key string, out any) error {
@@ -71,7 +79,7 @@ func (p *Postgres) PutDoc(ctx context.Context, kind, key string, v any) error {
 
 func (p *Postgres) GetDoc(ctx context.Context, kind, key string, out any) error {
 	var raw []byte
-	err := p.q(ctx).QueryRow(ctx, `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind=$2 AND key=$3`, p.tenant(ctx), docKind(kind), key).Scan(&raw)
+	err := p.q(ctx).QueryRow(ctx, `SELECT `+withAnyID+` FROM cm_doc WHERE tenant_id=$1 AND kind=$2 AND key=$3`, p.tenant(ctx), docKind(kind), key).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -86,7 +94,7 @@ func (p *Postgres) DeleteDoc(ctx context.Context, kind, key string) error {
 }
 
 func (p *Postgres) ListDocs(ctx context.Context, kind, prefix string) ([]json.RawMessage, error) {
-	rows, err := p.q(ctx).Query(ctx, `SELECT data FROM cm_doc WHERE tenant_id=$1 AND kind=$2 AND starts_with(key,$3) ORDER BY key COLLATE "C"`, p.tenant(ctx), docKind(kind), prefix)
+	rows, err := p.q(ctx).Query(ctx, `SELECT `+withAnyID+` FROM cm_doc WHERE tenant_id=$1 AND kind=$2 AND starts_with(key,$3) ORDER BY key COLLATE "C"`, p.tenant(ctx), docKind(kind), prefix)
 	if err != nil {
 		return nil, err
 	}

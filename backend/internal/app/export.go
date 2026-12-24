@@ -319,7 +319,7 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 		}
 	}
 	for _, d := range c.Dashboards {
-		d.Owner = ""
+		d.Owner, d.UID = "", ""
 		d.Report = nil // people's addresses
 		d.Rev, d.UpdatedBy = 0, ""
 		if err := p.put("dashboards/"+d.ID+".json", d); err != nil {
@@ -327,12 +327,15 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 		}
 	}
 	for _, t := range c.Reports {
-		t.Owner, t.Roles, t.Rev, t.UpdatedBy = "", nil, 0, ""
+		t.UID, t.Owner, t.Roles, t.Rev, t.UpdatedBy = "", "", nil, 0, ""
 		if err := p.put("reports/"+t.ID+".json", t); err != nil {
 			return nil, "", err
 		}
 	}
 	c.Lists = s.packLists(ctx, slices.Concat(c.Lists, c.Views)) // shared views its pages show become lists of the app
+	for i := range c.Lists {
+		c.Lists[i].UID = ""
+	}
 	c.Screens, c.Dashboards, c.Reports, c.Views = nil, nil, nil, nil
 	if err := p.put("app.json", AppFile{Key: key, Content: c}); err != nil {
 		return nil, "", err

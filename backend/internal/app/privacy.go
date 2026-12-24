@@ -27,6 +27,7 @@ import (
 
 // Purpose is one reason personal data is used.
 type Purpose struct {
+	ID         string     `json:"id,omitempty"`
 	Key        string     `json:"key"`
 	Name       store.Text `json:"name"`
 	Text       store.Text `json:"text"`                 // what a person reads when asked, or in the notice
@@ -103,9 +104,12 @@ func (s *Service) SavePurpose(ctx context.Context, by Actor, p Purpose) (*Purpos
 	if old.No > 0 && (old.Name != p.Name || old.Text != p.Text || old.Basis != p.Basis) {
 		p.No++
 	}
-	p.By, p.At = by.ID, s.Now()
-	return &p, s.record(ctx, by, "purpose.save", "purpose", p.Key, map[string]any{"name": p.Name.String(), "basis": p.Basis, "no": p.No, "was": old.Basis, "off": p.Off},
+	p.ID, p.By, p.At = "", by.ID, s.Now()
+	err = s.record(ctx, by, "purpose.save", "purpose", p.Key, map[string]any{"name": p.Name.String(), "basis": p.Basis, "no": p.No, "was": old.Basis, "off": p.Off},
 		func(ctx context.Context) error { return s.S.PutDoc(ctx, "purpose", p.Key, p) })
+	s.flushIDs(ctx, store.KindPurpose)
+	p.ID = s.ID(ctx, store.KindPurpose, p.Key)
+	return &p, err
 }
 
 func (s *Service) purpose(ctx context.Context, key string) (*Purpose, error) {

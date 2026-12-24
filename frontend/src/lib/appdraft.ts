@@ -13,7 +13,7 @@ export type Member = { user: string; roles?: string[]; /** when it ends by itsel
 export type Access = { everyone?: boolean; roles?: string[]; members?: Member[] };
 export type Duty = { user: string; duty: string };
 export type AppDetail = {
-  key: string; status: "draft" | "live" | "paused"; live?: number; last?: number; draft: AppContent; access: Access; team?: Duty[]; rev: number;
+  /** missing from an older server */ id?: string; key: string; status: "draft" | "live" | "paused"; live?: number; last?: number; draft: AppContent; access: Access; team?: Duty[]; rev: number;
   updatedAt: string; releases: Release[]; checks: Check[]; liveNow?: AppContent; outside?: Record<string, number>;
   review?: { by: string; at: string }; mayEdit: boolean; mayOwn: boolean; mayDecide: boolean; solo: boolean;
 };

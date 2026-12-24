@@ -28,7 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await connection(); // every answer has its own nonce, so no page is made in advance
   const site = siteTold((await headers()).get(SITE_HEADER)); // a page of the site of an app has a frame of its own
   return (
-    <html lang={site ? "th" : "en"} suppressHydrationWarning {...(site?.own ? { "data-site-tenant": site.tenant, "data-site-app": site.app } : {})}>
+    <html lang={site ? "th" : "en"} suppressHydrationWarning {...(site?.own ? { "data-site-tenant": site.tenant, "data-site-app": site.app, "data-site-also": site.also } : {})}>
       <body><Parts />{site ? <SiteShell>{children}</SiteShell> : <Shell>{children}</Shell>}</body>
     </html>
   );

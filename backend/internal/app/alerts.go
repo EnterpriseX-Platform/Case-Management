@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -123,9 +124,7 @@ func (s *Service) SaveAlertRule(ctx context.Context, by Actor, r store.AlertRule
 			return nil, invalid("message: %v", err)
 		}
 	}
-	if r.ID == "" {
-		r.ID = id.New()
-	}
+	r.ID = partID(r.ID, slices.ContainsFunc(s.observability(ctx).AlertRules, func(x store.AlertRule) bool { return x.ID == r.ID }))
 	err = s.updateObservability(ctx, by, "alert.save", r.ID, map[string]any{"name": r.Name, "query": r.Query}, func(o *store.Observability) {
 		for i, x := range o.AlertRules {
 			if x.ID == r.ID {
@@ -160,13 +159,12 @@ func (s *Service) SaveContacts(ctx context.Context, by Actor, cs []store.Contact
 	if !s.canBuildDashboards(ctx, by) || !s.canExplore(ctx, by) {
 		return nil, ErrForbidden
 	}
+	was := s.observability(ctx).Contacts
 	for i := range cs {
 		if strings.TrimSpace(cs[i].Name) == "" {
 			return nil, invalid("every contact point needs a name")
 		}
-		if cs[i].ID == "" {
-			cs[i].ID = id.New()
-		}
+		cs[i].ID = partID(cs[i].ID, slices.ContainsFunc(was, func(x store.Contact) bool { return x.ID == cs[i].ID }))
 	}
 	return cs, s.updateObservability(ctx, by, "alert.contacts", "contacts", map[string]any{"count": len(cs)}, func(o *store.Observability) { o.Contacts = cs })
 }
@@ -175,12 +173,10 @@ func (s *Service) SaveSilences(ctx context.Context, by Actor, ss []store.Silence
 	if !s.canBuildDashboards(ctx, by) || !s.canExplore(ctx, by) {
 		return nil, ErrForbidden
 	}
-	keep := []store.Silence{}
+	was, keep := s.observability(ctx).Silences, []store.Silence{}
 	for _, x := range ss {
 		if x.Until.After(s.Now()) {
-			if x.ID == "" {
-				x.ID = id.New()
-			}
+			x.ID = partID(x.ID, slices.ContainsFunc(was, func(y store.Silence) bool { return y.ID == x.ID }))
 			keep = append(keep, x)
 		}
 	}

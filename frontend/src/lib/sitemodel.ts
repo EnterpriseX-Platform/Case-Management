@@ -2,6 +2,7 @@
 // what follows from both. Nothing here asks the server (that is site.ts).
 import type { Screen } from "./api.ts";
 import type { AppContent } from "./app.ts";
+import { toIds, type IdTable } from "./href.ts";
 import type { NewsItem } from "./news.ts";
 import type { Offer, PublicCase } from "./public.ts";
 import { locale, t } from "@lowcode/core/i18n";
@@ -21,7 +22,8 @@ export type SiteSettings = {
 
 // ---- GET /api/public/site (X-Tenant, X-App): 404 while it is off or the app is not published
 export type Site = {
-  app: string; title: Text; tagline?: Text; theme?: Theme; home: Screen | null; pages: { key: string; title: Text }[]; menu: SiteMenu[];
+  app: string; /** missing from an older server, as the ids below */ appId?: string; /** of what the site shows: all that a visitor's addresses can hold */ ids?: IdTable;
+  title: Text; tagline?: Text; theme?: Theme; home: Screen | null; pages: { key: string; id?: string; title: Text }[]; menu: SiteMenu[];
   accounts: SiteAccounts; contact?: SiteContact; links?: { label: Text; url: string }[]; staff?: boolean;
   services: Offer[]; /** the newest six */ news: NewsItem[]; /** there is a privacy notice */ notice: boolean; /** there is open data */ data: boolean;
   /** the bound domain, which is then the address to name: "fund.go.th" */ domain?: string;
@@ -29,7 +31,7 @@ export type Site = {
 };
 
 /** One request of the person who is signed in. */
-export type SiteRequest = { id: string; number: string; service: Text; title: Text; status: string; /** the stage it is at, in words */ stage?: string; stageEn?: string; /** something waits for the person */ todo: boolean; updatedAt: string };
+export type SiteRequest = { id: string; appId?: string; processId?: string; number: string; service: Text; title: Text; status: string; /** the stage it is at, in words */ stage?: string; stageEn?: string; /** something waits for the person */ todo: boolean; updatedAt: string };
 
 // ---- pure: what the menu holds, which entry is lit
 /** Where an entry leads, as an address of the site. */
@@ -57,12 +59,15 @@ export function siteMenu(s: Pick<Site, "menu" | "pages" | "services" | "news" | 
   const add = (kind: SiteMenu["kind"], on: boolean) => (on ? [{ kind, label: MENU_WORDS[kind] }] : []);
   return [...add("home", true), ...add("services", s.services.length > 0), ...add("track", s.services.length > 0), ...(s.pages ?? []).map((p): SiteMenu => ({ kind: "page", to: p.key, label: p.title })), ...add("news", s.news.length > 0), ...add("data", !!s.data)];
 }
-/** Which entry of the menu a page belongs to: at most one, the closest; -1 for none. */
+/** The service an address asks for, by its id or by its name. */
+export const offerOf = (all: Offer[] | undefined, ref: string): Offer | undefined => all?.find((o) => o.process === ref) ?? all?.find((o) => o.processId === ref);
+
+/** Which entry of the menu a page belongs to: at most one, the closest; -1 for none. Either name of a thing counts. */
 export function siteMenuAt(menu: SiteMenu[], path: string): number {
-  const here = path.replace(/[?#].*$/, "").replace(/(.)\/$/, "$1");
+  const here = toIds(path.replace(/[?#].*$/, "").replace(/(.)\/$/, "$1"));
   let best = -1, long = -1;
   menu.forEach((m, i) => {
-    const h = siteMenuHref(m), own = h === here || (h !== "/" && here.startsWith(h + "/")) || (m.kind === "services" && here.startsWith("/s/"));
+    const h = toIds(siteMenuHref(m)), own = h === here || (h !== "/" && here.startsWith(h + "/")) || (m.kind === "services" && here.startsWith("/s/"));
     const n = m.kind === "services" && here.startsWith("/s/") ? 1 : h.length;
     if (m.kind !== "link" && own && n > long) { best = i; long = n; }
   });

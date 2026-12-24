@@ -436,6 +436,7 @@ func (s *Service) createAccount(ctx context.Context, email, name, password strin
 	if err := s.S.PutUser(ctx, u); err != nil {
 		return nil, err
 	}
+	s.flushIDs(ctx, store.KindUser)
 	if err := s.setPassword(ctx, email, u.ID, password, false); err != nil {
 		return nil, err
 	}

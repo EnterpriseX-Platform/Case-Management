@@ -23,6 +23,7 @@ test("names stay, also in another order and inside each other", () => {
   assert.equal(explain("conflict: this work was given to you by name; ask a supervisor to give it to someone else", 409), REFUSALS["this work was given to you by name; ask a supervisor to give it to someone else"]);
   assert.equal(say('conflict: กรม.go.th is with the app "กองทุน" of your organisation: take it away there first'), "แอป กองทุน ของหน่วยงานคุณใช้ กรม.go.th อยู่ ให้นำออกจากแอปนั้นก่อน");
   assert.equal(say("version 2 is published; clone it to make changes"), "เวอร์ชัน 2 เป็นฉบับที่เผยแพร่แล้ว ให้สร้างเวอร์ชันใหม่จากเวอร์ชันนี้เพื่อแก้ไข");
+  assert.equal(say("the key abcdefghijklmnopqrstuvwx looks like an id: choose a readable one"), "คีย์ abcdefghijklmnopqrstuvwx มีรูปแบบเหมือนรหัสที่ระบบสร้าง ให้ตั้งชื่อที่อ่านเข้าใจได้");
   assert.equal(say("line 4: the activity ends before it begins"), "บรรทัดที่ 4: กิจกรรมสิ้นสุดก่อนวันเริ่ม");
   assert.equal(say("ชื่อโครงการ: required; วงเงิน: must be a number"), "ชื่อโครงการ: ยังไม่ได้กรอก; วงเงิน: ต้องเป็นตัวเลข");
 });

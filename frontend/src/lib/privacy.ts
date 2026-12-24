@@ -1,7 +1,7 @@
 // Personal data: purposes, notices, consents, requests.
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { appKey } from "./tenant";
+import { appHere } from "./tenant";
 export { purposesChanged, usePurposes } from "@lowcode/core/purposes";
 export type { Purpose } from "@lowcode/core/types";
 import type { AppNotice, Text } from "./app";
@@ -14,7 +14,7 @@ export type MyData = {
   consents: { app?: string; purpose: string; name: Text; text: string; given: boolean; at: string; then?: string; newer?: boolean; asked: number; yes: number }[];
   cases: { id: string; number: string; title: string; app?: string; type: string; status: string; createdAt: string; erased?: string }[];
 };
-export type Destruction = { id: string; process?: string; reason: string; status: "asked" | "running" | "refused" | "done"; askedBy: string; askedAt: string; decidedBy?: string; decidedAt?: string; answer?: string;
+export type Destruction = { id: string; process?: string; processId?: string; reason: string; status: "asked" | "running" | "refused" | "done"; askedBy: string; askedAt: string; decidedBy?: string; decidedAt?: string; answer?: string;
   cases: { id: string; number: string; process: string; closedAt: string; state?: string; files?: number }[] | null };
 export type NoticeNow = { sum: string; app?: string; notice: AppNotice; since: string; acked?: string };
 
@@ -25,7 +25,7 @@ export const kindText = (k: string) => (k === "breach" ? "Breach of personal dat
 /** The notice in force here, with whether the person confirmed it. */
 export function useNotice(me?: string): [NoticeNow | null | undefined, (n: NoticeNow) => void] {
   const [n, setN] = useState<NoticeNow | null>();
-  const app = typeof window === "undefined" ? "" : appKey();
+  const app = typeof window === "undefined" ? "" : appHere();
   useEffect(() => { if (me) api.get<{ notice: NoticeNow | null }>("/api/notice").then((x) => setN(x.notice)).catch(() => setN(null)); }, [me, app]);
   return [n, setN];
 }

@@ -69,7 +69,7 @@ func (s *Server) reportRoutes(h route) {
 			if !s.S.MayBuildReports(r.Context(), actor(r)) || t == nil {
 				return nil, app.ErrForbidden
 			}
-			t.ID = ""
+			t.ID, t.UID = "", ""
 		} else {
 			var err error
 			if t, err = s.S.ReportTemplate(r.Context(), actor(r), r.PathValue("id")); err != nil {

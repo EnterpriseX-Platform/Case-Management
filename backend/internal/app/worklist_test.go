@@ -44,7 +44,7 @@ func TestWorkListPages(t *testing.T) {
 		k.ok(err)
 		return p
 	}
-	first := func(p *app.WorkPage) string { return p.Rows[0]["work"].(*store.Work).CaseNumber }
+	first := func(p *app.WorkPage) string { return p.Rows[0]["work"].(app.ShownWork).CaseNumber }
 
 	p := ask(app.WorkAsk{Size: 10})
 	if p.Total != 229 || len(p.Rows) != 10 || p.Counts != (app.WorkCounts{All: 229, Mine: 1, Queue: 228, Late: 3}) || first(p) != "N-000" {
@@ -72,7 +72,7 @@ func TestWorkListPages(t *testing.T) {
 	if p = ask(app.WorkAsk{Case: "x005"}); p.Total != 1 || first(p) != "N-005" {
 		t.Fatal(p.Total)
 	}
-	if p = ask(app.WorkAsk{Scope: "held"}); p.Total != 1 || p.Rows[0]["work"].(*store.Work).Draft != nil {
+	if p = ask(app.WorkAsk{Scope: "held"}); p.Total != 1 || p.Rows[0]["work"].(app.ShownWork).Draft != nil {
 		t.Fatal(p.Total)
 	}
 	// groups keep their count over the pages; "all" is for supervisors only

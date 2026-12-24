@@ -194,7 +194,8 @@ func TestClaimByCode(t *testing.T) {
 		t.Fatal("the inner id goes to somebody without an account")
 	}
 	// letters lead to the site, and to its own domain once it has one
-	if _, body := tokenIn(t, s, ctx, "/site/front/track"); !strings.Contains(body, "https://case.example.test"+s.TenantPath(ctx)+"/site/front/track") {
+	track := "/site/" + s.ID(ctx, store.KindApp, "front") + "/track"
+	if _, body := tokenIn(t, s, ctx, track); !strings.Contains(body, "https://case.example.test"+s.TenantPath(ctx)+track) {
 		t.Fatal(body)
 	}
 	ann, ben := visitorAccount(t, s, ctx, "Ann"), visitorAccount(t, s, ctx, "Ben")

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { mayTake, useMyAccess } from "@/lib/access";
+import { keyOf } from "@/lib/href";
 import { t } from "@/lib/i18n";
 import { useLoad } from "@lowcode/core/useLoad";
 import Dropdown from "@lowcode/ui/Dropdown";
@@ -16,7 +17,7 @@ const DEFAULT = ["number", "title", "caseType", "stage", "status", "createdAt", 
 
 export default function ExportCases({ filter, title }: { filter: CaseFilter; title?: string }) {
   const [open, setOpen] = useState(false);
-  const acc = useMyAccess(), key = filter.process ? String(filter.process) : undefined;
+  const acc = useMyAccess(), key = filter.process ? keyOf("process", String(filter.process)) : undefined; // rights are kept by name
   if (!mayTake(acc, "export", key) && !mayTake(acc, "print", key)) return null;
   return (
     <>
@@ -27,7 +28,7 @@ export default function ExportCases({ filter, title }: { filter: CaseFilter; tit
 }
 
 function ExportDialog({ filter, title, onClose }: { filter: CaseFilter; title?: string; onClose: () => void }) {
-  const acc = useMyAccess(), key = filter.process ? String(filter.process) : undefined;
+  const acc = useMyAccess(), key = filter.process ? keyOf("process", String(filter.process)) : undefined;
   const { data: cols } = useLoad(() => api.get<ExportColumn[]>("/api/exports/columns"));
   const [sel, setSel] = useState<string[]>(() => {
     try { const v = localStorage.getItem("cm.exportCols"); if (v) return JSON.parse(v); } catch { /* storage blocked */ }

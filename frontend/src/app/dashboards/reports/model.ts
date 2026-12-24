@@ -2,7 +2,7 @@ import type { Report, Rule } from "@lowcode/dashboards/model";
 import type { Ask, Block, Head, Value } from "./doc";
 
 export type ReportTemplate = {
-  id?: string; name: string; description?: string; owner?: string; roles?: string[];
+  id?: string; /** the name definitions use for it */ key?: string; name: string; description?: string; owner?: string; roles?: string[];
   process?: string; where?: Rule[]; from?: string; to?: string; dateField?: string;
   columns: string[]; groupBy?: string; totals?: string[]; schedule?: Report; updatedAt?: string; rev?: number;
   /** "document": written from blocks (doc.ts), with a draft beside what people see */

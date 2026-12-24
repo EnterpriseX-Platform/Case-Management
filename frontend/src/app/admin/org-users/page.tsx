@@ -16,7 +16,7 @@ export default function OrgUsers() {
   const [e, setE] = useState<string>();
   const [msg, setMsg] = useState<string>();
   const dlg = useDialog();
-  const change = (u: UserProfile, p: Record<string, unknown>) => api.put(`/api/org/users/${encodeURIComponent(u.id)}`, p).then(() => { setMsg(t("Saved")); setE(undefined); reload(); }).catch((x) => setE(x.message));
+  const change = (u: UserProfile, p: Record<string, unknown>) => api.put(`/api/org/users/${encodeURIComponent(u.uid ?? u.id)}`, p).then(() => { setMsg(t("Saved")); setE(undefined); reload(); }).catch((x) => setE(x.message));
   const byOrg = new Map<string, UserProfile[]>();
   (data ?? []).forEach((u) => byOrg.set(u.organization ?? "", [...(byOrg.get(u.organization ?? "") ?? []), u]));
   return (
@@ -37,7 +37,7 @@ export default function OrgUsers() {
                 <td>{(types ?? []).length ? <Dropdown options={(types ?? []).map((x) => ({ value: x.key, label: x.label }))} value={u.userType ?? ""} onChange={(v) => change(u, { userType: v })} placeholder="—" /> : <span className="small">{u.userType || "-"}</span>}</td>
                 <td><button className={"check" + (u.active ? " on" : "")} onClick={() => change(u, { active: !u.active })}>{u.active ? "✓" : ""}</button></td>
                 <td className="small">{dt(u.lastSeen)}</td>
-                <td className="nw"><button className="link small" onClick={async () => (await dlg.confirm(`${t("Reset the second factor of")} ${u.name || u.id}?`, { ok: t("Reset"), danger: true })) && api.post(`/api/users/${encodeURIComponent(u.id)}/mfa-reset`).then(() => setMsg(t("Second factor reset"))).catch((x) => setE(x.message))}>{t("Reset second factor")}</button></td>
+                <td className="nw"><button className="link small" onClick={async () => (await dlg.confirm(`${t("Reset the second factor of")} ${u.name || u.id}?`, { ok: t("Reset"), danger: true })) && api.post(`/api/users/${encodeURIComponent(u.uid ?? u.id)}/mfa-reset`).then(() => setMsg(t("Second factor reset"))).catch((x) => setE(x.message))}>{t("Reset second factor")}</button></td>
               </tr>
             ))}</tbody>
           </table>

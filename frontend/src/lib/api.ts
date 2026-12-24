@@ -199,12 +199,12 @@ export const api = {
 export type { FileMeta, FileRef, FileLimits, CondRule, Cond, ChoiceFrom, Field, StartRow, SimilarRule, FormPage, Form, Schema, SignLine, Choice, DataFieldDef, DataRuleDef, BackStep } from "@lowcode/core/types";
 export type { Binding, Step, Panel, Routing, Escalation } from "@lowcode/flow/types";
 export type SearchHit = {
-  id: string; number: string; title: string; processKey: string; caseTypeName: string; status: string; stage?: string;
+  id: string; number: string; title: string; processKey: string; processId?: string; appId?: string; caseTypeName: string; status: string; stage?: string;
   createdAt: string; updatedAt: string; snippet: { text: string; hit?: boolean }[];
 };
 export type ProcessDef = { id: string; key: string; name: string; description?: string; category?: string; parentKey?: string; numberPrefix?: string; number?: NumberFormat; flowType?: "stages" | "diagram" | "simple" };
 export type Version = {
-  id: string; processKey: string; no: number; status: string; fiscalYear?: number; bpmn: string; note?: string;
+  id: string; processKey: string; /** missing from an older server, as every id beside a name */ processId?: string; no: number; status: string; fiscalYear?: number; bpmn: string; note?: string;
   createdBy: string; approvedBy?: string; publishedAt?: string; createdAt: string; clonedFrom?: string;
   model?: CaseModel | null;
 };
@@ -237,7 +237,7 @@ export type Instance = { id: string; status: string; vars: Record<string, unknow
 export type Case = {
   /** the round it was opened in */ round?: string;
   /** the earlier case it was begun from */ continues?: string;
-  id: string; number: string; processKey: string; versionId: string; title: string; fiscalYear?: number;
+  id: string; number: string; processKey: string; processId?: string; appId?: string; versionId: string; title: string; fiscalYear?: number;
   parentId?: string; status: string; instance: Instance; stage?: string; relatedIds?: string[]; createdBy: string; createdAt: string; updatedAt: string;
   organization?: string; hold?: { by: string; at: string; reason: string }; erased?: { at: string; by: string; reason: string };
   // in lists: the stage and the open steps, in words
@@ -246,7 +246,7 @@ export type Case = {
 export type Work = {
   id: string; instanceId: string; tokenId: string; node: string; name: string; role?: string; assignee?: string;
   ui: "form" | "external" | "none"; decision?: string; formKey?: string; url?: string; embed?: boolean; screenKey?: string;
-  input?: Record<string, unknown>; sla?: string; dueAt?: string; caseId: string; caseNumber: string; caseTitle: string;
+  input?: Record<string, unknown>; sla?: string; dueAt?: string; processId?: string; appId?: string; caseId: string; caseNumber: string; caseTitle: string;
   status: string; createdAt: string; completedBy?: string; completedAt?: string;
   queue?: string; urgency?: number; goalAt?: string; delegatedFrom?: string;
   draft?: Record<string, unknown>; draftAt?: string; draftBy?: string;
@@ -321,18 +321,18 @@ export type Connector = {
 
 // ---- work management ----
 export type OutOfOffice = { from?: string; to?: string; delegate?: string };
-export type UserProfile = { id: string; name: string; same?: string; email?: string; pendingEmail?: string; login?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string; organization?: string; phone?: string; position?: string; userType?: string };
-export type Organization = { code: string; name: string; type?: string; active: boolean; effectiveFrom?: string; effectiveTo?: string; /** the organisation this one belongs to */ parent?: string; attrs?: Record<string, string>; updatedAt?: string };
+export type UserProfile = { /** the sign-in name, as fields and rules hold it */ id: string; /** what addresses say instead of it */ uid?: string; name: string; same?: string; email?: string; pendingEmail?: string; login?: string; roles: string[]; skills?: string[]; capacity?: number; attributes?: Record<string, string>; active: boolean; ooo?: OutOfOffice; lastSeen?: string; organization?: string; phone?: string; position?: string; userType?: string };
+export type Organization = { id?: string; code: string; name: string; type?: string; active: boolean; effectiveFrom?: string; effectiveTo?: string; /** the organisation this one belongs to */ parent?: string; attrs?: Record<string, string>; updatedAt?: string };
 export type PasswordPolicy = { minLength?: number; classes?: number; history?: number; expiryDays?: number };
 export type Security = { mfa?: "off" | "optional" | "required"; mfaRoles?: string[]; emailCode?: boolean; trustProviderMfa?: boolean; idleMinutes?: number; lockAfter?: number; lockMinutes?: number; sessionHours?: number; trustedProxies?: string[]; signInDays?: number; trafficDays?: number; password: PasswordPolicy };
 export type UserType = { key: string; label: string; roles?: string[] };
 export type SignUpSettings = { open: boolean; roles?: string[]; userTypes?: UserType[]; approval?: "" | "auto" | "approval"; requireOrganization?: boolean };
-export type RegistrationRec = { email: string; name: string; phone?: string; position?: string; userType?: string; organization?: string; status: string; createdAt: string; decidedBy?: string; decidedAt?: string; reason?: string };
+export type RegistrationRec = { id?: string; email: string; name: string; phone?: string; position?: string; userType?: string; organization?: string; status: string; createdAt: string; decidedBy?: string; decidedAt?: string; reason?: string };
 export type SignInEvent = { id: number; at: string; email: string; user?: string; result: string; ip?: string; agent?: string };
 export type MFAStatus = { policy: string; required: boolean; totp: boolean; email: boolean; emailOffered: boolean; recoveryLeft: number };
-export type Queue = { key: string; name: string; roles?: string[]; members?: string[]; supervisors?: string[] };
+export type Queue = { id?: string; key: string; name: string; roles?: string[]; members?: string[]; supervisors?: string[] };
 export type Calendar = { enabled: boolean; days: number[]; start: string; end: string; holidays?: string[]; holidayNames?: Record<string, string>; tz?: string; yearOffset?: number };
-export type Notification = { id: string; at: string; kind: string; title: string; body?: string; titleEn?: string; bodyEn?: string; link?: string; read: boolean };
+export type Notification = { id: string; at: string; kind: string; title: string; body?: string; titleEn?: string; bodyEn?: string; link?: string; appId?: string; read: boolean };
 export type Incident = { id: string; caseId: string; caseNumber: string; processKey: string; tokenId: string; node: string; nodeName: string; message: string; status: string; createdAt: string; resolvedAt?: string; resolvedBy?: string; resolution?: string };
 
 export type CaseAccess = { level: "none" | "view" | "work" | "manage"; actions?: Record<string, boolean> | null; apps?: string[]; without?: string[] };

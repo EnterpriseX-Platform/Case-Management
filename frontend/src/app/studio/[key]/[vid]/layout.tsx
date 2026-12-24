@@ -3,7 +3,7 @@
 // mode shows the no-code designers; developer mode adds the BPMN editor,
 // raw model and export.
 import Link from "@/components/TLink";
-import { useParams, usePathname, useRouter } from "@/lib/nav";
+import { usePagePath, useParams, usePathname, useRouter } from "@/lib/nav";
 import { useEffect, useRef, useState } from "react";
 import { api, fetchBlob, Lifecycle, ProcessDef, Step, Version } from "@/lib/api";
 import { Problem, problemsOf, problemText, whyText } from "@lowcode/core/problems";
@@ -36,7 +36,7 @@ const NEXT: Record<string, { a: string; label: string; role: string }[]> = {
 
 export default function StudioLayout({ children }: { children: React.ReactNode }) {
   const { key, vid } = useParams<{ key: string; vid: string }>();
-  const path = usePathname();
+  const path = usePathname(), page = usePagePath(); // one page stays one page when its address turns to ids: asked for once
   const r = useRouter();
   const s = useSession();
   const [p, setP] = useState<ProcessDef>();
@@ -50,7 +50,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
     api.get<ProcessDef>(`/api/processes/${key}`).then(setP).catch(() => {});
     api.get<Version>(`/api/versions/${vid}`).then(setV).catch((x) => setE(x.message));
   };
-  useEffect(load, [key, vid, path]);
+  useEffect(load, [key, vid, page]);
   // the list of versions under this frame changes the status too
   useEffect(() => { const f = () => { api.get<Version>(`/api/versions/${vid}`).then(setV).catch(() => {}); }; window.addEventListener("cm-version", f); return () => window.removeEventListener("cm-version", f); }, [vid]);
   const toggle = () => { const d = !dev; setDev(d); try { localStorage.setItem("cm.studio.dev", d ? "1" : "0"); } catch {} };
@@ -93,8 +93,8 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
     <div className="studio">
       <div className="studio-head">
         <div className="studio-name">
-          <span className="small"><Link href="/studio">{t("Apps")}</Link>{dev && <> / <span className="mono">{key}</span></>} /</span>
-          <h1>{p?.name ?? key} <Link className="studio-ver" href={`/studio/${key}/${vid}/versions`} title={t("Versions")}>v{v?.no}</Link>{p && <span className="flow-kind">{t(({ diagram: "Diagram flow", simple: "Simple steps" } as Record<string, string>)[p.flowType ?? ""] ?? "Stages flow")}</span>}</h1>
+          <span className="small"><Link href="/studio">{t("Apps")}</Link>{dev && <> / <span className="mono">{p?.key}</span></>} /</span>
+          <h1>{p?.name} <Link className="studio-ver" href={`/studio/${key}/${vid}/versions`} title={t("Versions")}>v{v?.no}</Link>{p && <span className="flow-kind">{t(({ diagram: "Diagram flow", simple: "Simple steps" } as Record<string, string>)[p.flowType ?? ""] ?? "Stages flow")}</span>}</h1>
         </div>
         <div className="actions">
           {v && <Status s={v.status} />}
@@ -108,7 +108,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
           {dev && <a className="btn-o" href={`/api/processes/${key}/export?version=${vid}`} onClick={async (ev) => {
             ev.preventDefault();
             try {
-              const a = document.createElement("a"); a.href = URL.createObjectURL(await fetchBlob(`/api/processes/${key}/export?version=${vid}`)); a.download = `${key}-v${v?.no}.cmpack`; a.click();
+              const a = document.createElement("a"); a.href = URL.createObjectURL(await fetchBlob(`/api/processes/${key}/export?version=${vid}`)); a.download = `${p?.key ?? key}-v${v?.no}.cmpack`; a.click();
             } catch (x) { setE((x as Error).message); }
           }}>{t("Export")}</a>}
         </div>

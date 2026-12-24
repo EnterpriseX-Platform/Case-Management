@@ -6,7 +6,7 @@ export type OpenRound = { id: string; name: string; fiscalYear?: number; /** mis
 export type RoundState = { open: OpenRound[]; next?: string; opens?: string; closed?: string; message?: string };
 export type RoundExcept = { org?: string; user?: string; until: string };
 export type Round = { id: string; name: string; fiscalYear?: number; from: string; to: string; lastSend?: string; except?: RoundExcept[] };
-export type RoundPlan = { process: string; rev: number; on: boolean; rounds: Round[]; message?: string; days?: number; roles?: string[] };
+export type RoundPlan = { process: string; processId?: string; rev: number; on: boolean; rounds: Round[]; message?: string; days?: number; roles?: string[] };
 
 const DAY = 86_400_000;
 export const newRoundId = () => "r" + Math.random().toString(36).slice(2, 12);

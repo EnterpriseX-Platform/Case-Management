@@ -15,7 +15,7 @@ import { TonePick } from "@lowcode/ui/Tone";
 import { Toggle } from "@lowcode/ui/Toggle";
 
 type Opt = { value: string; label: string };
-type P = { model: CaseModel; fields: AskedField[]; /** reports written as a document that are in use */ reports: { id: string; name: string }[]; roles: string[]; lang: "th" | "en"; disabled: boolean; onChange: (p: Pick<CaseModel, "head" | "tabs">) => void };
+type P = { model: CaseModel; fields: AskedField[]; /** reports written as a document that are in use, by the name a definition holds */ reports: { id: string; name: string }[]; roles: string[]; lang: "th" | "en"; disabled: boolean; onChange: (p: Pick<CaseModel, "head" | "tabs">) => void };
 
 /** Nothing set is no head at all: the page then is as it always was. */
 function tidy(h: CaseHead): CaseHead | undefined {

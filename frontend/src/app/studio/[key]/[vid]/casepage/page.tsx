@@ -17,7 +17,7 @@ export default function CasePageOf() {
   const { data: loaded, error } = useLoad(() => api.get<CaseModel>(`/api/versions/${vid}/model`), [vid]);
   const { data: asked } = useLoad(() => api.get<AskedField[]>(`/api/versions/${vid}/asked`), [vid]);
   const { data: roles } = useLoad(() => api.get<string[]>("/api/role-names").catch(() => [] as string[]));
-  const { data: reports } = useLoad(() => api.get<{ id?: string; name: string; kind?: string; live?: number }[]>("/api/report-templates").catch(() => []));
+  const { data: reports } = useLoad(() => api.get<{ id?: string; key?: string; name: string; kind?: string; live?: number }[]>("/api/report-templates").catch(() => []));
   const [m, setM] = useState<CaseModel>(), [dirty, setDirty] = useState(false), [lang, setLang] = useState<"th" | "en">("th");
   const [e, setE] = useState<string>(), [msg, setMsg] = useState<string>();
   useEffect(() => { if (loaded) setM(loaded); }, [loaded]);
@@ -31,7 +31,7 @@ export default function CasePageOf() {
       {draft && <button className="btn" disabled={!dirty} onClick={save}>{t("Save")}</button>}</>}>
       {unsaved}<Err e={error ?? e} />
       {v && !draft && <div className="warn">{t("This version cannot be edited. Copy it to a new version.")}</div>}
-      <HeadEditor model={m} fields={asked} roles={roles ?? []} lang={lang} disabled={!draft} reports={(reports ?? []).filter((r) => r.id && r.kind === "document" && r.live).map((r) => ({ id: r.id!, name: r.name }))}
+      <HeadEditor model={m} fields={asked} roles={roles ?? []} lang={lang} disabled={!draft} reports={(reports ?? []).filter((r) => r.id && r.kind === "document" && r.live).map((r) => ({ id: r.key ?? r.id!, name: r.name }))}
         onChange={(p) => { setM({ ...m, ...p }); setDirty(true); setMsg(undefined); }} />
     </Page>
   );

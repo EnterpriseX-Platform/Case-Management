@@ -8,6 +8,7 @@ import Link from "@/components/TLink";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { fillLink, interpolate, interpolateText, LabelInfo, LogResult, Row, Series, seriesName, UNITS, VarValues, resolved, TimeRange } from "@/lib/logql";
+import { tp } from "@/lib/tenant";
 import Dropdown from "@lowcode/ui/Dropdown";
 import QueryEditor from "./QueryEditor";
 import LogsView, { LINE_OPTS, LogOpts } from "./logs";
@@ -107,7 +108,7 @@ export function PanelView({ p, range, vars, marks = [], tick, onZoom, onTitle }:
   const step = res[qs[0].ref]?.stepMs ?? 60000;
   if (!series.length) return <div className="small muted">{t("No data in this time range")}</div>;
   const link = p.links?.[0];
-  const pick = link ? (s: Named) => { const v = reduceSeries(s, o.reduce); location.href = fillLink(link.url, { value: v, labels: s.labels }, vars); } : undefined;
+  const pick = link ? (s: Named) => { const v = reduceSeries(s, o.reduce); location.href = tp(fillLink(link.url, { value: v, labels: s.labels }, vars)); } : undefined;
   switch (p.viz) {
     case "stat": return <Stat series={series} opts={o} />;
     case "gauge": return <Gauge series={series} opts={o} />;
@@ -226,7 +227,7 @@ export function PanelEditor({ p, onChange, onClose, range, vars, varNames, label
             </>}
             <div className="pe-sec"><h3>{t("Links")}</h3>
               {(p.links ?? []).map((l, i) => <div key={i} className="pe-row"><input placeholder={t("Name")} aria-label={t("Name")} value={l.title} onChange={(e) => onChange({ links: (p.links ?? []).map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) })} />
-                <input placeholder="/ops/cases?type=${__field.labels.case_type}" aria-label={t("Link to open")} value={l.url} onChange={(e) => onChange({ links: (p.links ?? []).map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })} />
+                <input placeholder="/ops/cases?process=${__field.labels.case_type}" aria-label={t("Link to open")} value={l.url} onChange={(e) => onChange({ links: (p.links ?? []).map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })} />
                 <button className="fb-x" aria-label={t("Remove")} onClick={() => onChange({ links: (p.links ?? []).filter((_, j) => j !== i) })}>×</button></div>)}
               <button className="link small" onClick={() => onChange({ links: [...(p.links ?? []), { title: "Open", url: "" }] })}>+ {t("Add a link")}</button>
             </div>

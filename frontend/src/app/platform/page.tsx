@@ -71,7 +71,7 @@ export default function Platform() {
               <thead><tr><th>{t("Module")}</th><th>{t("Case types")}</th><th>{t("Who can open it")}</th></tr></thead>
               <tbody>{made.modules.map((m) => (
                 <tr key={m.key}>
-                  <td>{m.app ? <a href={`/${made.key}/a/${m.app}`}>{tx(m.title)}</a> : tx(m.title)}
+                  <td>{m.app ? <a href={`/${made.key}/a/${m.appId ?? m.app}`}>{tx(m.title)}</a> : tx(m.title)}
                     {m.site && <div className="small">{t("Its pages for the public are still a draft: put in your own names and privacy notice, then publish them.")}</div>}</td><td>{m.caseTypes.join(", ")}</td>
                   <td>{[m.everyone && t("Everyone in the organisation"), ...(m.roles ?? []).map((r) => tx(r.name))].filter(Boolean).join(", ") || "-"}</td>
                 </tr>))}</tbody>

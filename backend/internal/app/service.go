@@ -113,6 +113,7 @@ type Service struct {
 	sysroles  tenantCache[map[string][]string]
 	titles    tenantCache[map[string]store.Text] // names of roles
 	apps      tenantCache[map[string]*liveApp]
+	ids       tenantCache[*idTable] // by tenant and kind
 	alerts    alertStates
 	seen      often
 	traffic   trafficNotes

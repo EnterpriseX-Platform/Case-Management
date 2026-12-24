@@ -297,6 +297,7 @@ type Store interface {
 	PutImport(ctx context.Context, j *ImportJob) error
 	ListImports(ctx context.Context) ([]*ImportJob, error)
 
+	IDStore
 	OpsStore
 	WorkOps
 	LogStore
