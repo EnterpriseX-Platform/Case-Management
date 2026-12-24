@@ -484,7 +484,25 @@ func (s *Service) RunSLA(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
+// escalate looks at the work again first: since it was found late somebody may
+// have taken it or done it, and what they did stays.
+func (s *Service) escalate(ctx context.Context, late *store.Work) (changed bool, err error) {
+	err = s.tx(ctx, func(ctx context.Context) error {
+		changed = false
+		w, err := s.S.HoldWork(ctx, late.ID)
+		if errors.Is(err, store.ErrNotFound) || err == nil && w.Status != store.WorkOpen && w.Status != store.WorkClaimed {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		changed, err = s.escalateHeld(ctx, w)
+		return err
+	})
+	return changed, err
+}
+
+func (s *Service) escalateHeld(ctx context.Context, w *store.Work) (bool, error) {
 	now, was := s.Now(), *w
 	c, err := s.S.GetCase(ctx, w.CaseID)
 	if err != nil {
@@ -672,8 +690,10 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 	}
 	n := 0
 	for _, wid := range ids {
-		err := s.S.Tx(ctx, func(ctx context.Context) error {
-			w, err := s.S.GetWork(ctx, wid)
+		moved := false
+		err := s.tx(ctx, func(ctx context.Context) error {
+			moved = false
+			w, err := s.S.HoldWork(ctx, wid)
 			if err != nil || (w.Status != store.WorkOpen && w.Status != store.WorkClaimed) {
 				return err
 			}
@@ -712,11 +732,14 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 			if err := s.audit(ctx, by, "work.bulk."+op, "case", w.CaseID, map[string]any{"work": w.ID, "target": target}); err != nil {
 				return err
 			}
-			n++
+			moved = true
 			return s.passOn(ctx, &was, w, by.ID)
 		})
 		if err != nil {
 			return n, err
+		}
+		if moved {
+			n++
 		}
 	}
 	return n, nil

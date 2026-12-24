@@ -41,6 +41,12 @@ func (s *Service) RunTimers(ctx context.Context) (int, error) {
 		}
 		var tm *engine.Timer
 		err := s.tx(ctx, func(ctx context.Context) (err error) {
+			// a reminder leaves its step where it is, so the case alone does not
+			// tell a second scheduler that it was sent
+			if err := s.S.Lock(ctx, "timer:"+x.ID); err != nil {
+				tm = nil
+				return err
+			}
 			if tm, err = s.timer(ctx, x.InstanceID, x.ID); err != nil || tm == nil || tm.DueAt.After(s.Now()) {
 				tm = nil // done, taken away or put off meanwhile
 				return err

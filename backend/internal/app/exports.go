@@ -373,18 +373,15 @@ func (s *Service) caseList(ctx context.Context, by Actor, f CaseListFilter, righ
 	if len(cols) == 0 {
 		cols = defaultCaseColumns
 	}
-	cs, err := s.reader().ListCases(ctx, f.Process, "", MaxExportRows*2)
-	if err != nil {
-		return nil, "", err
-	}
 	lang := exportLang(ctx, "")
 	cc := s.newCaseCtx(ctx, by, lang, needsVars(cols, ruleFields(f.Where)))
 	q := strings.ToLower(f.Q)
 	t := &report.Table{Title: firstNonEmpty(f.Title, listTitle(lang)), Columns: columnLabels(ctx, s, lang, cols), Decimals: columnDecimals(ctx, s, f.Process, cols), Money: columnMoney(ctx, s, f.Process, cols)}
 	note := ""
-	for _, c := range cs {
-		if in := engine.AppOf(ctx); in != "" && c.App != in {
-			continue
+	// every case is looked at, page by page: a rule may find only old ones
+	for c, err := range s.eachCase(ctx, store.CaseFilter{ProcessKey: f.Process, App: engine.AppOf(ctx), Status: f.Status, Stage: f.Stage, FiscalYear: f.FiscalYear}) {
+		if err != nil {
+			return nil, "", err
 		}
 		if c.Test || f.Status != "" && c.Status != f.Status || f.Stage != "" && c.Stage != f.Stage ||
 			f.FiscalYear != 0 && c.FiscalYear != f.FiscalYear || f.Mine && c.CreatedBy != by.ID ||
@@ -424,7 +421,7 @@ func (s *Service) caseList(ctx context.Context, by Actor, f CaseListFilter, righ
 		}
 		t.Rows = append(t.Rows, row)
 	}
-	note, err = leftOut(note, left, len(t.Rows), right)
+	note, err := leftOut(note, left, len(t.Rows), right)
 	return t, note, err
 }
 
@@ -833,6 +830,9 @@ func (s *Service) ReportForFiles(ctx context.Context, by Actor, t *store.ReportT
 	cs, err := s.reader().CasesSince(ctx, types, startOfDay(from), dates, MaxExportRows*2)
 	if err != nil {
 		return nil, err
+	}
+	if len(cs) == MaxExportRows*2 { // older ones were not looked at; the figures would pass for complete
+		run.Note = fmt.Sprintf("only the newest %d cases are looked at", len(cs))
 	}
 	cc := s.newCaseCtx(ctx, by, lang, needsVars(t.Columns, []string{t.GroupBy, t.DateField}, ruleFields(t.Where)))
 	groups := map[string]*ReportGroup{}

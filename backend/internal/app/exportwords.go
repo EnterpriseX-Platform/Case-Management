@@ -58,6 +58,7 @@ func howMany(lang string, n int) string {
 
 var (
 	onlyFirst = regexp.MustCompile(`only the first (\d+) cases are included`)
+	newest    = regexp.MustCompile(`only the newest (\d+) cases are looked at`)
 	leftAway  = regexp.MustCompile(`(\d+) cases are left out, your role may not take them out of the system`)
 )
 
@@ -67,6 +68,7 @@ func noteIn(lang, note string) string {
 		return note
 	}
 	note = onlyFirst.ReplaceAllString(note, "มีเฉพาะ $1 เรื่องแรก")
+	note = newest.ReplaceAllString(note, "ดูเฉพาะ $1 เรื่องล่าสุด")
 	return leftAway.ReplaceAllString(note, "ไม่ได้รวม $1 เรื่อง เพราะบทบาทของคุณนำออกจากระบบไม่ได้")
 }
 

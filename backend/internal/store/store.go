@@ -283,6 +283,9 @@ type Store interface {
 	// (ErrNotFound).
 	PutWorkDraft(ctx context.Context, id string, draft map[string]any, by, page string, at time.Time) error
 	GetWork(ctx context.Context, id string) (*Work, error)
+	// HoldWork is GetWork for a transaction that goes on to change who has the
+	// work: until it ends others who hold it wait, and then see what it did.
+	HoldWork(ctx context.Context, id string) (*Work, error)
 	ListWork(ctx context.Context, f WorkFilter) ([]*Work, error)
 
 	PutTimer(ctx context.Context, t *engine.Timer) error

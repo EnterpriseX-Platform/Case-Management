@@ -66,7 +66,7 @@ func (p *Postgres) MarkNotificationsRead(ctx context.Context, user string, ids [
 		p.tenant(ctx), user, ids)
 }
 func (p *Postgres) SettleNotifications(ctx context.Context, link string, kinds []string, holder string) error {
-	return p.exec(ctx, `UPDATE cm_notification SET read=true WHERE tenant_id=$1 AND NOT read AND data->>'link'=$2 AND data->>'kind'=ANY($3)
+	return p.exec(ctx, `UPDATE cm_notification SET read=true WHERE tenant_id=$1 AND NOT read AND link=$2 AND data->>'kind'=ANY($3)
 		AND (data->>'kind'<>'assigned' OR usr<>$4)`, p.tenant(ctx), link, kinds, holder)
 }
 func (p *Postgres) SLADue(ctx context.Context, now time.Time, limit int) ([]*Work, error) {

@@ -58,18 +58,18 @@ type PersonLoad struct {
 	Done    int    `json:"done"` // completed in the period
 }
 
+// caseScope is every case the monitor counts: read as lists read them, without
+// what was filled in, so that no figure stops at the newest few thousand.
 func (s *Service) caseScope(ctx context.Context, processKey, versionID string) ([]*store.Case, error) {
-	cs, err := s.reader().ListCases(ctx, processKey, versionID, 5000)
-	if err != nil {
-		return nil, err
+	q := store.HeadQuery{}
+	if processKey != "" {
+		q.Processes = []string{processKey}
 	}
-	out := cs[:0]
-	for _, c := range cs {
-		if !c.Test {
-			out = append(out, c)
-		}
+	cs, err := s.reader().CaseHeads(ctx, q)
+	if err != nil || versionID == "" {
+		return cs, err
 	}
-	return out, nil
+	return slices.DeleteFunc(cs, func(c *store.Case) bool { return c.VersionID != versionID }), nil
 }
 
 // eachCase reads the cases a filter names, newest first, a thousand at a time,

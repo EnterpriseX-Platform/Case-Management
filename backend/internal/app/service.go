@@ -931,10 +931,13 @@ func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work,
 
 func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Work, error) {
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
+		}
+		if w.Status != store.WorkOpen && w.Status != store.WorkClaimed { // over, also for who had it
+			return conflict("work item is %s", w.Status)
 		}
 		if w.Status != store.WorkOpen && w.Assignee != by.ID {
 			return conflict("work item already %s by %s", w.Status, w.Assignee)
@@ -966,8 +969,8 @@ func (s *Service) Release(ctx context.Context, by Actor, workID string) (*store.
 		}
 	}
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1023,8 +1026,8 @@ func (s *Service) Held(ctx context.Context, by Actor) ([]*store.Work, error) {
 // so far comes along, and the colleague is told.
 func (s *Service) TakeOver(ctx context.Context, by Actor, workID string) (*store.Work, error) {
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1058,10 +1061,13 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 		return nil, err
 	}
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
+		}
+		if w.Status != store.WorkOpen && w.Status != store.WorkClaimed {
+			return conflict("work item is %s", w.Status)
 		}
 		if assignee != "" {
 			if err := s.handTo(ctx, assignee, w); err != nil {
