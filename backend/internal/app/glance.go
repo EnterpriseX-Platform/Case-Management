@@ -13,11 +13,13 @@ import (
 // question to the database per case.
 type glance struct {
 	users map[string]*store.UserProfile
+	asked int                         // of them, one by one
 	work  map[string][]store.WorkHead // of the person, by case; nil until somebody asks
 	now   *store.Case                 // the case being asked about
 	cases map[string]*store.Case      // those of a work list, read together
 
-	versions map[string]*store.Version // most cases share a few
+	versions map[string]*store.Version   // most cases share a few
+	all      map[string][]*store.Version // by case type
 
 	queues []*store.Queue                   // nil until somebody asks
 	apart  map[string]apart                 // whom a step is kept from, by version and step
@@ -44,10 +46,24 @@ func glanceOf(ctx context.Context) *glance {
 	return g
 }
 
+// fewPeople is how many are asked for one by one before all of them are read:
+// a list sorted or grouped by a person asks for everybody who opened a case.
+const fewPeople = 60
+
 // userOf is the profile of a person, nil when there is none.
 func (s *Service) userOf(ctx context.Context, id string) *store.UserProfile {
 	g := glanceOf(ctx)
 	if g != nil {
+		if u, ok := g.users[id]; ok {
+			return u
+		}
+		if g.asked++; g.asked == fewPeople {
+			if us, err := s.S.ListUsers(ctx); err == nil {
+				for _, u := range us {
+					g.users[u.ID] = u
+				}
+			}
+		}
 		if u, ok := g.users[id]; ok {
 			return u
 		}
@@ -76,6 +92,28 @@ func (s *Service) versionOf(ctx context.Context, id string) (*store.Version, err
 		g.versions[id] = v
 	}
 	return v, err
+}
+
+// versionsOf are all versions of a case type, the newest first, to read from.
+func (s *Service) versionsOf(ctx context.Context, processKey string) ([]*store.Version, error) {
+	g := glanceOf(ctx)
+	if g != nil && g.all[processKey] != nil {
+		return g.all[processKey], nil
+	}
+	vs, err := s.S.ListVersions(ctx, processKey)
+	if g != nil && err == nil {
+		if g.all == nil {
+			g.all = map[string][]*store.Version{}
+		}
+		if g.versions == nil {
+			g.versions = map[string]*store.Version{}
+		}
+		g.all[processKey] = append([]*store.Version{}, vs...)
+		for _, v := range vs {
+			g.versions[v.ID] = v
+		}
+	}
+	return vs, err
 }
 
 // glanced is a case, without asking for it again when it is being looked at.

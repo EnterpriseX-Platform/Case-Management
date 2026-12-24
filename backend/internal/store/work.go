@@ -840,6 +840,7 @@ type WorkOps interface {
 	CasesSince(ctx context.Context, processKeys []string, since time.Time, dateKeys []string, limit int) ([]*Case, error)
 
 	KeptStore
+	StampStore
 	PutDashboard(ctx context.Context, d *Dashboard) error
 	ListDashboards(ctx context.Context) ([]*Dashboard, error)
 	DeleteDashboard(ctx context.Context, id string) error

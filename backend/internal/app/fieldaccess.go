@@ -44,7 +44,7 @@ func (s *Service) readFieldRules(ctx context.Context, versionID, formKey string)
 		}
 		return out[k]
 	}
-	if v, err := s.S.GetVersion(ctx, versionID); err == nil && v.Model != nil {
+	if v, err := s.versionOf(ctx, versionID); err == nil && v.Model != nil {
 		for _, f := range v.Model.Data {
 			if len(f.HiddenFor)+len(f.ReadOnlyFor) == 0 && !f.Mask && !f.LogView {
 				continue

@@ -41,6 +41,13 @@ func (c *tenantCache[T]) get(tenant string, ttl time.Duration, load func() (T, e
 	return v
 }
 
+// last is the value kept, however old.
+func (c *tenantCache[T]) last(tenant string) T {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.m[tenant].v
+}
+
 // flush forgets a tenant's value after a change.
 func (c *tenantCache[T]) flush(tenant string) {
 	c.mu.Lock()

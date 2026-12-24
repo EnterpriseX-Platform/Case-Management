@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"iter"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -98,13 +99,17 @@ func (s *Service) eachCase(ctx context.Context, f store.CaseFilter) iter.Seq2[*s
 
 var casePage = 1000
 
+// pct is the value that this share of all does not exceed, as dashboards have
+// it: the median, or the first value with at least so many up to it.
 func pct(v []float64, p float64) float64 {
 	if len(v) == 0 {
 		return 0
 	}
 	sort.Float64s(v)
-	i := int(float64(len(v)-1) * p)
-	return v[i]
+	if p == .5 {
+		return median(v)
+	}
+	return v[int(math.Ceil(float64(len(v))*p))-1]
 }
 
 // MonitorOverview returns the operations dashboard figures for the period.

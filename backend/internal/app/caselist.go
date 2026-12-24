@@ -11,6 +11,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -145,7 +146,17 @@ type caseWords struct {
 	given  []string                   // where groups that give points keep their answers
 	scored []string                   // all the fields such a group writes
 	orgs   []string                   // the fields cases take their organisation from
+
+	stamp string // of what they were read from
+	at    time.Time
 }
+
+// wordsOf are the kinds of things the words are read from; wordsFor is how long
+// they are kept at most, though none of these changed.
+var (
+	wordsOf  = []string{store.KindProcess, store.KindVersion, store.KindBinding, store.KindForm, store.KindOrg, store.KindList, store.KindListRows}
+	wordsFor = 10 * time.Minute
+)
 
 // behind are the data fields that say whether the person may read what is
 // asked for: who gave points and who applied, for the fields of a group that
@@ -164,69 +175,104 @@ func (w *caseWords) behind(keys []string) []string {
 	return out
 }
 
+// caseWords are the words as they were at most ten seconds ago.
 func (s *Service) caseWords(ctx context.Context) *caseWords {
-	return s.words.get(s.tenantOf(ctx)+"|"+langOf(ctx), 10*time.Second, func() (*caseWords, error) {
-		w := &caseWords{names: s.listNames(ctx, s.processNames(ctx)), types: map[string]string{}, stages: map[string]int{}, last: map[string]int{}, tones: map[string]string{},
-			fields: map[string]store.DataField{}, order: map[string]int{}}
-		subs, err := s.caseSubjects(engine.WithApp(ctx, ""), Actor{Roles: []string{RoleAdmin}})
+	return s.wordsSince(ctx, 10*time.Second)
+}
+
+// wordsSince asks after a while whether anything they come from was written,
+// here or by another process, and reads them again only then: that is every
+// version of every case type with all its forms.
+func (s *Service) wordsSince(ctx context.Context, ago time.Duration) *caseWords {
+	k := s.tenantOf(ctx) + "|" + langOf(ctx)
+	return s.words.get(k, ago, func() (*caseWords, error) {
+		stamp, err := s.S.Stamp(ctx, wordsOf...) // before reading: what is written meanwhile counts as new
 		if err != nil {
 			return nil, err
 		}
-		for _, x := range subs {
-			for _, f := range x.Fields {
-				if k := "data." + f.Key; w.types[k] == "" {
-					w.types[k] = f.Type
-				}
-				if f.Type == "number" || f.Type == "money" {
-					w.fields[x.Key+"|data."+f.Key] = f
-				}
-			}
-			vs, err := s.S.ListVersions(ctx, x.Key)
-			if err != nil {
-				return nil, err
-			}
-			for _, v := range vs {
-				if v.Status == store.Draft {
-					continue
-				}
-				// what is kept from people counts for cases of archived versions too
-				w.keeps(ctx, s, v)
-				if v.Status != store.Published && v.Status != store.Deprecated {
-					continue
-				}
-				tone := func(column, value, color string) {
-					if k := x.Key + "|" + column + "|" + value; color != "" && w.tones[k] == "" {
-						w.tones[k] = color
-					}
-				}
-				for _, f := range s.CaseFields(ctx, v) {
-					for _, o := range f.Options {
-						tone("data."+f.Key, o.Value, o.Color)
-					}
-				}
-				if v.Model == nil {
-					continue
-				}
-				n := 0
-				for _, st := range v.Model.Stages {
-					tone("stage", st.Key, st.Color)
-					if k := x.Key + "|" + st.Key; w.order[k] == 0 {
-						w.order[k] = len(w.order) + 1
-					}
-					if st.Kind == "primary" || st.Kind == "" {
-						n++
-					}
-					if k := x.Key + "|" + st.Key; w.stages[k] == 0 {
-						w.stages[k] = max(n, 1)
-					}
-				}
-				if w.last[x.Key] == 0 {
-					w.last[x.Key] = n
-				}
-			}
+		if w := s.words.last(k); w != nil && w.stamp == stamp && time.Since(w.at) < wordsFor {
+			return w, nil
 		}
+		w, err := s.readWords(ctx)
+		if err != nil {
+			return nil, err
+		}
+		w.stamp, w.at = stamp, time.Now()
 		return w, nil
 	})
+}
+
+// dashWords are the names dashboards write with, as they are now; the caller
+// may add to them.
+func (s *Service) dashWords(ctx context.Context) dashNames {
+	if w := s.wordsSince(ctx, 0); w != nil {
+		return maps.Clone(w.names)
+	}
+	return dashNames{}
+}
+
+func (s *Service) readWords(ctx context.Context) (*caseWords, error) {
+	ctx, _ = withGlance(ctx) // the versions are looked at more than once
+	w := &caseWords{names: s.listNames(ctx, s.processNames(ctx)), types: map[string]string{}, stages: map[string]int{}, last: map[string]int{}, tones: map[string]string{},
+		fields: map[string]store.DataField{}, order: map[string]int{}}
+	subs, err := s.caseSubjects(engine.WithApp(ctx, ""), Actor{Roles: []string{RoleAdmin}})
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range subs {
+		for _, f := range x.Fields {
+			if k := "data." + f.Key; w.types[k] == "" {
+				w.types[k] = f.Type
+			}
+			if f.Type == "number" || f.Type == "money" {
+				w.fields[x.Key+"|data."+f.Key] = f
+			}
+		}
+		vs, err := s.versionsOf(ctx, x.Key)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range vs {
+			if v.Status == store.Draft {
+				continue
+			}
+			// what is kept from people counts for cases of archived versions too
+			w.keeps(ctx, s, v)
+			if v.Status != store.Published && v.Status != store.Deprecated {
+				continue
+			}
+			tone := func(column, value, color string) {
+				if k := x.Key + "|" + column + "|" + value; color != "" && w.tones[k] == "" {
+					w.tones[k] = color
+				}
+			}
+			for _, f := range s.CaseFields(ctx, v) {
+				for _, o := range f.Options {
+					tone("data."+f.Key, o.Value, o.Color)
+				}
+			}
+			if v.Model == nil {
+				continue
+			}
+			n := 0
+			for _, st := range v.Model.Stages {
+				tone("stage", st.Key, st.Color)
+				if k := x.Key + "|" + st.Key; w.order[k] == 0 {
+					w.order[k] = len(w.order) + 1
+				}
+				if st.Kind == "primary" || st.Kind == "" {
+					n++
+				}
+				if k := x.Key + "|" + st.Key; w.stages[k] == 0 {
+					w.stages[k] = max(n, 1)
+				}
+			}
+			if w.last[x.Key] == 0 {
+				w.last[x.Key] = n
+			}
+		}
+	}
+	return w, nil
 }
 
 // keeps notes the fields of a version that decide what a person may read.
@@ -366,8 +412,8 @@ func (l *lister) person(ctx context.Context, id string) string {
 	if u := l.s.userOf(ctx, id); u != nil {
 		n = u.Name
 	}
-	if n == "" && id != "" {
-		n = l.s.nameOf(ctx, id)
+	if n == "" && id != "" { // not a person, or one without a name
+		n = firstNonEmpty(l.s.svcName(ctx, id), id)
 	}
 	l.who[id] = n
 	return n
@@ -560,7 +606,14 @@ func (l *lister) orgName(ctx context.Context, code string) string {
 		return n
 	}
 	n := code
-	if o, err := l.s.S.GetOrg(ctx, code); err == nil && o != nil && o.Name != "" {
+	var o *store.Organization
+	if l.view.orgs != nil { // all of them are there already
+		o = l.view.orgs.by[code]
+	}
+	if o == nil {
+		o, _ = l.s.S.GetOrg(ctx, code)
+	}
+	if o != nil && o.Name != "" {
 		n = o.Name
 	}
 	l.who[k] = n
@@ -779,7 +832,10 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 		v.Q = strings.TrimSpace(v.Q + " " + in.Q) // on top of the words of the list, never instead
 	}
 	v.Q = strings.TrimSpace(v.Q + " " + in.Find)
-	ctx, g := withGlance(ctx)
+	g := glanceOf(ctx)
+	if g == nil || !in.Only { // several numbers may share one look; rows bring work of their own
+		ctx, g = withGlance(ctx)
+	}
 	v.Kind = KindCases
 	if len(v.Columns) == 0 {
 		v.Columns = store.Cols(DefaultListColumns...)
@@ -929,15 +985,22 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 		for i, n := range order {
 			pos[n] = i
 			tidy(gs[n].Sums)
-			if i < maxGroups {
-				out.Groups = append(out.Groups, gs[n])
-			}
+			out.Groups = append(out.Groups, gs[n])
 		}
 		for i, c := range kept {
 			place[c.ID] = pos[first[i]]
 		}
 	}
+	// a row names its group by its place: those of the page are always sent
+	few := func(page []*store.Case) {
+		n := maxGroups
+		for _, c := range page {
+			n = max(n, place[c.ID]+1)
+		}
+		out.Groups = out.Groups[:min(n, len(out.Groups))]
+	}
 	if in.Only {
+		few(nil)
 		return out, nil
 	}
 	sorts := map[string]any{}
@@ -955,6 +1018,7 @@ func (s *Service) caseTable(ctx context.Context, by Actor, in ListAsk, most int)
 	}
 	from := (out.Page - 1) * out.Size
 	page := kept[from:min(from+out.Size, len(kept))]
+	few(page)
 	if l.work == nil || act {
 		if err := l.workOfPage(ctx, page); err != nil {
 			return nil, err

@@ -58,7 +58,7 @@ func (s *Service) subjects(ctx context.Context, by Actor, wanted func(*store.Ver
 		if !s.TypeAccess(ctx, by, p.Key).Can("view") {
 			continue
 		}
-		vs, err := s.S.ListVersions(ctx, p.Key)
+		vs, err := s.versionsOf(ctx, p.Key)
 		if err != nil {
 			return nil, err
 		}
@@ -78,9 +78,12 @@ func (s *Service) subjects(ctx context.Context, by Actor, wanted func(*store.Ver
 					d.Stages = append(d.Stages, store.Option{Value: st.Key, Label: st.In(langOf(ctx))})
 				}
 			}
-			hide := s.fieldRules(ctx, v.ID, "")
+			var hide map[string]*fieldRule // nothing is hidden from who may see everything
+			if !superuser(by) {
+				hide = s.fieldRules(ctx, v.ID, "")
+			}
 			for _, f := range s.CaseFields(ctx, v) {
-				if r := hide[f.Key]; seen[f.Key] || (r != nil && !superuser(by) && len(r.hidden) > 0 && anyOf(by, r.hidden)) {
+				if r := hide[f.Key]; seen[f.Key] || (r != nil && len(r.hidden) > 0 && anyOf(by, r.hidden)) {
 					continue
 				}
 				seen[f.Key] = true

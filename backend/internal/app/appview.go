@@ -95,11 +95,15 @@ func (s *Service) App(ctx context.Context, by Actor, as []string) (*AppView, err
 		}
 		v.AllRoles = append(v.AllRoles, store.AppRole{Key: r.Key, Name: r.Name})
 	}
-	creates := map[string]bool{}
+	creates, names := map[string]bool{}, map[string]string{}
+	ps, _ := s.S.ListProcesses(ctx)
+	for _, p := range ps {
+		names[p.Key] = p.Name
+	}
 	for _, p := range c.Parts {
 		x := AppPartView{Process: p.Process, ProcessID: s.idsOf(ctx, store.KindProcess).id[p.Process], Name: p.Process, Theme: p.Theme}
-		if d, err := s.S.GetProcess(ctx, p.Process); err == nil {
-			x.Name = d.Name
+		if n, ok := names[p.Process]; ok {
+			x.Name = n
 		}
 		x.Create = superuser(by) && len(as) == 0 || slices.ContainsFunc(p.Rules, func(r store.AppPartRule) bool {
 			return r.Create && (r.Role == "*" || contains(mine, r.Role))

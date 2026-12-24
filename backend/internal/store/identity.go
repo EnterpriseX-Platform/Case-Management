@@ -205,6 +205,7 @@ func memPut(m *Memory, kind, key string, v any) error {
 	}
 	b, err := json.Marshal(v)
 	x.docs[kind][key] = b
+	m.touch(kind)
 	return err
 }
 
@@ -245,6 +246,7 @@ func memDel(m *Memory, kind, key string) {
 	defer x.mu.Unlock()
 	delete(x.docs[kind], key)
 	m.forget(kind, key)
+	m.touch(kind)
 }
 
 func orgKey(code string) string { return strings.ToUpper(strings.TrimSpace(code)) }
