@@ -488,7 +488,7 @@ func (s *Service) settle(ctx context.Context, by Actor, in, old *ClockPlan) erro
 		if was != nil && asJSON(was) == asJSON(r) {
 			continue
 		}
-		if (r.On || r.App != "" || was != nil && was.App != "") && (!s.theirClock(ctx, by, in.Process, r.App) || was != nil && was.App != "" && !s.theirClock(ctx, by, in.Process, was.App)) {
+		if !s.theirClock(ctx, by, in.Process, r.App) || was != nil && !s.theirClock(ctx, by, in.Process, was.App) {
 			return invalid("%s: choose the app the cases belong to", r.Name)
 		}
 		if fresh && r.over(now) {
@@ -501,7 +501,7 @@ func (s *Service) settle(ctx context.Context, by Actor, in, old *ClockPlan) erro
 		}
 	}
 	for i := range old.Rules {
-		if r := &old.Rules[i]; !seen[r.ID] && r.App != "" && !s.theirClock(ctx, by, in.Process, r.App) {
+		if r := &old.Rules[i]; !seen[r.ID] && !s.theirClock(ctx, by, in.Process, r.App) {
 			return ErrForbidden
 		}
 	}
