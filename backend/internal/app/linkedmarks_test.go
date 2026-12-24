@@ -128,6 +128,27 @@ func TestNamesAndMarksOfRows(t *testing.T) {
 	}
 }
 
+// Equal values are the same write only in one app, one action and one row.
+func TestWhatIsTheSameWrite(t *testing.T) {
+	t.Setenv("CM_DATA_KEY", "one")
+	s, no := New(store.NewMemory(), nil, []byte("x")), "1101"
+	same := func(app, op string, key []string, values map[string]*string) string {
+		c := &linkedCall{inApp: &inApp{app: &store.App{Key: app}}, t: &store.Linked{Key: "loans"}, op: &store.LinkedOp{Key: op}}
+		return s.sameWrite(c, &connect.Change{Key: key, Values: values})
+	}
+	v := map[string]*string{"no": &no, "item": nil}
+	first := same("alpha", "add", nil, v)
+	if first != same("alpha", "add", nil, map[string]*string{"item": nil, "no": &no}) || strings.Contains(first, no) {
+		t.Errorf("%s", first)
+	}
+	for what, x := range map[string]string{"another app": same("beta", "add", nil, v), "another action": same("alpha", "lend", nil, v),
+		"another row": same("alpha", "add", []string{"1"}, v), "a value less": same("alpha", "add", nil, map[string]*string{"no": &no})} {
+		if x == first {
+			t.Errorf("%s is the same", what)
+		}
+	}
+}
+
 func TestWhenAWriteIsAskedAbout(t *testing.T) {
 	end := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	c := &store.SourceCall{EndedAt: &end, Proof: []byte(`1`)}

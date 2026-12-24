@@ -384,6 +384,27 @@ func TestWritingWithoutOpening(t *testing.T) {
 	}
 }
 
+// A record that opening does not show any more after a change is not shown by the change.
+func TestWritingOutOfSight(t *testing.T) {
+	r := loans(t, func(c *store.AppContent) {
+		c.Linked[0].Ops[1].Where = []store.RowTest{{Column: "state", Op: "eq", Values: []string{"open"}}}
+	})
+	ref := r.ref("L1")
+	change := func(v map[string]any) answered {
+		t.Helper()
+		return r.run(r.ana, "loans.change", app.RunAsk{Request: id.New(), Ref: ref, Seen: r.open(r.ana, ref).Row.Seen, Values: v})
+	}
+	if x := change(map[string]any{"item": "tarp"}); x.Outcome != "done" || x.Row == nil {
+		t.Errorf("%+v", x)
+	}
+	if x := change(map[string]any{"state": "closed"}); x.Outcome != "done" || x.Row != nil {
+		t.Errorf("a closed one came back: %+v", x)
+	}
+	if x := r.open(r.ana, ref); x.Outcome != "gone" {
+		t.Errorf("%+v", x)
+	}
+}
+
 // A preview shows no personal column and writes nothing.
 func TestRecordsInAPreview(t *testing.T) {
 	r := loans(t)
