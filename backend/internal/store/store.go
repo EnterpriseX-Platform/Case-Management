@@ -230,6 +230,7 @@ type CaseFilter struct {
 	ProcessKey, VersionID, ParentID, Number string
 	Status, CreatedBy, Stage                string
 	App                                     string // only of this app
+	Text                                    string // in the number or the title
 	FiscalYear                              int
 	Test                                    *bool
 	// Before continues after an earlier page: its last case.
@@ -243,6 +244,7 @@ func (f CaseFilter) match(c *Case) bool {
 		(f.ParentID == "" || c.ParentID == f.ParentID) && (f.Number == "" || strings.EqualFold(c.Number, f.Number)) &&
 		(f.Status == "" || c.Status == f.Status) && (f.Stage == "" || c.Stage == f.Stage) && (f.CreatedBy == "" || c.CreatedBy == f.CreatedBy) &&
 		(f.App == "" || c.App == f.App) && (f.FiscalYear == 0 || c.FiscalYear == f.FiscalYear) && (f.Test == nil || c.Test == *f.Test) &&
+		(f.Text == "" || strings.Contains(strings.ToLower(c.Number+"\n"+c.Title), strings.ToLower(f.Text))) &&
 		(f.BeforeID == "" || c.CreatedAt.Before(f.BeforeAt) || (c.CreatedAt.Equal(f.BeforeAt) && c.ID < f.BeforeID))
 }
 

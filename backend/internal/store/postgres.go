@@ -372,6 +372,9 @@ func (p *Postgres) FindCases(ctx context.Context, f CaseFilter) ([]*Case, error)
 	if f.Test != nil {
 		add("coalesce((data->>'test')::boolean,false)=?", *f.Test)
 	}
+	if f.Text != "" {
+		add("(number ILIKE ? OR data->>'title' ILIKE ?)", likeArg(f.Text), likeArg(f.Text))
+	}
 	if f.BeforeID != "" {
 		add("(created_at,id)<(?,?)", f.BeforeAt, f.BeforeID)
 	}

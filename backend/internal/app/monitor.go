@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"iter"
 	"sort"
 	"strings"
 	"time"
@@ -68,6 +69,32 @@ func (s *Service) caseScope(ctx context.Context, processKey, versionID string) (
 	}
 	return out, nil
 }
+
+// eachCase reads the cases a filter names, newest first, a thousand at a time,
+// and stops when whoever asks has enough.
+func (s *Service) eachCase(ctx context.Context, f store.CaseFilter) iter.Seq2[*store.Case, error] {
+	return func(yield func(*store.Case, error) bool) {
+		f.Limit = casePage
+		for {
+			cs, err := s.reader().FindCases(ctx, f)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			for _, c := range cs {
+				if !yield(c, nil) {
+					return
+				}
+			}
+			if len(cs) < f.Limit {
+				return
+			}
+			f.BeforeAt, f.BeforeID = cs[len(cs)-1].CreatedAt, cs[len(cs)-1].ID
+		}
+	}
+}
+
+var casePage = 1000
 
 func pct(v []float64, p float64) float64 {
 	if len(v) == 0 {
@@ -358,17 +385,12 @@ func (s *Service) Explore(ctx context.Context, by Actor, f ExplorerFilter) ([]Ex
 	if !by.Has(RoleSupervisor) {
 		return nil, ErrForbidden
 	}
-	cs, err := s.caseScope(ctx, f.Process, f.Version)
-	if err != nil {
-		return nil, err
-	}
 	work, _ := s.reader().ListWork(ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
 	byCase := map[string][]*store.Work{}
 	for _, w := range work {
 		byCase[w.CaseID] = append(byCase[w.CaseID], w)
 	}
 	now := s.Now()
-	q := strings.ToLower(f.Q)
 	names := s.stageNames(ctx, f.Process)
 	people := map[string]string{}
 	nameOf := func(id string) string {
@@ -378,12 +400,10 @@ func (s *Service) Explore(ctx context.Context, by Actor, f ExplorerFilter) ([]Ex
 		return people[id]
 	}
 	var out []ExplorerRow
-	for _, c := range cs {
-		if f.Status != "" && c.Status != f.Status || f.Stage != "" && c.Stage != f.Stage {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(c.Number+" "+c.Title), q) {
-			continue
+	real := false
+	for c, err := range s.eachCase(ctx, store.CaseFilter{ProcessKey: f.Process, VersionID: f.Version, Status: f.Status, Stage: f.Stage, Text: strings.TrimSpace(f.Q), Test: &real}) {
+		if err != nil {
+			return nil, err
 		}
 		row := ExplorerRow{Case: c, StageName: firstNonEmpty(names[c.Stage], c.Stage), Incident: c.Incidents > 0}
 		atNode := false

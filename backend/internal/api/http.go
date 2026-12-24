@@ -1661,6 +1661,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, errSlow):
 		code = http.StatusTooManyRequests
+	case errors.Is(err, context.Canceled): // the page was left before the answer came: nobody reads this
+		code = 499
 	case errors.Is(err, errUnauthorized), errors.Is(err, app.ErrNeedAccount):
 		code = http.StatusUnauthorized
 		if w.Header().Get("WWW-Authenticate") == "" {
@@ -1679,6 +1681,8 @@ func writeErr(w http.ResponseWriter, err error) {
 	}
 	if code == 500 {
 		slog.Error("request failed", "err", err)
+	} else if code == 499 {
+		slog.Info("nobody waits for the answer any more", "err", err)
 	}
 	// what the person did wrong is said without the name of the kind of error
 	out := map[string]any{"error": strings.TrimPrefix(err.Error(), app.ErrInvalid.Error()+": ")}

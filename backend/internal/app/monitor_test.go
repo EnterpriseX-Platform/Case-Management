@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -69,5 +70,40 @@ func TestMonitorAndInspector(t *testing.T) {
 	}
 	if c, _ := w.s.S.GetCase(w.ctx, b.CaseID); c.Status != "completed" {
 		t.Fatalf("skip did not finish the case: %s", c.Status)
+	}
+}
+
+// Every case is looked through, however old, and words are found in number and title.
+func TestExploreReadsEveryPage(t *testing.T) {
+	defer app.SetCasePage(3)()
+	r := newRobust(t)
+	publish(t, r.s, r.ctx, r.draft("m", plainFlow))
+	var first *store.Case
+	for i := range 10 {
+		c := r.start("m")
+		if i == 0 {
+			first = c
+		}
+	}
+	all, err := r.s.Explore(r.ctx, admin, app.ExplorerFilter{Process: "m", Status: "running"})
+	if err != nil || len(all) != 10 {
+		t.Fatalf("%d of 10 cases, %v", len(all), err)
+	}
+	seen := map[string]bool{}
+	for _, x := range all {
+		seen[x.ID] = true
+	}
+	if len(seen) != 10 {
+		t.Errorf("%d different ones", len(seen))
+	}
+	one, err := r.s.Explore(r.ctx, admin, app.ExplorerFilter{Q: strings.ToLower(first.Number)})
+	if err != nil || len(one) != 1 || one[0].ID != first.ID {
+		t.Errorf("looked for %s, found %d (%v)", first.Number, len(one), err)
+	}
+	if some, _ := r.s.Explore(r.ctx, admin, app.ExplorerFilter{Process: "m", Limit: 4}); len(some) != 4 {
+		t.Errorf("asked for 4, got %d", len(some))
+	}
+	if none, _ := r.s.Explore(r.ctx, admin, app.ExplorerFilter{Q: "%"}); len(none) != 0 {
+		t.Errorf("a percent sign found %d", len(none))
 	}
 }
