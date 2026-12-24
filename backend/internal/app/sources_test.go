@@ -30,7 +30,7 @@ func TestSourcesAreForAdministrators(t *testing.T) {
 			r.quiet(what+" by "+by.ID, do, app.ErrForbidden)
 		}
 	}
-	for _, by := range []app.Actor{sysAdmin, approver, r.ana} { // builders alone look into a system
+	for _, by := range []app.Actor{approver, r.ana, r.cho} { // builders alone look into a system, and administrators, who are builders too
 		r.quiet("the tables for "+by.ID, func() (any, error) { return r.s.LinkedObjects(r.ctx, by, "alpha", r.src, "") }, app.ErrForbidden)
 		r.quiet("rows for "+by.ID, func() (any, error) { return r.s.LinkedShape(r.ctx, by, "alpha", r.src, "public.loans") }, app.ErrForbidden)
 		r.quiet("a match by "+by.ID, func() (any, error) { return r.s.MatchNeed(r.ctx, by, "alpha", "loans_db", "") }, app.ErrForbidden)

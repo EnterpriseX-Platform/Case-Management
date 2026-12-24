@@ -141,7 +141,7 @@ func TestRecordsOfARealDatabase(t *testing.T) {
 			t.Errorf("%s gets %+v", who.ID, x)
 		}
 	}
-	if x := r.list(r.ana, app.RowsAsk{Q: "%"}); x.Outcome != "ok" || len(x.Rows) != 0 {
+	if x := r.list(r.ana, app.RowsAsk{Q: "%%"}); x.Outcome != "ok" || len(x.Rows) != 0 {
 		t.Errorf("a sign of the database was searched as one: %+v", x)
 	}
 	ref := r.ref("L1")

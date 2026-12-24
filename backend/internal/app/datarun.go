@@ -579,7 +579,7 @@ func (s *Service) AboutRecords(ctx context.Context, by Actor, as string) (*Recor
 		}
 		out.Tables = append(out.Tables, at)
 	}
-	calls, err := s.openCalls(ctx, "", by.ID, s.Now())
+	calls, err := s.openCalls(ctx, "", by.ID, s.Now().Add(time.Minute)) // one just made, too, by a server whose clock is ahead
 	if err != nil {
 		return nil, err
 	}

@@ -337,7 +337,7 @@ func short(typ string) string {
 }
 
 var (
-	listForm = regexp.MustCompile(`^CHECK \(\(+(?:"(?:[^"]|"")+"|[a-z0-9_]+)\)?(?:::text)? = ANY \(+ARRAY\[(.+)\]\)?(?:::text\[\])?\)+$`)
+	listForm = regexp.MustCompile(`^CHECK \(\(+(?:"(?:[^"]|"")+"|[a-z0-9_]+)\)?(?:::text)? = ANY \(+ARRAY\[(.+?)\]\)?(?:::text\[\])?\)+$`)
 	itemForm = regexp.MustCompile(`^'((?:[^']|'')*)'::(?:text|bpchar|character varying)(?:, |$)`)
 )
 
