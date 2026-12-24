@@ -22,7 +22,7 @@ func siteApp(t *testing.T, s *app.Service, ctx context.Context, accounts string,
 			map[string]any{"widget": "worklist"}, map[string]any{"widget": "markdown", "text": "for the office", "roles": []any{"clerk"}},
 			map[string]any{"widget": "markdown", "text": "long ago", "until": "2020-01-01"}}},
 		map[string]any{"cols": []any{map[string]any{"widget": "kpi"}}},
-		map[string]any{"cols": []any{map[string]any{"widget": "figures", "values": []any{999.0}, "items": []any{map[string]any{"ref": "ask", "count": "received"},
+		map[string]any{"cols": []any{map[string]any{"widget": "figures", "values": []any{987654321.0}, "items": []any{map[string]any{"ref": "ask", "count": "received"},
 			map[string]any{"ref": "ask", "count": "finished"}, map[string]any{"ref": "ask", "count": "days"}, map[string]any{"ref": "elsewhere", "count": "received"}}}}}}}})
 	must(t, err)
 	_, err = s.PutScreen(ctx, designer, store.Screen{Key: "inner", Name: "Inner", Kind: "portal", Layout: map[string]any{"rows": []any{}}})
@@ -62,7 +62,7 @@ func TestSiteOfAnApp(t *testing.T) {
 		t.Fatalf("%+v", x.Menu)
 	}
 	b, _ := json.Marshal(x)
-	for _, no := range []string{"worklist", "for the office", "long ago", "kpi", "inner name", "999"} {
+	for _, no := range []string{"worklist", "for the office", "long ago", "kpi", "inner name", "987654321"} {
 		if strings.Contains(string(b), no) {
 			t.Fatal("goes out:", no, string(b))
 		}
