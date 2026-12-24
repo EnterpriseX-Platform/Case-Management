@@ -217,8 +217,8 @@ func (s *Service) dataKinds(ctx context.Context, p *bpmn.Process, v *store.Versi
 		if !there || emptyValue(x) || f.Calc != "" || !ours(f.Key) {
 			continue
 		}
-		if one, ok := x.(string); ok && f.Type == "list" && len(f.Columns) == 0 {
-			x = []any{one}
+		if _, several := x.([]any); !several && f.Type == "list" && len(f.Columns) == 0 { // one choice, one file
+			x = []any{x}
 		}
 		x, err := coerce(f, x)
 		if err == nil && f.Type == "date" && !plainDay(fmt.Sprint(x)) {
