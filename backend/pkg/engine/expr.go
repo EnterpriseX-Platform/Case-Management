@@ -2,8 +2,8 @@ package engine
 
 import (
 	"fmt"
+	"math"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,18 +40,28 @@ type readFormula struct {
 }
 
 // Eval works the formula out with these values.
-func (f *Formula) Eval(vars map[string]any) (any, error) {
+func (f *Formula) Eval(vars map[string]any) (any, error) { return f.EvalIn(vars) }
+
+// EvalIn is Eval with values that lie over each other: a row over its form
+// over the case. What a later one has counts.
+func (f *Formula) EvalIn(layers ...map[string]any) (any, error) {
 	src := unwrap(f.Src)
-	how, env := speaks(src), map[string]any{}
-	kinds := make([]string, 0, len(vars))
-	for k, v := range vars {
-		if v != nil && !how.calls[k] { // an empty field is the same as one that was never filled in
-			env[k] = v
-			kinds = append(kinds, fmt.Sprintf("%s %T", k, v))
-		}
+	how, want, env := speaks(src), asks(src), map[string]any{}
+	names := want.names
+	if want.all {
+		names = namesIn(layers)
 	}
-	slices.Sort(kinds)
-	at := strings.Join(kinds, ",")
+	var kinds strings.Builder
+	for _, k := range names {
+		v := held(layers, k)
+		// an empty field is the same as one that was never filled in
+		if v == nil || how.calls[k] || want.blank[k] && emptyList(v) {
+			continue
+		}
+		env[k] = v
+		fmt.Fprintf(&kinds, "%s %T,", k, v)
+	}
+	at := kinds.String()
 	r, ok := f.read[at]
 	if !ok {
 		if r.prog, r.err = expr.Compile(src, append(compileOptions(env), how.fields...)...); r.err != nil {
@@ -65,7 +75,11 @@ func (f *Formula) Eval(vars map[string]any) (any, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
-	return expr.Run(r.prog, env)
+	v, err := expr.Run(r.prog, env)
+	if n, ok := v.(float64); ok && (math.IsInf(n, 0) || math.IsNaN(n)) {
+		return nil, err // divided by nothing: no number, and nothing that could be kept
+	}
+	return v, err
 }
 
 func evalBool(src string, vars map[string]any) (bool, error) {

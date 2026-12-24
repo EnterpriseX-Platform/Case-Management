@@ -871,11 +871,11 @@ func (s *Server) Handler() http.Handler {
 		return s.shown(r)(s.S.Cancel(r.Context(), actor(r), r.PathValue("id"), in.Reason))
 	})
 	h("POST /api/cases/{id}/move", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct{ Token, To, Reason string }
+		var in struct{ Token, Node, To, Reason string } // Node: the step it was seen at
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.shown(r)(s.S.Move(r.Context(), actor(r), r.PathValue("id"), in.Token, in.To, in.Reason))
+		return s.shown(r)(s.S.Move(r.Context(), actor(r), r.PathValue("id"), in.Token, in.To, in.Reason, in.Node))
 	})
 
 	// work
@@ -1518,11 +1518,11 @@ func (s *Server) Handler() http.Handler {
 		return s.shown(r)(s.S.SetVars(r.Context(), actor(r), r.PathValue("id"), in.Vars, in.Reason))
 	})
 	h("POST /api/cases/{id}/skip", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct{ Token, Reason string }
+		var in struct{ Token, Node, Reason string }
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.shown(r)(s.S.Skip(r.Context(), actor(r), r.PathValue("id"), in.Token, in.Reason))
+		return s.shown(r)(s.S.Skip(r.Context(), actor(r), r.PathValue("id"), in.Token, in.Reason, in.Node))
 	})
 	h("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		if !actor(r).Has(app.RoleSupervisor) {

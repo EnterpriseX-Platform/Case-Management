@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strconv"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/report"
@@ -17,6 +18,16 @@ const maxDecimals = 6
 
 // roundTo rounds half away from zero, by the digits people can rely on.
 func roundTo(v float64, dec int) float64 { return report.Round(v, dec) }
+
+// steady takes the noise of the computer out of a number that was worked out,
+// so that 0.1 + 0.2 is 0.3 when it is compared with a limit. Large numbers
+// stay: 15 digits would cut their satang.
+func steady(v float64) float64 {
+	if math.Abs(v) < 1e13 {
+		v, _ = strconv.ParseFloat(strconv.FormatFloat(v, 'g', 15, 64), 64)
+	}
+	return v + 0
+}
 
 // decimalsOf are the decimals set for a field of a form.
 func decimalsOf(fd map[string]any) (int, bool) {

@@ -18,7 +18,7 @@ const revMark = "@"
 
 // FormOf is the form as a version uses it.
 func (s *Service) FormOf(ctx context.Context, versionID, key string) (*store.Form, error) {
-	if v, err := s.S.GetVersion(ctx, versionID); err == nil {
+	if v, err := s.versionOf(ctx, versionID); err == nil {
 		if rev := v.FormRevs[key]; rev > 0 {
 			if f, err := s.S.GetForm(ctx, fmt.Sprintf("%s%s%d", key, revMark, rev)); err == nil {
 				f.ID, f.Key = s.ID(ctx, store.KindForm, key), key

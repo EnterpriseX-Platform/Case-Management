@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"iter"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -58,18 +59,18 @@ type PersonLoad struct {
 	Done    int    `json:"done"` // completed in the period
 }
 
+// caseScope is every case the monitor counts: read as lists read them, without
+// what was filled in, so that no figure stops at the newest few thousand.
 func (s *Service) caseScope(ctx context.Context, processKey, versionID string) ([]*store.Case, error) {
-	cs, err := s.reader().ListCases(ctx, processKey, versionID, 5000)
-	if err != nil {
-		return nil, err
+	q := store.HeadQuery{}
+	if processKey != "" {
+		q.Processes = []string{processKey}
 	}
-	out := cs[:0]
-	for _, c := range cs {
-		if !c.Test {
-			out = append(out, c)
-		}
+	cs, err := s.reader().CaseHeads(ctx, q)
+	if err != nil || versionID == "" {
+		return cs, err
 	}
-	return out, nil
+	return slices.DeleteFunc(cs, func(c *store.Case) bool { return c.VersionID != versionID }), nil
 }
 
 // eachCase reads the cases a filter names, newest first, a thousand at a time,
@@ -98,13 +99,17 @@ func (s *Service) eachCase(ctx context.Context, f store.CaseFilter) iter.Seq2[*s
 
 var casePage = 1000
 
+// pct is the value that this share of all does not exceed, as dashboards have
+// it: the median, or the first value with at least so many up to it.
 func pct(v []float64, p float64) float64 {
 	if len(v) == 0 {
 		return 0
 	}
 	sort.Float64s(v)
-	i := int(float64(len(v)-1) * p)
-	return v[i]
+	if p == .5 {
+		return median(v)
+	}
+	return v[int(math.Ceil(float64(len(v))*p))-1]
 }
 
 // MonitorOverview returns the operations dashboard figures for the period.
@@ -542,8 +547,18 @@ func (s *Service) SetVars(ctx context.Context, by Actor, caseID string, vars map
 	}, by)
 }
 
+// standsAt: the token still stands at the step somebody saw it at. It keeps its
+// id when it goes on, so a second click would reach the step after it.
+func standsAt(c *store.Case, tokenID string, seen []string) error {
+	if t := findToken(c.Instance, tokenID); len(seen) > 0 && seen[0] != "" && t != nil && t.Node != seen[0] {
+		return engine.ErrNotWaiting
+	}
+	return nil
+}
+
 // Skip completes the step a token waits on without doing it (supervisor).
-func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason string) (*store.Case, error) {
+// seen is the step the caller saw it at; without it the token alone counts.
+func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason string, seen ...string) (*store.Case, error) {
 	if err := s.mustManage(ctx, by, caseID); err != nil {
 		return nil, err
 	}
@@ -556,6 +571,9 @@ func (s *Service) Skip(ctx context.Context, by Actor, caseID, tokenID, reason st
 		}
 		if t == nil {
 			return nil, engine.ErrNotWaiting
+		}
+		if err := standsAt(c, tokenID, seen); err != nil {
+			return nil, err
 		}
 		if err := s.audit(ctx, by, "case.skip", "case", c.ID, map[string]any{"token": tokenID, "node": t.Node, "reason": reason}); err != nil {
 			return nil, err

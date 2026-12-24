@@ -34,7 +34,7 @@ func (v *Viewer) orgFact(ctx context.Context, c *store.Case, fact string) any {
 	}
 	from, known := v.orgs.fields[c.VersionID]
 	if !known {
-		if ver, err := v.s.S.GetVersion(ctx, c.VersionID); err == nil && ver.Model != nil {
+		if ver, err := v.s.versionOf(ctx, c.VersionID); err == nil && ver.Model != nil {
 			for _, f := range ver.Model.Data {
 				if f.CaseOrganization {
 					from = f.Key

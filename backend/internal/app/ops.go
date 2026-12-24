@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -33,7 +34,10 @@ func (s *Service) tx(ctx context.Context, fn func(ctx context.Context) error) er
 	var err error
 	ctx = context.WithValue(ctx, inTx{}, true)
 	for attempt := 0; attempt < 5; attempt++ {
-		err = s.S.Tx(ctx, fn)
+		err = func() (err error) {
+			defer broke(ctx, &err)
+			return s.S.Tx(ctx, fn)
+		}()
 		if !errors.Is(err, store.ErrStale) {
 			return err
 		}
@@ -41,6 +45,16 @@ func (s *Service) tx(ctx context.Context, fn func(ctx context.Context) error) er
 		time.Sleep(time.Duration(attempt*attempt*5) * time.Millisecond)
 	}
 	return conflict("case is busy, try again")
+}
+
+// broke makes an error of a fault in the program. What was begun is undone, and
+// it is tried again or told like any other failure: one broken case must not
+// stop the process, which would stop again at the same case when it is started.
+func broke(ctx context.Context, err *error) {
+	if x := recover(); x != nil {
+		slog.ErrorContext(ctx, "panic", "err", x, "stack", string(debug.Stack()))
+		*err = fmt.Errorf("the server failed at this: %v", x)
+	}
 }
 
 // applyOps persists jobs and incidents requested by the engine and drops
@@ -408,7 +422,8 @@ func (s *Service) jobCase(ctx context.Context, j *store.JobRec) (*store.Case, *b
 // jobKey is what the other side knows the call by, however often it is made.
 func jobKey(j *store.JobRec) string { return firstNonEmpty(j.Key, j.ID) }
 
-func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
+func (s *Service) runJob(ctx context.Context, j *store.JobRec) (err error) {
+	defer broke(ctx, &err)
 	c, p, err := s.jobCase(ctx, j)
 	if err != nil || c == nil {
 		return err

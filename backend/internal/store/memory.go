@@ -41,6 +41,8 @@ type Memory struct {
 
 	idMu sync.Mutex // taken last, whatever else is held
 	ids  map[string]map[string]string
+	// wrote counts what was written or deleted of the kinds Stamp is asked for
+	wrote map[string]int
 
 	kidMu sync.Mutex
 	kids  map[string]*Memory // the other tenants' data, by tenant key (home store only)
@@ -99,6 +101,7 @@ func (m *Memory) PutProcess(ctx context.Context, p *ProcessDef) error {
 	defer m.mu.Unlock()
 	p.ID = m.ident(KindProcess, p.Key)
 	m.procs[p.Key] = cp(p)
+	m.touch(KindProcess)
 	return nil
 }
 func (m *Memory) GetProcess(ctx context.Context, key string) (*ProcessDef, error) {
@@ -127,6 +130,7 @@ func (m *Memory) PutVersion(ctx context.Context, v *Version) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.versions[v.ID] = cp(v)
+	m.touch(KindVersion)
 	return nil
 }
 func (m *Memory) GetVersion(ctx context.Context, id string) (*Version, error) {
@@ -157,6 +161,7 @@ func (m *Memory) PutBindings(ctx context.Context, vid string, b []Binding) error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.binds[vid] = cp(b)
+	m.touch(KindBinding)
 	return nil
 }
 func (m *Memory) GetBindings(ctx context.Context, vid string) ([]Binding, error) {
@@ -172,6 +177,7 @@ func (m *Memory) PutForm(ctx context.Context, f *Form) error {
 	defer m.mu.Unlock()
 	f.ID = m.ident(KindForm, f.Key)
 	m.forms[f.Key] = cp(f)
+	m.touch(KindForm)
 	return nil
 }
 func (m *Memory) GetForm(ctx context.Context, key string) (*Form, error) {

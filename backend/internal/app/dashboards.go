@@ -574,7 +574,8 @@ func num(v any) (float64, bool) {
 		return float64(x), true
 	case string:
 		f, err := strconv.ParseFloat(x, 64)
-		return f, err == nil
+		// "nan" and "inf" are words too: one of them would spoil a whole total
+		return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 	}
 	return 0, false
 }
@@ -628,7 +629,7 @@ func aggregate(m store.Measure, rows []getter) any {
 		}
 		return t / float64(len(vals))
 	case "median":
-		return vals[len(vals)/2]
+		return median(vals)
 	case "p90":
 		return vals[int(math.Ceil(float64(len(vals))*0.9))-1]
 	case "min":
@@ -637,6 +638,15 @@ func aggregate(m store.Measure, rows []getter) any {
 		return vals[len(vals)-1]
 	}
 	return nil
+}
+
+// median is the middle of sorted values, between two of them the mean of both.
+func median(vals []float64) float64 {
+	n := len(vals)
+	if n%2 == 1 {
+		return vals[n/2]
+	}
+	return (vals[n/2-1] + vals[n/2]) / 2
 }
 
 func round(f float64) float64 { return math.Round(f*100) / 100 }
@@ -744,7 +754,7 @@ func (s *Service) query(ctx context.Context, by Actor, w store.Widget, f DashFil
 	if w.Type == "text" {
 		return &Result{}, nil
 	}
-	names := s.peopleNames(ctx, s.listNames(ctx, s.processNames(ctx)))
+	names := s.peopleNames(ctx, s.dashWords(ctx))
 	page := s.pageFilter(ctx, w, f, names)
 	if usesOrgs(w, f) {
 		s.addOrgNames(ctx, names)
@@ -964,7 +974,7 @@ func (s *Service) processNames(ctx context.Context) dashNames {
 	if ps, err := s.S.ListProcesses(ctx); err == nil {
 		for _, p := range ps {
 			out[p.Key] = p.Name
-			vs, _ := s.S.ListVersions(ctx, p.Key)
+			vs, _ := s.versionsOf(ctx, p.Key)
 			for _, v := range vs {
 				fs, stages := []store.DataField(nil), []store.Stage(nil)
 				if v.Model != nil {
@@ -1041,7 +1051,7 @@ func (s *Service) listNames(ctx context.Context, names dashNames) dashNames {
 	done := map[string]bool{}
 	ps, _ := s.S.ListProcesses(ctx)
 	for _, p := range ps {
-		vs, _ := s.S.ListVersions(ctx, p.Key)
+		vs, _ := s.versionsOf(ctx, p.Key)
 		for _, v := range vs {
 			if v.Status != store.Published && v.Status != store.Deprecated {
 				continue
@@ -1143,17 +1153,29 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 	view := s.Viewer(by)
 	view.whole = true
 	user, _ := s.S.GetUser(ctx, by.ID)
+	if one == nil { // the cases of all this work in one question
+		ids := []string{}
+		for _, wk := range ws {
+			if _, known := cases[wk.CaseID]; !known {
+				cases[wk.CaseID] = nil
+				ids = append(ids, wk.CaseID)
+			}
+		}
+		cs, err := s.reader().CaseHeads(ctx, store.HeadQuery{IDs: ids, AllVars: true})
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cs {
+			cases[c.ID] = c
+		}
+	}
 	var gets []getter
 	var items []*store.Work
 	for _, wk := range ws {
 		if wk.Test && one == nil {
 			continue
 		}
-		c, ok := cases[wk.CaseID]
-		if !ok {
-			c, _ = s.reader().GetCase(ctx, wk.CaseID)
-			cases[wk.CaseID] = c
-		}
+		c := cases[wk.CaseID]
 		if c == nil || (f.Process != "" && c.ProcessKey != f.Process) || one == nil && !s.reportSees(ctx, by, user, c, types) {
 			continue
 		}

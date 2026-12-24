@@ -12,8 +12,12 @@ export function roundTo(v: number, decimals: number): number {
   if (!(x < 2 ** 52)) return v; // it has no more decimals
   return (Math.sign(v) * Math.floor((x < 1e14 ? Number(x.toPrecision(15)) : x) + 0.5)) / p || 0;
 }
+/** A number that was worked out, without the noise of the computer: 0.1 + 0.2 is 0.3 when it is compared with a limit. The server does the same (backend/internal/app/formnum.go, steady). */
+export const steady = (v: number): number => (Math.abs(v) < 1e13 ? Number(v.toPrecision(15)) || 0 : v);
 /** A value of this field with no more decimals than it may have. */
 export const rounded = (f: NumberField, v: unknown) => { const d = decimalsOf(f); return d !== undefined && typeof v === "number" ? roundTo(v, d) : v; };
+/** A number that was worked out for this field: with its decimals, or else as exact as it can be relied on. */
+export const workedOut = (f: NumberField, v: number): number => { const d = decimalsOf(f); return d !== undefined ? roundTo(v, d) : steady(v); };
 
 /** A number as it is read, without its unit; undefined when the field leaves that open. */
 export function numberText(f: NumberField, v: unknown): string | undefined {

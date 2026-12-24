@@ -68,7 +68,7 @@ pipeline {
                         for i in $(seq 1 60); do docker exec $N pg_isready -q -h 127.0.0.1 -U cm && break; sleep 1; done
                         # one role serves every database of a server: made before the parts begin
                         docker exec $N psql -q -h 127.0.0.1 -U cm -d cm -c 'CREATE ROLE cm_app NOLOGIN'
-                        for i in 0 1 2 3 4 5 6 7 8; do docker exec $N createdb -h 127.0.0.1 -U cm t$i; done
+                        for i in 0 1 2 3 4 5 6 7; do docker exec $N createdb -h 127.0.0.1 -U cm t$i; done
                         docker run --rm --name $N-go --network $N -e PG=cm:ci@db:5432 -e SHARDS=6 \
                           -v "$PWD":/src:ro -v cm-ci-gomod:/go/pkg/mod -v cm-ci-gocache:/root/.cache/go-build -w /src/backend \
                           golang:1.26-alpine sh /src/deploy/qa/dbtest.sh

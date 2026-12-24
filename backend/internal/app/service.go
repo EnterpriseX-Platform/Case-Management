@@ -932,10 +932,13 @@ func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work,
 
 func (s *Service) Claim(ctx context.Context, by Actor, workID string) (*store.Work, error) {
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
+		}
+		if w.Status != store.WorkOpen && w.Status != store.WorkClaimed { // over, also for who had it
+			return conflict("work item is %s", w.Status)
 		}
 		if w.Status != store.WorkOpen && w.Assignee != by.ID {
 			return conflict("work item already %s by %s", w.Status, w.Assignee)
@@ -967,8 +970,8 @@ func (s *Service) Release(ctx context.Context, by Actor, workID string) (*store.
 		}
 	}
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1024,8 +1027,8 @@ func (s *Service) Held(ctx context.Context, by Actor) ([]*store.Work, error) {
 // so far comes along, and the colleague is told.
 func (s *Service) TakeOver(ctx context.Context, by Actor, workID string) (*store.Work, error) {
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1059,10 +1062,13 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 		return nil, err
 	}
 	var out *store.Work
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+	err := s.tx(ctx, func(ctx context.Context) error {
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
+		}
+		if w.Status != store.WorkOpen && w.Status != store.WorkClaimed {
+			return conflict("work item is %s", w.Status)
 		}
 		if assignee != "" {
 			if err := s.handTo(ctx, assignee, w); err != nil {
@@ -1163,8 +1169,13 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		return nil, conflict("this step came to you by mistake and has gone to who is responsible for it")
 	}
 	var out *store.Case
+	sent := data
 	err := s.tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+		data := sentCopy(sent) // a second try begins with what was sent, not with what the first one left of it
+		// held to the end: a second click waits here and then sees that it is
+		// done. It used to go on with the case as the first one left it, and the
+		// next step was answered with what was filled in for this one.
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
 		}
@@ -1373,12 +1384,16 @@ func cancellable(c *store.Case) error {
 	return conflict("case %s is closed", c.Number)
 }
 
-// Move sends a case token to another step (send back / skip ahead).
-func (s *Service) Move(ctx context.Context, by Actor, caseID, tokenID, toNode, reason string) (*store.Case, error) {
+// Move sends a case token to another step (send back / skip ahead); seen is as
+// for Skip.
+func (s *Service) Move(ctx context.Context, by Actor, caseID, tokenID, toNode, reason string, seen ...string) (*store.Case, error) {
 	if err := s.mustManage(ctx, by, caseID); err != nil {
 		return nil, err
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+		if err := standsAt(c, tokenID, seen); err != nil {
+			return nil, err
+		}
 		if err := s.audit(ctx, by, "case.move", "case", c.ID, map[string]any{"token": tokenID, "to": toNode, "reason": reason}); err != nil {
 			return nil, err
 		}

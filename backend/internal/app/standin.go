@@ -183,7 +183,7 @@ func (s *Service) RunStandIns(ctx context.Context) (int, error) {
 
 func (s *Service) handOver(ctx context.Context, user string) (int, error) {
 	n := 0
-	err := s.S.Tx(ctx, func(ctx context.Context) error {
+	err := s.tx(ctx, func(ctx context.Context) error {
 		n = 0
 		if err := s.S.Lock(ctx, "standin "+user); err != nil {
 			return err
@@ -198,6 +198,11 @@ func (s *Service) handOver(ctx context.Context, user string) (int, error) {
 			return err
 		}
 		for _, w := range ws {
+			if w, err = s.asListed(ctx, w); err != nil {
+				return err
+			} else if w == nil {
+				continue
+			}
 			switch w.Assignee {
 			case u.ID:
 				d := s.deputy(ctx, u, w, nil)
@@ -230,6 +235,16 @@ func (s *Service) handOver(ctx context.Context, user string) (int, error) {
 		return s.S.PutUser(ctx, u)
 	})
 	return n, err
+}
+
+// asListed holds a piece of work out of a list for a change; nil when somebody
+// took it, handed it on or did it since the list was read.
+func (s *Service) asListed(ctx context.Context, was *store.Work) (*store.Work, error) {
+	w, err := s.S.HoldWork(ctx, was.ID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && (w.Status != was.Status || w.Assignee != was.Assignee) {
+		return nil, nil
+	}
+	return w, err
 }
 
 // sameLeave says that nothing about an absence was changed.

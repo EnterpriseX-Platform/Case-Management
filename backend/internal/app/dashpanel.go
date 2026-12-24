@@ -32,7 +32,7 @@ func (s *Service) Panel(ctx context.Context, by Actor, w store.Widget, f DashFil
 	if err != nil {
 		return nil, err
 	}
-	names, lang := s.processNames(ctx), langOf(ctx)
+	names, lang := s.dashWords(ctx), langOf(ctx)
 	out := &PanelOut{Result: res, Table: res.printTable(w, names, lang)}
 	var notes []string
 	if res.Note != "" {

@@ -149,7 +149,7 @@ func (v *Viewer) workOut(ctx context.Context, c *store.Case, of *calcOf) calcIs 
 		return calcIs{whole: true}
 	}
 	if n, ok := number(x); ok { // a whole number is no other kind of figure than the ones that are held
-		x = n
+		x = steady(n)
 	}
 	x = roundField(of.field, x)
 	seen := v.show(v.in(ctx, c.App), v.of(ctx, of.version)[of.field.Key], x)

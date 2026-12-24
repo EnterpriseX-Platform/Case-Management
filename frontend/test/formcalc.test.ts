@@ -30,3 +30,15 @@ test("a value worked out of one further down, and gone when its parts are", () =
   assert.equal(computeForm(fields, d), d);
   assert.deepEqual(computeForm(fields, { vat: 5, all: 15 }, { vat: 5, all: 15 }), {});
 });
+
+test("thirty formulas, each using the next one", () => {
+  const fields = [...Array(30).keys()].map((i) => F(`f${i}`, "number", { calc: `(f${i + 1} ?? 0) + 1` }));
+  assert.equal(computeForm([...fields, F("f30", "number")], { f30: 100 }).f0, 130);
+});
+test("a formula that asks for itself in the end stops", () => {
+  assert.equal(typeof computeForm([F("x", "number", { calc: "(y ?? 0) + 1" }), F("y", "number", { calc: "(x ?? 0) + 1" })], {}).x, "number");
+});
+test("no result is no number that cannot be kept, and none has noise", () => {
+  const fields = [F("a", "money"), F("b", "money"), F("total", "money", { calc: "a + b" }), F("each", "money", { calc: "a / (n ?? 0)" })];
+  assert.deepEqual(computeForm(fields, { a: 0.1, b: 0.2 }), { a: 0.1, b: 0.2, total: 0.3 });
+});

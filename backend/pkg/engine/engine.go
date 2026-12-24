@@ -97,7 +97,7 @@ func (e *Engine) Start(ctx context.Context, p *bpmn.Process, id, versionID, star
 	r := e.newRun(ctx, p, in, "")
 	var start *bpmn.Node
 	for _, s := range p.StartNodes("") {
-		if (startNode == "" && s.Event == bpmn.EvNone) || s.ID == startNode {
+		if start == nil && (startNode == "" && s.Event == bpmn.EvNone || s.ID == startNode) { // of two without a kind the first drawn
 			start = s
 		}
 	}
@@ -1367,7 +1367,7 @@ func (r *run) due(expr string) (time.Time, error) {
 	}
 	switch kind {
 	case "timeDate":
-		return time.Parse(time.RFC3339, val)
+		return moment(val, r.zone())
 	case "timeCycle": // R3/PT10M -> first occurrence
 		if i := strings.LastIndex(val, "/"); i >= 0 {
 			val = val[i+1:]

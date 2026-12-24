@@ -332,6 +332,11 @@ func (s *Service) offerBack(ctx context.Context, by Actor, a *store.App) error {
 		if u, err := s.S.GetUser(ctx, w.Assignee); err == nil && stays(u) {
 			continue
 		}
+		if w, err = s.asListed(ctx, w); err != nil {
+			return err
+		} else if w == nil {
+			continue
+		}
 		from := w.Assignee
 		w.Assignee, w.Status = "", store.WorkOpen
 		if err := s.audit(ctx, by, "work.release", "case", w.CaseID, map[string]any{"work": w.ID, "from": from}); err != nil {

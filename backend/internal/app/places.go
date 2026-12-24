@@ -248,6 +248,7 @@ func (s *Service) MenuCounts(ctx context.Context, by Actor, year int) (map[strin
 		return nil, err
 	}
 	out := map[string]int{}
+	look, _ := withGlance(ctx) // who the person is and what they work on is asked once for all lists
 	work := -1
 	for _, m := range v.Menu {
 		ref := m.Count
@@ -271,7 +272,7 @@ func (s *Service) MenuCounts(ctx context.Context, by Actor, year int) (map[strin
 		key := s.tkey(ctx, strings.Join([]string{v.Key, strconv.Itoa(v.Release), strconv.FormatBool(v.Preview), by.ID, strings.Join(by.Roles, ","), strconv.Itoa(year), ref}, "|"))
 		n, ok := s.counters.get(key, s.Now())
 		if !ok || v.Preview {
-			a, err := s.CaseTable(ctx, by, ListAsk{List: ref, Year: year, Only: true})
+			a, err := s.CaseTable(look, by, ListAsk{List: ref, Year: year, Only: true})
 			if err != nil {
 				continue // a list that is gone has no number; the check of the app says so
 			}

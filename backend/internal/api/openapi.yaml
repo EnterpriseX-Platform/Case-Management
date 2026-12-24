@@ -244,7 +244,7 @@ paths:
     post: { tags: [Cases], x-access: [case, system], summary: "Link / unlink a related case ({other, link})", requestBody: { content: { application/json: { schema: { type: object, properties: { other: { type: string }, link: { type: boolean } } } } } }, responses: { "200": { description: OK } } }
   /api/cases/{id}/move:
     parameters: [{ $ref: "#/components/parameters/id" }]
-    post: { tags: [Operations], x-access: [case, system], summary: "Move a token to another step ({token, to, reason}) — supervisor", requestBody: { content: { application/json: { schema: { type: object, properties: { token: { type: string }, to: { type: string }, reason: { type: string } } } } } }, responses: { "200": { description: Case } } }
+    post: { tags: [Operations], x-access: [case, system], summary: "Move a token to another step ({token, node, to, reason}; node is the step it was seen at, 409 when it has gone on) — supervisor", requestBody: { content: { application/json: { schema: { type: object, properties: { token: { type: string }, node: { type: string }, to: { type: string }, reason: { type: string } } } } } }, responses: { "200": { description: Case } } }
   /api/cases/{id}/cancel:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post: { tags: [Operations], x-access: [case, system], summary: Cancel a case — supervisor, requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "200": { description: Case } } }
@@ -907,7 +907,7 @@ paths:
     post: { tags: [Operations], x-access: [case, system], summary: "Correct the data of a case (who manages it)", requestBody: { content: { application/json: { schema: { type: object, properties: { vars: { type: object }, reason: { type: string } } } } } }, responses: { "200": { description: "The case" } } }
   /api/cases/{id}/skip:
     parameters: [{ $ref: "#/components/parameters/id" }]
-    post: { tags: [Operations], x-access: [case, system], summary: "Skip the step a case hangs at (who manages it)", requestBody: { content: { application/json: { schema: { type: object, properties: { token: { type: string }, reason: { type: string } } } } } }, responses: { "200": { description: "The case" } } }
+    post: { tags: [Operations], x-access: [case, system], summary: "Skip the step a case hangs at (who manages it); node is the step it was seen at, 409 when it has gone on", requestBody: { content: { application/json: { schema: { type: object, properties: { token: { type: string }, node: { type: string }, reason: { type: string } } } } } }, responses: { "200": { description: "The case" } } }
   /api/cases/{id}/similar:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Cases], x-access: [case, system], summary: "Earlier cases like this one", responses: { "200": { description: "Cases" } } }

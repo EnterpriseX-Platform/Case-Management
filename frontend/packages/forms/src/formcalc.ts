@@ -3,7 +3,7 @@
 // so what is shown here is never what counts.
 import type { Field } from "@lowcode/core/types";
 import { evaluate } from "@lowcode/core/expr";
-import { rounded } from "@lowcode/core/numbers";
+import { rounded, workedOut } from "@lowcode/core/numbers";
 import { withScores } from "./score.ts";
 
 type Data = Record<string, any>;
@@ -19,7 +19,8 @@ export function computeForm(fields: Field[], data: Data, above: Data = {}, depth
   const clean = (x: Data) => { if (!calc.some((k) => k in x)) return x; const y = { ...x }; for (const k of calc) delete y[k]; return y; };
   const base = clean(above);
   let out = clean(data);
-  for (let i = 0; i < 3; i++) {
+  // one may use another that stands further down, which uses another: until nothing changes, like the server
+  for (let i = Math.min(calcs(fields), 200) + 2; i > 0; i--) {
     const next = round(fields, out, base, depth);
     if (next === out) break;
     out = next;
@@ -27,6 +28,9 @@ export function computeForm(fields: Field[], data: Data, above: Data = {}, depth
   const keys = new Set([...Object.keys(out), ...Object.keys(data)]);
   return [...keys].every((k) => out[k] === given[k]) ? given : out;
 }
+
+/** How many fields and columns are worked out. */
+const calcs = (fields: Field[]): number => fields.reduce((n, f) => n + (f.calc?.trim() ? 1 : 0) + (f.type === "table" ? calcs(f.columns ?? []) : 0), 0);
 
 function round(fields: Field[], data: Data, above: Data, depth: number): Data {
   let out = data;
@@ -38,11 +42,15 @@ function round(fields: Field[], data: Data, above: Data, depth: number): Data {
     const next = rows.map((r) => (r && typeof r === "object" ? computeForm(f.columns!, r, { ...above, ...out }, depth + 1) : r));
     if (next.some((r, i) => r !== rows[i])) put(f.key, next);
   }
+  const all: Data = { ...above, ...out };
   for (const f of fields) {
-    if (!f.calc?.trim()) { put(f.key, rounded(f, out[f.key])); continue; }
     let v: unknown;
-    try { v = rounded(f, evaluate(f.calc, { ...above, ...out }) ?? undefined); } catch { v = undefined; }
+    if (f.calc?.trim()) {
+      try { v = evaluate(f.calc, all) ?? undefined; } catch { v = undefined; }
+      if (typeof v === "number") v = workedOut(f, v);
+    } else if ((v = rounded(f, out[f.key])) === out[f.key]) continue;
     put(f.key, v);
+    if (v !== undefined) all[f.key] = v; else if (f.key in above) all[f.key] = above[f.key]; else delete all[f.key];
   }
   return out;
 }

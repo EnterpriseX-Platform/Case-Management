@@ -19,9 +19,9 @@ import ScoreInput, { lackWords } from "./ScoreInput";
 import { scoreGaps } from "./score";
 import TableInput from "./TableInput";
 import { startRows } from "./rows";
-import { visible } from "@lowcode/core/expr";
 import { evalCond } from "@lowcode/core/cond";
 import { asksNothing, computeForm } from "./formcalc";
+import { fixedFirst, isShown, judged, lockedNow } from "./judged";
 import { peopleOptions, usePeople } from "@lowcode/core/people";
 import { firstOf, follow, takesOther } from "@lowcode/core/choice";
 import { useFirst } from "./first";
@@ -51,9 +51,8 @@ type Props = {
   layout?: Layout;
 };
 
-/** Whether a field is shown for the current data (no-code rule, or expression). */
-export const isShown = (f: F, data: Record<string, any>) => (f.show ? evalCond(f.show, data) : visible(f.visibleIf, data));
-const isLocked = (f: F, data: Record<string, any>) => !!f.readOnly || !!f.calc || (!!f.lock?.rules?.length && evalCond(f.lock, data));
+export { isShown };
+const isLocked = (f: F, data: Record<string, any>) => !!f.readOnly || !!f.calc || lockedNow(f, data);
 /** Its width on a computer, on a tablet and on a phone. */
 const spans = (f: F) => ({ gridColumn: `span ${f.width || 12}`, ["--md" as any]: `span ${f.widthMd || f.width || 12}`, ["--sm" as any]: `span ${f.widthSm || 12}` });
 /** Pages that apply to this data (a page can be skipped by its condition). */
@@ -66,15 +65,15 @@ export function withDefaults(fields: F[], data: Record<string, any>, first?: Rec
   for (const f of fields) {
     if (f.type === "table" && out[f.key] === undefined && f.start?.length) out[f.key] = startRows(f);
     if (f.first) { const v = firstOf(f, first, above); if (out[f.key] === undefined && v !== undefined) out[f.key] = v; continue; }
-    if (out[f.key] !== undefined || f.default === undefined || f.default === "") continue;
-    out[f.key] = f.default === "today" ? new Date().toISOString().slice(0, 10)
-      : f.type === "number" || f.type === "money" ? Number(f.default) : f.type === "checkbox" ? f.default === "true" : f.default;
+    const v = out[f.key] === undefined ? fixedFirst(f) : undefined;
+    if (v !== undefined) out[f.key] = v;
   }
   return out;
 }
 
 export default function FormRenderer({ fields: given, data, onChange, readOnly, errors = {}, pages: own1, page: atPage, onPage: toPage, above, layout = "sections" }: Props) {
-  const all = above ? { ...above, ...data } : data;
+  // what is only read was settled when it was sent
+  const all = useMemo(() => (readOnly ? { ...above, ...data } : judged(given, data, above, own1)), [readOnly, given, data, above, own1]);
   const laid = useMemo(() => arrange(given, own1, toPage ? "sections" : layout), [given, own1, layout, toPage]);
   const { fields } = laid, pages = alive(laid, (f) => isShown(f, all));
   const uid = useId();
@@ -204,14 +203,20 @@ export function Input({ f, v, set, ro, a = {}, around, fields }: { f: F; v: any;
   }
 }
 
-const limits = (f: F, v: number) => (f.min !== undefined && v < f.min ? `${t("Must be at least")} ${boxText(f.min, f.decimals)}${unitOf(f) ? ` ${f.unit}` : ""}`
+const limits = (f: F, v: number) => (!f.calc && Math.abs(v) > Number.MAX_SAFE_INTEGER ? t("The number is too long to be kept exactly") : f.min !== undefined && v < f.min ? `${t("Must be at least")} ${boxText(f.min, f.decimals)}${unitOf(f) ? ` ${f.unit}` : ""}`
   : f.max !== undefined && v > f.max ? `${t("Must be at most")} ${boxText(f.max, f.decimals)}${unitOf(f) ? ` ${f.unit}` : ""}` : undefined);
 
 /** What is wrong with one cell of a table, in words. */
 export function cellError(c: F, x: unknown, row: Record<string, any> = {}, beside: F[] = []): string | undefined {
   if (x === undefined || x === null || x === "" || (Array.isArray(x) && !x.length)) return c.required ? t("Required") : undefined;
   if (c.type === "number" || c.type === "money") return typeof x !== "number" ? t("Must be a number") : limits(c, x);
-  return c.type === "table" ? tableError(c, x, row, beside) : c.type === "date" ? dayError(c, x, row, beside) : undefined;
+  return c.type === "table" ? tableError(c, x, row, beside) : c.type === "date" ? dayError(c, x, row, beside) : typeof x === "string" ? textError(c, x) : undefined;
+}
+/** What is wrong with a text, in words. */
+function textError(f: F, v: string): string | undefined {
+  if (f.minLen && [...v].length < f.minLen) return `${t("At least")} ${f.minLen} ${t("characters")}`;
+  if (f.maxLen && [...v].length > f.maxLen) return `${t("At most")} ${f.maxLen} ${t("characters")}`;
+  if (f.pattern) { try { if (!new RegExp(`^(?:${f.pattern})$`).test(v)) return t("Wrong format"); } catch { /* bad pattern: server decides */ } }
 }
 /** The first cell of a table that is missing or wrong, in words. */
 function tableError(f: F, v: unknown, around: Record<string, any> = {}, beside: F[] = []): string | undefined {
@@ -223,7 +228,7 @@ function tableError(f: F, v: unknown, around: Record<string, any> = {}, beside: 
 
 /** Client-side mirror of the server validation for fast feedback. */
 export function validate(fields: F[], data: Record<string, any>, pages?: FormPage[], above?: Record<string, any>) {
-  const all = above ? { ...above, ...data } : data;
+  const all = judged(fields, data, above, pages);
   const e: Record<string, string> = {};
   const skipped = new Set((pages ?? []).filter((p) => !activePages([p], all).length).map((p) => p.key));
   for (const f of fields) {
@@ -241,9 +246,8 @@ export function validate(fields: F[], data: Record<string, any>, pages?: FormPag
       const x = !isLocked(f, all) && dayError(f, v, all, fields, above?.[f.key]);
       if (x) e[f.key] = say(x);
     } else if (!empty && typeof v === "string") {
-      if (f.minLen && [...v].length < f.minLen) e[f.key] = say(`${t("At least")} ${f.minLen} ${t("characters")}`);
-      else if (f.maxLen && [...v].length > f.maxLen) e[f.key] = say(`${t("At most")} ${f.maxLen} ${t("characters")}`);
-      else if (f.pattern) { try { if (!new RegExp(`^(?:${f.pattern})$`).test(v)) e[f.key] = say(t("Wrong format")); } catch { /* bad pattern: server decides */ } }
+      const x = textError(f, v);
+      if (x) e[f.key] = say(x);
     }
   }
   return e;

@@ -81,6 +81,9 @@ func (s *Service) titled(ctx context.Context, c *store.Case, v *store.Version, d
 			return err
 		}
 		for _, w := range ws { // what others have open beside this step
+			if w, err = s.S.HoldWork(ctx, w.ID); err != nil { // somebody may have taken it since
+				return err
+			}
 			w.CaseTitle = t
 			if err := s.S.PutWork(ctx, w); err != nil {
 				return err

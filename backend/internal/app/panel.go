@@ -250,7 +250,7 @@ func (s *Service) SendBack(ctx context.Context, by Actor, workID, toNode, reason
 	}
 	var out *store.Case
 	err := s.tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+		w, err := s.S.HoldWork(ctx, workID) // see Complete
 		if err != nil {
 			return err
 		}

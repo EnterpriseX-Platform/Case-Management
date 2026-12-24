@@ -54,11 +54,14 @@ var NoticeSettled string
 //go:embed 033_ids.sql
 var Ids string
 
-//go:embed 034_source_calls.sql
+//go:embed 034_load.sql
+var Load string
+
+//go:embed 035_source_calls.sql
 var SourceCalls string
 
 // All returns the migrations in order; new ones go at the end (they are
 // recorded by position). Every script is idempotent.
 func All() []string {
-	return []string{Init, Ops, Work, Services, Scale, Logs, FilesSearch, Identity, TenantIsolation, Apps, News, Audit, Files, CaseUpdated, Traffic, NoticeSettled, Ids, SourceCalls}
+	return []string{Init, Ops, Work, Services, Scale, Logs, FilesSearch, Identity, TenantIsolation, Apps, News, Audit, Files, CaseUpdated, Traffic, NoticeSettled, Ids, Load, SourceCalls}
 }

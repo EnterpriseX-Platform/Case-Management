@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,7 +65,10 @@ func (s *Service) checkDates(ctx context.Context, f *store.Form, data, held map[
 					old = was[i]
 				}
 				for _, c := range cols {
-					if e := outsideDates(ctx, c, row, old, layer(all, row), append(cols, fields(f)...), today); e != "" {
+					if c["type"] != "date" {
+						continue
+					}
+					if e := outsideDates(ctx, c, row, old, layer(all, row), append(slices.Clone(cols), fields(f)...), today); e != "" {
 						errs = append(errs, fmt.Sprintf("%s, row %d, %v: %s", label, i+1, c["label"], e))
 					}
 				}

@@ -17,6 +17,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -312,42 +314,71 @@ func checkDataFields(fs []store.DataField, depth int) (map[string]bool, error) {
 	return seen, nil
 }
 
-// recalcRows works out the calculated columns of the tables in vars.
-func recalcRows(fs []store.DataField, vars, above map[string]any) {
+// recalcRows works out the calculated columns of the tables in vars, and says
+// whether one came out different from before.
+func recalcRows(fs []store.DataField, vars, above map[string]any) (changed bool) {
 	for _, f := range fs {
 		if len(f.Columns) == 0 {
 			continue
 		}
 		rows, _ := vars[f.Key].([]any)
+		if len(rows) == 0 {
+			continue
+		}
+		all := layer(above, vars)
 		for _, r := range rows {
 			row, ok := r.(map[string]any)
 			if !ok {
 				continue
 			}
-			all := layer(above, vars)
-			recalcRows(f.Columns, row, all)
+			changed = recalcRows(f.Columns, row, all) || changed
 			for _, c := range f.Columns {
 				if c.Calc == "" {
 					continue
 				}
 				if v, err := engine.EvalAny(c.Calc, layer(all, row)); err == nil {
-					row[c.Key] = roundField(c, v)
+					changed = putWorked(c, row, v) || changed
 				}
 			}
 		}
 	}
+	return changed
 }
 
+// putWorked keeps what came out of the formula of a field.
+func putWorked(f store.DataField, in map[string]any, v any) (changed bool) {
+	if n, ok := v.(float64); ok {
+		v = steady(n)
+	}
+	v = roundField(f, v)
+	if old, had := in[f.Key]; had && reflect.DeepEqual(old, v) {
+		return false
+	}
+	in[f.Key] = v
+	return true
+}
+
+// recalc works the calculated fields out until nothing changes any more: one
+// may use another that stands further down.
 func recalc(m *CaseModel, vars map[string]any) {
-	recalcRows(m.Data, vars, nil)
-	for pass := 0; pass < 3; pass++ { // calc fields may depend on each other
+	n := 0
+	for _, f := range m.Data {
+		if n++; f.Calc == "" {
+			n += len(f.Columns) - 1
+		}
+	}
+	for range min(n, 200) + 2 {
+		changed := recalcRows(m.Data, vars, nil)
 		for _, f := range m.Data {
 			if f.Calc == "" {
 				continue
 			}
 			if v, err := engine.EvalAny(f.Calc, vars); err == nil {
-				vars[f.Key] = roundField(f, v)
+				changed = putWorked(f, vars, v) || changed
 			}
+		}
+		if !changed {
+			return
 		}
 	}
 }
@@ -597,8 +628,23 @@ func (s *Service) trackStage(ctx context.Context, c *store.Case, p *bpmn.Process
 	s.emit(ctx, c, "case.stage_changed", map[string]any{"from": from, "to": next})
 }
 
-// RunAction executes a case action for the caller.
+// RunAction executes a case action for the caller. What the form works out is
+// worked out from the case it is written to: when somebody else was faster, all
+// of it is done again.
 func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, data map[string]any) (*store.Case, error) {
+	var out *store.Case
+	err := s.tx(ctx, func(ctx context.Context) error {
+		var err error
+		out, err = s.runAction(ctx, by, caseID, key, sentCopy(data))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Service) runAction(ctx context.Context, by Actor, caseID, key string, data map[string]any) (*store.Case, error) {
 	c, err := s.S.GetCase(ctx, caseID)
 	if err != nil {
 		return nil, err
@@ -610,6 +656,7 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	if v.Model == nil {
 		return nil, invalid("case type has no actions")
 	}
+	read := c.Revision
 	var act *store.CaseAction
 	for i := range v.Model.Actions {
 		if v.Model.Actions[i].Key == key {
@@ -649,6 +696,9 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 						data[k] = v
 					}
 				}
+				// a result this person may not see is worked out here all the same: it is no part of what they open
+				_, asks := s.redactVars(ctx, by, c, nil, act.FormKey, false)
+				maps.DeleteFunc(data, func(k string, _ any) bool { return asks.Hidden[k] || asks.Masked[k] })
 			}
 		}
 	}
@@ -664,6 +714,9 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	switch act.Kind {
 	case "update":
 		return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+			if c.Revision != read {
+				return nil, store.ErrStale
+			}
 			if err := applyData(asTheForm(v.Model, asked), c.Instance.Vars, data); err != nil {
 				return nil, err
 			}
@@ -684,6 +737,9 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 	case "stage":
 		target := v.Model.Stage(act.Target)
 		return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+			if c.Revision != read {
+				return nil, store.ErrStale
+			}
 			before := changed(c.Instance.Vars, data)
 			for k, val := range data {
 				c.Instance.Vars[k] = val

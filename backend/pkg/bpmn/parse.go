@@ -53,7 +53,17 @@ func Parse(r io.Reader) ([]*Process, error) {
 		p := &Process{ID: c.attr("id"), Name: c.attr("name"),
 			Nodes: map[string]*Node{}, Flows: map[string]*Flow{}}
 		walk(p, c, "")
-		for _, f := range p.Flows { // fill incoming/outgoing from flows (authoritative)
+		for _, n := range p.Nodes {
+			n.Outgoing = drawn(n.Outgoing, func(id string) bool { return p.Flows[id] != nil && p.Flows[id].Source == n.ID })
+			n.Incoming = drawn(n.Incoming, func(id string) bool { return p.Flows[id] != nil && p.Flows[id].Target == n.ID })
+			if f := p.Flows[n.DefaultFlow]; f == nil || f.Source != n.ID {
+				n.DefaultFlow = ""
+			}
+		}
+		// Fill incoming/outgoing from flows (authoritative). Conditions are asked
+		// in this order: as listed at the step, else as the lines are written.
+		for _, id := range p.flows {
+			f := p.Flows[id]
 			if s := p.Nodes[f.Source]; s != nil && !contains(s.Outgoing, f.ID) {
 				s.Outgoing = append(s.Outgoing, f.ID)
 			}
@@ -72,6 +82,18 @@ func Parse(r io.Reader) ([]*Process, error) {
 	return out, nil
 }
 
+// drawn leaves out what a step says of lines that are not there or belong to
+// another step, and lines it names twice.
+func drawn(ids []string, there func(id string) bool) []string {
+	var out []string
+	for _, id := range ids {
+		if there(id) && !contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func ParseString(s string) ([]*Process, error) { return Parse(strings.NewReader(s)) }
 
 func walk(p *Process, parent *xnode, scope string) {
@@ -83,6 +105,9 @@ func walk(p *Process, parent *xnode, scope string) {
 			f := &Flow{ID: c.attr("id"), Source: c.attr("sourceRef"), Target: c.attr("targetRef"), Name: c.attr("name")}
 			if ce := c.child("conditionExpression"); ce != nil {
 				f.Condition = strings.TrimSpace(ce.Text)
+			}
+			if p.Flows[f.ID] == nil {
+				p.flows = append(p.flows, f.ID)
 			}
 			p.Flows[f.ID] = f
 		case name == "laneSet":
@@ -163,6 +188,9 @@ func walk(p *Process, parent *xnode, scope string) {
 						}
 					}
 				}
+			}
+			if p.Nodes[n.ID] == nil {
+				p.nodes = append(p.nodes, n.ID)
 			}
 			p.Nodes[n.ID] = n
 			if name == "subProcess" || name == "adHocSubProcess" || name == "transaction" {
