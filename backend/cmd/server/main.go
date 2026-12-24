@@ -238,6 +238,15 @@ func main() {
 		return
 	}
 
+	go func() { // beside everything else: there may be many
+		l, err := svc.DrawingProblems(ctx)
+		for _, x := range l {
+			slog.Warn(x)
+		}
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("not every published drawing was looked at", "err", err)
+		}
+	}()
 	for _, p := range append(svc.TenantProblems(ctx), svc.SecretProblems(ctx)...) {
 		slog.Warn(p)
 	}

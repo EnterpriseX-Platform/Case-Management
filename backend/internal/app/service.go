@@ -182,11 +182,15 @@ func (s *Service) readProcess(ctx context.Context, versionID string) (*bpmn.Proc
 		return p, v, nil
 	}
 	ps, err := bpmn.ParseString(v.BPMN)
+	kept := v.Status == store.Published || v.Status == store.Deprecated
+	if err != nil && kept { // it was good enough once, and cases run on it
+		ps, err = bpmn.ParseKept(v.BPMN)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	p = ps[0]
-	if v.Status == store.Published || v.Status == store.Deprecated {
+	if kept {
 		s.mu.Lock()
 		s.cache[v.ID+v.Checksum] = p
 		s.mu.Unlock()

@@ -460,6 +460,9 @@ func (r *run) leave(t *Token) {
 // ways are the flows a token leaves its node by. Conditions on the ways out of
 // a step behave like an inclusive split; its default is for no condition true.
 func (r *run) ways(t *Token, n *bpmn.Node) ([]string, error) {
+	if r.p.Lost(n.ID) {
+		return nil, errors.New("the line that leads on from here is not in the drawing")
+	}
 	if !bpmn.IsActivity(n.Type) {
 		return n.Outgoing, nil
 	}

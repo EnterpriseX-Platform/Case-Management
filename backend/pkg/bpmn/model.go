@@ -123,7 +123,11 @@ type Process struct {
 	// the order a map happens to have in this process
 	nodes, flows []string
 	faults       []Fault
+	lost         map[string]bool
 }
+
+// Lost: the lines that lead on from this node are not in the drawing.
+func (p *Process) Lost(node string) bool { return p.lost[node] }
 
 // Fault is something in the drawing that is not carried out as it is drawn,
 // without anything else that would tell.

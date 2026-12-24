@@ -36,7 +36,14 @@ func (x *xnode) child(local string) *xnode {
 }
 
 // Parse reads BPMN 2.0 XML and returns all processes found in definitions.
-func Parse(r io.Reader) ([]*Process, error) {
+func Parse(r io.Reader) ([]*Process, error) { return parse(r, false) }
+
+// ParseKept reads a drawing that was published before the reader became as
+// strict as it is: cases run on it. A step with no way on no longer spoils the
+// whole drawing; the case that comes there stops and says so (Lost).
+func ParseKept(s string) ([]*Process, error) { return parse(strings.NewReader(s), true) }
+
+func parse(r io.Reader, kept bool) ([]*Process, error) {
 	var root xnode
 	if err := xml.NewDecoder(r).Decode(&root); err != nil {
 		return nil, fmt.Errorf("bpmn: %w", err)
@@ -71,7 +78,7 @@ func Parse(r io.Reader) ([]*Process, error) {
 				t.Incoming = append(t.Incoming, f.ID)
 			}
 		}
-		if err := validate(p); err != nil {
+		if err := validate(p, kept); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -232,7 +239,7 @@ func isFlowNode(local string) bool {
 	return false
 }
 
-func validate(p *Process) error {
+func validate(p *Process, kept bool) error {
 	if len(p.StartNodes("")) == 0 {
 		return fmt.Errorf("bpmn: process %s has no start event", p.ID)
 	}
@@ -244,6 +251,13 @@ func validate(p *Process) error {
 	for _, n := range p.Nodes {
 		if n.Type != EndEvent && n.Type != BoundaryEvent && len(n.Outgoing) == 0 &&
 			!(n.Type == SubProcess && n.Ext["eventSubProcess"] == "true") && n.Event != EvLink {
+			if kept {
+				if p.lost == nil {
+					p.lost = map[string]bool{}
+				}
+				p.lost[n.ID] = true
+				continue
+			}
 			return fmt.Errorf("bpmn: node %s (%s) has no outgoing flow", n.ID, n.Type)
 		}
 	}

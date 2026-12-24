@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -504,5 +505,53 @@ func TestServersGoByOneClock(t *testing.T) {
 		if at, err := db.DatabaseTime(context.Background()); err != nil || time.Since(at).Abs() > time.Hour {
 			t.Error(at, err)
 		}
+	}
+}
+
+// A drawing was published before the reader became stricter: a step names a line
+// that is not there. Every case on it stood still, also those far from that step.
+func TestPublishedDrawingStaysReadable(t *testing.T) {
+	r := newRobust(t)
+	good := robustHead + `<startEvent id="s"/><userTask id="a" cm:role="clerk"/><exclusiveGateway id="g" default="lge"/><userTask id="b" cm:role="clerk"/><endEvent id="e"/>` +
+		line("s", "a", "g", "e") + arrow("yes", "g", "b", "go == true") + line("b", "e") + flowEnd
+	bad := strings.Replace(strings.Replace(good, line("b", "e"), "", 1), `<userTask id="b" cm:role="clerk"/>`, `<userTask id="b" cm:role="clerk"><outgoing>gone</outgoing></userTask>`, 1)
+	id := r.draft("old", good)
+	publish(t, r.s, r.ctx, id)
+	if l, err := r.s.DrawingProblems(r.ctx); err != nil || slices.ContainsFunc(l, func(x string) bool { return strings.Contains(x, "of old,") }) {
+		t.Fatal(l, err)
+	}
+	v, err := r.s.S.GetVersion(r.ctx, id)
+	must(t, err)
+	v.BPMN, v.Checksum = bad, "once"
+	must(t, r.s.S.PutVersion(r.ctx, v))          // as it was let through once
+	other := app.New(r.s.S, r.call, []byte("x")) // a server that starts now
+	other.Now, other.E.Now = r.s.Now, r.s.Now
+	if l, err := other.DrawingProblems(r.ctx); err != nil || !slices.ContainsFunc(l, func(x string) bool { return strings.Contains(x, "of old,") && strings.Contains(x, "outgoing") }) {
+		t.Fatal("nobody is told:", l, err)
+	}
+	r.s = other
+	do := func(c *store.Case, node string, data map[string]any) {
+		t.Helper()
+		ws, err := r.s.S.ListWork(r.ctx, store.WorkFilter{CaseID: c.ID, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+		if err != nil || len(ws) != 1 || ws[0].Node != node {
+			t.Fatal(ws, err)
+		}
+		if _, err := r.s.Complete(r.ctx, clerk, ws[0].ID, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one := r.start("old")
+	do(one, "a", map[string]any{"go": false})
+	if r.reload(one.ID).Status != "completed" {
+		t.Error("the case that never comes to that step does not run")
+	}
+	two := r.start("old")
+	do(two, "a", map[string]any{"go": true})
+	do(two, "b", nil)
+	if inc := r.open(two.ID); len(inc) != 1 || !strings.Contains(inc[0].Message, "not in the drawing") {
+		t.Error("the case at that step ends without a word", inc)
+	}
+	if _, _, err := app.ValidateBPMN(bad); err == nil {
+		t.Error("it can be published again")
 	}
 }
