@@ -34,13 +34,17 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutModel(ctx, designer, v.ID, &app.CaseModel{Data: []store.DataField{{Key: "account", Label: "Account", Type: "text", LogView: true}}, Extra: &store.ExtraRules{Free: true}}); err != nil {
+	if _, err := s.PutModel(ctx, designer, v.ID, &app.CaseModel{Data: []store.DataField{{Key: "account", Label: "Account", Type: "text", LogView: true}}, Extra: &store.ExtraRules{Free: true}, Reopen: &store.ReopenRules{Steps: []string{"t"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PutBindings(ctx, designer, v.ID, []store.Binding{{NodeID: "t", Role: "clerk"}}); err != nil {
 		t.Fatal(err)
 	}
 	publish(t, s, ctx, v.ID)
+	over, err := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "pay"})
+	must(t, err)
+	_, err = s.Complete(ctx, clerk, inbox(t, s, ctx, clerk, over.ID)[0].ID, nil)
+	must(t, err)
 	c, err := s.StartCase(ctx, clerk, app.StartInput{ProcessKey: "pay", Vars: map[string]any{"account": "1234567890"}})
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +70,7 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 			return e
 		},
 		"take back": func() error { _, e := s.BackExtra(ctx, boss, task.ID, "not needed"); return e },
+		"reopen":    func() error { _, e := s.Reopen(ctx, boss, over.ID, "t", "a mistake"); return e },
 		"theme":     func() error { _, e := s.SaveTheme(ctx, sysAdmin, &store.Theme{Product: "Lost"}); return e },
 		"user": func() error {
 			_, e := s.SaveProfile(ctx, sysAdmin, &store.UserProfile{ID: "new", Active: true})
@@ -94,7 +99,7 @@ func TestNothingHappensWithoutItsAuditEntry(t *testing.T) {
 	if _, ok := st.Store.(*store.Memory); ok {
 		return // only the database takes changes back
 	}
-	if cs, _ := st.ListCases(ctx, "", "", 0); len(cs) != 1 || cs[0].Status != "running" {
+	if cs, _ := st.ListCases(ctx, "", "", 0); len(cs) != 2 || cs[0].Status != "running" || cs[1].Status != "completed" {
 		t.Errorf("cases after the refusals: %+v", cs)
 	}
 	if got, _ := st.GetWork(ctx, w.ID); got.Status != store.WorkOpen {

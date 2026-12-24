@@ -242,7 +242,7 @@ func agrees(r *robust) []string {
 
 // Cases with sub-cases, calls, deadlines and signals, drawn at random, worked on
 // in any order, with tasks added to them that steps wait for, moved to new
-// versions and cancelled in part: after every step
+// versions, cancelled in part and opened again when they were over: after every step
 // the work, jobs, timers and incidents are those the cases stand at.
 // RANDOM_FAMILIES says how many to try.
 func TestRandomFamilies(t *testing.T) {
@@ -266,16 +266,30 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 	r.s.E.H = &manyHands{rnd}
 	more, u1 := rand.New(rand.NewPCG(seed, 11)), app.Actor{ID: "u1", Roles: []string{"clerk"}} // the added tasks draw for themselves
 	must(t, r.s.S.PutUser(r.ctx, &store.UserProfile{ID: "u1", Name: "u1", Roles: u1.Roles, Active: true}))
-	adds := func(v string) {
-		_, err := r.s.PutModel(r.ctx, designer, v, &app.CaseModel{Extra: &store.ExtraRules{Free: true}})
+	adds := func(v string, off []string) {
+		p, _, err := r.s.Process(r.ctx, v)
+		must(t, err)
+		m := &app.CaseModel{Extra: &store.ExtraRules{Free: true}}
+		var at []string // the steps a closed case can go on from
+		for id := range p.Nodes {
+			if engine.ReopensAt(p, id) && engine.AloneFrom(p, id) && !slices.Contains(off, id) {
+				at = append(at, id)
+			}
+		}
+		if slices.Sort(at); len(at) > 0 {
+			m.Reopen = &store.ReopenRules{Steps: at, Cancelled: true}
+		}
+		_, err = r.s.PutModel(r.ctx, designer, v, m)
 		must(t, err)
 	}
 	var kids, flows []string
+	var offs [][]string
 	for i, d := range []int{0, 1, 1, 2} {
 		key := fmt.Sprintf("k%d", i)
 		f, off := randomFamilyFlow(rnd, d, kids, i > 0 && i < 3 && rnd.IntN(4) == 0)
 		v := r.draft(key, f)
-		adds(v)
+		adds(v, off)
+		offs = append(offs, off)
 		var bs []store.Binding
 		no := false
 		for _, x := range off {
@@ -289,7 +303,7 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 		publish(t, r.s, r.ctx, v)
 		kids, flows = append(kids, key), append(flows, f)
 	}
-	vers, moved := map[string]string{}, 0
+	vers, moved, again := map[string]string{}, 0, 0
 	for _, k := range kids {
 		vs, _ := r.s.S.ListVersions(r.ctx, k)
 		vers[k] = vs[0].ID
@@ -322,7 +336,18 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 	for i := range 120 {
 		c, _ := r.s.S.GetCase(r.ctx, root.ID)
 		if c.Instance.Status != engine.Running {
-			break
+			x, err := r.s.Reopening(r.ctx, admin, root.ID)
+			must(t, err)
+			if again == 2 || i > 80 || len(x.Steps) == 0 {
+				break
+			}
+			again++
+			to := x.Steps[more.IntN(len(x.Steps))].Node
+			_, err = r.s.Reopen(r.ctx, admin, root.ID, to, "x")
+			if why := step("open again at "+to, err); len(why) > 0 {
+				return fail(why)
+			}
+			continue
 		}
 		if m := more.IntN(6); m < 3 || i > 80 { // 0 and 1 add a task, 2 answers one
 			ws, _ := r.s.S.ListWork(r.ctx, store.WorkFilter{Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
@@ -408,7 +433,7 @@ func family(t *testing.T, seed uint64, moves bool) bool {
 				}
 			}
 			v := r.draft(kids[x], f)
-			adds(v)
+			adds(v, offs[x])
 			if bs, _ := r.s.S.GetBindings(r.ctx, vers[kids[x]]); len(bs) > 0 {
 				if err := r.s.PutBindings(r.ctx, designer, v, bs); err != nil {
 					t.Fatal(err)

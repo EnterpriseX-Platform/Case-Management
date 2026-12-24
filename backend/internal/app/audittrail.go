@@ -52,6 +52,9 @@ func (s *Service) auditCase(ctx context.Context, by Actor, action string, c *sto
 	if strings.HasPrefix(action, "extra.") {
 		always = append(always, "name", "ask", "reply", "reason", "answers")
 	}
+	if action == "case.reopen" {
+		always = append(always, "reason")
+	}
 	data, err := s.sealPersonal(ctx, c, data, always...)
 	if err != nil {
 		return fmt.Errorf("the audit trail cannot be written: %w", err)

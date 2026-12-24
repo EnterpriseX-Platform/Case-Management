@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -586,11 +587,17 @@ func (s *Service) trackStage(ctx context.Context, c *store.Case, p *bpmn.Process
 	if err != nil || v.Model == nil {
 		return
 	}
-	next := currentStage(v.Model, p, c, ended)
-	if next == "" || next == c.Stage {
+	next, now := currentStage(v.Model, p, c, ended), s.Now()
+	if next == "" {
 		return
 	}
-	now := s.Now()
+	if next == c.Stage {
+		h := c.StageHistory
+		if len(h) > 0 && !slices.ContainsFunc(h, func(x store.StageEntry) bool { return x.Left == nil }) { // opened again in the stage it was closed in
+			c.StageHistory = append(h, store.StageEntry{Stage: next, At: now})
+		}
+		return
+	}
 	for i := range c.StageHistory {
 		if c.StageHistory[i].Left == nil {
 			c.StageHistory[i].Left = &now
@@ -734,17 +741,25 @@ func (s *Service) RunAction(ctx context.Context, by Actor, caseID, key string, d
 // notifyParent tells a parent case that a child case closed: message
 // "child.completed" for each child and "children.completed" once all of
 // its children are closed (wait-for-all), so the parent flow can wait for
-// either with a receive task.
+// either with a receive task. A child that was opened again and is closed once
+// more does not say again what it said before: the parent may by now wait at
+// another step for another one.
 func (s *Service) notifyParent(ctx context.Context, by Actor, child *store.Case) error {
 	if child.ParentID == "" || child.Instance.ParentToken != "" {
 		return nil // call activities resume their parent directly
+	}
+	if len(child.Reopened) > 0 && child.IsClosed() {
+		if err := s.noteChild(ctx, by, child, true); err != nil {
+			return err
+		}
 	}
 	parent, err := s.S.GetCase(ctx, child.ParentID)
 	if err != nil || parent.Instance.Status != engine.Running {
 		return nil
 	}
 	vars := map[string]any{"lastChild": child.Number, "lastChildStatus": child.Status}
-	if child.Instance.Status == engine.Completed { // a cancelled one is closed, not completed
+	said := slices.ContainsFunc(child.Reopened, func(r store.Reopened) bool { return r.Was == string(engine.Completed) })
+	if child.Instance.Status == engine.Completed && !said { // a cancelled one is closed, not completed
 		if err := s.deliverTo(ctx, by, parent, "child.completed", vars); err != nil {
 			return err
 		}
@@ -753,10 +768,15 @@ func (s *Service) notifyParent(ctx context.Context, by Actor, child *store.Case)
 	if err != nil {
 		return err
 	}
+	say := len(child.Reopened) == 0 // or another one was closed while this one was open again, and nothing was said
 	for _, k := range kids {
 		if k.Instance.Status == engine.Running {
 			return nil
 		}
+		say = say || k.ID != child.ID && k.ClosedIn(func(t time.Time) bool { return !t.Before(child.Reopened[len(child.Reopened)-1].At) }) != nil
+	}
+	if !say {
+		return nil
 	}
 	parent, err = s.S.GetCase(ctx, parent.ID)
 	if err != nil {

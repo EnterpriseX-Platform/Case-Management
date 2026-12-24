@@ -443,7 +443,7 @@ func specIntro(a SpecApp) string {
 // specHooks are the messages the platform can send for cases of the app.
 func specHooks(types []any) specObj {
 	about := map[string]string{"case.started": "A case was opened", "case.stage_changed": "A case came to another stage", "case.completed": "A case is finished",
-		"case.cancelled": "A case was cancelled", "work.created": "A step waits for somebody", "work.completed": "A step was finished", "incident.raised": "Something in a flow failed and waits to be looked at"}
+		"case.cancelled": "A case was cancelled", "case.reopened": "A closed case was opened again", "work.created": "A step waits for somebody", "work.completed": "A step was finished", "incident.raised": "Something in a flow failed and waits to be looked at"}
 	headers := []any{
 		specParam("X-CM-Event", "header", "Name of the event", so("type", "string")),
 		specParam("X-CM-Delivery", "header", "Id of the delivery. It can come again: drop ids that were handled", so("type", "string")),

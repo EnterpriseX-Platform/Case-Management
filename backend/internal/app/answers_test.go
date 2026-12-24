@@ -356,7 +356,7 @@ func TestProblems(t *testing.T) {
 	for _, p := range ps {
 		got[p.Node+" "+p.Code] = p.Level
 	}
-	for x, level := range map[string]string{"daily start-event": "warning", "a each-early": "warning", "ev event-sub": "error", "m start-event": "", "s start-event": ""} {
+	for x, level := range map[string]string{"daily start-clock": "warning", "a each-early": "warning", "ev event-sub": "error", "m start-event": "", "s start-event": ""} {
 		if got[x] != level {
 			t.Errorf("%s: %q, want %s", x, got[x], level)
 		}

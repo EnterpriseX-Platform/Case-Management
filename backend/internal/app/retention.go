@@ -336,6 +336,9 @@ func (s *Service) eraseCase(ctx context.Context, by Actor, caseID string, seen t
 		}
 		e.At, e.Files = s.Now(), files
 		c.Title, c.Erased, c.Labels = "", &e, nil
+		for i := range c.Reopened {
+			c.Reopened[i].Reason = ""
+		}
 		if c.Instance != nil {
 			c.Instance.Vars, c.Instance.Error = map[string]any{}, ""
 			for _, t := range c.Instance.Tokens {

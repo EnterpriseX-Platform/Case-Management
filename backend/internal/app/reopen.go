@@ -328,17 +328,119 @@ func (s *Service) Reopen(ctx context.Context, by Actor, caseID, to, reason strin
 		if !contains(set.Steps, to) {
 			return invalid("choose the step the case goes on from")
 		}
-		if _, err := s.reopenOn(ctx, c, now, to); err != nil {
+		v, err := s.reopenOn(ctx, c, now, to)
+		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(reason) == "" {
+		if reason = strings.TrimSpace(reason); reason == "" {
 			return invalid("say why")
 		}
+		p, _, err := s.Process(ctx, v.ID)
+		if err != nil {
+			return err
+		}
+		if sc, ok := s.S.(store.Scaler); ok { // out of the archive, if it is there
+			n, err := sc.Unarchive(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				if c, err = s.S.GetCase(ctx, c.ID); err != nil {
+					return err
+				}
+			}
+		}
 		out = c
-		return errUnbuilt // out of the archive, note it on the case, the engine goes on, tell
+		return s.goOn(ctx, by, c, p, v, to, reason)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// goOn notes on a closed case that it is open again, and lets it run from the
+// step. It was closed until now: that time is not counted.
+func (s *Service) goOn(ctx context.Context, by Actor, c *store.Case, p *bpmn.Process, v *store.Version, to, reason string) error {
+	now, closed := s.Now(), c.UpdatedAt
+	if err := s.auditCase(ctx, by, "case.reopen", c, map[string]any{"reason": reason, "to": to, "toName": firstNonEmpty(p.Nodes[to].Name, to), "was": c.Status, "closedAt": closed}); err != nil {
+		return err
+	}
+	if err := s.tellChain(ctx, by, c); err != nil {
+		return err
+	}
+	if c.ParentID != "" {
+		if err := s.noteChild(ctx, by, c, false); err != nil {
+			return err
+		}
+	}
+	c.Reopened = append(c.Reopened, store.Reopened{At: now, By: by.ID, Reason: reason, To: to, Was: c.Status, ClosedAt: closed, Ran: int64(c.Ran() / time.Second)})
+	c.ClosedFor += int64(now.Sub(closed) / time.Second)
+	c.Closed = false // the next closing is told as this one was
+	for i := range c.StageHistory {
+		if c.StageHistory[i].Left == nil {
+			c.StageHistory[i].Left = &closed
+		}
+	}
+	if v.ID != c.VersionID {
+		c.VersionID, c.Instance.VersionID = v.ID, v.ID
+		if v.Model != nil {
+			recalc(v.Model, c.Instance.Vars) // figures the new version adds, or works out another way
+		}
+	}
+	fx, err := s.E.Reopen(ctx, p, c.Instance, to, by.ID)
+	if err != nil {
+		return err
+	}
+	c.Status = string(c.Instance.Status)
+	s.emit(ctx, c, "case.reopened", map[string]any{"by": by.ID, "step": to})
+	s.tellReopened(ctx, by, c)
+	return s.apply(ctx, by, c, p, fx)
+}
+
+// tellChain writes into the history of the cases begun from this one that it
+// is open again. What they copied stays as it is.
+func (s *Service) tellChain(ctx context.Context, by Actor, c *store.Case) error {
+	for _, x := range s.chainOf(ctx, c) {
+		l, err := s.S.GetCase(ctx, x)
+		if isNotFound(err) || err == nil && (l.Continues != c.ID || l.Erased != nil) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.auditCase(ctx, by, "case.earlier", l, map[string]any{"case": c.ID, "number": c.Number}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// noteChild writes into the history of the case above that a sub-case was
+// opened again, or closed again after that.
+func (s *Service) noteChild(ctx context.Context, by Actor, c *store.Case, closed bool) error {
+	up, err := s.S.GetCase(ctx, c.ParentID)
+	if isNotFound(err) || err == nil && up.Erased != nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.auditCase(ctx, by, "case.child", up, map[string]any{"child": c.ID, "number": c.Number, "closed": closed})
+}
+
+// tellReopened tells who asked for the case, as they were told how it ended.
+func (s *Service) tellReopened(ctx context.Context, by Actor, c *store.Case) {
+	if c.Test {
+		return
+	}
+	if strings.HasPrefix(c.CreatedBy, webPrefix) {
+		s.mailVisitor(ctx, c.CreatedBy, "case.reopened")
+		return
+	}
+	who := requesterOf(c)
+	if v, _ := s.notices(ctx, c); who == by.ID || SystemID(who) || c.ParentID != "" || v != nil && v.Model.QuietResult {
+		return
+	}
+	s.send(ctx, who, "reopened", store.Text{Th: c.Number + " · เปิดเรื่องอีกครั้ง", En: c.Number + " · opened again"}, store.Text{}, caseLink(c), nil)
 }

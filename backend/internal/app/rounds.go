@@ -182,7 +182,7 @@ func (s *Service) admit(ctx context.Context, by Actor, key string, in *StartInpu
 // sendBy is the last moment the first step of a case can be sent in (nil: no
 // such limit). A step that comes back to be put right is not held up.
 func (s *Service) sendBy(ctx context.Context, w *store.Work, c *store.Case) (*time.Time, error) {
-	if c.Round == "" || c.Test {
+	if c.Round == "" || c.Test || len(c.Reopened) > 0 { // opened again, it goes on whatever the round
 		return nil, nil
 	}
 	plan, err := s.roundPlan(ctx, c.ProcessKey)

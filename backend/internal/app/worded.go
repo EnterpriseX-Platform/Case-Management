@@ -19,7 +19,7 @@ import (
 
 // Said is one change.
 type Said struct {
-	Area string `json:"area"`          // Forms | People | Time limits | Rules | Letters | Messages | Stages | Case data | Steps | Extra tasks
+	Area string `json:"area"`          // Forms | People | Time limits | Rules | Letters | Messages | Stages | Case data | Steps | Extra tasks | Opening again
 	On   string `json:"on,omitempty"`  // what it is about, as it is called now
 	What string `json:"what"`          // a text of the pages
 	Was  string `json:"was,omitempty"` // empty on both sides: too long or too technical to show
@@ -459,6 +459,21 @@ func (x *sayer) model(a, b *store.CaseModel) {
 	now, mayNow := extra(b)
 	each(x, was, now, func(t store.ExtraTemplate) string { return t.Key }, func(t store.ExtraTemplate) string { return t.Title }, "Task", func(on string, o, n store.ExtraTemplate) { x.other(on, "Settings of the task", o, n) })
 	x.other("", "Who may add tasks, and which", may, mayNow)
+	x.area = "Opening again"
+	set := func(m *store.CaseModel) store.ReopenRules {
+		if m.Reopen == nil {
+			return store.ReopenRules{}
+		}
+		return *m.Reopen
+	}
+	o, n := set(a), set(b)
+	x.differ("", "Closed cases can be opened again", yesNoWord(a.Reopen != nil), yesNoWord(b.Reopen != nil), "word")
+	if a.Reopen != nil && b.Reopen != nil {
+		x.other("", "Who may open them again", o.Roles, n.Roles)
+		x.differ("", "Days in which a case can be opened again", fmt.Sprint(o.Days), fmt.Sprint(n.Days), "")
+		x.other("", "Steps they can go on from", o.Steps, n.Steps)
+		x.differ("", "Also cancelled cases", yesNoWord(o.Cancelled), yesNoWord(n.Cancelled), "word")
+	}
 	x.area = "Letters"
 	each(x, a.Letters, b.Letters, func(l store.Letter) string { return l.Key }, func(l store.Letter) string { return l.Name }, "Letter", func(on string, o, n store.Letter) {
 		x.differ(on, "Name", o.Name, n.Name, "")
