@@ -337,6 +337,8 @@ type Change struct {
 	// Values is what the person gave, by key; nil empties a field, a missing
 	// name leaves it alone. In a change only what differs from the row is
 	// written. Set is always written, whatever stands there. No key is in both.
+	// When a row is added, nil in Values counts as a missing name, so that the
+	// default over there holds; nil in Set writes no value.
 	Values map[string]*string
 	Set    map[string]*string
 
