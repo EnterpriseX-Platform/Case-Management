@@ -208,7 +208,7 @@ const limits = (f: F, v: number) => (!f.calc && Math.abs(v) > Number.MAX_SAFE_IN
 
 /** What is wrong with one cell of a table, in words. */
 export function cellError(c: F, x: unknown, row: Record<string, any> = {}, beside: F[] = []): string | undefined {
-  if (missing(c, x, row)) return t("Required");
+  if (missing({ ...c, lock: undefined }, x, row)) return t("Required"); // no condition locks a column: its box can be typed in
   if (empty(x)) return;
   if (c.type === "number" || c.type === "money") return typeof x !== "number" ? t("Must be a number") : limits(c, x);
   return c.type === "table" ? tableError(c, x, row, beside) : c.type === "date" ? dayError(c, x, row, beside) : typeof x === "string" ? textError(c, x) : undefined;

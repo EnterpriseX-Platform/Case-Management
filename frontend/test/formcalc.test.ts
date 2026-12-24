@@ -21,6 +21,7 @@ test("a page says what its questions held when it was opened", () => {
   assert.deepEqual(beganWith({}, form, vars), { rows: [{ sum: 5 }], comment: "what the officer wrote" });
   assert.deepEqual(beganWith({}, form, {}), { rows: null, comment: null });
   assert.equal(beganWith({}, form), undefined); // a new request: nothing to compare with
+  assert.equal(beganWith({}, undefined, vars), undefined); // a step without a form: a server of the release before would keep the word on the case
   assert.equal(beganWith({ input: { loopCounter: 0 } }, form, vars), undefined); // a vote replaces nobody's answer
 });
 test("a draft goes on from what the case has by now, except where its writer changed something", () => {

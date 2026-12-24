@@ -25,6 +25,7 @@ test("names stay, also in another order and inside each other", () => {
   assert.equal(say("version 2 is published; clone it to make changes"), "เวอร์ชัน 2 เป็นฉบับที่เผยแพร่แล้ว ให้สร้างเวอร์ชันใหม่จากเวอร์ชันนี้เพื่อแก้ไข");
   assert.equal(say("the key abcdefghijklmnopqrstuvwx looks like an id: choose a readable one"), "คีย์ abcdefghijklmnopqrstuvwx มีรูปแบบเหมือนรหัสที่ระบบสร้าง ให้ตั้งชื่อที่อ่านเข้าใจได้");
   assert.equal(say("line 4: the activity ends before it begins"), "บรรทัดที่ 4: กิจกรรมสิ้นสุดก่อนวันเริ่ม");
+  assert.equal(say('the deadline is not known: the duration "P900Y" is too long'), "ยังไม่ทราบกำหนดเวลาของขั้นตอนนี้ ให้กรอกหรือแก้วันที่ในข้อมูลเรื่อง: ระยะเวลา P900Y ยาวเกินไป");
   assert.equal(say("ชื่อโครงการ: required; วงเงิน: must be a number"), "ชื่อโครงการ: ยังไม่ได้กรอก; วงเงิน: ต้องเป็นตัวเลข");
 });
 

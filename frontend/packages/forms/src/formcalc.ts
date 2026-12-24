@@ -81,10 +81,10 @@ const changedIn = (w: Begun, k: string) => { const was = w.draft?.[BEGAN]; retur
  * What the questions held when this person began: sent along with the answers,
  * so that a question left alone does not bring back what somebody else has
  * changed since, and one both changed is told. undefined where there is
- * nothing to compare with: a new request, or a vote.
+ * nothing to compare with: a new request, a vote, or a step without a form.
  */
 export function beganWith(w: Begun, fields: Field[] = [], vars?: Record<string, unknown>): Data | undefined {
-  if (!vars || beside(w)) return undefined;
+  if (!vars || !fields.length || beside(w)) return undefined;
   const now = { ...vars, ...w.input };
   return Object.fromEntries(fields.filter((f) => !f.calc && f.type !== "display" && !asksNothing(f)).map((f) => [f.key, (changedIn(w, f.key) ? w.draft![BEGAN][f.key] : now[f.key]) ?? null]));
 }
