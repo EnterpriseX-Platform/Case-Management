@@ -533,13 +533,13 @@ func (p *proof) reading() {
 		if err != nil || len(ws) != 3 {
 			return fmt.Errorf("%d pieces of work, %v", len(ws), err)
 		}
-		if len(s.CaseAudit(x.in, c, fv, 200)) == 0 {
+		if len(s.CaseAudit(x.in, x.by, c, fv, 200)) == 0 {
 			return errors.New("no trail")
 		}
 		if _, _, _, err := s.LinkedCases(x.in, x.by, c); err != nil {
 			return err
 		}
-		ev, err := s.EventsFor(x.in, c.ID, fv)
+		ev, err := s.EventsFor(x.in, x.by, c, fv)
 		if err != nil || len(ev) == 0 {
 			return fmt.Errorf("%d events, %v", len(ev), err)
 		}
