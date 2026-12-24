@@ -212,6 +212,58 @@ func TestWhatAnApprovalHoldsFor(t *testing.T) {
 	}
 }
 
+// What is added by PUT rests on the look before it, and what is added by POST does not.
+func TestApprovalOfAnAddThatIsLookedForFirst(t *testing.T) {
+	x := &app.Source{ID: "s1", Place: connect.Place{Kind: "rest", Base: "https://api.example.test"}}
+	sum := func(method, open string) string {
+		c := &store.AppContent{Linked: []store.Linked{apiTable()}}
+		ops := c.Linked[0].Ops
+		ops[2].Rest.Method, ops[2].Rest.Path, ops[1].Rest.Path = method, "/loans/{loan_no}", open
+		return app.SumForTest(c, x, "loans.add")
+	}
+	if sum("PUT", "/loans/{loan_no}") == sum("PUT", "/loans/of/{loan_no}") {
+		t.Error("another place to look keeps the approval")
+	}
+	if sum("POST", "/loans/{loan_no}") != sum("POST", "/loans/of/{loan_no}") {
+		t.Error("what has nothing to do with it ends an approval")
+	}
+}
+
+// A condition whose value the builder writes tells what stands in a column as
+// surely as the column itself.
+func TestConditionsOnPersonalColumns(t *testing.T) {
+	where := func(no string) func(c *store.AppContent) {
+		return func(c *store.AppContent) {
+			c.Linked[0].Ops[0].Where = []store.RowTest{{Column: "citizen", Op: "eq", Values: []string{no}}}
+		}
+	}
+	r := loans(t, where("1101"))
+	if o := r.ops(approver)["loans.list"]; o.Why != "personal" || !slices.Equal(o.Personal, []string{"citizen"}) {
+		t.Errorf("%+v", o)
+	}
+	in, err := r.s.EnterApp(r.ctx, designer, "alpha", true)
+	must(t, err)
+	look := func() (any, error) {
+		return r.s.RecordRows(in, designer, "loans.list", app.RowsAsk{As: "chief"})
+	}
+	if x := r.got(look()); x.Outcome != "ok" || len(x.Rows) != 1 {
+		t.Errorf("as it was approved: %+v", x)
+	}
+	r.edit(where("1102"))
+	n := r.db.count()
+	if x := r.got(look()); x.Outcome != "waits" || len(x.Rows) != 0 || r.db.count() != n {
+		t.Errorf("a guess in a preview: %+v", x)
+	}
+
+	r.edit(func(c *store.AppContent) {
+		c.Linked[0].Ops[0].Where = nil
+		c.Linked[0].Rows[1] = store.RowRule{Roles: []string{"chief"}, Where: []store.RowTest{{Column: "citizen", Op: "eq", Values: []string{"1102"}}}}
+	})
+	if x := r.got(look()); x.Outcome != "waits" {
+		t.Errorf("a guess in a rule for rows: %+v", x)
+	}
+}
+
 // Going back to a release finds what was approved for it.
 func TestApprovalsOfAnEarlierRelease(t *testing.T) {
 	r := loans(t)

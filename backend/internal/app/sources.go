@@ -576,7 +576,8 @@ func covers(kind, pattern, object string) bool {
 }
 
 // markedObject does the same for a mark, where holding too much does no harm:
-// large and small letters are alike, and the place of a value may be any name.
+// large and small letters are alike, the place of a value may be any name, and
+// "/people.json" or "/people;v=1" is another way to say "/people".
 func markedObject(kind, pattern, object string) bool {
 	if kind != "rest" {
 		if schema, ok := strings.CutSuffix(pattern, "*"); ok {
@@ -584,9 +585,15 @@ func markedObject(kind, pattern, object string) bool {
 		}
 		return pattern == object
 	}
+	bare := func(piece string) string {
+		if i := strings.IndexAny(piece, ".;"); i > 0 {
+			return piece[:i]
+		}
+		return piece
+	}
 	p, o := pathParts(pattern), pathParts(object)
 	for i := range p {
-		if i >= len(o) || !strings.EqualFold(p[i], o[i]) && !strings.Contains(o[i], "{") {
+		if i >= len(o) || !strings.EqualFold(bare(p[i]), bare(o[i])) && !strings.Contains(o[i], "{") {
 			return false
 		}
 	}
@@ -606,11 +613,11 @@ func (src *Source) grants(app, object string, write bool) bool {
 var headerRe = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|~-]{1,100}$`)
 
 // freeHeader says that a header may be named by people: those that lead a
-// request somewhere else or cut it in two are not.
+// request somewhere else, cut it in two or say when it counts are not.
 func freeHeader(h string) bool {
 	l := strings.ToLower(h)
-	return headerRe.MatchString(h) && !contains([]string{"host", "authorization", "cookie", "connection", "upgrade", "te", "trailer", "expect"}, l) &&
-		!strings.HasPrefix(l, "content-") && !strings.HasPrefix(l, "transfer-") && !strings.HasPrefix(l, "proxy-")
+	return headerRe.MatchString(h) && !contains([]string{"host", "authorization", "cookie", "connection", "upgrade", "te", "trailer", "expect", "accept", "user-agent"}, l) &&
+		!strings.HasPrefix(l, "if-") && !strings.HasPrefix(l, "content-") && !strings.HasPrefix(l, "transfer-") && !strings.HasPrefix(l, "proxy-")
 }
 
 func hasSigns(x, signs string) bool {
@@ -911,7 +918,20 @@ func (s *Service) SaveSource(ctx context.Context, by Actor, sourceID string, rev
 		return nil, err
 	}
 	in.ID = firstNonEmpty(sourceID, id.New())
+	var apps []string
+	for _, g := range in.Open {
+		apps = append(apps, g.App)
+	}
+	slices.Sort(apps)
 	err := s.tx(ctx, func(ctx context.Context) error {
+		// apps before systems, as when one is deleted; one that went meanwhile gets nothing
+		for _, k := range slices.Compact(slices.Clone(apps)) {
+			if _, err := s.S.LockApp(ctx, k); isNotFound(err) {
+				return invalid("there is no app %q to open this system to", k)
+			} else if err != nil {
+				return err
+			}
+		}
 		if err := s.S.Lock(ctx, "source "+in.ID); err != nil {
 			return err
 		}

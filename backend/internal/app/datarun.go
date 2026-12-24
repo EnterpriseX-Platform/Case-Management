@@ -163,7 +163,9 @@ func (s *Service) standing(ctx context.Context, in *inApp, t *store.Linked, op *
 		closedIn(t, op, m) != "" || need.Kind == "rest" && op.Rest == nil {
 		return src, m, halted("off", "")
 	}
-	if in.preview || secondFor(t, op, m) == "" {
+	// a preview shows no personal column and writes nothing; but a condition its
+	// builder can change at will would tell them what stands in one
+	if in.preview && !m.asks[op.Key] && !slices.ContainsFunc(fixedOn(t, op), func(k string) bool { return m.personal[k] }) || secondFor(t, op, m) == "" {
 		return src, m, nil
 	}
 	ok, err := s.approvedOp(ctx, in.app.Key, in.c, src, t, op)
@@ -173,6 +175,8 @@ func (s *Service) standing(ctx context.Context, in *inApp, t *store.Linked, op *
 	return src, m, err
 }
 
+// callFor lets somebody use an operation. When only its system or a second
+// person stands in the way, the call comes back with the halt.
 func (s *Service) callFor(ctx context.Context, by Actor, as, name string, does ...string) (*linkedCall, error) {
 	in, err := s.recordsFor(ctx, by, as)
 	if err != nil {
@@ -187,13 +191,13 @@ func (s *Service) callFor(ctx context.Context, by Actor, as, name string, does .
 	}
 	c := &linkedCall{inApp: in, t: t, op: op}
 	if c.src, c.m, err = s.standing(ctx, in, t, op); err != nil {
-		return nil, err
+		return c, err
 	}
 	if c.rows, err = s.rowsOf(ctx, in, t); err != nil {
-		return nil, err
+		return c, err
 	}
 	if !complete(op.Where) {
-		return nil, halted("broken", "other-shape")
+		return c, halted("broken", "other-shape")
 	}
 	return c, nil
 }
@@ -237,6 +241,16 @@ func (c *linkedCall) titled() []string {
 		out = append(out, t)
 	}
 	return out
+}
+
+// searched are the columns a search looks into. An API that gives its list page
+// by page looks where it always does: when a personal column is among them, a
+// preview, which does not show it, cannot be searched at all.
+func (c *linkedCall) searched() []string {
+	if r := c.op.Rest; c.preview && r != nil && r.Paging != "" && len(c.personal(c.op.Find)) > 0 {
+		return nil
+	}
+	return only(c.op.Find, c.reads)
 }
 
 func (c *linkedCall) personal(keys []string) []string {
@@ -452,6 +466,14 @@ func hush(ctx context.Context, o *DataOutcome) {
 	}
 }
 
+// watched writes down that a builder is about to see real rows in a preview.
+func (s *Service) watched(ctx context.Context, c *linkedCall) error {
+	if !c.preview {
+		return nil
+	}
+	return s.looked(ctx, c.by, c.app.Key, c.src, c.t.Object)
+}
+
 // viewed writes down that personal columns were shown or searched. What cannot
 // be recorded is not shown.
 func (s *Service) viewed(ctx context.Context, c *linkedCall, columns []string, row string, rows int) error {
@@ -606,7 +628,7 @@ func (c *linkedCall) about(o *AboutOp) {
 	if o.Does != "list" {
 		return
 	}
-	o.Find, o.Filter, o.Sort = len(only(c.op.Find, c.reads)) > 0, only(c.op.Filter, c.reads), only(c.op.Sort, c.reads)
+	o.Find, o.Filter, o.Sort = len(c.searched()) > 0, only(c.op.Filter, c.reads), only(c.op.Sort, c.reads)
 	if f := c.op.First; f != nil && c.reads(f.Column) {
 		o.First = f
 	}
@@ -676,7 +698,33 @@ func (c *linkedCall) wanted(w AskedTest) (connect.Test, error) {
 		}
 		out.Values = append(out.Values, x)
 	}
+	if !c.reaches(out) {
+		return out, untaken(w.Column)
+	}
 	return out, nil
+}
+
+// param is a parameter of an API that gives its list page by page. ok: there
+// is one, or none is needed because the list comes as a whole.
+func (c *linkedCall) param(take, column string) (p *store.RestParam, ok bool) {
+	r := c.op.Rest
+	if r == nil || r.Paging == "" {
+		return nil, true
+	}
+	for i := range r.Params {
+		if p := &r.Params[i]; p.Take == take && p.Column == column {
+			return p, true
+		}
+	}
+	return nil, false
+}
+
+// reaches: the other side can be asked for a filter. One it does not know is
+// refused here: it is no trouble of the system.
+func (c *linkedCall) reaches(w connect.Test) bool {
+	take := map[string]string{"eq": "is", "in": "is", "gte": "from", "lte": "to"}[w.Op]
+	p, ok := c.param(take, w.Column)
+	return ok && (p == nil || take != "is" || len(w.Values) < 2 || p.Many)
 }
 
 func (c *linkedCall) asks(in RowsAsk) (*connect.Ask, error) {
@@ -702,7 +750,10 @@ func (c *linkedCall) asks(in RowsAsk) (*connect.Ask, error) {
 	out := &connect.Ask{Call: restCall(c.op.Rest), Rows: c.rows, Where: fixedTests(c.op.Where), Filter: []connect.Test{}, Q: strings.TrimSpace(in.Q),
 		Page: in.Page, Size: in.Size, Columns: c.titled(), Sort: in.Sort, Desc: in.Desc}
 	if out.Q != "" {
-		if out.Find = only(c.op.Find, c.reads); len(out.Find) == 0 || strings.Contains(out.Q, "\x00") || len(out.Q) > 1000 {
+		if out.Find = c.searched(); len(out.Find) == 0 || strings.Contains(out.Q, "\x00") || len(out.Q) > 1000 {
+			return nil, untaken("q")
+		}
+		if _, ok := c.param("q", ""); !ok {
 			return nil, untaken("q")
 		}
 		if len([]rune(out.Q)) < 2 {
@@ -725,6 +776,11 @@ func (c *linkedCall) asks(in RowsAsk) (*connect.Ask, error) {
 	if f := c.op.First; in.Sort == "" && f != nil && c.reads(f.Column) {
 		out.Sort, out.Desc = f.Column, f.Desc
 	}
+	if out.Sort != "" {
+		if _, ok := c.param("sort", ""); !ok {
+			return nil, untaken(out.Sort)
+		}
+	}
 	return out, nil
 }
 
@@ -736,6 +792,9 @@ func (s *Service) RecordRows(ctx context.Context, by Actor, name string, in Rows
 	}
 	ask, err := c.asks(in)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.watched(ctx, c); err != nil {
 		return nil, err
 	}
 	var page *connect.Page
@@ -826,6 +885,9 @@ func (s *Service) RecordRow(ctx context.Context, by Actor, name string, in RowAs
 	if err != nil {
 		return nil, err
 	}
+	if err := s.watched(ctx, c); err != nil {
+		return nil, err
+	}
 	var row *connect.Row
 	err = s.readOutside(ctx, c, func(ctx context.Context, d connect.Driver, l *connect.Link, t *connect.Table) (err error) {
 		row, err = d.Open(ctx, l, t, &connect.Ask{Call: restCall(c.op.Rest), Rows: c.rows, Where: fixedTests(c.op.Where), Key: key, Columns: c.titled()})
@@ -873,6 +935,49 @@ type RunAnswer struct {
 type knownWrite struct{ answer *RunAnswer }
 
 func (k *knownWrite) Error() string { return "asked before: " + k.answer.Outcome }
+
+// askedBefore answers a request that was sent already, as it ended.
+func askedBefore(was *store.SourceCall) *RunAnswer {
+	out := &RunAnswer{DataOutcome: outcomeOf(was), Again: true}
+	if out.Outcome == "unknown" {
+		out.Request = was.ID
+	}
+	return out
+}
+
+// sameAsk: a line is of this person and of the very same request.
+func sameAsk(was, line *store.SourceCall) bool {
+	return was.Person == line.Person && was.App == line.App && was.Op == line.Op && was.Same == line.Same
+}
+
+// stopped tells that something stands in the way of a write. But when this
+// request went through before, whoever sends it again after a broken network is
+// told that: "paused" would make them enter it a second time.
+func (s *Service) stopped(ctx context.Context, c *linkedCall, in RunAsk, err error) (any, error) {
+	var h *halt
+	if c == nil || c.preview || !errors.As(err, &h) {
+		return toldAs(ctx, err)
+	}
+	was, e := s.S.GetSourceCall(ctx, in.Request)
+	if isNotFound(e) {
+		return toldAs(ctx, err)
+	}
+	if e != nil {
+		return nil, e
+	}
+	w := &connect.Change{Does: c.op.Does}
+	if w.Does != "add" {
+		if w.Key, e = s.openRef(ctx, c.app.Key, c.t, in.Ref); e != nil {
+			return nil, e
+		}
+	}
+	var bad []connect.FieldFault
+	if w.Values, bad, e = c.typed(in.Values, nil); e != nil || len(bad) > 0 ||
+		!sameAsk(was, &store.SourceCall{Person: c.by.ID, App: c.app.Key, Op: c.name(), Same: s.sameWrite(c, w)}) {
+		return toldAs(ctx, err)
+	}
+	return askedBefore(was), nil
+}
 
 // valueIn turns what the page sent into a text; a code says what is wrong.
 func valueIn(c *store.LinkedColumn, raw any) (v *string, code string) {
@@ -1018,11 +1123,11 @@ func (s *Service) RecordRun(ctx context.Context, by Actor, name string, in RunAs
 	}
 	c, err := s.callFor(ctx, by, in.As, name, "add", "change", "remove")
 	if err != nil {
-		return toldAs(ctx, err)
+		return s.stopped(ctx, c, in, err)
 	}
 	sh, err := s.shapeFor(ctx, c.src, c.t.Object)
 	if err != nil {
-		return toldAs(ctx, err)
+		return s.stopped(ctx, c, in, err)
 	}
 	w := &connect.Change{Does: c.op.Does, Call: restCall(c.op.Rest), Once: in.Request, Rows: c.rows}
 	if w.Does != "add" {
@@ -1036,7 +1141,7 @@ func (s *Service) RecordRun(ctx context.Context, by Actor, name string, in RunAs
 		return nil, err
 	}
 	if w.Set, err = s.setValues(ctx, c); err != nil {
-		return toldAs(ctx, err)
+		return s.stopped(ctx, c, in, err)
 	}
 	if len(bad) > 0 {
 		return &RunAnswer{DataOutcome: DataOutcome{Outcome: "check"}, Fields: bad}, nil
@@ -1064,7 +1169,7 @@ func (s *Service) RecordRun(ctx context.Context, by Actor, name string, in RunAs
 	if err != nil {
 		return nil, err
 	}
-	if o := openOf(c.t); c.src.Place.Kind == "rest" && w.Does != "add" {
+	if o := openOf(c.t); c.src.Place.Kind == "rest" && opensFirst(c.op) {
 		if o == nil || o.Rest == nil {
 			return toldAs(ctx, halted("broken", "other-shape"))
 		}
@@ -1106,7 +1211,7 @@ func (s *Service) write(ctx context.Context, c, open *linkedCall, w *connect.Cha
 		return err
 	})
 	if !began {
-		return toldAs(ctx, err)
+		return s.stopped(ctx, c, in, err)
 	}
 	return s.end(context.WithoutCancel(ctx), c, open, w, line, row, went, err), nil
 }
@@ -1126,14 +1231,10 @@ func (s *Service) begin(ctx context.Context, c *linkedCall, line *store.SourceCa
 		}
 		was, err := s.S.GetSourceCall(ctx, line.ID)
 		if err == nil {
-			if was.Person != line.Person || was.App != line.App || was.Op != line.Op || was.Same != line.Same {
+			if !sameAsk(was, line) {
 				return conflict("this request was used for something else")
 			}
-			out := &RunAnswer{DataOutcome: outcomeOf(was), Again: true}
-			if out.Outcome == "unknown" {
-				out.Request = was.ID
-			}
-			return &knownWrite{out}
+			return &knownWrite{askedBefore(was)}
 		}
 		if !isNotFound(err) {
 			return err

@@ -31,7 +31,7 @@ func apiTable() store.Linked {
 		return &store.RestCall{Method: method, Path: path, Params: p}
 	}
 	is := func(name string) store.RestParam { return store.RestParam{Name: name, Take: "is", Column: name} }
-	t.Ops[0].Rest = call("GET", "/loans", is("state"), is("unit"), is("amount"), store.RestParam{Name: "q", Take: "q"}, store.RestParam{Name: "sort", Take: "sort"}, store.RestParam{Name: "page", Take: "page"})
+	t.Ops[0].Rest = call("GET", "/loans", is("state"), is("unit"), store.RestParam{Name: "amount_from", Take: "from", Column: "amount"}, store.RestParam{Name: "amount_to", Take: "to", Column: "amount"}, store.RestParam{Name: "q", Take: "q"}, store.RestParam{Name: "sort", Take: "sort"}, store.RestParam{Name: "page", Take: "page"})
 	t.Ops[0].Rest.Paging = "page"
 	t.Ops[1].Rest = call("GET", "/loans/{loan_no}")
 	t.Ops[2].Rest = call("POST", "/loans")
@@ -105,6 +105,7 @@ func TestLinkedTablesThatCannotWork(t *testing.T) {
 		"reading with POST":        func(x *store.Linked) { x.Ops[1].Rest.Method = "POST" },
 		"removing with GET":        func(x *store.Linked) { x.Ops[4].Rest.Method = "GET" },
 		"a header of ours":         func(x *store.Linked) { x.Ops[2].Rest.Once = "Authorization" },
+		"a header that decides":    func(x *store.Linked) { x.Ops[2].Rest.Once = "If-None-Match" },
 		"unknown pages":            func(x *store.Linked) { x.Ops[0].Rest.Paging = "cursor" },
 		"an unknown parameter":     func(x *store.Linked) { x.Ops[0].Rest.Params[0].Take = "sql" },
 		"a line break":             func(x *store.Linked) { x.Ops[0].Rest.Params[0].Name = "a\nb" },
@@ -175,6 +176,20 @@ func TestChecksOfLinkedTables(t *testing.T) {
 	if l := codes(copied()); !slices.Contains(l, "error op-closed") {
 		t.Errorf("a closed column: %v", l)
 	}
+	// one that must be filled in over there, and may not even be named here
+	r.db.set(func() {
+		x := r.db.shape.Columns[0]
+		x.Name, x.Label = "pay_no", "pay_no"
+		r.db.shape.Columns = append(slices.Clone(r.db.shape.Columns), x)
+	})
+	r.alter(func(x *app.Source) {
+		x.Marks = []app.Mark{{Object: "public.loans", At: []string{"pay_no"}, As: "closed"}}
+	})
+	_, err = r.s.MatchNeed(r.ctx, designer, "alpha", "loans_db", r.src) // the table is read anew
+	must(t, err)
+	if l, err := r.s.CheckApp(r.ctx, a, copied()); err != nil || strings.Contains(str(l), "pay_no") || !slices.Contains(codes(copied()), "error op-closed") {
+		t.Errorf("a closed column that is needed: %s %v", str(l), err)
+	}
 
 	// a list that comes page by page has to be asked for the right rows over there
 	y, err := r.s.SaveSource(r.ctx, sysAdmin, "", 0, apiSource())
@@ -209,8 +224,33 @@ func TestChecksOfLinkedTables(t *testing.T) {
 			t.Errorf("%s: %v", what, l)
 		}
 	}
-	if l := api(func(x *store.Linked) { x.Ops[0].Rest.Params = x.Ops[0].Rest.Params[:2] }); !slices.Contains(l, "error linked-no-param") {
-		t.Errorf("no parameter to search with: %v", l)
+	for what, f := range map[string]func(x *store.Linked){
+		"no parameter to search with":      func(x *store.Linked) { x.Ops[0].Rest.Params = x.Ops[0].Rest.Params[:2] },
+		"the smallest and not the largest": func(x *store.Linked) { x.Ops[0].Rest.Params = slices.Delete(x.Ops[0].Rest.Params, 3, 4) },
+		"a word between two others": func(x *store.Linked) {
+			x.Ops[0].Rest.Params[0].Take = "from"
+		},
+	} {
+		if l := api(f); !slices.Contains(l, "error linked-no-param") {
+			t.Errorf("%s: %v", what, l)
+		}
+	}
+	// what is added at an address of its own is looked for there first
+	put := func(more ...int) []string {
+		return api(func(x *store.Linked) {
+			ops := []store.LinkedOp{x.Ops[0], x.Ops[2]}
+			ops[1].Rest = &store.RestCall{Method: "PUT", Path: "/loans/{loan_no}"}
+			for _, i := range more {
+				ops = append(ops, x.Ops[i])
+			}
+			x.Ops = ops
+		})
+	}
+	if l := put(); !slices.Contains(l, "error linked-no-open") {
+		t.Errorf("nobody can look whether it is there: %v", l)
+	}
+	if l := put(1); slices.Contains(l, "error linked-no-open") {
+		t.Errorf("%v", l)
 	}
 }
 

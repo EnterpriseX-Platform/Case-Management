@@ -95,6 +95,24 @@ func TestSourceCalls(t *testing.T) {
 		t.Errorf("due before its time: %v", l)
 	}
 
+	// one system with many lines leaves no other waiting
+	for i, source := range []string{"s1", "s1", "s2", "s1", "s3"} {
+		x := &store.SourceCall{ID: "q" + string(rune('1'+i)), At: now.Add(time.Duration(i)*time.Minute - 5*time.Hour), App: "desk", Rel: 1, Op: "loans.change", Does: "change",
+			Source: source, Person: "eve", Same: "y", State: "asked"}
+		if err := s.AddSourceCall(ctx, x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l := ids(s.DueSourceCalls(ctx, now.Add(-4*time.Hour), due.Add(-time.Second), 4)); !slices.Equal(l, []string{"q1", "q3", "q5", "q2"}) {
+		t.Errorf("due of three systems: %v", l)
+	}
+	for _, x := range []string{"q1", "q2", "q3", "q4", "q5"} {
+		c, err := s.GetSourceCall(ctx, x)
+		if err != nil || !move(c, "done", "asked") {
+			t.Fatal(x, err)
+		}
+	}
+
 	same := func(want string) {
 		t.Helper()
 		x, err := s.SameSourceCall(ctx, "ann", "loans.add", "x", now.Add(-150*time.Minute))
@@ -112,7 +130,7 @@ func TestSourceCalls(t *testing.T) {
 	if !move(c, "refused", "asked") {
 		t.Fatal("not moved")
 	}
-	if n, err := s.DropSourceCalls(ctx, now.Add(-30*time.Minute)); n != 2 || err != nil {
+	if n, err := s.DropSourceCalls(ctx, now.Add(-30*time.Minute)); n != 7 || err != nil {
 		t.Errorf("%d dropped, %v", n, err)
 	}
 	if l := ids(s.OpenSourceCalls(ctx, "", "", now, 9)); !slices.Equal(l, []string{"a"}) {

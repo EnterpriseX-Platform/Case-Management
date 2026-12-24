@@ -50,7 +50,7 @@ export function PublishTab({ d, c, users, nameOf, open, flush, reload }: Shared 
       <h3>{d.live ? t("What changes for people") : t("First release")}</h3>
       {d.live ? diff.length ? <ul className="ap-diff">{diff.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="muted">{t("Nothing differs from the release in use. Pages and dashboards are copied again when you publish.")}</p>
         : <p className="muted">{t("When the release is approved, the people you chose can open the app.")}</p>}
-      {d.mayDecide && (waiting ?? now) && <LinkedApprovals key={(waiting ?? now)!.no} app={d.key} release={(waiting ?? now)!.no} users={users} first={waiting ? first : undefined} />}
+      {d.mayDecide && (waiting ?? now) && <LinkedApprovals key={(waiting ?? now)!.no} app={d.key} release={(waiting ?? now)!.no} users={users} first={waiting ? first : undefined} done={() => void act(async () => {})} />}
       {waiting ? <div className="bar">
         {d.mayDecide && (!own || d.solo) && <button className="btn" onClick={() => act(async () => { await first.current?.(); await api.post(`/api/apps/${d.key}/releases/${waiting.no}/approve`, {}); }, `${t("Release")} ${waiting.no} ${t("is in use")}`)}>{t("Approve and publish")}</button>}
         {d.mayDecide && !own && <button className="btn-o" onClick={refuse}>{t("Send back")}</button>}

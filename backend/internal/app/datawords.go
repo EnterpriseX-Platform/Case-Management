@@ -15,6 +15,6 @@ var (
 		"still-used", "not-now", "not-yours", "too-large", "locked", "underway", "nothing",
 		// for those who can put it right
 		"allow", "private", "never", "name", "connect", "tls", "sign-in", "database", "no-secret", "rights", "read-only", "other-shape",
-		"key-twice", "rows-ignored", "superuser", "owner", "may-write", "old",
+		"key-twice", "rows-ignored", "superuser", "owner", "may-write", "old", "not-open",
 	}
 )

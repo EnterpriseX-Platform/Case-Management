@@ -104,6 +104,11 @@ func (d *Driver) Write(ctx context.Context, l *connect.Link, t *connect.Table, w
 	if err != nil {
 		return nil, err
 	}
+	if replaces(w) && w.Open != nil {
+		if err := d.free(ctx, l, b, t, w.Open, record(next)); err != nil {
+			return nil, err
+		}
+	}
 
 	var body io.Reader
 	if w.Call.Whole && w.Does == "change" {
@@ -139,7 +144,10 @@ func (d *Driver) Write(ctx context.Context, l *connect.Link, t *connect.Table, w
 			r.Header.Set("If-Match", tag)
 		}
 	}
-	if w.Call.Once != "" && plainText(w.Once) {
+	if replaces(w) && strings.Contains(w.Call.Path, "{") { // the address is the record's own
+		r.Header.Set("If-None-Match", "*") // and nothing at all when something came there meanwhile
+	}
+	if h := w.Call.Once; h != "" && r.Header.Get(h) == "" && plainText(w.Once) { // it takes the place of no header above, nor of the secret
 		r.Header.Set(w.Call.Once, w.Once)
 	}
 
@@ -151,6 +159,46 @@ func (d *Driver) Write(ctx context.Context, l *connect.Link, t *connect.Table, w
 		return nil, d.refused(ctx, l, b, t, w, a)
 	}
 	return result(t, w, a, key)
+}
+
+// replaces: an add that writes whatever stands at its address. It could take
+// the record of somebody else away.
+func replaces(w *connect.Change) bool { return w.Does == "add" && w.Call.Method == "PUT" }
+
+// free looks whether something has the key of a new record already.
+func (d *Driver) free(ctx context.Context, l *connect.Link, b *url.URL, t *connect.Table, open *connect.Call, next record) error {
+	var key []string
+	for _, k := range t.ID {
+		c := t.Column(k)
+		if c == nil {
+			return &mistake{"a key that is not there"}
+		}
+		v, err := next.cell(c)
+		if err != nil {
+			return err
+		}
+		if v == nil {
+			return nil // the other side gives it
+		}
+		key = append(key, *v)
+	}
+	_, _, err := d.find(ctx, l, b, t, open, key)
+	if err == nil {
+		return taken(t)
+	}
+	var f *connect.Fault
+	if errors.As(err, &f) && f.Kind == connect.Gone {
+		return nil
+	}
+	return err
+}
+
+func taken(t *connect.Table) *connect.Fault {
+	f := &connect.Fault{Kind: connect.Refused, Code: "unique"}
+	for _, k := range t.ID {
+		f.Fields = append(f.Fields, connect.FieldFault{Column: k, Code: "unique"})
+	}
+	return f
 }
 
 // given is one value on its way out.
@@ -307,6 +355,10 @@ func (d *Driver) refused(ctx context.Context, l *connect.Link, b *url.URL, t *co
 		return &connect.Fault{Kind: connect.Broken, Code: "sign-in", Detail: a.detail()}
 	case s == 404 && !add:
 		return &connect.Fault{Kind: connect.Gone, Detail: a.detail()}
+	case s == 412 && replaces(w):
+		f := taken(t)
+		f.Detail = a.detail()
+		return f
 	case s == 429:
 		return &connect.Fault{Kind: connect.Busy, Detail: a.detail()}
 	case s < 400 || s == 408 || s >= 500: // also a redirect: nobody followed it

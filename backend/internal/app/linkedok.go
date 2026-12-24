@@ -42,13 +42,15 @@ func secondFor(t *store.Linked, o *store.LinkedOp, m marked) string {
 	if writes(o) {
 		return "writes"
 	}
-	if len(personalIn(t, o, m)) > 0 {
+	if len(personalIn(t, o, m)) > 0 || m.asks[o.Key] {
 		return "personal"
 	}
 	return ""
 }
 
-// personalIn are the personal columns an operation shows or can ask for.
+// personalIn are the personal columns an operation shows or can ask for. A
+// condition with a fixed value asks as well: whoever writes it and sees which
+// rows are left knows the value in the end.
 func personalIn(t *store.Linked, o *store.LinkedOp, m marked) []string {
 	names := slices.Concat(o.Columns, o.Find, o.Filter, o.Sort)
 	if o.First != nil {
@@ -57,8 +59,33 @@ func personalIn(t *store.Linked, o *store.LinkedOp, m marked) []string {
 	if t.Title != "" {
 		names = append(names, t.Title)
 	}
+	names = append(names, fixedOn(t, o)...)
 	slices.Sort(names)
 	return slices.DeleteFunc(slices.Compact(names), func(k string) bool { return !m.personal[k] })
+}
+
+// fixedOn are the columns that conditions of an operation, or the rules for its
+// rows, compare with what the builder of the app wrote there.
+func fixedOn(t *store.Linked, o *store.LinkedOp) []string {
+	var out []string
+	add := func(l []store.RowTest) {
+		for _, w := range l {
+			if w.From == "" {
+				out = append(out, w.Column)
+			}
+		}
+	}
+	add(o.Where)
+	for _, r := range t.Rows {
+		add(r.Where)
+	}
+	return out
+}
+
+// opensFirst: with an API the record is opened before this is sent. What is
+// added by PUT would else take the place of whatever stands there.
+func opensFirst(o *store.LinkedOp) bool {
+	return o.Does == "change" || o.Does == "remove" || o.Does == "add" && o.Rest != nil && o.Rest.Method == "PUT"
 }
 
 func sumOf(parts ...any) string {
@@ -73,7 +100,7 @@ func opSum(c *store.AppContent, src *Source, t *store.Linked, o *store.LinkedOp,
 	bare := *t
 	bare.Ops, bare.Hands = nil, nil
 	ops := []*store.LinkedOp{o}
-	if open := openOf(t); open != nil && (o.Does == "change" || o.Does == "remove") {
+	if open := openOf(t); open != nil && opensFirst(o) {
 		ops = append(ops, open) // what stands there now is read with it
 	}
 	return sumOf(ops, bare, src.ID, src.Place, src.Secret, m.counting, peers(c, t, ops...))
@@ -135,19 +162,22 @@ func (s *Service) approvedOps(ctx context.Context, app string, c *store.AppConte
 // OpToApprove is an operation that needs a second person, with what is really
 // called: a name like "Close" is only what its builder says.
 type OpToApprove struct {
-	Op     string     `json:"op"`
-	Why    string     `json:"why"`
-	Sum    string     `json:"sum"`
-	State  string     `json:"state"` // waits | approved
-	By     string     `json:"by,omitempty"`
-	At     *time.Time `json:"at,omitempty"`
-	Where  string     `json:"where,omitempty"`
-	Party  string     `json:"party,omitempty"`
-	Call   *OpCall    `json:"call,omitempty"`
-	Along  []string   `json:"along,omitempty"` // tables whose rows go along when one is removed
-	May    bool       `json:"may"`
-	Not    string     `json:"not,omitempty"` // duty | hands | asked | moved
-	MayEnd bool       `json:"mayEnd"`
+	Op  string `json:"op"`
+	Why string `json:"why"`
+	// Personal are the columns with personal data it shows, asks for or writes:
+	// also those only the administrator calls so.
+	Personal []string   `json:"personal"`
+	Sum      string     `json:"sum"`
+	State    string     `json:"state"` // waits | approved
+	By       string     `json:"by,omitempty"`
+	At       *time.Time `json:"at,omitempty"`
+	Where    string     `json:"where,omitempty"`
+	Party    string     `json:"party,omitempty"`
+	Call     *OpCall    `json:"call,omitempty"`
+	Along    []string   `json:"along,omitempty"` // tables whose rows go along when one is removed
+	May      bool       `json:"may"`
+	Not      string     `json:"not,omitempty"` // duty | hands | asked | moved
+	MayEnd   bool       `json:"mayEnd"`
 }
 
 type OpCall struct {
@@ -158,7 +188,8 @@ type OpCall struct {
 	Whole  bool           `json:"whole"`
 	Good   []int          `json:"good,omitempty"`
 	Yes    *store.RestYes `json:"yes,omitempty"`
-	Open   *OpenCall      `json:"open,omitempty"` // what a change or a removal is checked against
+	Open   *OpenCall      `json:"open,omitempty"` // what it is checked against
+	Once   string         `json:"once,omitempty"` // the header in which the number of the request goes out
 }
 
 type FixedParam struct {
@@ -177,13 +208,13 @@ func callOf(t *store.Linked, o *store.LinkedOp) *OpCall {
 	if r == nil {
 		return out
 	}
-	out.Method, out.Path, out.Whole, out.Good, out.Yes = r.Method, r.Path, r.Whole, r.Good, r.Yes
+	out.Method, out.Path, out.Whole, out.Good, out.Yes, out.Once = r.Method, r.Path, r.Whole, r.Good, r.Yes, r.Once
 	for _, p := range r.Params {
 		if p.Take == "fixed" {
 			out.Fixed = append(out.Fixed, FixedParam{p.Name, p.Value})
 		}
 	}
-	if open := openOf(t); open != nil && open.Rest != nil && (o.Does == "change" || o.Does == "remove") {
+	if open := openOf(t); open != nil && open.Rest != nil && opensFirst(o) {
 		out.Open = &OpenCall{open.Rest.Method, open.Rest.Path}
 	}
 	return out
@@ -221,7 +252,17 @@ func (s *Service) toApprove(ctx context.Context, by Actor, a *store.App, c *stor
 		return out, false, err
 	}
 	m := marksOf(src, t)
-	out = OpToApprove{Op: opName(t, o), Why: secondFor(t, o, m), State: "waits"}
+	out = OpToApprove{Op: opName(t, o), Why: secondFor(t, o, m), State: "waits", Personal: append([]string{}, personalIn(t, o, m)...)}
+	for _, x := range o.Inputs {
+		if m.personal[x.Column] && !contains(out.Personal, x.Column) {
+			out.Personal = append(out.Personal, x.Column)
+		}
+	}
+	for _, x := range o.Set {
+		if m.personal[x.Column] && !contains(out.Personal, x.Column) {
+			out.Personal = append(out.Personal, x.Column)
+		}
+	}
 	if out.Why == "" {
 		return out, false, nil
 	}
@@ -294,11 +335,11 @@ type Approving struct {
 func (s *Service) ApproveLinked(ctx context.Context, by Actor, key string, in Approving) (*OpToApprove, error) {
 	var out OpToApprove
 	err := s.tx(ctx, func(ctx context.Context) error {
-		if err := s.S.Lock(ctx, "linkedok "+key+"/"+in.Op); err != nil {
+		a, err := s.S.LockApp(ctx, key) // first, as when it is deleted: no approval is left for the next app of this name
+		if err != nil {
 			return err
 		}
-		a, err := s.S.GetApp(ctx, key)
-		if err != nil {
+		if err := s.S.Lock(ctx, "linkedok "+key+"/"+in.Op); err != nil {
 			return err
 		}
 		if !s.mayDecide(by, a) && (in.OK || !mayOwn(by, a)) {

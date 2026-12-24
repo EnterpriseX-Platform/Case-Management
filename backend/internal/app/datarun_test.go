@@ -384,6 +384,27 @@ func TestWritingWithoutOpening(t *testing.T) {
 	}
 }
 
+// A record that opening does not show any more after a change is not shown by the change.
+func TestWritingOutOfSight(t *testing.T) {
+	r := loans(t, func(c *store.AppContent) {
+		c.Linked[0].Ops[1].Where = []store.RowTest{{Column: "state", Op: "eq", Values: []string{"open"}}}
+	})
+	ref := r.ref("L1")
+	change := func(v map[string]any) answered {
+		t.Helper()
+		return r.run(r.ana, "loans.change", app.RunAsk{Request: id.New(), Ref: ref, Seen: r.open(r.ana, ref).Row.Seen, Values: v})
+	}
+	if x := change(map[string]any{"item": "tarp"}); x.Outcome != "done" || x.Row == nil {
+		t.Errorf("%+v", x)
+	}
+	if x := change(map[string]any{"state": "closed"}); x.Outcome != "done" || x.Row != nil {
+		t.Errorf("a closed one came back: %+v", x)
+	}
+	if x := r.open(r.ana, ref); x.Outcome != "gone" {
+		t.Errorf("%+v", x)
+	}
+}
+
 // A preview shows no personal column and writes nothing.
 func TestRecordsInAPreview(t *testing.T) {
 	r := loans(t)
@@ -400,6 +421,9 @@ func TestRecordsInAPreview(t *testing.T) {
 	one := r.got(r.s.RecordRow(in, designer, "loans.open", app.RowAsk{As: "chief", Ref: x.Rows[0].Ref}))
 	if _, there := one.Row.Cells["citizen"]; there || slices.Contains(r.db.ask.Columns, "citizen") {
 		t.Errorf("%+v", one.Row)
+	}
+	if l := r.trail("source.look"); len(l) != 1 || l[0].Actor != designer.ID || strings.Contains(str(l), "L1") {
+		t.Errorf("who saw real rows: %s", str(l))
 	}
 	y := r.got(r.s.RecordRun(in, designer, "loans.change", app.RunAsk{As: "chief", Request: id.New(), Ref: x.Rows[0].Ref, Seen: one.Row.Seen, Values: map[string]any{"item": "x"}}))
 	if y.Outcome != "rehearsed" || r.db.writes != 0 || len(r.trail("source.ask")) != 0 {
@@ -518,6 +542,53 @@ func TestOneRequestWritesOnce(t *testing.T) {
 	if x := r.run(r.ana, "loans.add", app.RunAsk{Request: id.New(), Values: map[string]any{"loan_no": "L9", "item": "y"}}); x.Outcome != "refused" {
 		t.Errorf("ten minutes later: %+v", x)
 	}
+}
+
+// Whoever sends a request again is told how it ended, also when something came
+// in the way meanwhile: "switched off" would make them enter it once more.
+func TestARequestSentAgainLater(t *testing.T) {
+	r := loans(t)
+	ask := func(no string) app.RunAsk {
+		return app.RunAsk{Request: id.New(), Values: map[string]any{"loan_no": no, "item": "x"}}
+	}
+	saved, lost := ask("L8"), ask("L9")
+	if x := r.run(r.ana, "loans.add", saved); x.Outcome != "done" {
+		t.Fatalf("%+v", x)
+	}
+	r.db.set(func() { r.db.lost = &connect.Fault{Kind: connect.Unknown} })
+	if x := r.run(r.ana, "loans.add", lost); x.Outcome != "unknown" {
+		t.Fatalf("%+v", x)
+	}
+	again := func(when, otherwise string) {
+		t.Helper()
+		n := r.db.count()
+		if x := r.run(r.ana, "loans.add", saved); x.Outcome != "done" || !x.Again {
+			t.Errorf("%s, what was saved: %+v", when, x)
+		}
+		if x := r.run(r.ana, "loans.add", lost); x.Outcome != "unknown" || x.Request != lost.Request {
+			t.Errorf("%s, what nobody knows: %+v", when, x)
+		}
+		if x := r.run(r.ana, "loans.add", ask("L7")); x.Outcome != otherwise {
+			t.Errorf("%s, something new: %+v", when, x)
+		}
+		other := saved
+		other.Values = map[string]any{"loan_no": "L7", "item": "x"}
+		if x := r.run(r.ana, "loans.add", other); x.Outcome != otherwise || x.Again {
+			t.Errorf("%s, other values under the same name: %+v", when, x)
+		}
+		if x := r.run(r.ben, "loans.add", saved); x.Outcome != otherwise || x.Again {
+			t.Errorf("%s, somebody else: %+v", when, x)
+		}
+		if r.db.count() != n {
+			t.Errorf("%s: the system was asked", when)
+		}
+	}
+	r.alter(func(x *app.Source) { x.Off = true })
+	again("the system is off", "off")
+	r.alter(func(x *app.Source) { x.Off = false })
+	_, err := r.s.ApproveLinked(r.ctx, approver, "alpha", app.Approving{Release: r.rel.No, Op: "loans.add"})
+	must(t, err)
+	again("the approval was ended", "waits")
 }
 
 // Of two people on one row one saves, and the other is shown what the first wrote.
@@ -658,7 +729,7 @@ func TestSweepingWrites(t *testing.T) {
 
 	// a system that is down holds up no other, and is asked once
 	other := r.system("other.example.test")
-	for i := range 100 {
+	for i := range 250 { // more than are looked at in one round
 		line(fmt.Sprintf("waiting-%03d", i), r.src, "unknown", old, proof)
 	}
 	line("elsewhere-1", other, "unknown", old, proof)
@@ -697,6 +768,13 @@ func TestNothingOutsideWithoutItsEntry(t *testing.T) {
 	if v, err := r.s.RecordRow(in, r.ana, "loans.open", app.RowAsk{Ref: three}); err == nil {
 		t.Errorf("personal data without its entry: %s", str(v))
 	}
+	guard.broken = false
+	look, err := r.s.EnterApp(r.ctx, designer, "alpha", true)
+	must(t, err)
+	guard.broken = true
+	r.quiet("rows in a preview without their entry", func() (any, error) {
+		return r.s.RecordRows(look, designer, "loans.list", app.RowsAsk{As: "chief"})
+	}, nil)
 	guard.broken = false
 	ask.Request = id.New()
 	if x := r.run(r.ana, "loans.change", ask); x.Outcome != "done" {

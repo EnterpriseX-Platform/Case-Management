@@ -46,6 +46,9 @@ test("an API: paths of its actions, and what a list in pages can be asked", () =
   assert.ok(asks(t, list).filter.includes("status"));
   const paged = { ...list, rest: { ...list.rest!, paging: "page" as const, params: [{ name: "state", take: "is" as const, column: "status" }] } };
   assert.deepEqual(asks(t, paged), { find: [], filter: ["status"], sort: [] });
+  // of a number people give the smallest and the largest: with one of the two it is no filter, and one exact number is none either
+  const taking = (...takes: ("is" | "from" | "to")[]) => asks(t, { ...paged, rest: { ...paged.rest, params: takes.map((take) => ({ name: take, take, column: "amount" })) } }).filter;
+  assert.deepEqual([taking("is"), taking("from"), taking("from", "to")], [[], [], ["amount"]]);
 });
 test("other columns tell one row from all others: no path and no form speaks of the old ones", () => {
   let t: Linked = { ...bare, object: "/loans" };

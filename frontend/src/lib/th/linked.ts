@@ -88,6 +88,7 @@ export const TH_LINKED: Record<string, string> = {
   "This account may do more than the apps need. Ask for one with only the rights granted here.": "บัญชีนี้มีสิทธิ์เกินกว่าที่แอปต้องใช้ ควรขอบัญชีที่มีเฉพาะสิทธิ์ที่เปิดไว้ที่นี่",
   "This account may write, but no app may.": "บัญชีนี้เขียนข้อมูลได้ แต่ยังไม่มีแอปใดได้รับสิทธิ์เขียน",
   "PostgreSQL 13 or newer is needed.": "ต้องใช้ PostgreSQL 13 ขึ้นไป",
+  "This table is not open to the app for what it does with it. An administrator opens it.": "ยังไม่ได้เปิดตารางนี้ให้แอปใช้ตามที่ต้องการ ให้ผู้ดูแลระบบเปิดให้",
   "Choose a record from the list first": "เลือกรายการจากรายการก่อน",
   "This is not open to you": "คุณไม่มีสิทธิ์เปิดส่วนนี้",
   "Not shown while you look as another role": "ไม่แสดงระหว่างดูในฐานะบทบาทอื่น",

@@ -47,8 +47,9 @@ type SourceCallStore interface {
 	// OpenSourceCalls: not ended or unknown, and not settled, the newest first.
 	// source "" = every one; person "" = everybody.
 	OpenSourceCalls(ctx context.Context, source, person string, before time.Time, limit int) ([]*SourceCall, error)
-	// DueSourceCalls is the work of the sweeper, oldest first: asked or sent before then, and
-	// unknown ones nobody settled whose LookAt has come.
+	// DueSourceCalls is the work of the sweeper: asked or sent before then, and unknown ones nobody
+	// settled whose LookAt has come. The oldest of each system come first, then the second of each,
+	// so that the many lines of one system that is down leave no other waiting.
 	DueSourceCalls(ctx context.Context, before, now time.Time, limit int) ([]*SourceCall, error)
 	// DropSourceCalls removes ended ones older than before; unknown ones nobody settled stay.
 	DropSourceCalls(ctx context.Context, before time.Time) (int, error)
@@ -154,6 +155,12 @@ func (m *Memory) DueSourceCalls(ctx context.Context, before, now time.Time, limi
 		}
 		return openCall(c) && c.At.Before(before)
 	})
+	nth, seen := map[string]int{}, map[string]int{}
+	for _, c := range l {
+		seen[c.Source]++
+		nth[c.ID] = seen[c.Source]
+	}
+	slices.SortStableFunc(l, func(a, b *SourceCall) int { return cmp.Compare(nth[a.ID], nth[b.ID]) })
 	return l[:min(limit, len(l))], nil
 }
 
@@ -246,7 +253,8 @@ func (p *Postgres) OpenSourceCalls(ctx context.Context, source, person string, b
 
 func (p *Postgres) DueSourceCalls(ctx context.Context, before, now time.Time, limit int) ([]*SourceCall, error) {
 	return p.sourceCalls(ctx, `state IN ('asked','sent','unknown') AND settled_as='' AND
-		(state IN ('asked','sent') AND at < $2 OR state='unknown' AND look_at <= $3) ORDER BY at, id LIMIT $4`, before, now, limit)
+		(state IN ('asked','sent') AND at < $2 OR state='unknown' AND look_at <= $3)
+		ORDER BY row_number() OVER (PARTITION BY source ORDER BY at, id), at, id LIMIT $4`, before, now, limit)
 }
 
 func (p *Postgres) DropSourceCalls(ctx context.Context, before time.Time) (int, error) {

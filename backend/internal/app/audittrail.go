@@ -95,6 +95,14 @@ func (o *often) first(key string, now time.Time, d time.Duration) (ok bool, undo
 	return true, func() { o.mu.Lock(); delete(o.m, key); o.mu.Unlock() }
 }
 
+// had says whether key was seen within d, and remembers nothing.
+func (o *often) had(key string, now time.Time, d time.Duration) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	t, had := o.m[key]
+	return had && now.Sub(t) < d
+}
+
 // Viewed records that somebody opened a case. Opening it again within ten
 // minutes is the same visit. What cannot be recorded is not shown.
 func (s *Service) Viewed(ctx context.Context, by Actor, c *store.Case) error {

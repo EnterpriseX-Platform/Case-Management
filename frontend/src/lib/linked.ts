@@ -97,8 +97,8 @@ export type Told = {
 };
 /** An action that wants a second person. */
 export type ToApprove = {
-  op: string; why: "writes" | "personal"; sum: string; state: "waits" | "approved"; by?: string; at?: string; where?: string; party?: string;
-  call?: { object?: string; method?: string; path?: string; fixed?: { name: string; value: string }[] | null; whole?: boolean; good?: number[] | null; yes?: { at: string[]; is: string[] } | null; open?: { method: string; path: string } | null };
+  op: string; why: "writes" | "personal"; /** the columns with personal data it shows, asks for or writes */ personal?: string[] | null; sum: string; state: "waits" | "approved"; by?: string; at?: string; where?: string; party?: string;
+  call?: { object?: string; method?: string; path?: string; fixed?: { name: string; value: string }[] | null; whole?: boolean; good?: number[] | null; yes?: { at: string[]; is: string[] } | null; open?: { method: string; path: string } | null; /** the header in which the number of the request goes out */ once?: string };
   /** tables whose rows go along when one is removed */ along?: string[] | null; may: boolean; not?: "duty" | "hands" | "asked" | "moved" | ""; mayEnd?: boolean;
 };
 export type Shape = { columns: LinkedColumn[]; id?: string[] | null; title?: string; may?: string[] | null; left?: { name: string; type: string }[] | null; /** tables whose rows go along when one is removed */ along?: string[] | null; rows?: Cell[][] | null };
@@ -186,8 +186,10 @@ export const usualCall = (does: LinkedOp["does"], object: string, id: string[]):
 export function asks(t: Linked, o: LinkedOp): { find: string[]; filter: string[]; sort: string[] } {
   const open = t.columns.filter((c) => !c.see?.length && (o.columns ?? []).includes(c.key)), all = open.map((c) => c.key), text = open.filter((c) => c.type === "text").map((c) => c.key);
   if (!o.rest?.paging) return { find: text, filter: all, sort: all };
-  const p = o.rest.params ?? [], takes = (x: string) => p.some((y) => y.take === x);
-  return { find: takes("q") ? text : [], filter: all.filter((k) => p.some((y) => ["is", "from", "to"].includes(y.take) && y.column === k)), sort: takes("sort") ? all : [] };
+  const p = o.rest.params ?? [], takes = (x: string) => p.some((y) => y.take === x), of = (k: string, take: string) => p.some((y) => y.take === take && y.column === k);
+  // of a number or a day people give the smallest and the largest
+  const ranged = (k: string) => ["number", "money", "date", "time"].includes(open.find((c) => c.key === k)?.type ?? "");
+  return { find: takes("q") ? text : [], filter: all.filter((k) => (ranged(k) ? of(k, "from") && of(k, "to") : of(k, "is"))), sort: takes("sort") ? all : [] };
 }
 
 /** A new operation with what fits its table. */
