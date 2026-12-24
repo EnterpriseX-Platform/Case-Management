@@ -13,8 +13,8 @@ func (p *Postgres) PutJob(ctx context.Context, j *JobRec) error {
 	return p.exec(ctx, `INSERT INTO cm_job(tenant_id,id,case_id,instance_id,token_id,status,next_run_at,lease_until,data,queue)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (tenant_id,id) DO UPDATE SET status=EXCLUDED.status, next_run_at=EXCLUDED.next_run_at,
-		lease_until=EXCLUDED.lease_until, data=EXCLUDED.data, queue=EXCLUDED.queue`,
-		p.tenant(ctx), j.ID, j.CaseID, j.InstanceID, j.TokenID, j.Status, j.NextRunAt, j.LeaseUntil, js(j), q)
+		lease_until=EXCLUDED.lease_until, data=(cm_job.data - $11::text[]) || EXCLUDED.data, queue=EXCLUDED.queue`,
+		p.tenant(ctx), j.ID, j.CaseID, j.InstanceID, j.TokenID, j.Status, j.NextRunAt, j.LeaseUntil, js(j), q, jobFields)
 }
 func (p *Postgres) GetJob(ctx context.Context, id string) (*JobRec, error) {
 	return one[JobRec](ctx, p.q(ctx), `SELECT data FROM cm_job WHERE tenant_id=$1 AND id=$2`, p.tenant(ctx), id)

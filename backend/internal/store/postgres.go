@@ -304,6 +304,12 @@ func (p *Postgres) ListScreens(ctx context.Context) ([]*Screen, error) {
 // since it was read (optimistic locking on revision). On success c.Revision
 // is bumped; on a lost race ErrStale is returned.
 func (p *Postgres) PutCase(ctx context.Context, c *Case) error {
+	return p.putCase(ctx, c, c.Erased != nil)
+}
+
+// putCase with whole leaves nothing of what was there, not even what this
+// server does not know (unknown.go): for data that must be gone.
+func (p *Postgres) putCase(ctx context.Context, c *Case, whole bool) error {
 	next := c.Revision + 1
 	c.Revision = next
 	data := js(c)
@@ -315,8 +321,10 @@ func (p *Postgres) PutCase(ctx context.Context, c *Case) error {
 			VALUES($1,$2,$3,$4,$5,NULLIF($6,0),NULLIF($7,''),$8,$9,1,$10) ON CONFLICT (tenant_id,id) DO NOTHING`,
 			p.tenant(ctx), c.ID, c.Number, c.ProcessKey, c.VersionID, c.FiscalYear, c.ParentID, c.Status, c.CreatedAt, data)
 	} else {
-		tag, err = p.q(ctx).Exec(ctx, `UPDATE cm_case SET version_id=$3, status=$4, revision=$5, data=$6, number=$8
-			WHERE tenant_id=$1 AND id=$2 AND revision=$7`, p.tenant(ctx), c.ID, c.VersionID, c.Status, next, data, next-1, c.Number)
+		tag, err = p.q(ctx).Exec(ctx, `UPDATE cm_case SET version_id=$3, status=$4, revision=$5, number=$8, data=CASE WHEN $9 THEN $6::jsonb
+			ELSE (data - $10::text[]) || $6::jsonb || CASE WHEN jsonb_typeof(data->'instance')='object' AND jsonb_typeof($6::jsonb->'instance')='object'
+				THEN jsonb_build_object('instance', ((data->'instance') - $11::text[]) || ($6::jsonb->'instance')) ELSE '{}'::jsonb END END
+			WHERE tenant_id=$1 AND id=$2 AND revision=$7`, p.tenant(ctx), c.ID, c.VersionID, c.Status, next, data, next-1, c.Number, whole, caseFields, instanceFields)
 	}
 	if err != nil {
 		return err
@@ -402,8 +410,8 @@ func (p *Postgres) PutWork(ctx context.Context, w *Work) error {
 	return p.exec(ctx, `INSERT INTO cm_work(tenant_id,id,case_id,role,assignee,status,due_at,created_at,goal_at,sla_open,data)
 		VALUES($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10,$11)
 		ON CONFLICT (tenant_id,id) DO UPDATE SET role=EXCLUDED.role, assignee=EXCLUDED.assignee,
-		status=EXCLUDED.status, due_at=EXCLUDED.due_at, goal_at=EXCLUDED.goal_at, sla_open=EXCLUDED.sla_open, data=EXCLUDED.data`,
-		p.tenant(ctx), w.ID, w.CaseID, w.Role, w.Assignee, w.Status, w.DueAt, w.CreatedAt, w.GoalAt, sla, js(w))
+		status=EXCLUDED.status, due_at=EXCLUDED.due_at, goal_at=EXCLUDED.goal_at, sla_open=EXCLUDED.sla_open, data=(cm_work.data - $12::text[]) || EXCLUDED.data`,
+		p.tenant(ctx), w.ID, w.CaseID, w.Role, w.Assignee, w.Status, w.DueAt, w.CreatedAt, w.GoalAt, sla, js(w), workFields)
 }
 
 func (p *Postgres) PutWorkDraft(ctx context.Context, id string, draft map[string]any, by, page string, at time.Time) error {
@@ -457,8 +465,8 @@ func (p *Postgres) listWork(ctx context.Context, table string, f WorkFilter, all
 
 func (p *Postgres) PutTimer(ctx context.Context, t *engine.Timer) error {
 	return p.exec(ctx, `INSERT INTO cm_timer(tenant_id,id,instance_id,token_id,due_at,data) VALUES($1,$2,$3,$4,$5,$6)
-		ON CONFLICT (tenant_id,id) DO UPDATE SET due_at=EXCLUDED.due_at, data=EXCLUDED.data`,
-		p.tenant(ctx), t.ID, t.InstanceID, t.TokenID, t.DueAt, js(t))
+		ON CONFLICT (tenant_id,id) DO UPDATE SET due_at=EXCLUDED.due_at, data=(cm_timer.data - $7::text[]) || EXCLUDED.data`,
+		p.tenant(ctx), t.ID, t.InstanceID, t.TokenID, t.DueAt, js(t), timerFields)
 }
 func (p *Postgres) DeleteTimersByToken(ctx context.Context, iid, tid string) error {
 	return p.exec(ctx, `DELETE FROM cm_timer WHERE tenant_id=$1 AND instance_id=$2 AND token_id=$3`, p.tenant(ctx), iid, tid)

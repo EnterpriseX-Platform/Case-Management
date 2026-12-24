@@ -150,13 +150,17 @@ func (p *Postgres) RewriteCase(ctx context.Context, c *Case) error {
 	if err != nil || tag.RowsAffected() > 0 {
 		return err
 	}
-	return p.PutCase(ctx, c)
+	return p.putCase(ctx, c, true)
 }
 
 func (p *Postgres) EraseCopies(ctx context.Context, id string) error {
+	for _, table := range []string{"cm_work", "cm_work_archive"} { // only what is known to hold nothing of the case
+		if err := p.exec(ctx, `UPDATE `+table+` SET data=(SELECT coalesce(jsonb_object_agg(key, value), '{}') FROM jsonb_each(data) WHERE key=ANY($3)) || '{"caseTitle":""}'
+			WHERE tenant_id=$1 AND case_id=$2`, p.tenant(ctx), id, workRemains); err != nil {
+			return err
+		}
+	}
 	for _, q := range []string{
-		`UPDATE cm_work SET data=(data - 'draft' - 'draftAt' - 'input') || '{"caseTitle":""}' WHERE tenant_id=$1 AND case_id=$2`,
-		`UPDATE cm_work_archive SET data=(data - 'draft' - 'draftAt' - 'input') || '{"caseTitle":""}' WHERE tenant_id=$1 AND case_id=$2`,
 		`UPDATE cm_event SET data='{}' WHERE tenant_id=$1 AND case_id=$2`,
 		`UPDATE cm_event_archive SET data='{}' WHERE tenant_id=$1 AND case_id=$2`,
 		`DELETE FROM cm_job WHERE tenant_id=$1 AND case_id=$2`,
