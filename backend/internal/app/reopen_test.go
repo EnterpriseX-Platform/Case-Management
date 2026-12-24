@@ -243,7 +243,7 @@ func TestTheCaseAboveAndAReopenedOne(t *testing.T) {
 	calls := `<startEvent id="s"/><callActivity id="call" calledElement="kid"/><endEvent id="e"/><sequenceFlow id="1" sourceRef="s" targetRef="call"/><sequenceFlow id="2" sourceRef="call" targetRef="e"/></process></definitions>`
 	above := func(key, flow string) (*store.Case, []string) {
 		t.Helper()
-		k.publish(key, flow, &store.CaseModel{Actions: []store.CaseAction{{Key: "add", Label: "Add", Kind: "child", Target: "kid"}}})
+		k.publish(key, flow, &store.CaseModel{Stages: []store.Stage{{Key: "open", Name: "Open", Kind: "primary"}}, Actions: []store.CaseAction{{Key: "add", Label: "Add", Kind: "child", Target: "kid"}}})
 		p := k.start(clerk, key, nil)
 		var kids []string
 		for range 2 {

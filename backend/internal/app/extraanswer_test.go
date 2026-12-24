@@ -261,7 +261,7 @@ func TestDestroyingReachesAddedTasks(t *testing.T) {
 
 func TestChecksOfPreparedTasks(t *testing.T) {
 	k := newKit(t, map[string][]string{"c1": {"clerk"}})
-	k.form("signed", `[{"key":"mark","label":"Mark","type":"signature"}]`)
+	k.form("signed", `[{"key":"points","label":"Points","type":"score","questions":[{"key":"q","label":"Q","options":[{"value":"1","label":"Yes","points":1},{"value":"0","label":"No","points":0}]}]}]`)
 	codes := func(x *store.ExtraRules) string {
 		t.Helper()
 		v := k.draft("tasks", flow(`<userTask id="a" cm:role="clerk"/>`), &store.CaseModel{Extra: x})

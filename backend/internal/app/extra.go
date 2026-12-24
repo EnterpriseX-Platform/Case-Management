@@ -275,10 +275,15 @@ func (s *Service) Unknown(ctx context.Context, by Actor, c *store.Case) (map[str
 // read, it leaves out all.
 func (s *Service) aboutKnown(ctx context.Context, by Actor, c *store.Case, as []*store.Audit) []*store.Audit {
 	no, err := s.Unknown(ctx, by, c)
-	if err == nil && len(no) == 0 {
+	// somebody may know of every task and still not see a file of its answer
+	files := slices.ContainsFunc(as, func(a *store.Audit) bool { return a.Actor != by.ID && strOf(a.Data["file"]) != "" })
+	if err == nil && len(no) == 0 && !files {
 		return as
 	}
-	hidden := s.hiddenFiles(ctx, by, c)
+	hidden := map[string]bool{}
+	if files {
+		hidden = s.hiddenFiles(ctx, by, c)
+	}
 	return slices.DeleteFunc(as, func(a *store.Audit) bool {
 		return err != nil || no[strOf(a.Data["work"])] || a.Actor != by.ID && hidden[strOf(a.Data["file"])]
 	})

@@ -79,7 +79,7 @@ func beside(gate, back string) string {
 		flow("1", "s", "a") + flow("2", "a", "split") + flow("3", "split", "b") + flow("4", "split", "c") + flow("6", "c", "join") + flow("7", "join", "d")
 	switch back {
 	case "b":
-		return x + `<exclusiveGateway id="g" default="ok"/>` + flow("5", "b", "g") + flow("ok", "g", "join") + cflow("no", "g", "split", "again == true") + flow("8", "d", "e")
+		return x + `<exclusiveGateway id="g" default="ok"/>` + flow("5", "b", "g") + flow("ok", "g", "join") + cflow("no", "g", "a", "again == true") + flow("8", "d", "e")
 	case "d":
 		return x + `<exclusiveGateway id="g" default="ok"/>` + flow("5", "b", "join") + flow("8", "d", "g") + flow("ok", "g", "e") + cflow("no", "g", "a", "again == true")
 	}
