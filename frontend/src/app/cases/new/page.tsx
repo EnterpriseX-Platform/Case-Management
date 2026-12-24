@@ -26,15 +26,15 @@ import { tx } from "@lowcode/core/text";
 /** Another entry of the menu changes only ?type=: the form begins again. It goes by the name, so that
  *  it stays when the address turns from the name to the id. */
 export default function NewCase() {
-  const type = useSearchParams().get("type") ?? "";
+  const search = useSearchParams(), type = search.get("type") ?? "", from = search.get("from") ?? undefined;
   const { data: procs, error } = useLoad(() => api.get<ProcessDef[] | null>("/api/processes").then((x) => x ?? []));
   if (!procs) return error ? <Page title={t("New case")}><Err e={error} /></Page> : null;
   const asked = nameIn(type, procs, (p) => p.id) ?? "";
-  return <NewForm key={asked} asked={asked} procs={procs} />;
+  return <NewForm key={asked} asked={asked} begin={from} procs={procs} />;
 }
 
-/** asked: the case type chosen on the menu or a home tile. */
-function NewForm({ asked, procs }: { asked: string; procs: ProcessDef[] }) {
+/** asked: the case type chosen on the menu or a home tile; begin: the closed case it was asked from. */
+function NewForm({ asked, begin, procs }: { asked: string; begin?: string; procs: ProcessDef[] }) {
   const r = useRouter();
   const acc = useMyAccess();
   const canCreate = (k: string) => mayCreate(acc, k);
@@ -55,7 +55,7 @@ function NewForm({ asked, procs }: { asked: string; procs: ProcessDef[] }) {
   useEffect(() => { if (years.length === 1 && !fy) setFy(String(years[0])); }, [years.join(","), fy]); // eslint-disable-line react-hooks/exhaustive-deps
   // an old link to a case type that now belongs to an app
   const apps = acc?.caseTypes[key]?.apps;
-  useEffect(() => { if (apps?.length === 1) location.replace(withTenant(`/a/${apps[0]}/cases/new?type=${encodeURIComponent(key)}`)); }, [apps, key]);
+  useEffect(() => { if (apps?.length === 1) location.replace(withTenant(`/a/${apps[0]}/cases/new?type=${encodeURIComponent(key)}${begin && key === asked ? `&from=${encodeURIComponent(begin)}` : ""}`)); }, [apps, key, begin, asked]);
   const fixed = key === alone || !!asked && asked === key && canCreate(key); // chosen on the menu or a tile: not asked again
   const typeName = procs.find((p) => p.key === key)?.name ?? "";
   const heading = useMenuLabel("new", key || "-", fixed && typeName ? typeName : t("New case"));
@@ -123,7 +123,7 @@ function NewForm({ asked, procs }: { asked: string; procs: ProcessDef[] }) {
         {asks?.kind && !closed && <Field label={asks.kind.label}><Dropdown value={kind} onChange={setKind} options={asks.kind.options ?? []} /></Field>}
         {asks?.amount && !closed && <Field label={asks.amount.label}><input inputMode="decimal" value={amount} aria-invalid={!!amount && !isAmount(amount)} onChange={(x) => setAmount(x.target.value)} />{amount && !isAmount(amount) && <span className="ferr">{t("Write a number")}</span>}</Field>}
         {!closed && ask && !ask.titled && <Field label={`${t("Title")} (${t("optional")})`}><input value={title} placeholder={from?.title || typeName ? `${typeName} ${date(new Date().toISOString())}` : ""} onChange={(e) => setTitle(e.target.value)} /></Field>}
-        {key && !closed && !open && canCreate(key) && <EarlierCase type={key} year={year} vars={vars} value={from} onChange={setFrom} />}
+        {key && !closed && !open && canCreate(key) && <EarlierCase type={key} year={year} from={key === asked ? begin : undefined} vars={vars} value={from} onChange={setFrom} />}
         <Err e={e} />
         {closed ? null : <div className="bar"><button className="btn" disabled={busy || !key || open || (askYear && !fy)} onClick={() => start()}>{t(busy ? "Opening…" : "Start and fill in")}</button><span className="muted small">{t("The form opens next. You can stop and go on later.")}</span></div>}
       </div>

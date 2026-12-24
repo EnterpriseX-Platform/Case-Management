@@ -24,7 +24,7 @@ function Reassign({ open, who, role, onDone, onClose }: Omit<P, "caseId" | "node
     api.post(`/api/work/${w.id}/reassign`, to === "role" ? { assignee: "", role: "" } : { assignee: to }).then(() => { workChanged(); onDone(t("The step was given on")); onClose(); }).catch((x) => { setE(said(x)); setBusy(false); }); };
   return <Modal title={t("Give the step to somebody else")} onClose={onClose} footer={<><button type="button" className="btn-s" onClick={onClose}>{t("Cancel")}</button><button type="button" className="btn" disabled={!to || busy} onClick={give}>{t("Give it to them")}</button></>}>
     <Err e={e} />
-    {open.length > 1 && <Field label={t("Which step")}><Dropdown value={id} onChange={(x) => { if (x) { setId(x); setTo(""); } }} options={open.map((x) => ({ value: x.id, label: x.name + loopLabel(x.input, x.assignee), hint: who(x.assignee) || role(x.role) }))} /></Field>}
+    {open.length > 1 && <Field label={t("Which step")}><Dropdown value={id} onChange={(x) => { if (x) { setId(x); setTo(""); } }} options={open.map((x) => ({ value: x.id, label: x.name + loopLabel(x.input, x.assignee), hint: [x.extra && t("Extra task"), who(x.assignee) || role(x.role)].filter(Boolean).join(", ") }))} /></Field>}
     <p className="small muted">{open.length === 1 && <><b>{w.name}{loopLabel(w.input, w.assignee)}</b><br /></>}{now && <>{t(w.assignee ? "Who has it" : "Who may take it")}: {now}. </>}{t("What was filled in so far stays with the step.")}</p>
     <Field label={t("Give it to")}><Dropdown placeholder={t("Choose a person")} value={to} onChange={(x) => setTo(x ?? "")} options={[...all, ...peopleOptions().filter((p) => p.value !== w.assignee)]} /></Field>
   </Modal>;
@@ -45,15 +45,16 @@ function Move({ caseId, open, nodes, onDone, onClose }: Pick<P, "caseId" | "open
 
 /** The links; only for who may, the server checks the same. */
 export default function Manage(p: P) {
+  const steps = p.open.filter((w) => !w.extra); // an added task stands at no step: there is nothing to move
   const [on, setOn] = useState<"" | "give" | "move">(""), [e, setE] = useState<string>(), dlg = useDialog(), shut = () => setOn("");
   const cancel = async () => {
     const reason = await dlg.prompt(t("Cancel case"), t("Reason for cancelling"), "", { ok: t("Cancel case"), danger: true });
     if (reason) api.post(`/api/cases/${p.caseId}/cancel`, { reason }).then(() => { workChanged(); p.onDone(t("The case was cancelled")); }).catch((x) => setE(said(x)));
   };
   return <>{dlg.node}<Err e={e} />
-    {p.open.length > 0 && <><button type="button" className="link" onClick={() => setOn("give")}>{t("Give the step to somebody else")}</button>
-      <button type="button" className="link" onClick={() => setOn("move")}>{t("Move to another step")}</button></>}
+    {p.open.length > 0 && <><button type="button" className="link" onClick={() => setOn("give")}>{t(steps.length ? "Give the step to somebody else" : "Give the task to somebody else")}</button>
+      {steps.length > 0 && <button type="button" className="link" onClick={() => setOn("move")}>{t("Move to another step")}</button>}</>}
     <button type="button" className="link danger" onClick={cancel}>{t("Cancel case")}</button>
-    {on === "give" && <Reassign {...p} onClose={shut} />}{on === "move" && <Move {...p} onClose={shut} />}
+    {on === "give" && <Reassign {...p} onClose={shut} />}{on === "move" && <Move {...p} open={steps} onClose={shut} />}
   </>;
 }

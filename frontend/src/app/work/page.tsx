@@ -142,7 +142,7 @@ export default function Inbox() {
   const list = rows ?? [];
   const groups = groupsOf(data, cell);
   // ticks only count for what is on the screen: nobody decides what they do not see
-  const able = list.filter((x) => x.many).slice(0, 100), picked = able.filter((x) => ticked.includes(x.work.id)), cols = v.columns.length + (able.length ? 2 : 1);
+  const able = list.filter((x) => x.many && !x.work.extra).slice(0, 100), picked = able.filter((x) => ticked.includes(x.work.id)), cols = v.columns.length + (able.length ? 2 : 1);
   const tick = (id: string) => setTicked(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]);
   const keep = () => writeQueue(data?.around ?? []); // the order the work page follows
   function cell(c: string, row: Row) {
@@ -305,7 +305,7 @@ export default function Inbox() {
                         return (
                           <td key={c} className={`wq-c-${c.replace(/\W/g, "_")} ` + (num ? "r " : "") + (c === "caseTitle" || c === "step" ? "" : "nw")}>
                             {c === "step" ? <><Link href={`/work/${row.work.id}`} onClick={keep}>{row.work.name}</Link><span className="muted">{loopLabel(row.work.input)}</span>
-                                {(row.work.urgency ?? 0) >= 60 && !v.columns.includes("urgency") && <span className="wq-urg">{t("Urgent")}</span>}</>
+                                {(row.work.urgency ?? 0) >= 60 && !v.columns.includes("urgency") && <span className="wq-urg">{t("Urgent")}</span>}{row.work.extra && <div className="small muted">{t("Extra task")}</div>}</>
                               : c === "caseTitle" ? <>{row.work.caseTitle}{!v.columns.includes("caseNumber") && <div className="small muted">{row.work.caseNumber}</div>}</>
                               : c === "status" ? <Status s={row.work.status} />
                               : c === "due" ? <Due at={row.work.dueAt} />

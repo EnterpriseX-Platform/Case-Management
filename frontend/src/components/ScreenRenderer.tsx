@@ -2,6 +2,7 @@
 // Renders a low-code screen layout (rows of widgets) for a task or case.
 import CaseChain from "./CaseChain";
 import SimilarBlock from "@lowcode/forms/Similar";
+import { openedBy } from "@/lib/clock";
 import { sentence, type Teller } from "@/lib/story";
 import { roleWords } from "@/lib/words";
 import { fiscal, t } from "@/lib/i18n";
@@ -172,7 +173,7 @@ export function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
             {c.fiscalYear ? <><dt>{t("Fiscal year")}</dt><dd>{fiscal(c.fiscalYear)}</dd></> : null}
             <dt>{t("Status")}</dt><dd><Status s={c.status} /></dd>
             <dt className="dev-only">flow</dt><dd className="dev-only">{c.processKey} v{ctx.version?.no ?? "?"}</dd>
-            <dt>{t("Initiator")}</dt><dd>{ctx.people?.[c.createdBy] ?? c.createdBy}</dd>
+            <dt>{t("Initiator")}</dt><dd>{openedBy(c.createdBy, ctx.people?.[c.createdBy] ?? c.createdBy, ctx.audit)}</dd>
             <dt>{t("Created")}</dt><dd>{dt(c.createdAt)}</dd>
           </dl>
           <Vars vars={ctx.vars ?? c.instance.vars} model={ctx.version?.model} fields={ctx.fields} />
