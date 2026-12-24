@@ -81,9 +81,12 @@ type CaseCan struct {
 	Print  bool `json:"print"`
 	Export bool `json:"export"`
 	Delete bool `json:"delete"`
+	Extra  bool `json:"extra"`  // add a task
+	Reopen bool `json:"reopen"` // open it again, now that it is closed
 }
 
 func (s *Service) CanDo(ctx context.Context, by Actor, c *store.Case) CaseCan {
 	a := s.Access(ctx, by, c)
-	return CaseCan{Work: a.Can("work"), Manage: a.Can("manage"), Print: a.May(RightPrint), Export: a.May(RightExport), Delete: a.May(RightDelete)}
+	return CaseCan{Work: a.Can("work"), Manage: a.Can("manage"), Print: a.May(RightPrint), Export: a.May(RightExport), Delete: a.May(RightDelete),
+		Extra: s.mayExtra(ctx, by, c) == nil, Reopen: s.mayReopen(ctx, by, c)}
 }

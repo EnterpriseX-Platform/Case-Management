@@ -342,7 +342,7 @@ func (s *Service) OpenWork(ctx context.Context, by Actor, workID string) (w *sto
 	open := w.Status == store.WorkOpen || w.Status == store.WorkClaimed
 	can = open && s.canWork(ctx, by, w) && s.poolAllowed(ctx, by, w)
 	take = s.canTake(ctx, by, w)
-	if !can && !take && !s.Access(ctx, by, c).Can("view") {
+	if !can && !take && (!s.Access(ctx, by, c).Can("view") || !mayKnow(by, c, w)) {
 		return nil, nil, false, false, ErrForbidden
 	}
 	if !can && w.Draft != nil { // somebody else's unfinished answer

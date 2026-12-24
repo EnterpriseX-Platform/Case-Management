@@ -154,6 +154,12 @@ func ValidateModel(m *CaseModel, p *bpmn.Process) error {
 	if err := checkOffers(m); err != nil {
 		return err
 	}
+	if err := checkExtra(m, p); err != nil {
+		return err
+	}
+	if err := checkReopen(m.Reopen, p); err != nil {
+		return err
+	}
 	return validLetters(m, seen, p)
 }
 

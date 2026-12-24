@@ -511,7 +511,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			gone[t] = true
 		}
 		for _, w := range open {
-			if gone[w.TokenID] && !tokenWaiting(in, w.TokenID) {
+			if w.TokenID != "" && gone[w.TokenID] && !tokenWaiting(in, w.TokenID) {
 				w.Status = store.WorkCancelled
 				if err := s.putWork(ctx, w); err != nil {
 					return nil, err
@@ -1179,8 +1179,15 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 		if err != nil {
 			return err
 		}
+		if w.Extra != nil {
+			out, err = s.finishExtra(ctx, by, w, c, data)
+			return err
+		}
 		if s.barred(ctx, by.ID, w, c) {
 			return errBarred
+		}
+		if err := s.notHeld(ctx, by, w, c); err != nil {
+			return err
 		}
 		if err := s.inTime(ctx, by, w, c); err != nil {
 			return err

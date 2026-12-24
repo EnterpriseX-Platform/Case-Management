@@ -441,6 +441,8 @@ func (s *Server) Handler() http.Handler {
 	s.startRoutes(h)
 	s.caseListRoutes(h)
 	s.flowRoutes(h)
+	s.extraRoutes(h)
+	s.clockRoutes(h)
 	s.privacyRoutes(h)
 	s.publicRoutes(m, h)
 	s.siteRoutes(m, h)
@@ -933,7 +935,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		var form *store.Form
 		if wk.FormKey != "" {
-			form, _ = s.S.FormOf(ctx, c.VersionID, wk.FormKey)
+			form, _ = s.S.FormOf(ctx, app.AskedOn(wk, c).VersionID, wk.FormKey)
 			out["form"] = form
 		}
 		if wk.ScreenKey != "" {
@@ -941,7 +943,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		var hidden map[string]bool
 		{
-			vars, fv := s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, wk.FormKey)
+			vars, fv := s.S.RedactVars(ctx, actor(r), app.AskedOn(wk, c), c.Instance.Vars, wk.FormKey)
 			vars, fv = s.S.PointsAway(ctx, actor(r), c, vars, fv)
 			out["vars"], hidden = vars, fv.Hidden
 			out["can"] = s.S.CanDo(ctx, actor(r), c)
@@ -963,6 +965,15 @@ func (s *Server) Handler() http.Handler {
 			if form != nil {
 				out["form"] = s.S.NamedForm(ctx, c, vars, app.RedactForm(form, fv))
 			}
+		}
+		if wk.Extra != nil { // no step of the flow: nothing of what follows is for it
+			out["extra"], err = s.S.ExtraOn(ctx, actor(r), wk, c)
+			return out, err
+		}
+		if held, err := s.S.HeldBy(ctx, actor(r), wk, c); err != nil {
+			return nil, err
+		} else if len(held) > 0 {
+			out["heldBy"] = held
 		}
 		if back, group := s.S.WorkExtras(ctx, actor(r), wk, c, hidden); can || group != nil {
 			out["group"] = group

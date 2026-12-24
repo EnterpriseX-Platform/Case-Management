@@ -257,6 +257,9 @@ func (s *Service) SendBack(ctx context.Context, by Actor, workID, toNode, reason
 		if w.Status == store.WorkDone || w.Status == store.WorkCancelled {
 			return conflict("work item is %s", w.Status)
 		}
+		if w.Extra != nil {
+			return errAdded
+		}
 		if !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) {
 			return ErrForbidden
 		}
