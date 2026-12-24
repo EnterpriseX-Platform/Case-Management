@@ -1,1 +1,48 @@
 /* Records of systems outside: blocks, their settings and /admin/sources. */
+
+/* what is said, with what can be done about it beside it */
+.ox-said { gap: 8px 16px; justify-content: space-between; flex-wrap: wrap; margin: 0 0 12px; } .ox-said > div { min-width: 0; flex: 1 1 260px; }
+.ox-ref { white-space: nowrap; color: var(--cds-text-secondary); }
+.ox-open, .ox-sum { display: block; margin: 0 0 12px; } .ox-open > p, .ox-sum > p { margin: 0 0 8px; } .ox-sum ul { margin: 0; padding-left: 20px; } .ox-sum .link { text-align: left; }
+.ox-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; } .ox-open .ox-acts, .ox-act > .ox-acts { margin-top: 0; }
+.ox-act > .ox-acts + * { margin-top: 12px; }
+.ox-band { margin: 0 0 12px; padding: 6px 12px; background: var(--say-warn); }
+.ox-quiet { margin: 0; }
+
+/* the places of what is still to come */
+.ox-g { display: block; height: 12px; width: 70%; border-radius: 4px; background: var(--cds-layer-selected); }
+.ox-wait { display: grid; gap: 20px; padding: 8px 0; } .ox-wait .ox-g:nth-child(odd) { width: 45%; }
+.ox-sample { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 32px; } .ox-g.ox-box { width: 100%; height: 40px; }
+.ox-old { opacity: .6; transition: opacity .15s .2s; }
+
+/* search and filters of a list */
+.ox-list .cx-tools { margin-top: 4px; } .ox-list .cx-tools .ox-f { width: 170px; } .ox-list .cx-tools .btn { min-width: 0; }
+.ox-range { display: inline-flex; align-items: center; gap: 6px; } .ox-range .di { width: 150px; } .ox-list .cx-tools .ox-range .ox-f { width: 100px; }
+.ox-add { margin-left: auto; }
+
+/* the same record three ways; what counts is marked */
+.ox-3 td { overflow-wrap: anywhere; } .ox-pick { width: 100%; min-height: 36px; padding: 6px 12px; border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-radius, 0); background: var(--cds-layer-01); color: var(--cds-text-primary); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ox-pick:hover { background: var(--cds-layer-hover); } .ox-pick.on { border-color: var(--cds-interactive); outline: 1px solid var(--cds-interactive); outline-offset: -2px; font-weight: 600; } .ox-pick:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
+
+/* a block somebody may not open is left out while there are others */
+:is(.screen, .pgs):has(:is(.scol, .pb) > :not(.ox-none)) .scol:has(> .ox-none) { display: none; }
+
+/* settings: lines that stand under each other on a phone */
+.ox-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.ox-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto auto; gap: 8px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--cds-border-subtle); } .ox-row > .chk { margin: 0; }
+.ox-row:last-of-type { border-bottom: 0; }
+.ox-says { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px 16px; align-items: start; margin: 0; } .ox-says > dt { font-size: 14px; color: var(--cds-text-secondary); padding-top: 2px; } .ox-says > dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ox-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .ox-line > .dd { flex: 1 1 200px; min-width: 0; } .ox-line > input { flex: 1 1 140px; min-width: 0; width: auto; }
+.ox-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; } .ox-h h2, .ox-h h3 { margin: 0; }
+.ox-ops { display: grid; gap: 12px; } .ox-ops > details { border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-radius, 0); background: var(--cds-layer-01); } .ox-ops > details > summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 12px 16px; cursor: pointer; } .ox-ops > details > div { padding: 4px 16px 16px; }
+.ox-pic { overflow: auto; max-height: 520px; } .ox-call { font-family: var(--mono, monospace); font-size: 13px; overflow-wrap: anywhere; }
+.ox-list-plain { margin: 0; padding-left: 18px; } .ox-asks > li { padding: 16px 0; border-bottom: 1px solid var(--cds-border-subtle); list-style: none; } .ox-asks { margin: 0 0 16px; padding: 0; }
+.ox-asks .chk { font-weight: 600; margin: 0 0 8px; }
+
+@media (max-width: 860px) { .ox-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 672px) {
+  .ox-list .cx-tools .ox-f, .ox-add, .ox-add .btn { flex: 1 1 100%; width: 100%; } .ox-range { flex: 1 1 100%; flex-wrap: wrap; } .ox-range > .small { flex: 1 1 100%; } .ox-range .di, .ox-list .cx-tools .ox-range .ox-f { flex: 1 1 110px; width: auto; min-width: 0; }
+  .ox-sample { grid-template-columns: 1fr; } .ox-row { grid-template-columns: minmax(0, 1fr) auto; } .ox-says { grid-template-columns: minmax(0, 1fr); gap: 4px; } .ox-says > dd { margin-bottom: 12px; }
+  .cx.ox-3 .ox-pick { width: 60%; min-height: 44px; } .ox-acts > :is(.btn, .btn-o) { flex: 1 1 100%; }
+  .cx .ox-g { width: 40%; }
+}
