@@ -62,7 +62,7 @@ test("changed by both: what stands there is chosen; changed by one: that one", (
   const lines = linesOf(cols, { due: "2026-01-01", amount: "100", name: "A", note: "x", same: "s" }, { due: "2026-02-01", amount: "100.00", name: "B", note: "y", same: "s" }, { due: "2026-03-01", amount: "200", note: "y" });
   assert.deepEqual(lines.map((l) => l.column.key), ["due", "amount", "name", "note"]);
   const picks = firstPicks(lines);
-  assert.deepEqual(picks, { due: "now", amount: "yours", name: "now", note: "now" });
+  assert.deepEqual({ ...picks }, { due: "now", amount: "yours", name: "now", note: "now" });
   assert.deepEqual(chosen(lines, picks), { amount: "200" });
   assert.deepEqual(chosen(lines, { ...picks, due: "yours", name: "yours" }), { due: "2026-03-01", amount: "200" }); // nothing of ours to put over the name
 });
