@@ -54,7 +54,7 @@ const WHY: [RegExp, string][] = [
   [/^the task "([^"]*)": "([^"]*)" is not a step somebody does$/, "the task “{1}”: “{2}” is not a step somebody does"],
   [/^the task "([^"]*)": the step "([^"]*)" cannot wait for a task$/, "the task “{1}”: the step “{2}” cannot wait for a task"],
   [/^the task "([^"]*)": there is no stage "([^"]*)"$/, "the task “{1}”: there is no stage “{2}”"],
-  [/^the case cannot go on from "([^"]*)": choose a step/, "a closed case cannot go on from “{1}”: choose a step one person or a group does, and not one beside others"],
+  [/^the case cannot go on from ["]([^"]*)["]: choose a step/, "a closed case cannot go on from “{1}”: choose a step one person or a group does, and not one beside others"],
   [/has no outgoing flow$/, "nothing comes after it"],
   [/has no start event$/, "the flow has no start"],
   [/references unknown node$/, "a line leads nowhere"],

@@ -452,10 +452,10 @@ func (s *Service) theirClock(ctx context.Context, by Actor, key, app string) boo
 	return la != nil && la.parts[key] != nil && by.duty(la.app, "owner")
 }
 
-// settle puts the rules that were sent in order; old are those that are there.
+// settleClock puts the rules that were sent in order; old are those that are there.
 // A rule nobody touched is not looked at again: that something of it ended in
 // the meantime is told where it runs, and holds up no change of another one.
-func (s *Service) settle(ctx context.Context, by Actor, in, old *ClockPlan) error {
+func (s *Service) settleClock(ctx context.Context, by Actor, in, old *ClockPlan) error {
 	if len(in.Rules) > maxClockRules {
 		return invalid("at most %d rules", maxClockRules)
 	}
@@ -532,7 +532,7 @@ func (s *Service) SaveClock(ctx context.Context, by Actor, key string, in ClockP
 			return conflict("somebody changed the plan in the meantime: load the page again")
 		}
 		in.Process, in.ProcessID = key, ""
-		if err := s.settle(ctx, by, &in, old); err != nil {
+		if err := s.settleClock(ctx, by, &in, old); err != nil {
 			return err
 		}
 		in.Rev, in.UpdatedBy, in.UpdatedAt = old.Rev+1, by.ID, s.Now()
