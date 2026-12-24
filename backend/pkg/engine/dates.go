@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/expr-lang/expr"
@@ -56,6 +57,22 @@ func day(v any) (time.Time, bool) {
 	}
 	d, err := time.Parse("2006-01-02", s)
 	return d, err == nil && d.Year() > 0
+}
+
+// moment is the date of a timer. A date without a time, as the data of a case
+// keeps it, is that day as it begins where the office is.
+func moment(v string, zone *time.Location) (time.Time, error) {
+	v = strings.TrimSpace(v)
+	t, err := time.Parse(time.RFC3339, v)
+	if err == nil {
+		return t, nil
+	}
+	for _, as := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04", time.DateOnly} {
+		if t, err := time.ParseInLocation(as, v, zone); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, err
 }
 
 func twoDays(xs []any) (a, b time.Time, ok bool) {

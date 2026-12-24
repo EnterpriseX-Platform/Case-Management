@@ -113,11 +113,16 @@ type Process struct {
 	Nodes map[string]*Node `json:"nodes"`
 	Flows map[string]*Flow `json:"flows"`
 	Lanes []Lane           `json:"lanes,omitempty"`
+
+	// ids in the order they are written: what a case does must not depend on
+	// the order a map happens to have in this process
+	nodes, flows []string
 }
 
 func (p *Process) StartNodes(parent string) []*Node {
 	var out []*Node
-	for _, n := range p.Nodes {
+	for _, id := range p.nodes {
+		n := p.Nodes[id]
 		if n.Type == StartEvent && n.Parent == parent {
 			out = append(out, n)
 		}
@@ -127,7 +132,8 @@ func (p *Process) StartNodes(parent string) []*Node {
 
 func (p *Process) Boundaries(activity string) []*Node {
 	var out []*Node
-	for _, n := range p.Nodes {
+	for _, id := range p.nodes {
+		n := p.Nodes[id]
 		if n.Type == BoundaryEvent && n.AttachedTo == activity {
 			out = append(out, n)
 		}
@@ -165,7 +171,8 @@ var executable = map[ElementType]map[EventKind]bool{
 // Unsupported returns nodes that can be stored/exported but not yet executed.
 func (p *Process) Unsupported() []*Node {
 	var out []*Node
-	for _, n := range p.Nodes {
+	for _, id := range p.nodes {
+		n := p.Nodes[id]
 		if !executable[n.Type][n.Event] {
 			out = append(out, n)
 		}

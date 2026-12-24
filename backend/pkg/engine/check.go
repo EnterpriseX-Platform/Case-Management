@@ -127,7 +127,7 @@ func CheckTimer(src string) error {
 		return err
 	}
 	if kind == "timeDate" {
-		_, err := time.Parse(time.RFC3339, val)
+		_, err := moment(val, time.UTC)
 		return err
 	}
 	if i := strings.LastIndex(val, "/"); kind == "timeCycle" && i >= 0 {
