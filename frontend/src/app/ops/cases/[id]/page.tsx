@@ -5,16 +5,19 @@
 import { roleWords } from "@/lib/words";
 import Link from "@/components/TLink";
 import { useOrgNames } from "@lowcode/core/orgs";
+import { peopleNames, usePeople } from "@lowcode/core/people";
 import { useParams } from "@/lib/nav";
 import { useState } from "react";
-import { api, Case, Version, Work } from "@/lib/api";
-import { dt, fieldValue, money } from "@lowcode/core/format";
+import { api, Case, type Field, Version, Work } from "@/lib/api";
+import { dt, money } from "@lowcode/core/format";
 import { isNumber } from "@lowcode/core/numbers";
 import type { DataFieldDef } from "@lowcode/core/types";
-import { t } from "@/lib/i18n";
+import { fiscal, t } from "@/lib/i18n";
+import { RoTable } from "@lowcode/forms/ReadOnlyForm";
 import { why } from "@/lib/say";
 import { useLoad } from "@lowcode/core/useLoad";
 import Dropdown from "@lowcode/ui/Dropdown";
+import { shown } from "@lowcode/ui/Tone";
 import { Viewer } from "@lowcode/flow/Bpmn";
 import { useDialog } from "@lowcode/ui/useDialog";
 import { Err, Page, Status } from "@/components/ui";
@@ -25,17 +28,21 @@ type Insp = {
   jobs: { id: string; node: string; status: string; attempts: number; maxAttempts: number; nextRunAt: string; lastError?: string }[] | null;
   timers: { id: string; node: string; dueAt: string }[] | null;
   incidents: { id: string; tokenId: string; timer?: string; nodeName: string; message: string; status: string; createdAt: string }[] | null;
-  events: { seq: number; at: string; type: string; node?: string; by?: string }[] | null; steps: Record<string, string>; targets: string[] | null;
+  events: { seq: number; at: string; type: string; node?: string; by?: string }[] | null; steps: Record<string, string>; targets: string[] | null; fields?: DataFieldDef[] | null;
 };
 const WAIT: Record<string, string> = { user: "Waiting for a person", job: "Calling another system", timer: "Waiting for a time", message: "Waiting for a message",
   signal: "Waiting for a signal", incident: "Stopped by an error", join: "Waiting for parallel branches", scope: "Inside a sub-process", multi: "Per-item tasks", call: "Waiting for a sub-case", eventgw: "Waiting for the first event", condition: "Waiting for a condition" };
 
-/** Numbers as their field says; of one the case data does not name nobody knows whether it is an amount. */
+/** As the field shows it; of a number no field names nobody knows whether it is an amount. */
 const show = (v: unknown, f?: DataFieldDef) =>
-  Array.isArray(v) ? v.join(", ") : typeof v === "number" ? (f && isNumber(f) ? fieldValue(v, f) : money(v)) : String(v);
+  Array.isArray(v) && f?.columns?.length ? <RoTable f={f as { columns: Field[] }} rows={v} /> :
+  f && (!Array.isArray(v) || f.options?.length) && (typeof v !== "number" || isNumber(f)) ? shown(v, f) : Array.isArray(v) ? v.join(", ") : typeof v === "number" ? money(v) : String(v);
+/** What the platform sets itself: said in words, never changed here. */
+const OWN: Record<string, string> = { caseNumber: "Case number", number: "Case number", fiscalYear: "Fiscal year", initiator: "Opened by" };
 
 export default function Inspector() {
   useOrgNames();
+  usePeople();
   const { id } = useParams<{ id: string }>();
   const { data: d, error, reload } = useLoad(() => api.get<Insp>(`/api/cases/${id}/inspect`), [id]);
   const dlg = useDialog();
@@ -57,13 +64,17 @@ export default function Inspector() {
   const cancel = async () => { const r = await dlg.prompt(t("Cancel case"), t("Reason for cancelling"), "", { ok: t("Cancel case"), danger: true }); if (r) api.post(`/api/cases/${id}/cancel`, { reason: r }).then(() => done(t("Cancelled"))).catch(fail); };
   const saveVar = async () => {
     if (!edit) return;
-    const r = await reason(`${t("Change")} ${edit.key}`);
+    const r = await reason(`${t("Change")} ${fields.find((f) => f.key === edit.key)?.label || edit.key}`);
     if (!r) return;
     let v: unknown = edit.value;
     try { v = JSON.parse(edit.value); } catch {}
     api.post(`/api/cases/${id}/vars`, { vars: { [edit.key]: v }, reason: r }).then(() => { setEdit(null); done(t("Saved")); }).catch(fail);
   };
   const nodes = (d.targets ?? []).map((k) => ({ value: k, label: d.steps[k] }));
+  const fields = d.fields ?? d.version.model?.data ?? [];
+  const at = (k: string) => { const i = fields.findIndex((f) => f.key === k); return i < 0 ? fields.length : i; };
+  const vars = Object.entries(c.instance.vars).filter(([k, v]) => k !== "loopCounter" && (typeof v !== "object" || Array.isArray(v)))
+    .sort(([a], [b]) => Number(!OWN[a]) - Number(!OWN[b]) || at(a) - at(b));
   const openIncidents = (d.incidents ?? []).filter((i) => i.status === "open");
 
   return (
@@ -114,15 +125,18 @@ export default function Inspector() {
           <section className={openIncidents.length ? "card mt" : "card"}>
             <h3>{t("Case data")}</h3>
             <table className="tbl"><tbody>
-              {Object.entries(c.instance.vars).filter(([, v]) => typeof v !== "object" || Array.isArray(v)).map(([k, v]) => (
+              {vars.map(([k, v]) => {
+                const f = fields.find((x) => x.key === k);
+                return (
                 <tr key={k}>
-                  <td className="small">{k}</td>
+                  <td className="small">{f?.label || (OWN[k] ? t(OWN[k]) : k)}{(f?.label || OWN[k]) && <div className="small muted dev-only mono">{k}</div>}</td>
                   <td>{edit?.key === k
-                    ? <div className="row-url"><button className="btn-s" onClick={saveVar}>{t("Save")}</button><input value={edit.value} onChange={(x) => setEdit({ key: k, value: x.target.value })} /></div>
-                    : <span>{show(v, d.version.model?.data?.find((f) => f.key === k))}</span>}</td>
-                  <td>{running && edit?.key !== k && <button className="link" onClick={() => setEdit({ key: k, value: typeof v === "string" ? v : JSON.stringify(v) })}>{t("Edit")}</button>}</td>
+                    ? <div className="row-url"><button className="btn-s" onClick={saveVar}>{t("Save")}</button><input aria-label={f?.label || k} value={edit.value} onChange={(x) => setEdit({ key: k, value: x.target.value })} /></div>
+                    : <span>{k === "initiator" ? peopleNames[String(v)] ?? String(v) : k === "fiscalYear" ? fiscal(Number(v)) : show(v, f)}</span>}</td>
+                  <td>{running && !OWN[k] && edit?.key !== k && <button className="link" onClick={() => setEdit({ key: k, value: typeof v === "string" ? v : JSON.stringify(v) })}>{t("Edit")}</button>}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody></table>
           </section>
           <section className="card mt">

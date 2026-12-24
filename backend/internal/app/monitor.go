@@ -441,6 +441,7 @@ type Inspection struct {
 	Events    []*store.EventRec    `json:"events"`
 	Steps     map[string]string    `json:"steps"`   // node id -> name
 	Targets   []string             `json:"targets"` // activities a token can be moved to
+	Fields    []store.DataField    `json:"fields"`  // what the case data is called
 }
 
 func (s *Service) Inspect(ctx context.Context, by Actor, caseID string) (*Inspection, error) {
@@ -453,6 +454,7 @@ func (s *Service) Inspect(ctx context.Context, by Actor, caseID string) (*Inspec
 	}
 	in := &Inspection{Case: c, Steps: map[string]string{}}
 	in.Version, _ = s.S.GetVersion(ctx, c.VersionID)
+	in.Fields = s.CaseFields(ctx, in.Version)
 	if p, _, err := s.Process(ctx, c.VersionID); err == nil {
 		for id, n := range p.Nodes {
 			in.Steps[id] = firstNonEmpty(n.Name, id)
