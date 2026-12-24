@@ -400,7 +400,7 @@ func (s *Service) checkPeople(ctx context.Context, v *store.Version, p *bpmn.Pro
 	}
 	for _, r := range roles {
 		// a role of an app is given to people when the app is put together
-		if r == "" || strings.HasPrefix(r, appRolePrefix) || strings.HasPrefix(r, queuePrefix) || s.rolesOfApps(ctx, v.ProcessKey, r) {
+		if r == "" || strings.HasPrefix(r, appRolePrefix) || poolRole(r) || s.rolesOfApps(ctx, v.ProcessKey, r) {
 			continue
 		}
 		if m, err := s.members(ctx, r, nil); err == nil && len(m) == 0 {

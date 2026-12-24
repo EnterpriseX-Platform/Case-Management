@@ -159,9 +159,12 @@ func (s *Service) participant(ctx context.Context, by Actor, caseID string) bool
 	}
 	ws, _ := s.S.ListWork(ctx, store.WorkFilter{CaseID: caseID})
 	for _, w := range ws {
+		if w.Extra != nil && w.Status == store.WorkCancelled {
+			continue // taken back: nobody had to see the case for it
+		}
 		open := w.Status == store.WorkOpen || w.Status == store.WorkClaimed
 		// people who worked on it, or who could pick up its open task now
-		if w.Assignee == by.ID || w.CompletedBy == by.ID || (open && w.Assignee == "" && w.Role != "" && by.Has(w.Role) && s.poolAllowed(ctx, by, w)) {
+		if w.Assignee == by.ID || w.CompletedBy == by.ID || (open && w.Assignee == "" && s.inPool(ctx, by, w.Role) && s.poolAllowed(ctx, by, w)) {
 			return true
 		}
 	}
@@ -355,7 +358,7 @@ func (s *Service) poolAllowed(ctx context.Context, by Actor, w *store.Work) bool
 	if !s.mayWorkIn(ctx, by, w.App) {
 		return false
 	}
-	if w.Assignee != "" {
+	if w.Assignee != "" || forThem(w) {
 		return true
 	}
 	c, err := s.glanced(ctx, w.CaseID)

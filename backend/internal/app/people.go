@@ -283,7 +283,7 @@ func (s *Service) KnownRoles(ctx context.Context) ([]string, error) {
 		names = append(names, q.Roles...)
 	}
 	names = slices.DeleteFunc(names, func(r string) bool {
-		return r == "" || strings.HasPrefix(r, "cm:") || strings.HasPrefix(r, queuePrefix) || strings.HasPrefix(r, appRolePrefix)
+		return r == "" || strings.HasPrefix(r, "cm:") || poolRole(r) || strings.HasPrefix(r, appRolePrefix)
 	})
 	slices.Sort(names)
 	return slices.Compact(names), nil

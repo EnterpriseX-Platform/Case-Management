@@ -57,6 +57,9 @@ func (s *Service) apartOf(ctx context.Context, versionID, node string) (a apart)
 	if err != nil {
 		return a
 	}
+	if p.Nodes[node] == nil { // a task somebody added
+		return a
+	}
 	if pn, err := engine.PanelOf(p.Nodes[node]); err != nil {
 		return a
 	} else if pn != nil {

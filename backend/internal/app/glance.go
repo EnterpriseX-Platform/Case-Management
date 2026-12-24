@@ -121,18 +121,23 @@ func (s *Service) workDone(ctx context.Context, caseID string) []*store.Work {
 func (g *glance) participant(ctx context.Context, s *Service, by Actor, caseID string) bool {
 	if g.work == nil {
 		g.work = map[string][]store.WorkHead{}
-		ws, _ := s.S.WorkOf(ctx, by.ID, by.Roles)
+		ws, _ := s.S.WorkOf(ctx, by.ID, s.effectiveRoles(ctx, by))
 		for _, w := range ws {
 			g.work[w.CaseID] = append(g.work[w.CaseID], w)
 		}
 	}
 	for _, w := range g.work[caseID] {
+		if w.Extra && w.Status == store.WorkCancelled {
+			continue
+		}
 		if w.Assignee == by.ID || w.CompletedBy == by.ID {
 			return true
 		}
 		// open work that waits for one of the person's roles
 		x := &store.Work{CaseID: w.CaseID, App: w.App, Status: w.Status, Queue: w.Queue}
-		x.Role = w.Role
+		if x.Role = w.Role; w.Extra {
+			x.Extra = &store.Extra{}
+		}
 		if s.poolAllowed(ctx, by, x) {
 			return true
 		}

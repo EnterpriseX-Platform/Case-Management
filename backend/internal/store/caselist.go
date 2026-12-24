@@ -99,7 +99,8 @@ func (m *Memory) CaseHeads(ctx context.Context, q HeadQuery) ([]*Case, error) {
 	return out, nil
 }
 
-func headOf(w *Work) WorkHead {
+// HeadOf is a piece of work as lists read it.
+func HeadOf(w *Work) WorkHead {
 	h := WorkHead{ID: w.ID, CaseID: w.CaseID, Node: w.Node, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, CompletedBy: w.CompletedBy, App: w.App, Status: w.Status, DueAt: w.DueAt}
 	if w.Extra != nil {
 		h.Extra, h.By, h.Open = true, w.Extra.By, w.Extra.Open
@@ -112,7 +113,7 @@ func (m *Memory) OpenWorkHeads(ctx context.Context, app string) ([]WorkHead, err
 	out := []WorkHead{}
 	for _, w := range ws {
 		if !w.Test {
-			out = append(out, headOf(w))
+			out = append(out, HeadOf(w))
 		}
 	}
 	return out, err
@@ -123,7 +124,7 @@ func (m *Memory) WorkOf(ctx context.Context, user string, roles []string) ([]Wor
 	out := []WorkHead{}
 	for _, w := range ws {
 		if w.Assignee == user || w.CompletedBy == user || (w.Status == WorkOpen || w.Status == WorkClaimed) && w.Assignee == "" && slices.Contains(roles, w.Role) {
-			out = append(out, headOf(w))
+			out = append(out, HeadOf(w))
 		}
 	}
 	return out, err

@@ -1132,7 +1132,7 @@ func (l *lister) workOfPage(ctx context.Context, cs []*store.Case) error {
 	ws, err := l.s.S.ListWork(ctx, store.WorkFilter{CaseIDs: ids, Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
 	for _, w := range ws {
 		l.open[w.ID] = w
-		l.work[w.CaseID] = append(l.work[w.CaseID], store.WorkHead{ID: w.ID, CaseID: w.CaseID, Name: w.Name, Role: w.Role, Queue: w.Queue, Assignee: w.Assignee, Status: w.Status, DueAt: w.DueAt})
+		l.work[w.CaseID] = append(l.work[w.CaseID], store.HeadOf(w))
 	}
 	return err
 }

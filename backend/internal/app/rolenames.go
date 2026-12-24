@@ -49,7 +49,7 @@ func (s *Service) SaveRoleTitles(ctx context.Context, by Actor, m map[string]sto
 		if n.String() == "" {
 			continue
 		}
-		if k == "" || utf8.RuneCountInString(k) > 100 || strings.ContainsAny(k, ",\n\x00") || strings.HasPrefix(k, "cm:") || strings.HasPrefix(k, appRolePrefix) || strings.HasPrefix(k, queuePrefix) || strings.HasPrefix(k, "@") {
+		if k == "" || utf8.RuneCountInString(k) > 100 || strings.ContainsAny(k, ",\n\x00") || strings.HasPrefix(k, "cm:") || strings.HasPrefix(k, appRolePrefix) || poolRole(k) || strings.HasPrefix(k, "@") {
 			return nil, invalid("%q cannot be the code of a role", k)
 		}
 		for _, x := range []string{n.Th, n.En} {

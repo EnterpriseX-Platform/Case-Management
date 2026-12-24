@@ -24,6 +24,35 @@ import (
 // queue get it as an effective role.
 const queuePrefix = "queue:"
 
+// Work for the people of a unit carries "org:<CODE>", or "org:<CODE>|<role>"
+// for those of them who have the role.
+const orgPrefix = "org:"
+
+// orgPool is the role that stands for a unit; role is one of appRole, or "".
+func orgPool(code, role string) string {
+	if role == "" {
+		return orgPrefix + strings.ToUpper(code)
+	}
+	return orgPrefix + strings.ToUpper(code) + "|" + role
+}
+
+// poolRole: the role names a queue or a unit and is none that a person has.
+func poolRole(role string) bool {
+	return strings.HasPrefix(role, queuePrefix) || strings.HasPrefix(role, orgPrefix)
+}
+
+// inPool reports whether somebody belongs to those a piece of work waits for.
+func (s *Service) inPool(ctx context.Context, by Actor, role string) bool {
+	return role != "" && (by.Has(role) || poolRole(role) && contains(s.effectiveRoles(ctx, by), role))
+}
+
+// forThem: the work was meant for the people of a unit, or for one person
+// beside the flow. What holds work back from people of other organisations
+// does not count for it.
+func forThem(w *store.Work) bool {
+	return strings.HasPrefix(w.Role, orgPrefix) || w.Extra != nil && w.Role == ""
+}
+
 const defaultUrgency = 10
 
 var seen sync.Map // tenant and user id -> last profile refresh
@@ -48,12 +77,20 @@ func (s *Service) TouchUser(ctx context.Context, a Actor) {
 	_ = s.S.PutUser(ctx, u)
 }
 
-// effectiveRoles = IAM roles + queue memberships.
+// effectiveRoles = IAM roles + queue memberships + the own organisation.
 func (s *Service) effectiveRoles(ctx context.Context, a Actor) []string {
 	roles := append([]string(nil), a.Roles...)
 	for _, q := range s.queuesOf(ctx) {
 		if s.inQueue(q, a.ID, a.Roles) {
 			roles = append(roles, queuePrefix+q.Key)
+		}
+	}
+	if code := s.orgOf(ctx, a.ID); code != "" {
+		roles = append(roles, orgPool(code, ""))
+		for _, r := range a.Roles {
+			if !strings.HasPrefix(r, "cm:") {
+				roles = append(roles, orgPool(code, r))
+			}
 		}
 	}
 	return roles
@@ -1051,7 +1088,7 @@ func (s *Service) WorkableBy(ctx context.Context, by Actor, ws []*store.Work) []
 		if s.barred(ctx, by.ID, w, nil) {
 			continue
 		}
-		if w.Assignee == by.ID || (w.Assignee == "" && (w.Role == "" || contains(roles, w.Role))) {
+		if w.Assignee == by.ID || (w.Assignee == "" && (w.Role == "" && w.Extra == nil || contains(roles, w.Role))) {
 			out = append(out, w.ID)
 		}
 	}

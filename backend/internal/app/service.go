@@ -891,10 +891,10 @@ func (s *Service) canWork(ctx context.Context, by Actor, w *store.Work) bool {
 	if w.Assignee != "" {
 		return w.Assignee == by.ID
 	}
-	if strings.HasPrefix(w.Role, queuePrefix) {
-		return contains(s.effectiveRoles(ctx, by), w.Role)
+	if w.Role == "" {
+		return w.Extra == nil // a task for one person who is gone waits for nobody
 	}
-	return w.Role == "" || by.Has(w.Role)
+	return s.inPool(ctx, by, w.Role)
 }
 
 // Inbox is all the work a person can do now, the most urgent first; with all,
@@ -902,11 +902,7 @@ func (s *Service) canWork(ctx context.Context, by Actor, w *store.Work) bool {
 func (s *Service) Inbox(ctx context.Context, by Actor, all bool) ([]*store.Work, error) {
 	f := store.WorkFilter{App: engine.AppOf(ctx), Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}}
 	if !(all && by.Has(RoleSupervisor)) {
-		f.Assignee, f.Roles = by.ID, by.Roles
-	}
-	if f.Roles != nil {
-		f.Roles = s.effectiveRoles(ctx, by)
-		f.Assignee = by.ID
+		f.Assignee, f.Roles = by.ID, s.effectiveRoles(ctx, by)
 	}
 	ws, err := s.S.ListWork(ctx, f)
 	if err != nil {
