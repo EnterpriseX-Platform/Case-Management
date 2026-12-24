@@ -20,6 +20,7 @@ func (s *Service) handedIn(ctx context.Context, by Actor, c *store.Case, acc Cas
 	if err != nil {
 		return false, err
 	}
+	ws = steps(ws)
 	return len(ws) > 0 && len(s.WorkableBy(ctx, by, ws)) == 0, nil
 }
 

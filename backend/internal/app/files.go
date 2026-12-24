@@ -116,9 +116,20 @@ func (s *Service) upload(ctx context.Context, by Actor, caseID, field, name stri
 	if err != nil {
 		return nil, err
 	}
+	var c *store.Case
 	if caseID != "" {
-		if _, err := s.viewCase(ctx, by, caseID); err != nil {
+		if c, err = s.viewCase(ctx, by, caseID); err != nil {
 			return nil, err
+		}
+	}
+	task, ofTask := strings.CutPrefix(field, extraField)
+	if ofTask { // also who handed the case in may add to the answer of a task they have
+		w, err := s.S.GetWork(ctx, task)
+		if err != nil {
+			return nil, err
+		}
+		if w.Extra == nil || w.Over() || w.CaseID != caseID || !s.canWork(ctx, by, w) || !s.poolAllowed(ctx, by, w) || !mayKnow(by, c, w) {
+			return nil, ErrForbidden
 		}
 	}
 	name = filepath.Base(strings.ReplaceAll(strings.TrimSpace(name), `\`, "/"))
@@ -164,6 +175,9 @@ func (s *Service) upload(ctx context.Context, by Actor, caseID, field, name stri
 		return nil, err
 	}
 	info := map[string]any{"file": f.ID, "name": f.Name, "size": f.Size, "sha256": f.SHA256}
+	if ofTask {
+		info["work"] = task
+	}
 	if err := s.record(ctx, by, "file.upload", "case", caseID, info, func(ctx context.Context) error {
 		if old != nil {
 			if err := s.S.Lock(ctx, "files of "+caseID); err != nil { // numbers are given one after the other

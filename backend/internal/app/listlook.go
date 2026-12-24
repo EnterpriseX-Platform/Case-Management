@@ -167,7 +167,7 @@ func (l *lister) cases(ctx context.Context, in pickAsk) ([]*store.Case, error) {
 	for _, c := range cs {
 		// the organisations below belong to it too; whether the person may see such a case is asked next
 		if v.Scope == "org" && !s.orgReaches(ctx, org, c.Organization, true) ||
-			v.Scope == "held" && !slices.ContainsFunc(l.work[c.ID], func(w store.WorkHead) bool { return w.Assignee == l.by.ID }) ||
+			v.Scope == "held" && !slices.ContainsFunc(l.heads(c), func(w store.WorkHead) bool { return w.Assignee == l.by.ID }) ||
 			mine != nil && !l.inGroup(ctx, c, mine[c.ID]) {
 			continue
 		}
@@ -478,7 +478,7 @@ func (l *lister) todo(ctx context.Context, c *store.Case) string {
 		l.roles = append([]string{}, l.s.effectiveRoles(ctx, l.by)...)
 	}
 	for _, mine := range []bool{true, false} {
-		for _, h := range l.work[c.ID] {
+		for _, h := range l.heads(c) {
 			if mine != (h.Assignee == l.by.ID) || !mine && (h.Assignee != "" || h.Role != "" && !contains(l.roles, h.Role)) {
 				continue
 			}

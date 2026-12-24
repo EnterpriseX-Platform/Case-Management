@@ -206,6 +206,9 @@ type caseRec struct {
 func (cc *caseCtx) rec(ctx context.Context, c *store.Case) *caseRec {
 	r := &caseRec{c: c}
 	for _, w := range cc.work[c.ID] {
+		if !mayKnow(cc.by, c, w) {
+			continue
+		}
 		if w.Assignee != "" && !contains(r.assignee, w.Assignee) {
 			r.assignee = append(r.assignee, w.Assignee)
 		}

@@ -307,7 +307,7 @@ func (s *Service) ProcessStatistics(ctx context.Context, by Actor, versionID str
 	for _, c := range cs {
 		inScope[c.ID] = true
 	}
-	for _, w := range open {
+	for _, w := range steps(open) {
 		if inScope[w.CaseID] && w.DueAt != nil && w.DueAt.Before(now) {
 			overdue[w.Node]++
 		}

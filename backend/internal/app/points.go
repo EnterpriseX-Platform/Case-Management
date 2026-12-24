@@ -322,6 +322,15 @@ func (s *Service) forgetKept(ctx context.Context, caseID string) error {
 			return err
 		}
 	}
+	as, err := s.extraAnswers(ctx, caseID)
+	if err != nil {
+		return err
+	}
+	for work := range as {
+		if err := s.S.DeleteDoc(ctx, extraAnswerKind, extraAnswerKey(caseID, work)); err != nil {
+			return err
+		}
+	}
 	if err := s.dropMail(ctx, "", func(x *MailLine) bool { return x.Case == caseID }); err != nil {
 		return err
 	}
@@ -358,6 +367,27 @@ func (s *Service) stripKept(ctx context.Context, caseID string, names []string) 
 			}
 		}
 		if err := s.S.PutDoc(ctx, "copy", copyKey(caseID, x.No), x); err != nil {
+			return err
+		}
+	}
+	as, err := s.extraAnswers(ctx, caseID)
+	if err != nil {
+		return err
+	}
+	for work, a := range as {
+		n := len(a.Data)
+		for _, k := range names {
+			for _, f := range fileRefs(a.Data[k]) { // stays hidden without the question it answered
+				if err := s.S.PutDoc(ctx, "fileplace", caseID+"|"+f+"|"+extraField+work, filePlace{File: f, Field: extraField + work}); err != nil {
+					return err
+				}
+			}
+			delete(a.Data, k)
+		}
+		if len(a.Data) == n {
+			continue
+		}
+		if err := s.S.PutDoc(ctx, extraAnswerKind, extraAnswerKey(caseID, work), a); err != nil {
 			return err
 		}
 	}

@@ -144,6 +144,7 @@ func (s *Service) caseText(ctx context.Context, c *store.Case, by *Actor) string
 	if by != nil {
 		var fv FieldView
 		vars, fv = s.RedactVars(ctx, *by, c, vars, "")
+		audit = s.aboutKnown(ctx, *by, c, audit)
 		audit = RedactAudit(audit, fv)
 	}
 	keys := make([]string, 0, len(vars))
@@ -165,6 +166,9 @@ func (s *Service) caseText(ctx context.Context, c *store.Case, by *Actor) string
 		}
 	}
 	for _, a := range audit {
+		if strings.HasPrefix(a.Action, "extra.") {
+			continue // what was asked and answered is closed there
+		}
 		for k, v := range a.Data {
 			if !skipAuditKeys[k] && k != "name" {
 				textOf(v, add)

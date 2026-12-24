@@ -72,7 +72,7 @@ func (s *Service) leftOver(ctx context.Context, c *store.Case, t *engine.Token) 
 	if err != nil {
 		return false, err
 	}
-	for _, w := range ws {
+	for _, w := range steps(ws) {
 		if w.TokenID != t.ID {
 			continue
 		}
@@ -95,7 +95,7 @@ func (s *Service) leftOver(ctx context.Context, c *store.Case, t *engine.Token) 
 // comesRight puts a case right before somebody touches work that is not
 // theirs, and says whether that was so.
 func (s *Service) comesRight(ctx context.Context, w *store.Work) (bool, error) {
-	if !w.Fixed || w.Test || w.Status == store.WorkDone || w.Status == store.WorkCancelled {
+	if !w.Fixed || w.Extra != nil || w.Test || w.Status == store.WorkDone || w.Status == store.WorkCancelled {
 		return false, nil
 	}
 	c, err := s.S.GetCase(ctx, w.CaseID)

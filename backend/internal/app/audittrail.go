@@ -49,6 +49,9 @@ func (s *Service) auditCase(ctx context.Context, by Actor, action string, c *sto
 	if strings.HasPrefix(action, "file.") {
 		always = append(always, "name")
 	}
+	if strings.HasPrefix(action, "extra.") {
+		always = append(always, "name", "ask", "reply", "reason", "answers")
+	}
 	data, err := s.sealPersonal(ctx, c, data, always...)
 	if err != nil {
 		return fmt.Errorf("the audit trail cannot be written: %w", err)
@@ -226,7 +229,16 @@ func (s *Service) auditShown(ctx context.Context, by Actor, as []*store.Audit) (
 }
 
 // CaseAudit is the trail of one case for somebody who sees the case with fv.
-func (s *Service) CaseAudit(ctx context.Context, c *store.Case, fv FieldView, limit int) []*store.Audit {
+func (s *Service) CaseAudit(ctx context.Context, by Actor, c *store.Case, fv FieldView, limit int) []*store.Audit {
+	as := s.aboutKnown(ctx, by, c, s.caseTrail(ctx, c, fv, limit))
+	for i, a := range as {
+		as[i] = s.answerShown(ctx, by, c, a)
+	}
+	return as
+}
+
+// caseTrail is that with everything about the added tasks still closed.
+func (s *Service) caseTrail(ctx context.Context, c *store.Case, fv FieldView, limit int) []*store.Audit {
 	as, _ := s.S.ListAudit(ctx, c.ID, limit)
 	for i, a := range as {
 		as[i] = s.openPersonal(ctx, a)

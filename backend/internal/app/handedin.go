@@ -41,7 +41,7 @@ func (s *Service) HandedTo(ctx context.Context, by Actor, workID string) (*Hande
 	out := &HandedIn{Forms: []PrintForm{}, Vars: vars}
 	for _, f := range forms {
 		// the form of this very step stands under it, to be filled in
-		if f.SentAt != nil && (f.form == "" || f.form != w.FormKey || f.node != "" && f.node != w.Node) {
+		if f.SentAt != nil && (w.Extra != nil || f.form == "" || f.form != w.FormKey || f.node != "" && f.node != w.Node) {
 			out.Forms = append(out.Forms, f)
 		}
 	}
@@ -57,6 +57,7 @@ func (s *Service) formsSent(ctx context.Context, by Actor, c *store.Case) ([]Pri
 	if err != nil {
 		return nil, nil, FieldView{}, err
 	}
+	ws = steps(ws)
 	slices.SortStableFunc(ws, func(a, b *store.Work) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	vars, all := s.RedactVars(ctx, by, c, c.Instance.Vars, "")
 	vars, all = s.PointsAway(ctx, by, c, vars, all)
@@ -156,7 +157,7 @@ func (s *Service) roundsSent(ctx context.Context, c *store.Case, p *bpmn.Process
 // answersSent is what went with each work when it was finished.
 func (s *Service) answersSent(ctx context.Context, c *store.Case, fv FieldView) map[string]map[string]any {
 	out := map[string]map[string]any{}
-	for _, a := range s.CaseAudit(ctx, c, fv, 1000) {
+	for _, a := range s.caseTrail(ctx, c, fv, 1000) {
 		if a.Action == "work.complete" {
 			if d, ok := a.Data["data"].(map[string]any); ok {
 				out[strOf(a.Data["work"])] = d
@@ -169,7 +170,7 @@ func (s *Service) answersSent(ctx context.Context, c *store.Case, fv FieldView) 
 // OwnWords are the remarks of finished work where the case holds those of a
 // later step; seen are the values the reader may see.
 func (s *Service) OwnWords(ctx context.Context, w *store.Work, c *store.Case, f *store.Form, seen map[string]any) map[string]any {
-	if w.Status != store.WorkDone || f == nil || c == nil || c.Instance == nil {
+	if w.Status != store.WorkDone || w.Extra != nil || f == nil || c == nil || c.Instance == nil {
 		return nil
 	}
 	p, _, err := s.Process(ctx, c.VersionID)
@@ -246,7 +247,7 @@ func (s *Service) lastRemark(ctx context.Context, c *store.Case, p *bpmn.Process
 		return out
 	}
 	for _, d := range ws {
-		if d.FormKey == "" || d.Status != store.WorkDone || d.CompletedAt == nil {
+		if d.FormKey == "" || d.Extra != nil || d.Status != store.WorkDone || d.CompletedAt == nil {
 			continue
 		}
 		f, err := s.FormOf(ctx, c.VersionID, d.FormKey)

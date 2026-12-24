@@ -204,10 +204,7 @@ func (s *Service) restage(ctx context.Context, c *store.Case, m *store.CaseModel
 	}
 	slices.SortFunc(ws, func(a, b *store.Work) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	began := since
-	for _, w := range ws { // back to the first of the steps in a row that lie in the stage
-		if w.Extra != nil {
-			continue
-		}
+	for _, w := range steps(ws) { // back to the first of the steps in a row that lie in the stage
 		if stageOf(m, p, w.Node) != next {
 			break
 		}

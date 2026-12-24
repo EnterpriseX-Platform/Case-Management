@@ -74,7 +74,7 @@ func (s *Service) CaseRepeats(ctx context.Context, c *store.Case, fv FieldView) 
 			no, _ := toFloat(row[engine.RoundNo])
 			y := RoundSeen{No: int(no), Opens: strOf(row[engine.RoundOpens]), Due: strOf(row[engine.RoundDue]), At: strOf(row[engine.RoundAt])}
 			for _, w := range ws {
-				if n, ok := toFloat(w.Input[engine.RoundNo]); ok && w.Node == id && int(n) == y.No {
+				if n, ok := toFloat(w.Input[engine.RoundNo]); ok && w.Extra == nil && w.Node == id && int(n) == y.No {
 					y.Work, y.State = w.ID, "open"
 				}
 			}

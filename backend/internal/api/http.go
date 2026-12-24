@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -762,7 +763,7 @@ func (s *Server) Handler() http.Handler {
 		if l.More { // never cut the list without saying so
 			w.Header().Set("X-More", "1")
 		}
-		return s.S.CaseRows(r.Context(), l.Cases)
+		return s.S.CaseRows(r.Context(), actor(r), l.Cases)
 	})
 	h("POST /api/cases", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in app.StartInput
@@ -791,6 +792,11 @@ func (s *Server) Handler() http.Handler {
 		c.Instance.Vars, fv = s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, "")
 		c.Instance.Vars, fv = s.S.PointsAway(ctx, actor(r), c, c.Instance.Vars, fv)
 		work, _ := s.S.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+		unknown, err := s.S.Unknown(ctx, actor(r), c)
+		if err != nil {
+			return nil, err
+		}
+		work = slices.DeleteFunc(work, func(w *store.Work) bool { return unknown[w.ID] })
 		for i, wk := range work { // an unfinished answer is only for who is writing it
 			if wk.Draft != nil && wk.Assignee != actor(r).ID {
 				x := *wk
@@ -798,7 +804,7 @@ func (s *Server) Handler() http.Handler {
 				work[i] = &x
 			}
 		}
-		audit := s.S.CaseAudit(ctx, c, fv, 200)
+		audit := s.S.CaseAudit(ctx, actor(r), c, fv, 200)
 		v, _ := s.S.S.GetVersion(ctx, c.VersionID)
 		if v != nil && v.Model != nil && len(fv.Hidden) > 0 { // hidden fields are not listed either
 			vc, mc := *v, *v.Model
@@ -815,7 +821,7 @@ func (s *Server) Handler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		ev, _ := s.S.EventsFor(ctx, c.ID, fv)
+		ev, _ := s.S.EventsFor(ctx, actor(r), c, fv)
 		for _, e := range ev {
 			c.Instance.History = append(c.Instance.History, engine.HistoryEntry{At: e.At, Node: e.Node, Event: e.Type, Token: e.Token, By: e.By})
 		}
@@ -1772,6 +1778,9 @@ func (s *Server) dashboard(ctx context.Context, r *http.Request) (any, error) {
 		sc := steps[k]
 		if sc == nil {
 			sc = &stepCount{Version: vid, No: vno[vid], Node: w.Node, Name: w.Name}
+			if w.Extra != nil { // all under one name: they are no step of the flow
+				sc.Name = "Extra tasks"
+			}
 			steps[k] = sc
 		}
 		sc.Open++

@@ -140,6 +140,10 @@ func plainRole(role string) string {
 // roleName is a role as people read it: the name the app gave it, or the
 // organisation; its key without one.
 func (s *Service) roleName(ctx context.Context, role string) string {
+	if strings.HasPrefix(role, orgPrefix) {
+		_, n := s.poolWords(ctx, role)
+		return n
+	}
 	key := plainRole(role)
 	if x, ok := strings.CutPrefix(role, appRolePrefix); ok {
 		app, _, _ := strings.Cut(x, ":")

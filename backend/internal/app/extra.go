@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -30,6 +31,11 @@ var errUnbuilt = errors.New("app: this part is not built yet")
 var errAdded = invalid("this is an added task, not a step")
 
 const extraAnswerKind = "extraanswer"
+
+// extraField + the id of a task is the field a file for its answer is put in
+// for: until the answer is sent, and when it was left out, only who sent the
+// file opens it.
+const extraField = "extra:"
 
 // ExtraAnswer is what was answered to an added task, in a document of its own
 // (extraAnswerKey): work travels in lists, where nobody hides a field.
@@ -187,9 +193,94 @@ func (s *Service) worksOn(ctx context.Context, by Actor, c *store.Case) bool {
 
 // mayKnow: who asked for the case knows of an added task only when it is open
 // to them, or theirs. What the office asks itself is not for them.
-func mayKnow(by Actor, c *store.Case, w *store.Work) bool {
-	x := w.Extra
-	return x == nil || x.Open || !onlyOpen(by, c) && !by.web || x.By == by.ID || w.Status != store.WorkCancelled && (w.Assignee == by.ID || w.CompletedBy == by.ID)
+func mayKnow(by Actor, c *store.Case, w *store.Work) bool { return knows(by, c, store.HeadOf(w)) }
+
+// knows is mayKnow for what a list has of work.
+func knows(by Actor, c *store.Case, w store.WorkHead) bool {
+	return !w.Extra || w.Open || !onlyOpen(by, c) && !by.web || w.By == by.ID || w.Status != store.WorkCancelled && (w.Assignee == by.ID || w.CompletedBy == by.ID)
+}
+
+// Unknown are the added tasks of a case somebody may not know of, by id. Every
+// list of work, audit entries and events they are shown leaves these out.
+func (s *Service) Unknown(ctx context.Context, by Actor, c *store.Case) (map[string]bool, error) {
+	if !onlyOpen(by, c) && !by.web {
+		return nil, nil
+	}
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID, Extra: true})
+	out := map[string]bool{}
+	for _, w := range ws {
+		if !mayKnow(by, c, w) {
+			out[w.ID] = true
+		}
+	}
+	return out, err
+}
+
+// aboutKnown leaves out the entries of the trail about tasks somebody may not
+// know of, and about the files of their answers. When the tasks cannot be
+// read, it leaves out all.
+func (s *Service) aboutKnown(ctx context.Context, by Actor, c *store.Case, as []*store.Audit) []*store.Audit {
+	no, err := s.Unknown(ctx, by, c)
+	if err == nil && len(no) == 0 {
+		return as
+	}
+	hidden := s.hiddenFiles(ctx, by, c)
+	return slices.DeleteFunc(as, func(a *store.Audit) bool {
+		return err != nil || no[strOf(a.Data["work"])] || a.Actor != by.ID && hidden[strOf(a.Data["file"])]
+	})
+}
+
+// answerShown puts the answer in an entry of the trail back as the questions of
+// its form, as far as somebody may see them. It is kept as one closed text: no
+// field of the case says which of them are personal.
+func (s *Service) answerShown(ctx context.Context, by Actor, c *store.Case, a *store.Audit) *store.Audit {
+	t, ok := a.Data["answers"].(string)
+	if !ok || a.Action != "extra.done" {
+		return a
+	}
+	x := *a
+	x.Data = maps.Clone(a.Data)
+	delete(x.Data, "answers")
+	form, version := strOf(a.Data["form"]), strOf(a.Data["version"])
+	m := map[string]any{}
+	if _, err := s.FormOf(ctx, version, form); err != nil || json.Unmarshal([]byte(t), &m) != nil {
+		return &x
+	}
+	m, _ = s.redactVars(ctx, by, asAsked(c, version), m, form, false)
+	if !superuser(by) {
+		for k, r := range s.fieldRules(ctx, version, form) {
+			if r.logView { // looking at it is written down: on the task
+				delete(m, k)
+			}
+		}
+	}
+	x.Data["answers"] = m
+	return &x
+}
+
+// extraFiles names the files of the answers to the added tasks of a case. away:
+// the person may not know of the task, or not see the question.
+func (s *Service) extraFiles(ctx context.Context, by Actor, c *store.Case, as map[string]*ExtraAnswer, each func(file string, away bool)) error {
+	no, err := s.Unknown(ctx, by, c)
+	if err != nil {
+		return err
+	}
+	in := s.inApp(ctx, by, c.App)
+	for work, a := range as {
+		for _, f := range a.Files {
+			each(f, no[work])
+		}
+		if a.Form == "" {
+			continue
+		}
+		rules := s.fieldRules(ctx, a.Version, a.Form)
+		for k, v := range a.Data {
+			for _, f := range fileRefs(v) {
+				each(f, no[work] || rules[k] != nil && rules[k].away(in))
+			}
+		}
+	}
+	return nil
 }
 
 // offered: a prepared task that fits the stage the case is in.
@@ -280,7 +371,7 @@ func (s *Service) somebody(ctx context.Context, w *store.Work, c *store.Case) (b
 	now := s.Now()
 	return slices.ContainsFunc(us, func(u *store.UserProfile) bool {
 		in := q != nil && s.inQueue(q, u.ID, u.Roles) || q == nil && s.holds(ctx, u, w.Role)
-		return in && u.Works(now) && s.mayGetAs(ctx, u, w, c)
+		return in && u.Works(now) && s.mayGetAs(ctx, u, w, c) && (c == nil || !s.barred(ctx, u.ID, w, c))
 	}), nil
 }
 
@@ -310,6 +401,11 @@ func (s *Service) openExtra(ctx context.Context, caseID string) ([]*store.Work, 
 
 func sortByID(ws []*store.Work) {
 	slices.SortFunc(ws, func(a, b *store.Work) int { return strings.Compare(a.ID, b.ID) })
+}
+
+// steps leaves out the added tasks: they are no step of the flow.
+func steps(ws []*store.Work) []*store.Work {
+	return slices.DeleteFunc(slices.Clone(ws), func(w *store.Work) bool { return w.Extra != nil })
 }
 
 // workNow reads work that is about to be written, inside the transaction of
@@ -700,7 +796,7 @@ func (s *Service) isStep(ctx context.Context, workID string) error {
 // finishExtra takes the answer to an added task: _reply and _files beside the
 // questions of its form. The data of the case stay as they are.
 func (s *Service) finishExtra(ctx context.Context, by Actor, w *store.Work, c *store.Case, sent map[string]any) (*store.Case, error) {
-	if by.Preview || by.web {
+	if by.Preview || by.web || !mayKnow(by, c, w) {
 		return nil, ErrForbidden
 	}
 	if !goesOn(c) {

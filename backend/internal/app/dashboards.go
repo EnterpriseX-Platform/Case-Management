@@ -1153,7 +1153,7 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 			c, _ = s.reader().GetCase(ctx, wk.CaseID)
 			cases[wk.CaseID] = c
 		}
-		if c == nil || (f.Process != "" && c.ProcessKey != f.Process) || one == nil && !s.reportSees(ctx, by, user, c, types) {
+		if c == nil || (f.Process != "" && c.ProcessKey != f.Process) || !mayKnow(by, c, wk) || one == nil && !s.reportSees(ctx, by, user, c, types) {
 			continue
 		}
 		wk, c := wk, c
@@ -1166,6 +1166,9 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 			case "role":
 				if wk.Queue != "" {
 					return "queue " + wk.Queue
+				}
+				if strings.HasPrefix(wk.Role, orgPrefix) {
+					return s.roleName(ctx, wk.Role)
 				}
 				return plainRole(wk.Role)
 			case "sla":

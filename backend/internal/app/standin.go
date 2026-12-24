@@ -31,6 +31,9 @@ func (s *Service) barred(ctx context.Context, user string, w *store.Work, c *sto
 			return false
 		}
 	}
+	if w.Extra != nil { // what the office asks itself is not for who asked for the case, unless it is given to them by name
+		return user != w.Assignee && user != w.Extra.By && !w.Extra.Open && askedFor(c, user)
+	}
 	a := s.apartOf(ctx, c.VersionID, w.Node)
 	return a.requester && user == requesterOf(c) || a.route != nil && s.excludedPeople(ctx, a.route, c, w.Node)[user]
 }
@@ -100,7 +103,7 @@ func (s *Service) handTo(ctx context.Context, user string, w *store.Work) error 
 	if !s.mayGet(ctx, user, w, nil) {
 		return s.outsideApp(ctx, user, w)
 	}
-	if s.barred(ctx, user, w, nil) {
+	if w.Extra == nil && s.barred(ctx, user, w, nil) {
 		return invalid("%s may not do this step: it is kept from who asked for it or worked on it before", s.nameOf(ctx, user))
 	}
 	if w.Fixed && s.votes(ctx, user, w) {

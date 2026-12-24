@@ -196,6 +196,7 @@ func (s *Service) handles(ctx context.Context, by Actor, acc CaseAccess, c *stor
 		return true
 	}
 	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+	ws = steps(ws) // an answer to an added task gives no right to a letter
 	return err == nil && (slices.ContainsFunc(ws, func(w *store.Work) bool { return w.CompletedBy == by.ID }) || len(s.WorkableBy(ctx, by, ws)) > 0)
 }
 

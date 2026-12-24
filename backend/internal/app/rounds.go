@@ -197,7 +197,7 @@ func (s *Service) sendBy(ctx context.Context, w *store.Work, c *store.Case) (*ti
 	if err != nil {
 		return nil, err
 	}
-	if n := firstStep(p); n == nil || n.ID != w.Node || !strings.Contains(n.Ext["assignee"], "initiator") {
+	if n := firstStep(p); w.Extra != nil || n == nil || n.ID != w.Node || !strings.Contains(n.Ext["assignee"], "initiator") {
 		return nil, nil
 	}
 	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID, Status: []store.WorkStatus{store.WorkDone}})
