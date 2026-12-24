@@ -42,7 +42,7 @@ func secondFor(t *store.Linked, o *store.LinkedOp, m marked) string {
 	if writes(o) {
 		return "writes"
 	}
-	if len(personalIn(t, o, m)) > 0 {
+	if len(personalIn(t, o, m)) > 0 || m.asks[o.Key] {
 		return "personal"
 	}
 	return ""
@@ -189,6 +189,7 @@ type OpCall struct {
 	Good   []int          `json:"good,omitempty"`
 	Yes    *store.RestYes `json:"yes,omitempty"`
 	Open   *OpenCall      `json:"open,omitempty"` // what it is checked against
+	Once   string         `json:"once,omitempty"` // the header in which the number of the request goes out
 }
 
 type FixedParam struct {
@@ -207,7 +208,7 @@ func callOf(t *store.Linked, o *store.LinkedOp) *OpCall {
 	if r == nil {
 		return out
 	}
-	out.Method, out.Path, out.Whole, out.Good, out.Yes = r.Method, r.Path, r.Whole, r.Good, r.Yes
+	out.Method, out.Path, out.Whole, out.Good, out.Yes, out.Once = r.Method, r.Path, r.Whole, r.Good, r.Yes, r.Once
 	for _, p := range r.Params {
 		if p.Take == "fixed" {
 			out.Fixed = append(out.Fixed, FixedParam{p.Name, p.Value})

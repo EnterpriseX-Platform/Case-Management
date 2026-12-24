@@ -147,7 +147,7 @@ func (d *Driver) Write(ctx context.Context, l *connect.Link, t *connect.Table, w
 	if replaces(w) && strings.Contains(w.Call.Path, "{") { // the address is the record's own
 		r.Header.Set("If-None-Match", "*") // and nothing at all when something came there meanwhile
 	}
-	if w.Call.Once != "" && plainText(w.Once) {
+	if h := w.Call.Once; h != "" && r.Header.Get(h) == "" && plainText(w.Once) { // it takes the place of no header above, nor of the secret
 		r.Header.Set(w.Call.Once, w.Once)
 	}
 

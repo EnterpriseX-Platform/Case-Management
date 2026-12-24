@@ -306,6 +306,10 @@ func TestAddresses(t *testing.T) {
 		`a\..`:    "",
 		"a/./b":   "",
 		"a/..b":   "/v1/loans/a%2F..b/now",
+		"..;/x":   "", // nor of this
+		"a/.;v=1": "",
+		"..;":     "",
+		"a;b":     "/v1/loans/a%3Bb/now",
 		"?x=1":    "/v1/loans/%3Fx=1/now",
 		"#x":      "/v1/loans/%23x/now",
 		"%2e%2e":  "/v1/loans/%252e%252e/now",
@@ -669,6 +673,19 @@ func TestWriteRules(t *testing.T) {
 	if s.head.Get("If-None-Match") != "*" {
 		t.Error("an add by PUT may replace what stands there")
 	}
+	// nor by the header in which the number of the request goes out
+	auth, header, secret := l.Place.Auth, l.Place.Header, l.Secret
+	l.Place.Auth, l.Place.Header, l.Secret = "header", "X-Key", "s-1"
+	for h, want := range map[string]string{"If-None-Match": "*", "X-Key": "s-1", "X-Request": "r-1"} {
+		if _, err, _ := change(func(w *connect.Change) {
+			w.Does, w.Key, w.Open, w.Once = "add", nil, nil, "r-1"
+			w.Call = &connect.Call{Method: "PUT", Path: "/loans/{id}", Once: h}
+			w.Values, w.Set = map[string]*string{"id": ptr("n")}, map[string]*string{"unit": ptr("N")}
+		}); err != nil || !slices.Equal(s.head.Values(h), []string{want}) {
+			t.Errorf("%s went out as %v: %v", h, s.head.Values(h), err)
+		}
+	}
+	l.Place.Auth, l.Place.Header, l.Secret = auth, header, secret
 
 	// an add by PUT never takes the record of somebody else away
 	put := func(w *connect.Change) {

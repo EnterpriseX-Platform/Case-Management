@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -429,6 +430,14 @@ func TestExampleOfAnAPI(t *testing.T) {
 	for _, bad := range [][2]string{{"/pay", "/pay"}, {"/people", "/pay"}, {"/people", "/people/../pay"}, {"/people", "/people?x=1"}, {"/people", "/people/%2e%2e/pay"}, {"/people", "/people//x"}, {"/people", "/people/{id}"}, {"/people", "people"}} {
 		if x, err := call(bad[0], bad[1]); !errors.Is(err, app.ErrInvalid) {
 			t.Errorf("%v: %+v %v", bad, x, err)
+		}
+	}
+	// nor by a parameter: which rows come back tells what stands in a hidden field
+	for name, value := range map[string]string{"national_id": "1101", "filter[Name]": "Somsri", "filter": "national_id eq 1101"} {
+		in := app.ExampleCall{Source: v.ID, Object: "/people", Path: "/people"}
+		must(t, json.Unmarshal([]byte(str(map[string]any{"params": []any{map[string]string{"name": name, "value": value}}})), &in))
+		if x, err := r.s.LinkedExample(r.ctx, designer, "alpha", in); !errors.Is(err, app.ErrInvalid) {
+			t.Errorf("%s=%s: %+v %v", name, value, x, err)
 		}
 	}
 	if far.count() != n {

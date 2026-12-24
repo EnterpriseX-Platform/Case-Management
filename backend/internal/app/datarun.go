@@ -165,7 +165,7 @@ func (s *Service) standing(ctx context.Context, in *inApp, t *store.Linked, op *
 	}
 	// a preview shows no personal column and writes nothing; but a condition its
 	// builder can change at will would tell them what stands in one
-	if in.preview && !slices.ContainsFunc(fixedOn(t, op), func(k string) bool { return m.personal[k] }) || secondFor(t, op, m) == "" {
+	if in.preview && !m.asks[op.Key] && !slices.ContainsFunc(fixedOn(t, op), func(k string) bool { return m.personal[k] }) || secondFor(t, op, m) == "" {
 		return src, m, nil
 	}
 	ok, err := s.approvedOp(ctx, in.app.Key, in.c, src, t, op)
@@ -241,6 +241,16 @@ func (c *linkedCall) titled() []string {
 		out = append(out, t)
 	}
 	return out
+}
+
+// searched are the columns a search looks into. An API that gives its list page
+// by page looks where it always does: when a personal column is among them, a
+// preview, which does not show it, cannot be searched at all.
+func (c *linkedCall) searched() []string {
+	if r := c.op.Rest; c.preview && r != nil && r.Paging != "" && len(c.personal(c.op.Find)) > 0 {
+		return nil
+	}
+	return only(c.op.Find, c.reads)
 }
 
 func (c *linkedCall) personal(keys []string) []string {
@@ -618,7 +628,7 @@ func (c *linkedCall) about(o *AboutOp) {
 	if o.Does != "list" {
 		return
 	}
-	o.Find, o.Filter, o.Sort = len(only(c.op.Find, c.reads)) > 0, only(c.op.Filter, c.reads), only(c.op.Sort, c.reads)
+	o.Find, o.Filter, o.Sort = len(c.searched()) > 0, only(c.op.Filter, c.reads), only(c.op.Sort, c.reads)
 	if f := c.op.First; f != nil && c.reads(f.Column) {
 		o.First = f
 	}
@@ -740,7 +750,7 @@ func (c *linkedCall) asks(in RowsAsk) (*connect.Ask, error) {
 	out := &connect.Ask{Call: restCall(c.op.Rest), Rows: c.rows, Where: fixedTests(c.op.Where), Filter: []connect.Test{}, Q: strings.TrimSpace(in.Q),
 		Page: in.Page, Size: in.Size, Columns: c.titled(), Sort: in.Sort, Desc: in.Desc}
 	if out.Q != "" {
-		if out.Find = only(c.op.Find, c.reads); len(out.Find) == 0 || strings.Contains(out.Q, "\x00") || len(out.Q) > 1000 {
+		if out.Find = c.searched(); len(out.Find) == 0 || strings.Contains(out.Q, "\x00") || len(out.Q) > 1000 {
 			return nil, untaken("q")
 		}
 		if _, ok := c.param("q", ""); !ok {

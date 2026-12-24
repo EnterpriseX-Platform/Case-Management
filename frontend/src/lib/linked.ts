@@ -98,7 +98,7 @@ export type Told = {
 /** An action that wants a second person. */
 export type ToApprove = {
   op: string; why: "writes" | "personal"; /** the columns with personal data it shows, asks for or writes */ personal?: string[] | null; sum: string; state: "waits" | "approved"; by?: string; at?: string; where?: string; party?: string;
-  call?: { object?: string; method?: string; path?: string; fixed?: { name: string; value: string }[] | null; whole?: boolean; good?: number[] | null; yes?: { at: string[]; is: string[] } | null; open?: { method: string; path: string } | null };
+  call?: { object?: string; method?: string; path?: string; fixed?: { name: string; value: string }[] | null; whole?: boolean; good?: number[] | null; yes?: { at: string[]; is: string[] } | null; open?: { method: string; path: string } | null; /** the header in which the number of the request goes out */ once?: string };
   /** tables whose rows go along when one is removed */ along?: string[] | null; may: boolean; not?: "duty" | "hands" | "asked" | "moved" | ""; mayEnd?: boolean;
 };
 export type Shape = { columns: LinkedColumn[]; id?: string[] | null; title?: string; may?: string[] | null; left?: { name: string; type: string }[] | null; /** tables whose rows go along when one is removed */ along?: string[] | null; rows?: Cell[][] | null };

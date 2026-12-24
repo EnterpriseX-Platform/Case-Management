@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/connect"
@@ -501,6 +502,7 @@ func (x *cleaner) call(o *store.LinkedOp) error {
 type marked struct {
 	closed, personal map[string]bool
 	ops              map[string]string // operations that ask for a closed value besides their columns
+	asks             map[string]bool   // operations whose fixed parameters ask for a personal one
 	counting         []Mark
 }
 
@@ -528,7 +530,7 @@ func closedWay(src *Source, object string, way ...string) bool {
 // counting begins: neither may be a way around a mark. What one operation of a
 // table makes closed or personal is so for the whole table.
 func marksOf(src *Source, t *store.Linked) marked {
-	m := marked{closed: map[string]bool{}, personal: map[string]bool{}, ops: map[string]string{}}
+	m := marked{closed: map[string]bool{}, personal: map[string]bool{}, ops: map[string]string{}, asks: map[string]bool{}}
 	for _, c := range t.Columns {
 		if c.Personal {
 			m.personal[c.Key] = true
@@ -568,9 +570,48 @@ func marksOf(src *Source, t *store.Linked) marked {
 		}
 		if counts {
 			m.counting = append(m.counting, k)
+			for i := range t.Ops {
+				if r := t.Ops[i].Rest; src.Place.Kind == "rest" && r != nil && (markedObject("rest", k.Object, t.Object) || markedObject("rest", k.Object, r.Path)) {
+					m.parameters(t, &t.Ops[i], k)
+				}
+			}
 		}
 	}
 	return m
+}
+
+// parameters: what an API is asked for by name tells what stands in a field as
+// surely as a column does, and no column need be linked for it. A closed field
+// cannot be asked for. With a personal one a second person looks at a fixed
+// value; anything people type has to stand for the column, which counts then.
+func (m marked) parameters(t *store.Linked, o *store.LinkedOp, k Mark) {
+	carries := func(key string) bool {
+		c := linkedColumn(t, key)
+		return c != nil && leads("rest", slices.Concat(o.Rest.Rows, c.At), k.At)
+	}
+	for _, p := range o.Rest.Params {
+		fixed := p.Take == "fixed"
+		switch {
+		case !asksFor(p.Name, k) && !(fixed && asksFor(p.Value, k)):
+		case k.As != "closed" && fixed:
+			m.asks[o.Key] = true
+		case k.As != "closed" && contains([]string{"is", "from", "to"}, p.Take) && carries(p.Column):
+		case k.As != "closed" && p.Take == "q" && slices.ContainsFunc(o.Find, carries):
+		default:
+			m.ops[o.Key] = strings.Join(k.At, ".")
+		}
+	}
+}
+
+// asksFor: a parameter names the field of a mark, alone or among other words,
+// as in "filter[national_id]", "national_id__like" or "national_id eq 5".
+func asksFor(text string, k Mark) bool {
+	names := func(x string) []string {
+		return strings.FieldsFunc(strings.ReplaceAll(x, "__", " "), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r) && r != '_'
+		})
+	}
+	return leads("rest", names(text), names(strings.Join(k.At, " ")))
 }
 
 func namesOf(t *store.Linked, o *store.LinkedOp) []string {
@@ -1699,15 +1740,16 @@ func (s *Service) looked(ctx context.Context, by Actor, app string, src *Source,
 // once writes an entry about a system, the same within ten minutes only once.
 // What cannot be recorded is not shown.
 func (s *Service) once(ctx context.Context, by Actor, action, app, sourceID, what string, data map[string]any) error {
-	ok, undo := s.seen.first(strings.Join([]string{s.tenantOf(ctx), action, by.ID, app, sourceID, what}, "|"), s.Now(), 10*time.Minute)
-	if !ok {
+	key := strings.Join([]string{s.tenantOf(ctx), action, by.ID, app, sourceID, what}, "|")
+	if s.seen.had(key, s.Now(), 10*time.Minute) {
 		return nil
 	}
-	err := s.audit(engine.WithApp(ctx, app), by, action, "source", sourceID, data)
-	if err != nil {
-		undo()
+	// it counts only when it is written: two at the same moment write two entries
+	if err := s.audit(engine.WithApp(ctx, app), by, action, "source", sourceID, data); err != nil {
+		return err
 	}
-	return err
+	s.seen.first(key, s.Now(), 10*time.Minute)
+	return nil
 }
 
 // ExampleCall is one GET to an API while its columns are chosen.
@@ -1751,6 +1793,12 @@ func (s *Service) LinkedExample(ctx context.Context, by Actor, key string, in Ex
 	for _, p := range in.Params {
 		if p.Name == "" || hasSigns(p.Name+p.Value, "") {
 			return nil, invalid("unknown parameter %q", p.Name)
+		}
+		// the rows that come back would tell what stands in a field that is not shown
+		if slices.ContainsFunc(src.Marks, func(k Mark) bool {
+			return (markedObject("rest", k.Object, in.Object) || markedObject("rest", k.Object, in.Path)) && (asksFor(p.Name, k) || asksFor(p.Value, k))
+		}) {
+			return nil, untaken(p.Name)
 		}
 		try.Params = append(try.Params, connect.Param{Name: p.Name, Take: "fixed", Value: p.Value})
 	}

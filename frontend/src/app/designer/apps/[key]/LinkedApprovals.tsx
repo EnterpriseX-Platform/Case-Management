@@ -65,7 +65,8 @@ function InWords({ o, table, op, c, told }: { o: ToApprove; table: Linked; op: L
       {!!call.fixed?.length && <div className="small">{t("Always sent along")}: <span className="ox-call">{call.fixed.map((x) => `${x.name}=${x.value}`).join(", ")}</span></div>}
       {call.whole && <div className="small">{t("The whole record is replaced.")}</div>}
       {(!!call.good?.length || call.yes) && <div className="small">{t("Counts as a yes")}: <span className="ox-call">{[...(call.good ?? []).map(String), ...(call.yes ? [`${call.yes.at.join(".")} = ${call.yes.is.join(", ")}`] : [])].join("; ")}</span></div>}
-      {call.open && <div className="small">{t("Checked against")}: <span className="ox-call">{call.open.method} {call.open.path}</span></div>}</>
+      {call.open && <div className="small">{t("Checked against")}: <span className="ox-call">{call.open.method} {call.open.path}</span></div>}
+      {call.once && <div className="small">{t("Header with the name of the request")}: <span className="ox-call">{call.once}</span></div>}</>
       : fill(t(ROW[op.does]), { table: call?.object ?? table.object })}</dd>
     <dt>{t("System")}</dt><dd>{[tx(need?.name) || tx(c.needs?.find((n) => n.key === table.need)?.name), o.where].filter(Boolean).join(", ")}</dd>
     <dt>{t("Who")}</dt><dd>{rolesText(c, op.roles) || t("Nobody")}</dd>

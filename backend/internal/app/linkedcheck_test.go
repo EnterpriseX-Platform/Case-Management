@@ -105,6 +105,7 @@ func TestLinkedTablesThatCannotWork(t *testing.T) {
 		"reading with POST":        func(x *store.Linked) { x.Ops[1].Rest.Method = "POST" },
 		"removing with GET":        func(x *store.Linked) { x.Ops[4].Rest.Method = "GET" },
 		"a header of ours":         func(x *store.Linked) { x.Ops[2].Rest.Once = "Authorization" },
+		"a header that decides":    func(x *store.Linked) { x.Ops[2].Rest.Once = "If-None-Match" },
 		"unknown pages":            func(x *store.Linked) { x.Ops[0].Rest.Paging = "cursor" },
 		"an unknown parameter":     func(x *store.Linked) { x.Ops[0].Rest.Params[0].Take = "sql" },
 		"a line break":             func(x *store.Linked) { x.Ops[0].Rest.Params[0].Name = "a\nb" },

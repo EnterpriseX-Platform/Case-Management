@@ -155,10 +155,11 @@ func address(b *url.URL, path string, value func(key string) (string, error), qu
 }
 
 // inPath: a value may be a part of a path. A slash in it goes out escaped, but
-// a proxy over there may read it as one: no piece may be a step up.
+// a proxy over there may read it as one: no piece may be a step up, nor one
+// with a parameter behind it ("..;x"), which some servers cut off.
 func inPath(v string) bool {
 	for _, piece := range strings.FieldsFunc(v, func(r rune) bool { return r == '/' || r == '\\' }) {
-		if piece == "." || piece == ".." {
+		if piece, _, _ = strings.Cut(piece, ";"); piece == "." || piece == ".." {
 			return false
 		}
 	}
