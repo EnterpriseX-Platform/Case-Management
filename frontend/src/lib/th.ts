@@ -3680,6 +3680,7 @@ export const TH: Record<string, string> = {
   "Begins": "วันเริ่ม",
   "Budget year it was opened": "ปีงบประมาณที่เปิดเรื่อง",
   "Calendar": "ปฏิทิน",
+  "Calendars": "ปฏิทิน",
   "Calendar of activities": "ปฏิทินกิจกรรม",
   "Called off": "ยกเลิก",
   "Case type people open for it": "ประเภทเรื่องที่ให้เปิดสำหรับกิจกรรมนี้",

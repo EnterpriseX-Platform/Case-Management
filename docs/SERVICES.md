@@ -555,6 +555,12 @@ inside begin with `<key>-`, and one thing points at another by its key: ids
 are given on import. The folder as a zip also goes through
 Admin → Import.
 
+`app.json` may hold `calendars`: each with its `groups` and `activities`
+(`title`, `from`, `to`, `group`, `org`, `note`), as an exported app has them. A
+menu entry of the kind `calendar` names one by its `id`. Once imported they are
+data of the app: another import adds the activities no import brought before
+and leaves everything else as people have it.
+
 **When an organisation is created** (`/platform`, or
 `POST /api/platform/tenants` with `"modules": ["…"]`): each module is imported
 in the name of the first administrator and published as release 1, all in the

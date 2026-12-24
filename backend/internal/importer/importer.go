@@ -466,6 +466,9 @@ func (b *Bundle) Summary() map[string]any {
 	}
 	if b.App != nil {
 		out["app"] = b.App.Key
+		if n := len(b.App.Calendars); n > 0 {
+			out["calendars"] = n
+		}
 	}
 	return out
 }

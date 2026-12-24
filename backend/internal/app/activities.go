@@ -39,6 +39,7 @@ type Plan struct {
 	Rev    int         `json:"rev"`
 	At     time.Time   `json:"at"`
 	By     string      `json:"by"`
+	Came   []string    `json:"came,omitempty"` // activities an import brought (calendarpack.go), also those deleted since
 	// for the person who asks
 	MayEdit   bool `json:"mayEdit,omitempty"`
 	MayManage bool `json:"mayManage,omitempty"`
@@ -93,7 +94,7 @@ func (s *Service) mayReadPlan(ctx context.Context, by Actor, p *Plan) bool {
 }
 
 func (s *Service) forPerson(ctx context.Context, by Actor, p *Plan) *Plan {
-	p.MayEdit, p.MayManage = s.mayEditPlan(ctx, by, p), s.mayManagePlan(ctx, by, p)
+	p.MayEdit, p.MayManage, p.Came = s.mayEditPlan(ctx, by, p), s.mayManagePlan(ctx, by, p), nil
 	return p
 }
 
@@ -161,7 +162,7 @@ func (s *Service) SavePlan(ctx context.Context, by Actor, p Plan) (*Plan, error)
 			return err
 		}
 		if add {
-			p.Owner, p.App, p.Rev = by.ID, engine.AppOf(ctx), 0
+			p.Owner, p.App, p.Rev, p.Came = by.ID, engine.AppOf(ctx), 0, nil
 		} else {
 			old, err := s.plan(ctx, by, p.ID, "manage")
 			if err != nil {
@@ -170,7 +171,7 @@ func (s *Service) SavePlan(ctx context.Context, by Actor, p Plan) (*Plan, error)
 			if old.Rev != p.Rev {
 				return s.staleErr(ctx, old.By)
 			}
-			p.Owner, p.App = old.Owner, old.App
+			p.Owner, p.App, p.Came = old.Owner, old.App, old.Came
 		}
 		p.Rev, p.At, p.By, p.MayEdit, p.MayManage = p.Rev+1, s.Now(), by.ID, false, false
 		return s.S.PutDoc(ctx, "plan", p.ID, p)
