@@ -356,7 +356,9 @@ func (s *Service) formsInOrder(ctx context.Context, versionID string) []string {
 	}
 	bs, _ := s.S.GetBindings(ctx, versionID)
 	for _, id := range nodeOrder(p) {
-		add(p.Nodes[id].Ext["form"])
+		for _, k := range stepForms(p.Nodes[id]) {
+			add(k)
+		}
 		for _, b := range bs {
 			if b.NodeID == id {
 				add(b.FormKey)

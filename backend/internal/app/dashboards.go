@@ -376,7 +376,14 @@ func (s *Service) loadCases(ctx context.Context, by Actor, w store.Widget, page 
 			since = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 		}
 	}
-	cs, err := s.reader().CasesSince(ctx, keys, startOfDay(since), dataDates, MaxDashboardCases+1)
+	var cs []*store.Case
+	var err error
+	one := theCase(ctx)
+	if one == nil {
+		cs, err = s.reader().CasesSince(ctx, keys, startOfDay(since), dataDates, MaxDashboardCases+1)
+	} else if len(keys) == 0 || contains(keys, one.ProcessKey) {
+		cs = []*store.Case{one}
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -392,11 +399,11 @@ func (s *Service) loadCases(ctx context.Context, by Actor, w store.Widget, page 
 	view.whole = true
 	var out []caseRow
 	for _, c := range cs {
-		if c.Test || !s.reportSees(ctx, by, user, c, types) {
+		if one == nil && (c.Test || !s.reportSees(ctx, by, user, c, types)) {
 			continue
 		}
 		row := caseRow{c: c, get: func(field string) any { return view.caseField(ctx, c, field, now) }}
-		for _, x := range recordsOf([]caseRow{row}, w.Rows) {
+		for _, x := range recordsOf([]caseRow{row}, w.Rows, func(c *store.Case, path string) int { return view.decimals(ctx, c, path) }) {
 			if page.ok(c.ProcessKey, x.get) && matchAll(w.Where, x.get) {
 				out = append(out, x)
 			}
@@ -458,12 +465,9 @@ func (v *Viewer) caseField(ctx context.Context, c *store.Case, field string, now
 	return caseField(c, field, now)
 }
 
-// columnTotal is the total of a column of a table, or its number of rows
-// ("#"). A table inside a table is reached as "<column>.<column>". A column no
-// row has is nothing, not zero.
-func columnTotal(v any, col string) any { return exactTotal(v, col, 2) }
-
-// exactTotal is columnTotal with as many decimals as the column was given.
+// exactTotal is the total of a column of a table, with as many decimals as
+// the column was given, or its number of rows ("#"). A table inside a table is
+// reached as "<column>.<column>". A column no row has is nothing, not zero.
 func exactTotal(v any, col string, decimals int) any {
 	rows, ok := v.([]any)
 	if !ok {
@@ -1121,12 +1125,16 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 	for i := range w.Measures { // open work has no period
 		w.Measures[i].DateField = ""
 	}
-	ws, err := s.reader().ListWork(ctx, store.WorkFilter{App: engine.AppOf(ctx), Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}})
+	open := store.WorkFilter{App: engine.AppOf(ctx), Status: []store.WorkStatus{store.WorkOpen, store.WorkClaimed}}
+	cases, one := map[string]*store.Case{}, theCase(ctx)
+	if one != nil {
+		open.App, open.CaseID, cases[one.ID] = "", one.ID, one
+	}
+	ws, err := s.reader().ListWork(ctx, open)
 	if err != nil {
 		return nil, err
 	}
 	now := s.Now()
-	cases := map[string]*store.Case{}
 	ctx, _ = withGlance(ctx)
 	types := map[string]CaseAccess{}
 	view := s.Viewer(by)
@@ -1135,7 +1143,7 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 	var gets []getter
 	var items []*store.Work
 	for _, wk := range ws {
-		if wk.Test {
+		if wk.Test && one == nil {
 			continue
 		}
 		c, ok := cases[wk.CaseID]
@@ -1143,7 +1151,7 @@ func (s *Service) queryWork(ctx context.Context, by Actor, w store.Widget, f Das
 			c, _ = s.reader().GetCase(ctx, wk.CaseID)
 			cases[wk.CaseID] = c
 		}
-		if c == nil || (f.Process != "" && c.ProcessKey != f.Process) || !s.reportSees(ctx, by, user, c, types) {
+		if c == nil || (f.Process != "" && c.ProcessKey != f.Process) || one == nil && !s.reportSees(ctx, by, user, c, types) {
 			continue
 		}
 		wk, c := wk, c

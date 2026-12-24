@@ -142,12 +142,12 @@ func (m *Memory) MarkNotificationsRead(ctx context.Context, user string, ids []s
 	}
 	return nil
 }
-func (m *Memory) SettleNotifications(ctx context.Context, link string, kinds []string) error {
+func (m *Memory) SettleNotifications(ctx context.Context, link string, kinds []string, holder string) error {
 	m = m.at(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, n := range m.wk().notes {
-		if n.Link == link && slices.Contains(kinds, n.Kind) {
+		if n.Link == link && slices.Contains(kinds, n.Kind) && (n.Kind != "assigned" || n.User != holder) {
 			n.Read = true
 		}
 	}

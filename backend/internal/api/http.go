@@ -717,6 +717,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		var fv app.FieldView
 		c.Instance.Vars, fv = s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, "")
+		c.Instance.Vars, fv = s.S.PointsAway(ctx, actor(r), c, c.Instance.Vars, fv)
 		work, _ := s.S.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
 		for i, wk := range work { // an unfinished answer is only for who is writing it
 			if wk.Draft != nil && wk.Assignee != actor(r).ID {
@@ -779,9 +780,6 @@ func (s *Server) Handler() http.Handler {
 		}
 		tabs, anyTab := s.S.CaseTabs(ctx, actor(r), c, v)
 		scores := s.S.CaseScores(ctx, actor(r), c, fv)
-		if s.S.ScoresAway(ctx, actor(r), c, v) {
-			scores = nil
-		}
 		if head != nil || tabs != nil { // they name fields and roles; the page has what is left of them
 			vc, mc := *v, *v.Model
 			mc.Head, mc.Tabs, vc.Model = nil, nil, &mc
@@ -873,6 +871,7 @@ func (s *Server) Handler() http.Handler {
 		var hidden map[string]bool
 		{
 			vars, fv := s.S.RedactVars(ctx, actor(r), c, c.Instance.Vars, wk.FormKey)
+			vars, fv = s.S.PointsAway(ctx, actor(r), c, vars, fv)
 			out["vars"], hidden = vars, fv.Hidden
 			out["can"] = s.S.CanDo(ctx, actor(r), c)
 			if x := s.S.CaseRepeats(ctx, c, fv); len(x) > 0 {

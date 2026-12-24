@@ -59,6 +59,9 @@ test("the amount stands first, then the facts chosen to lead", () => {
   assert.equal(leading(fields, { sum: 10 }, [], new Set(["sum"])).amount, undefined); // it is asked here
   const forms = [{ key: "ask", name: "Ask", schema: { fields: [{ key: "price", label: "Price", type: "money" }] }, own: { why: "Mine" } }] as unknown as SentForm[];
   assert.equal(leading([], { price: 3 }, forms).amount?.key, "price");
+  const lost = { key: "old", name: "Old", schema: {}, lost: true } as unknown as SentForm; // sent, and not there any more
+  assert.equal(leading([], { price: 3 }, [lost, ...forms]).amount?.key, "price");
+  assert.deepEqual(leading([], { price: 3 }, [lost]), { amount: undefined, facts: [] });
   assert.deepEqual(valuesOf(forms[0], { why: "Theirs", price: 3 }), { why: "Mine", price: 3 });
 });
 

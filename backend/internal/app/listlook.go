@@ -119,10 +119,8 @@ type pickAsk struct {
 func (l *lister) cases(ctx context.Context, in pickAsk) ([]*store.Case, error) {
 	s, v := l.s, in.view
 	every := slices.Concat(ruleFields(in.rules), in.every)
-	q := store.HeadQuery{App: in.app, Limit: MaxListCases + 1, Vars: varsOf(slices.Concat(every, in.keys, s.scopeKeys(ctx)))}
-	if contains(every, "myPoints") || contains(in.keys, "myPoints") {
-		q.Vars = append(q.Vars, l.words.given...)
-	}
+	asked := slices.Concat(every, in.keys)
+	q := store.HeadQuery{App: in.app, Limit: MaxListCases + 1, Vars: append(varsOf(append(s.scopeKeys(ctx), asked...)), l.words.behind(asked)...)}
 	if v.Scope == "mine" {
 		q.CreatedBy = l.by.ID
 	}
@@ -246,6 +244,9 @@ func (l *lister) counted(ctx context.Context, v *store.WorkView, app string, yea
 	if err != nil {
 		return nil, nil, err
 	}
+	if app == "" {
+		app = of.App // as its builder sees it, from outside the app
+	}
 	out, err := l.other(ctx, of, app, year, append(summaryFields(v.Summary), v.Summary.Figure))
 	return out, l.typesOf(ctx, app, of.Filters), err
 }
@@ -272,17 +273,36 @@ func (l *lister) questions(ctx context.Context, v *store.WorkView, types []strin
 	out := []ListQuestion{}
 	for _, k := range v.Asks {
 		q := ListQuestion{CaseColumn: named(v, l.words.columnOf(types, k), langOf(ctx)), Choices: []AskChoice{}}
-		at := map[string]int{} // by their words: two case types may have the same stage
+		// two case types may have one stage under two keys, or two stages under
+		// one key: a condition cannot tell the latter apart, so they are one choice
+		at, of := map[string]int{}, map[string]int{} // by their words and by their values
 		add := func(value, label, color string, order any) {
 			if value == "" || label == "" || strings.Contains(value, ",") {
 				return
 			}
-			i, ok := at[label]
-			if !ok && len(q.Choices) < maxChoices {
-				at[label] = len(q.Choices)
-				q.Choices = append(q.Choices, AskChoice{Value: value, Label: label, Color: color, order: order})
-			} else if ok && !contains(strings.Split(q.Choices[i].Value, ","), value) {
+			i, named := at[label]
+			j, held := of[value]
+			switch {
+			case named && held && i != j: // both are there already and turn out to be one
+				q.Choices[i].Value += "," + q.Choices[j].Value
+				q.Choices[i].Label += " / " + q.Choices[j].Label
+				q.Choices[j].Value = ""
+				for _, m := range []map[string]int{at, of} {
+					for k, n := range m {
+						if n == j {
+							m[k] = i
+						}
+					}
+				}
+			case named && !held:
 				q.Choices[i].Value += "," + value
+				of[value] = i
+			case held && !named:
+				q.Choices[j].Label += " / " + label
+				at[label] = j
+			case !named && len(q.Choices) < maxChoices:
+				at[label], of[value] = len(q.Choices), len(q.Choices)
+				q.Choices = append(q.Choices, AskChoice{Value: value, Label: label, Color: color, order: order})
 			}
 		}
 		for _, c := range cs {
@@ -311,8 +331,15 @@ func (l *lister) questions(ctx context.Context, v *store.WorkView, types []strin
 			case float64:
 				n := strconv.FormatFloat(x, 'f', -1, 64)
 				add(n, n, "", x)
+			case bool:
+				n, order := "No", 1.0
+				if x {
+					n, order = "Yes", 0
+				}
+				add(strconv.FormatBool(x), say(firstNonEmpty(langOf(ctx), "th"), n), "", order)
 			}
 		}
+		q.Choices = slices.DeleteFunc(q.Choices, func(c AskChoice) bool { return c.Value == "" })
 		slices.SortStableFunc(q.Choices, func(a, b AskChoice) int { return before(a.order, b.order, false) })
 		out = append(out, q)
 	}

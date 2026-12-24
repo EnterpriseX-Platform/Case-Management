@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -183,6 +184,43 @@ func (s *Service) hidePoints(ctx context.Context, by Actor, c *store.Case, fv *F
 		}
 	}
 	return away
+}
+
+// PointsAway takes the points out of what somebody reads of a case when the tab
+// for them is not theirs (ScoresAway): who gave what and what came of it, in the
+// data, on the forms and in the history. The fields the case type keeps the
+// score and the outcome in have rights of their own. vars and fv are those of
+// RedactVars.
+func (s *Service) PointsAway(ctx context.Context, by Actor, c *store.Case, vars map[string]any, fv FieldView) (map[string]any, FieldView) {
+	if len(fv.Points) == 0 {
+		return vars, fv
+	}
+	p, v, err := s.Process(ctx, c.VersionID)
+	if err != nil || !s.ScoresAway(ctx, by, c, v) {
+		return vars, fv
+	}
+	vars, fv.Hidden, fv.Voting = maps.Clone(vars), maps.Clone(fv.Hidden), maps.Clone(fv.Voting)
+	if fv.Hidden == nil {
+		fv.Hidden = map[string]bool{}
+	}
+	if fv.Voting == nil {
+		fv.Voting = map[string]bool{}
+	}
+	for id := range fv.Points {
+		pn := scorePanel(p, id)
+		if pn == nil {
+			continue
+		}
+		fv.Voting[id] = true
+		for _, k := range append(pn.ScoreVars(), pn.Result) {
+			if k != pn.ScoreField && k != pn.OutcomeField {
+				fv.Hidden[k] = true
+				delete(vars, k)
+			}
+		}
+	}
+	fv.Points = nil
+	return vars, fv
 }
 
 // scoreSheet is filled as far as the view goes; "" while others still answer.

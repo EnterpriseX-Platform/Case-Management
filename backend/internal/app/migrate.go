@@ -145,9 +145,11 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, m *moving, toVersion string, moves map[string]string) error {
 	in, src, dst := c.Instance, m.src, m.dst
 	in.VersionID, c.VersionID = toVersion, toVersion
-	if v, err := s.S.GetVersion(ctx, toVersion); err != nil {
+	v, err := s.S.GetVersion(ctx, toVersion)
+	if err != nil {
 		return err
-	} else if v.Model != nil {
+	}
+	if v.Model != nil {
 		recalc(v.Model, in.Vars) // figures the new version adds, or works out another way
 	}
 	to, was := m.leaving(in, moves), map[string]string{}
@@ -172,7 +174,52 @@ func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, m *m
 	if err != nil {
 		return err
 	}
+	if len(to) == 0 {
+		if err := s.restage(ctx, c, v.Model, dst); err != nil {
+			return err
+		}
+	}
 	return s.apply(ctx, by, c, dst, fx)
+}
+
+// restage puts a case that stays at its steps into the stage the new version
+// has them in. Nothing happened in the case: nobody is told, and the stage
+// began when the case came to its steps, not now.
+func (s *Service) restage(ctx context.Context, c *store.Case, m *store.CaseModel, p *bpmn.Process) error {
+	next := currentStage(m, p, c, "")
+	if next == "" || next == c.Stage {
+		return nil
+	}
+	i := slices.IndexFunc(c.StageHistory, func(h store.StageEntry) bool { return h.Left == nil })
+	since := c.CreatedAt
+	if i >= 0 {
+		since = c.StageHistory[i].At
+	}
+	ws, err := s.S.ListWork(ctx, store.WorkFilter{CaseID: c.ID})
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(ws, func(a, b *store.Work) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	began := since
+	for _, w := range ws { // back to the first of the steps in a row that lie in the stage
+		if stageOf(m, p, w.Node) != next {
+			break
+		}
+		if began = w.CreatedAt; !began.After(since) {
+			began = since
+			break
+		}
+	}
+	if i >= 0 && began.Equal(since) { // the same stage under another key
+		c.StageHistory[i].Stage = next
+	} else {
+		if i >= 0 {
+			c.StageHistory[i].Left = &began
+		}
+		c.StageHistory = append(c.StageHistory, store.StageEntry{Stage: next, At: began})
+	}
+	c.Stage = next
+	return nil
 }
 
 // moving is what one version is to another: a step to a step by mapping, or by

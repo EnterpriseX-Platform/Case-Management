@@ -251,7 +251,9 @@ func (s *Service) sayVersions(ctx context.Context, from, to *store.Version, a, b
 			forms[i][b.FormKey] = true
 		}
 		for _, n := range v.p.Nodes {
-			forms[i][n.Ext["form"]] = true
+			for _, k := range stepForms(n) {
+				forms[i][k] = true
+			}
 		}
 		delete(forms[i], "")
 	}

@@ -117,7 +117,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const [page] = useState(() => Math.random().toString(36).slice(2, 12)); // a draft of this page is never a newer one, also when the reply got lost
   const on = () => `?on=${encodeURIComponent(stamp.current)}&page=${page}`;
   const clash = async (x: unknown) => {
-    const who = x instanceof ApiError && x.status === 409 ? /^(.+) saved newer answers at /.exec(x.raw)?.[1] : undefined;
+    const who = x instanceof ApiError && x.status === 409 ? /^(?:conflict: )?(.+) saved newer answers at /.exec(x.raw)?.[1] : undefined;
     if (!who) return false;
     stop.current = true;
     const work = await api.get<{ work: Work }>(`/api/work/${w.id}`).then((y) => y.work, () => undefined);

@@ -32,8 +32,9 @@ func checkRowPanel(w *store.Widget) error {
 }
 
 // columnOf is a column of one row; a date can be asked for its month and so
-// on, a table inside the row for the total of its column.
-func columnOf(row map[string]any, col string) any {
+// on, a table inside the row for the total of its column, as exact as places
+// says that one is.
+func columnOf(row map[string]any, col string, places func() int) any {
 	if d, unit := timeField(col); unit != "" {
 		if t, ok := dateOf(row[d]); ok {
 			return bucket(t, unit)
@@ -44,13 +45,14 @@ func columnOf(row map[string]any, col string) any {
 		return 1.0
 	}
 	if inner, rest, deeper := strings.Cut(col, "."); deeper {
-		return columnTotal(row[inner], rest)
+		return exactTotal(row[inner], rest, places())
 	}
 	return row[col]
 }
 
-// recordsOf turns cases into the records a widget counts.
-func recordsOf(rows []caseRow, of string) []caseRow {
+// recordsOf turns cases into the records a widget counts. decimals are those
+// of a field or column of a case, by its path.
+func recordsOf(rows []caseRow, of string, decimals func(c *store.Case, path string) int) []caseRow {
 	if of == "" {
 		return rows
 	}
@@ -82,7 +84,7 @@ func recordsOf(rows []caseRow, of string) []caseRow {
 			}
 			out = append(out, caseRow{c: r.c, get: func(field string) any {
 				if col, mine := strings.CutPrefix(field, of+"."); mine {
-					return columnOf(m, col)
+					return columnOf(m, col, func() int { return decimals(r.c, strings.TrimPrefix(field, "data.")) })
 				}
 				return r.get(field)
 			}})

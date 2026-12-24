@@ -22,7 +22,8 @@ export default function CasePageOf() {
   const [e, setE] = useState<string>(), [msg, setMsg] = useState<string>();
   useEffect(() => { if (loaded) setM(loaded); }, [loaded]);
   const unsaved = useUnsaved(dirty), draft = v?.status === "draft";
-  const save = () => api.put<CaseModel>(`/api/versions/${vid}/model`, m).then((x) => { setM(x); setDirty(false); setMsg(t("Saved")); setE(undefined); }).catch((x) => { setE(said(x)); setMsg(undefined); });
+  // the rest of the case data may have changed meanwhile: only what this page edits is replaced
+  const save = () => api.get<CaseModel>(`/api/versions/${vid}/model`).then((now) => api.put<CaseModel>(`/api/versions/${vid}/model`, { ...now, head: m!.head, tabs: m!.tabs })).then((x) => { setM(x); setDirty(false); setMsg(t("Saved")); setE(undefined); }).catch((x) => { setE(said(x)); setMsg(undefined); });
   if (!m || !asked) return <Page title={t("Page of a case")}><Err e={error} /></Page>;
   return (
     <Page title={t("Page of a case")} actions={<>{msg && <span className="ok-inline">{msg}</span>}

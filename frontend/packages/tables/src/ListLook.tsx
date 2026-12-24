@@ -1,13 +1,14 @@
 "use client";
 // What a list looks like beyond its columns: cards, the button in a row, the
 // tabs it stands in, the orders it offers and the band above it.
+import { useRef } from "react";
 import Dropdown, { type Option } from "@lowcode/ui/Dropdown";
 import { RuleList, type DashField, type Subject } from "@lowcode/ui/RuleList";
 import { Toggle } from "@lowcode/ui/Toggle";
 import { TonePick } from "@lowcode/ui/Tone";
 import { part, tx, withPart, type Text } from "@lowcode/core/text";
 import { t } from "@lowcode/core/i18n";
-import { hasGroups, keyOf, sortWord, underOf, withoutGroups, type Card, type CaseView, type Part, type Sort, type Summary } from "./caselist";
+import { keyOf, sortWord, underOf, withoutGroup, withSummary, type Card, type CaseView, type Part, type Sort, type Summary } from "./caselist";
 import Pick from "./Pick";
 
 type Fields = { rules: DashField[]; columns: Option[]; types: Record<string, string> };
@@ -24,6 +25,7 @@ export default function ListLook({ v, set, f, lists, subjects }: Props & { subje
   const money = v.columns.map((c) => (typeof c === "string" ? c : c.key)).find((k) => f.types[k] === "money");
   // the places the server fills when none are named, to start from
   const card: Card = v.card ?? { title: "title", under: ["number"], state: "stage", figure: money, date: "createdAt" };
+  const kept = useRef<Card>(undefined); // the cards as they were, for who looks at the table and comes back
   const put = (x: Partial<Card>) => set({ card: { ...card, ...x } });
   const all = f.columns, numbers = all.filter((c) => ["money", "number"].includes(f.types[c.value])), days = all.filter((c) => ["date", "time"].includes(f.types[c.value]));
   const values = card.tile?.startsWith("data.") ? subjects.flatMap((s) => s.fields).find((x) => "data." + x.key === card.tile)?.options ?? [] : [];
@@ -37,7 +39,7 @@ export default function ListLook({ v, set, f, lists, subjects }: Props & { subje
   const few = all.filter((c) => ["caseType", "summary", "stage", "status", "step", "organisation", "fiscalYear"].includes(c.value) || (c.value.startsWith("data.") && !["money", "number", "longtext", "date", "time", "file"].includes(f.types[c.value])));
   return (<>
     <div className="cx-2">
-      <Pick label={t("Shown as a")} value={v.look ?? ""} onChange={(x) => set({ look: x || undefined, ...(x ? { card } : { card: undefined }) })} options={[{ value: "", label: t("Table") }, { value: "cards", label: t("Cards") }]} />
+      <Pick label={t("Shown as a")} value={v.look ?? ""} onChange={(x) => { if (v.card) kept.current = v.card; set({ look: x || undefined, card: x ? kept.current ?? card : undefined }); }} options={[{ value: "", label: t("Table") }, { value: "cards", label: t("Cards") }]} />
       <div className="fld"><span className="fld-l">{t("Stands in the row of tabs")}</span><Dropdown allowCustom value={v.set ?? ""} placeholder={t("The usual one")} options={[{ value: "", label: t("The usual one") }, { value: "-", label: t("On no tabs") }, ...sets.map((x) => ({ value: x, label: x }))]} onChange={(x) => set({ set: x || undefined })} /></div>
     </div>
     {v.look === "cards" && <>
@@ -82,7 +84,7 @@ export default function ListLook({ v, set, f, lists, subjects }: Props & { subje
 export function ListSummary({ v, set, f, lists }: Props) {
   const s = v.summary;
   // a summary that loses its groups takes them along wherever the list speaks of them
-  const change = (n?: Summary) => set({ summary: n, ...(!n ? { lead: undefined } : {}), ...(hasGroups(s) && !hasGroups(n) ? withoutGroups(v) : {}) });
+  const change = (n?: Summary) => set(withSummary(v, n));
   const put = (x: Partial<Summary>) => change({ ...s, ...x });
   const numbers = f.columns.filter((c) => c.value.startsWith("data.") && ["money", "number"].includes(f.types[c.value]));
   const how = s?.by === "stage" ? "stage" : s?.groups ? "groups" : "";
@@ -106,7 +108,7 @@ export function ListSummary({ v, set, f, lists }: Props) {
           <TonePick value={g.color} onChange={(color) => one(i, { color })} label={tx(g.label)} />
           <div className="cx-2"><Words label={t("Name")} value={g.label} onChange={(x) => one(i, { label: x ?? "" })} /></div>
           <RuleList rules={g.where} fields={f.rules} add={t("when")} onChange={(where) => one(i, { where: where ?? [] })} />
-          <button type="button" className="fb-x" aria-label={`${t("Remove")}: ${tx(g.label)}`} onClick={() => put({ groups: groups.filter((_, j) => j !== i) })}>×</button>
+          <button type="button" className="fb-x" aria-label={`${t("Remove")}: ${tx(g.label)}`} onClick={() => set(withoutGroup(v, i))}>×</button>
         </div>))}
         <button type="button" className="link small" onClick={() => put({ groups: [...groups, { label: { th: "กลุ่มใหม่", en: "New group" }, where: [] }] })}>+ {t("Group")}</button></div>}
     </>}

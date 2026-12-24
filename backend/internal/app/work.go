@@ -484,7 +484,7 @@ func (s *Service) RunSLA(ctx context.Context) (int, error) {
 }
 
 func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
-	now := s.Now()
+	now, was := s.Now(), *w
 	c, err := s.S.GetCase(ctx, w.CaseID)
 	if err != nil {
 		return false, err
@@ -538,7 +538,7 @@ func (s *Service) escalate(ctx context.Context, w *store.Work) (bool, error) {
 	if !changed {
 		return false, nil
 	}
-	return true, s.S.PutWork(ctx, w)
+	return true, s.passOn(ctx, &was, w, "")
 }
 
 func (s *Service) applyEscalation(ctx context.Context, w *store.Work, e store.Escalation) {
@@ -679,6 +679,7 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 			if w.Fixed && w.Role == "" && (op == "transfer" || op == "release") {
 				return invalid("this work belongs to one person; give it to somebody else by name")
 			}
+			was := *w
 			switch op {
 			case "reassign":
 				if err := s.handTo(ctx, target, w); err != nil {
@@ -711,7 +712,7 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 				return err
 			}
 			n++
-			return s.putWork(ctx, w)
+			return s.passOn(ctx, &was, w, by.ID)
 		})
 		if err != nil {
 			return n, err
@@ -723,16 +724,52 @@ func (s *Service) Bulk(ctx context.Context, by Actor, ids []string, op, target s
 // ---------------------------------------------------------------- notifications
 
 // putWork keeps a piece of work that changed hands or is over, and with it
-// what people were told: once somebody has it, nobody else need look for it.
+// what people were told: once somebody has it, nobody else need look for it,
+// and who had it before need not either.
 func (s *Service) putWork(ctx context.Context, w *store.Work) error {
-	if err := s.S.PutWork(ctx, w); err != nil || w.Test || w.Status == store.WorkOpen {
+	if err := s.S.PutWork(ctx, w); err != nil || w.Test {
 		return err
 	}
-	kinds := []string{"queue"}
-	if w.Status != store.WorkClaimed {
-		kinds = append(kinds, "assigned")
+	switch w.Status {
+	case store.WorkOpen: // nobody has it
+		return s.S.SettleNotifications(ctx, workLink(w), []string{"assigned"}, "")
+	case store.WorkClaimed:
+		return s.S.SettleNotifications(ctx, workLink(w), []string{"queue", "assigned"}, w.Assignee)
 	}
-	return s.S.SettleNotifications(ctx, workLink(w), kinds)
+	return s.S.SettleNotifications(ctx, workLink(w), []string{"queue", "assigned", "escalated"}, "")
+}
+
+// passOn is putWork for work that may wait for a role or a queue again, or for
+// another one than before (was): its people are told as they are of new work.
+// Who gave it back (by) knows.
+func (s *Service) passOn(ctx context.Context, was, w *store.Work, by string) error {
+	if err := s.putWork(ctx, w); err != nil || w.Test || w.Status != store.WorkOpen || was.Status == store.WorkOpen && was.Role == w.Role {
+		return err
+	}
+	if err := s.S.SettleNotifications(ctx, workLink(w), []string{"queue"}, ""); err != nil { // of the queue it left
+		return err
+	}
+	s.tellAgain(ctx, w, func(u *store.UserProfile) bool { return u.ID != by })
+	return nil
+}
+
+// tellAgain tells the people whom to picks that work waits for them again: those
+// of its role, which names the queue if it lies in one. Work that was picked out
+// of a queue for one person keeps the role of its step, and goes back to that.
+func (s *Service) tellAgain(ctx context.Context, w *store.Work, to func(*store.UserProfile) bool) {
+	c, err := s.S.GetCase(ctx, w.CaseID)
+	if err != nil {
+		return
+	}
+	queue, role := "", w.Role
+	if q, ok := strings.CutPrefix(role, queuePrefix); ok {
+		queue, role = q, ""
+	}
+	for _, u := range s.candidates(ctx, w, c, queue, role, "") {
+		if to(u) {
+			s.notify(ctx, u.ID, "queue", w.CaseNumber+" · "+w.Name, workLink(w))
+		}
+	}
 }
 
 func (s *Service) notify(ctx context.Context, user, kind, title, link string) {

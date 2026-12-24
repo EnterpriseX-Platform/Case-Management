@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { daysLeft, nameOn, repeatRounds, roundDays, roundText, roundWrong, yearOn } from "../src/lib/rounds.ts";
+import { daysLeft, nameOn, repeatRounds, roundDays, roundFor, roundText, roundWrong, yearOn } from "../src/lib/rounds.ts";
 
 const at = (y: number, m: number, d: number, h = 9) => new Date(y, m - 1, d, h).toISOString();
 
@@ -34,6 +34,15 @@ test("a round that cannot work is told", () => {
   assert.ok(roundWrong({ ...r, to: r.from }));
   assert.ok(roundWrong({ ...r, lastSend: at(2026, 1, 20) }));
   assert.ok(roundWrong({ ...r, except: [{ org: "X", until: at(2026, 1, 20) }] }));
+});
+
+test("a kind of request with a round of its own takes the year of that round", () => {
+  const a = { id: "a", name: "A", fiscalYear: 2026, until: at(2026, 11, 30) }, b = { id: "b", name: "B", fiscalYear: 2027, until: at(2026, 12, 31) }, s = { open: [a, b] };
+  assert.equal(roundFor(s, { round: "b" }, a)?.fiscalYear, 2027);
+  assert.equal(roundFor(s, {}, a), a);
+  assert.equal(roundFor(s, undefined, b), b);
+  assert.equal(roundFor(s, { round: "gone" }, a), undefined); // never the year of another round
+  assert.equal(roundFor(undefined, { round: "b" }), undefined);
 });
 
 test("the days of an open round", () => {

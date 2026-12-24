@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import CaseTable, { Note } from "@lowcode/tables/CaseTable";
 import Dropdown from "@lowcode/ui/Dropdown";
-import CaseListSettings, { useListFields } from "@lowcode/tables/CaseListSettings";
+import CaseListSettings, { useListFields, withGroups } from "@lowcode/tables/CaseListSettings";
 import { ruleWords, type Subject } from "@lowcode/ui/RuleList";
 import { Err, Field } from "@/components/ui";
 import { Toggle } from "@lowcode/ui/Toggle";
@@ -28,7 +28,7 @@ export function ListsCard({ c, edit, readOnly }: Shared) {
   const put = (id: string, x: Partial<CaseView>) => edit((n) => ({ ...n, lists: (n.lists ?? []).map((l) => (l.id === id ? { ...l, ...x } : l)) }));
   const add = (v: CaseView) => { const id = `lst-${Date.now().toString(36)}`; edit((n) => ({ ...n, lists: [...(n.lists ?? []), { ...v, id, kind: "cases" }] })); setAt(id); };
   const used = (id: string) => (c.menu ?? []).some((m) => (m.kind === "list" && m.ref === id) || m.count === id);
-  const words = (v: CaseView) => [v.scope === "mine" ? t("Opened by the person") : v.scope === "org" ? t("Of the person's organisation") : v.scope === "held" ? t("The person has work in") : "", v.answered ? t("The person has given points or a vote") : "", v.q ? `“${v.q}”` : "", ...(v.filters ?? []).map((r) => ruleWords(r, fields.rules))].filter(Boolean).join(", ") || t("All cases of the app");
+  const words = (v: CaseView) => [v.scope === "mine" ? t("Opened by the person") : v.scope === "org" ? t("Of the person's organisation") : v.scope === "held" ? t("The person has work in") : "", v.answered ? t("The person has given points or a vote") : "", v.q ? `“${v.q}”` : "", ...(v.filters ?? []).map((r) => ruleWords(r, withGroups(fields, v.summary).rules))].filter(Boolean).join(", ") || t("All cases of the app");
   return (
     <section className="card" id="lists">
       <h3>{t("Lists of cases")}</h3>
@@ -55,7 +55,9 @@ export function ListsCard({ c, edit, readOnly }: Shared) {
 
 /** The list with cases there are now, as the builder sees them. */
 function Sample({ v, process }: { v: CaseView; process: string[] }) {
-  const body = JSON.stringify({ ...v, id: undefined, name: v.name || "x", size: 5, band: true, more: process.length ? [{ field: "processKey", op: "in", value: process.join(",") }] : [] });
+  // the case types of the app are a condition of the list itself: the summary and the choices keep to them too
+  const filters = [...(v.filters ?? []), ...(process.length ? [{ field: "processKey", op: "in", value: process.join(",") }] : [])];
+  const body = JSON.stringify({ ...v, id: undefined, name: v.name || "x", size: 5, band: true, filters });
   const { data: a, error } = useLoad(() => api.post<Answer>("/api/case-lists/cases", JSON.parse(body)), [body]);
   return <div className="cx-sample"><span className="fld-l">{t("What it shows now")}</span><Err e={error} /><Note text={a?.note} />{a?.band && v.summary && <ListBand b={a.band} s={v.summary} />}{a && (a.total ? <>{v.look === "cards" && a.card ? <CaseCards a={a} /> : <CaseTable a={a} dense />}<div className="small muted">{a.total.toLocaleString()} {t("cases")}</div></> : <p className="muted small">{t("No case fits yet. It can still be published.")}</p>)}</div>;
 }

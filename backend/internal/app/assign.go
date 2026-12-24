@@ -75,9 +75,15 @@ func testRule(r store.ViewRule, f ruleFacts) bool {
 	case "contains":
 		return strings.Contains(strings.ToLower(fmt.Sprint(v)), strings.ToLower(r.Value))
 	case "in":
+		n, number := v.(float64)
 		for _, x := range strings.Split(r.Value, ",") {
-			if strings.TrimSpace(x) == fmt.Sprint(v) {
+			if x = strings.TrimSpace(x); x == fmt.Sprint(v) {
 				return true
+			}
+			if number { // fmt writes a million as 1e+06
+				if w, err := strconv.ParseFloat(x, 64); err == nil && n == w {
+					return true
+				}
 			}
 		}
 		return false
@@ -110,6 +116,11 @@ func testRule(r store.ViewRule, f ruleFacts) bool {
 	case "ne":
 		if d := fmt.Sprint(v); r.Value == "today" && isDay(d) {
 			return d[:10] != time.Now().Format(time.DateOnly)
+		}
+		if n, ok := v.(float64); ok {
+			if w, err := strconv.ParseFloat(r.Value, 64); err == nil {
+				return n != w
+			}
 		}
 		return fmt.Sprint(v) != r.Value && !(v == nil && r.Value == "")
 	default: // eq

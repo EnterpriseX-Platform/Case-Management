@@ -86,6 +86,25 @@ func (s *Service) reportCase(ctx context.Context, by Actor, c *store.Case, lang 
 	return out, nil
 }
 
+type theCaseKey struct{}
+
+// theCase is the one case all figures are about, with all its data; the person
+// was let in to it already. nil: they are about every case the person may see.
+func theCase(ctx context.Context) *store.Case {
+	c, _ := ctx.Value(theCaseKey{}).(*store.Case)
+	return c
+}
+
+// caseDoc works out the document of a case the person may see. Its figures
+// come from this case as it is, without looking for it among all the others.
+func (s *Service) caseDoc(ctx context.Context, by Actor, t *store.ReportTemplate, c *store.Case) (*ReportDoc, error) {
+	of, err := s.reportCase(ctx, by, c, t.Lang)
+	if err != nil {
+		return nil, err
+	}
+	return s.runReportDoc(context.WithValue(ctx, theCaseKey{}, c), by, t, nil, of)
+}
+
 // CaseReport makes the document of a case as a PDF.
 func (s *Service) CaseReport(ctx context.Context, by Actor, caseID string) (*File, error) {
 	c, err := s.viewCase(ctx, by, caseID)
@@ -114,11 +133,7 @@ func (s *Service) CaseReport(ctx context.Context, by Actor, caseID string) (*Fil
 	}
 	x := *t
 	x.Ask, x.From, x.To = nil, "", "" // it is about one case: nobody is asked for a year
-	of, err := s.reportCase(ctx, by, c, x.Lang)
-	if err != nil {
-		return nil, err
-	}
-	d, err := s.runReportDoc(ctx, by, &x, nil, of)
+	d, err := s.caseDoc(ctx, by, &x, c)
 	if err != nil {
 		return nil, err
 	}

@@ -143,6 +143,25 @@ type caseWords struct {
 	fields map[string]store.DataField // "<type>|data.<key>" -> numbers with decimals or a unit
 	order  map[string]int             // "<type>|<stage>" -> place among all stages, those beside the usual way too
 	given  []string                   // where groups that give points keep their answers
+	scored []string                   // all the fields such a group writes
+	orgs   []string                   // the fields cases take their organisation from
+}
+
+// behind are the data fields that say whether the person may read what is
+// asked for: who gave points and who applied, for the fields of a group that
+// gives points, and the field an organisation was taken from.
+func (w *caseWords) behind(keys []string) []string {
+	var out []string
+	if contains(keys, "myPoints") || slices.ContainsFunc(varsOf(keys), func(k string) bool { return contains(w.scored, k) }) {
+		out = append(out, "initiator")
+		for _, k := range w.given {
+			out = append(out, k, k+"By")
+		}
+	}
+	if slices.ContainsFunc(keys, func(k string) bool { return k == "organisation" || strings.HasPrefix(k, "org.") }) {
+		out = append(out, w.orgs...)
+	}
+	return out
 }
 
 func (s *Service) caseWords(ctx context.Context) *caseWords {
@@ -167,19 +186,17 @@ func (s *Service) caseWords(ctx context.Context) *caseWords {
 				return nil, err
 			}
 			for _, v := range vs {
+				if v.Status == store.Draft {
+					continue
+				}
+				// what is kept from people counts for cases of archived versions too
+				w.keeps(ctx, s, v)
 				if v.Status != store.Published && v.Status != store.Deprecated {
 					continue
 				}
 				tone := func(column, value, color string) {
 					if k := x.Key + "|" + column + "|" + value; color != "" && w.tones[k] == "" {
 						w.tones[k] = color
-					}
-				}
-				if p, _, err := s.Process(ctx, v.ID); err == nil {
-					for id := range p.Nodes {
-						if pn := scorePanel(p, id); pn != nil && !contains(w.given, pn.Result) {
-							w.given = append(w.given, pn.Result)
-						}
 					}
 				}
 				for _, f := range s.CaseFields(ctx, v) {
@@ -210,6 +227,32 @@ func (s *Service) caseWords(ctx context.Context) *caseWords {
 		}
 		return w, nil
 	})
+}
+
+// keeps notes the fields of a version that decide what a person may read.
+func (w *caseWords) keeps(ctx context.Context, s *Service, v *store.Version) {
+	add := func(to *[]string, ks ...string) {
+		for _, k := range ks {
+			if !contains(*to, k) {
+				*to = append(*to, k)
+			}
+		}
+	}
+	if p, _, err := s.Process(ctx, v.ID); err == nil {
+		for id := range p.Nodes {
+			if pn := scorePanel(p, id); pn != nil {
+				add(&w.given, pn.Result)
+				add(&w.scored, append(pn.ScoreVars(), pn.Result)...)
+			}
+		}
+	}
+	if v.Model != nil {
+		for _, f := range v.Model.Data {
+			if f.CaseOrganization {
+				add(&w.orgs, f.Key)
+			}
+		}
+	}
 }
 
 func (w *caseWords) column(key string) CaseColumn {
@@ -367,7 +410,7 @@ func (l *lister) value(ctx context.Context, c *store.Case, key string) any {
 	case "createdBy":
 		return l.person(ctx, c.CreatedBy)
 	case "organisation":
-		return nilIfEmpty(c.Organization)
+		return l.view.orgFact(ctx, c, "code") // none where it comes from a field kept from the person
 	case "assignee":
 		var xs []string
 		for _, w := range l.work[c.ID] {
@@ -450,7 +493,8 @@ func (l *lister) shown(ctx context.Context, c *store.Case, key string) any {
 		}
 		return nil
 	case "organisation":
-		return nilIfEmpty(firstNonEmpty(l.words.names["org:"+c.Organization], l.orgName(ctx, c.Organization)))
+		code := strOf(l.value(ctx, c, key))
+		return nilIfEmpty(firstNonEmpty(l.words.names["org:"+code], l.orgName(ctx, code)))
 	case "assignee":
 		if v := l.value(ctx, c, key); v != nil {
 			return v

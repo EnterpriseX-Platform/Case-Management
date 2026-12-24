@@ -27,6 +27,9 @@ export function roundText(s: RoundState, now = Date.now(), at?: string): { tone:
   return { tone: "closed", text: s.closed ? put("Closed since {when}", { when: when(s.closed) }) : t("Closed") };
 }
 
+/** The round a new case is opened in: the one its kind of request (o) belongs to, else the one chosen (other). */
+export const roundFor = (s: RoundState | undefined, o?: { round?: string }, other?: OpenRound) => (o?.round ? s?.open.find((x) => x.id === o.round) : other);
+
 const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: "medium" });
 /** The days an open round takes new cases on. One that ends at midnight ends with the day before. */
 export const roundDays = (r: Pick<OpenRound, "from" | "until">) => put(r.from ? "Taking requests {from} – {to}" : "Taking requests until {to}", { from: r.from ? day(+new Date(r.from)) : "", to: day(+new Date(r.until) - 1) });

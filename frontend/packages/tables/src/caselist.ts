@@ -71,13 +71,36 @@ export function arcs(gs: BandPart[], of: number): string {
 
 /** Whether the summary has groups a case can be in. */
 export const hasGroups = (s?: Summary) => !!s && (!!s.by || !!s.groups?.length);
+/** The conditions and colours of a list, each rule as to() has it or left out; a colour goes with its last rule. */
+function withRules(v: CaseView, to: (r: Rule) => Rule | undefined): Pick<CaseView, "filters" | "highlight"> {
+  const all = (rs?: Rule[]) => (rs ?? []).flatMap((r) => to(r) ?? []), filters = all(v.filters);
+  const marks = (v.highlight ?? []).flatMap((m) => { const when = all(m.when); return when.length || !m.when?.length ? [{ ...m, when }] : []; });
+  return { filters: filters.length ? filters : undefined, highlight: marks.length ? marks : undefined };
+}
+/** Every group a rule names as to() has it; a rule that named groups and names none any more is left out. */
+const withPlaces = (v: CaseView, to: (group: string) => string | undefined) => withRules(v, (r) => {
+  if (r.field !== "summary" || !r.value) return r;
+  const value = r.value.split(",").flatMap((x) => to(x.trim()) ?? []).join(",");
+  return value ? { ...r, value } : undefined;
+});
 /** The list without the groups of its summary: nothing in it may ask for them any more. */
 export function withoutGroups(v: CaseView): Partial<CaseView> {
   const cut = (xs?: string[]) => { const n = (xs ?? []).filter((k) => k !== "summary"); return n.length ? n : undefined; }, no = (k?: string) => (k === "summary" ? undefined : k);
   const columns = v.columns.filter((c) => keyOf(c) !== "summary").map((c) => withUnder(keyOf(c), cut(underOf(c)) ?? []));
-  return { columns: columns.length ? columns : ["title"], asks: cut(v.asks), sortBy: no(v.sortBy), groupBy: no(v.groupBy), filters: v.filters?.filter((r) => r.field !== "summary"),
+  return { ...withRules({ ...v, highlight: v.highlight?.filter((m) => m.column !== "summary") }, (r) => (r.field === "summary" ? undefined : r)), columns: columns.length ? columns : ["title"], asks: cut(v.asks), sortBy: no(v.sortBy), groupBy: no(v.groupBy),
     sorts: v.sorts?.filter((x) => x.key !== "summary"), ...(v.labels?.summary ? { labels: Object.fromEntries(Object.entries(v.labels).filter(([k]) => k !== "summary")) } : {}),
-    ...(v.card ? { card: { ...v.card, under: cut(v.card.under), state: v.card.state === "summary" ? "stage" : v.card.state } } : {}) };
+    ...(v.card ? { card: { ...v.card, title: no(v.card.title), under: cut(v.card.under), state: v.card.state === "summary" ? "stage" : v.card.state, ...(v.card.tile === "summary" ? { tile: undefined, tileLabel: undefined, tileWords: undefined } : {}) } } : {}) };
+}
+/** The list with another summary: what speaks of groups that are gone goes with them. */
+export function withSummary(v: CaseView, n?: Summary): Partial<CaseView> {
+  const was = v.summary;
+  return { summary: n, ...(!n ? { lead: undefined } : {}), ...(!hasGroups(was) ? {} : !hasGroups(n) ? withoutGroups(v) : was!.by !== n!.by ? withPlaces(v, (x) => (x === "cancelled" ? x : undefined)) : {}) };
+}
+/** The list without one group of its summary: the rules name groups by their place, so those after it move up. */
+export function withoutGroup(v: CaseView, i: number): Partial<CaseView> {
+  const n = { ...v.summary, groups: (v.summary?.groups ?? []).filter((_, j) => j !== i) };
+  if (!hasGroups(n)) return withSummary(v, n);
+  return { summary: n, ...withPlaces(v, (x) => (!/^\d+$/.test(x) || Number(x) <= i ? x : Number(x) === i + 1 ? undefined : String(Number(x) - 1))) };
 }
 /** The line under the title of a list: whose cases, how many and how much. */
 export function leadLine(v: CaseView, b: Band | undefined, sum: (n: number) => string, all: string): string {

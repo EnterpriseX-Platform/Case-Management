@@ -182,7 +182,7 @@ export function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
       if (w.count) return <LastBlock w={w} audit={ctx.audit ?? []} events={ctx.events ?? []} tell={teller(ctx)} who={(u) => ctx.people?.[u] ?? ""} />;
       return (
         <div>
-          <h3>{t("History")}</h3>
+          <h3>{pick(w, "title") || t("History")}</h3>
           <table className="tbl">
             <thead><tr><th>{t("Time")}</th><th>{t("By")}</th><th>{t("Event")}</th></tr></thead>
             <tbody>
@@ -224,7 +224,7 @@ export function W({ w, ctx }: { w: Widget; ctx: Ctx }) {
     case "attachments": {
       if (w.fields?.length) return <PapersBlock {...own} />;
       const files = caseFiles(c, ctx.vars);
-      return <div><h3>{t("Attachments")}</h3>{files.length ? <ul className="file-refs">{files.map((f, i) => (
+      return <div><h3>{pick(w, "title") || t("Attachments")}</h3>{files.length ? <ul className="file-refs">{files.map((f, i) => (
         <li key={(f.id ?? "") + i}>{f.id ? <button type="button" className="link" onClick={() => openFile({ id: f.id!, name: f.name }, c?.id).catch(() => {})}>{f.name}</button> : f.name}{f.size ? <span className="muted small"> {fileSize(f.size)}</span> : null}</li>
       ))}</ul> : <div className="muted">-</div>}</div>;
     }

@@ -822,8 +822,9 @@ type WorkOps interface {
 	ListNotifications(ctx context.Context, user string, limit int) ([]*Notification, error)
 	MarkNotificationsRead(ctx context.Context, user string, ids []string) error
 	// SettleNotifications marks what everybody was told of these kinds about a
-	// link as read: nothing is left to do there.
-	SettleNotifications(ctx context.Context, link string, kinds []string) error
+	// link as read: nothing is left to do there. What holder was told of being
+	// given the work ("assigned") stays; "" settles that of everybody.
+	SettleNotifications(ctx context.Context, link string, kinds []string, holder string) error
 
 	// CasesSince lists the cases a dashboard may count from a time on, archived
 	// ones too, the newest first: running, opened or changed since then, or

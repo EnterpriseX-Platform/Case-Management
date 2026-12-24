@@ -78,6 +78,7 @@ func (s *Service) CasePrint(ctx context.Context, by Actor, caseID string) (*Case
 	if err != nil {
 		return nil, err
 	}
+	vars, all = s.PointsAway(ctx, by, c, vars, all)
 	out := &CasePrint{Number: c.Number, Title: c.Title, Forms: []PrintForm{}, Vars: vars, Scores: s.CaseScores(ctx, by, c, all)}
 	forms = slices.DeleteFunc(forms, func(f PrintForm) bool { return f.Lost }) // nothing to print
 	out.Scores = slices.DeleteFunc(out.Scores, func(g *GroupState) bool { return !g.Done })

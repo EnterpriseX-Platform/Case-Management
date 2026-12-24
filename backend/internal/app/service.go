@@ -976,12 +976,13 @@ func (s *Service) Release(ctx context.Context, by Actor, workID string) (*store.
 		if w.Role == "" || w.Fixed {
 			return conflict("this work was given to you by name; ask a supervisor to give it to someone else")
 		}
+		was := *w
 		w.Assignee, w.Status = "", store.WorkOpen
 		out = w
 		if err := s.audit(ctx, by, "work.release", "case", w.CaseID, map[string]any{"work": w.ID}); err != nil {
 			return err
 		}
-		return s.S.PutWork(ctx, w)
+		return s.passOn(ctx, &was, w, by.ID)
 	})
 	return out, err
 }
@@ -1043,7 +1044,7 @@ func (s *Service) TakeOver(ctx context.Context, by Actor, workID string) (*store
 			return err
 		}
 		s.notify(ctx, from, "taken", w.CaseNumber+" · "+w.Name, workLink(w))
-		return s.S.PutWork(ctx, w)
+		return s.putWork(ctx, w)
 	})
 	return out, err
 }
@@ -1068,9 +1069,13 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 		} else if w.Fixed && w.Role == "" && role == "" {
 			return invalid("this work belongs to one person; give it to somebody else by name")
 		}
+		was := *w
 		w.Assignee = assignee
 		if role != "" {
-			w.Role = s.appRole(ctx, w.App, role)
+			w.Role, w.Queue = s.appRole(ctx, w.App, role), ""
+			if q, ok := strings.CutPrefix(w.Role, queuePrefix); ok {
+				w.Queue = q
+			}
 		}
 		w.Status = store.WorkOpen
 		if assignee != "" {
@@ -1083,7 +1088,7 @@ func (s *Service) Reassign(ctx context.Context, by Actor, workID, assignee, role
 		if assignee != "" && assignee != by.ID { // the new assignee should know
 			s.notify(ctx, assignee, "assigned", w.CaseNumber+" · "+w.Name, workLink(w))
 		}
-		return s.putWork(ctx, w)
+		return s.passOn(ctx, &was, w, by.ID)
 	})
 	return out, err
 }

@@ -352,9 +352,10 @@ func (s *Service) CaseTabs(ctx context.Context, by Actor, c *store.Case, v *stor
 	return out, s.Access(ctx, by, c).Can("manage")
 }
 
-// ScoresAway: the case type has a tab for the points, and it is not for this reader.
+// ScoresAway: the case type has a tab for the points, and it is not for this
+// reader. Who tries the case type out reads them, as in pointsFor.
 func (s *Service) ScoresAway(ctx context.Context, by Actor, c *store.Case, v *store.Version) bool {
-	if v == nil || v.Model == nil {
+	if v == nil || v.Model == nil || c.Test {
 		return false
 	}
 	i := slices.IndexFunc(v.Model.Tabs, func(t store.CaseTab) bool { return t.Key == "scores" })

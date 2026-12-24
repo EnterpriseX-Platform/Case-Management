@@ -391,7 +391,9 @@ func (s *Service) typeFields(ctx context.Context) map[string]map[string]bool {
 			}
 			if flow, _, err := s.Process(ctx, v.ID); err == nil {
 				for id, n := range flow.Nodes {
-					form(n.Ext["form"])
+					for _, k := range stepForms(n) {
+						form(k)
+					}
 					has[decisionField(flow, id)] = true
 				}
 			}

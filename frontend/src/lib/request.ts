@@ -12,8 +12,8 @@ type Fact = Pick<DataFieldDef, "key" | "label" | "type"> & Partial<DataFieldDef>
 export function leading(fields: DataFieldDef[] | null | undefined, vars: Record<string, unknown> | undefined, forms: SentForm[] = [], skip?: Set<string>): { amount?: Fact; facts: Fact[] } {
   const there = (f: Fact) => has(vars?.[f.key]) && !skip?.has(f.key), all = (fields ?? []).filter(there);
   const chosen = all.filter((f) => f.summary), cash = (f: Fact) => f.type === "money";
-  // nobody chose one: an amount of the data, else the only one that was asked
-  const asked = forms.flatMap((x) => x.schema.fields).filter((f) => cash(f) && there(f)), only = new Set(asked.map((f) => f.key)).size === 1 ? asked[0] : undefined;
+  // nobody chose one: an amount of the data, else the only one that was asked; a lost form has no fields
+  const asked = forms.flatMap((x) => x.schema.fields ?? []).filter((f) => cash(f) && there(f)), only = new Set(asked.map((f) => f.key)).size === 1 ? asked[0] : undefined;
   const amount = chosen.find(cash) ?? all.find(cash) ?? (only as Fact | undefined);
   return { amount, facts: chosen.filter((f) => f !== amount) };
 }

@@ -88,7 +88,7 @@ func (s *Service) WorkExtras(ctx context.Context, by Actor, w *store.Work, c *st
 	if c == nil || c.Instance == nil {
 		return nil, nil
 	}
-	p, _, err := s.Process(ctx, c.VersionID)
+	p, ver, err := s.Process(ctx, c.VersionID)
 	if err != nil {
 		return nil, nil
 	}
@@ -107,7 +107,7 @@ func (s *Service) WorkExtras(ctx context.Context, by Actor, w *store.Work, c *st
 		}
 	}
 	if pn, err := engine.PanelOf(n); err != nil || pn == nil {
-		group = s.decided(ctx, by, p, c, hidden)
+		group = s.decided(ctx, by, p, ver, c, hidden)
 	} else {
 		for _, t := range c.Instance.Tokens {
 			if t.Node == w.Node && t.Wait == engine.WaitMulti {
@@ -119,7 +119,7 @@ func (s *Service) WorkExtras(ctx context.Context, by Actor, w *store.Work, c *st
 						view = pointsAll
 					}
 					if w.Status == store.WorkDone && w.CompletedBy == by.ID && !engine.Chairs(w.Input) { // looks at what they sent
-						if v := s.pointsFor(ctx, by, c)[w.Node]; s.mayFollow(ctx, by, pn, c, t, v) {
+						if v := s.pointsFor(ctx, by, c)[w.Node]; s.mayFollow(ctx, by, pn, c, t, v) && !s.ScoresAway(ctx, by, c, ver) {
 							group = s.following(ctx, by, n, c, t, hidden, v)
 							continue
 						}
@@ -145,18 +145,20 @@ func (s *Service) WorkExtras(ctx context.Context, by Actor, w *store.Work, c *st
 
 // decided is what a group answered in an earlier step: whoever decides after
 // it reads the opinions, not only the outcome. A vote still going on is not
-// shown, and neither is one whose answers the person may not see.
-func (s *Service) decided(ctx context.Context, by Actor, p *bpmn.Process, c *store.Case, hidden map[string]bool) *GroupState {
+// shown, and neither is one whose answers the person may not see, nor points
+// whose tab is not theirs: they read the fields that keep the outcome.
+func (s *Service) decided(ctx context.Context, by Actor, p *bpmn.Process, v *store.Version, c *store.Case, hidden map[string]bool) *GroupState {
 	running := map[string]bool{}
 	for _, t := range c.Instance.Tokens {
 		running[t.Node] = true
 	}
 	var last *GroupState
 	at, views := "", s.pointsFor(ctx, by, c)
+	away := len(views) > 0 && s.ScoresAway(ctx, by, c, v)
 	for _, id := range nodeOrder(p) {
 		n := p.Nodes[id]
 		pn, err := engine.PanelOf(n)
-		if err != nil || pn == nil || running[id] || hidden[pn.Result] && views[id] == "" || views[id] == pointsNone {
+		if err != nil || pn == nil || running[id] || hidden[pn.Result] && views[id] == "" || views[id] == pointsNone || away && views[id] != "" {
 			continue
 		}
 		rows, _ := c.Instance.Vars[pn.Result].([]any)

@@ -102,7 +102,7 @@ func (p *pageFilter) holds(process string, r store.ViewRule, get getter) bool {
 		if rows, ok := get("data." + table).([]any); ok {
 			return slices.ContainsFunc(rows, func(x any) bool {
 				m, _ := x.(map[string]any)
-				return p.one(process, r, func(string) any { return columnOf(m, col) })
+				return p.one(process, r, func(string) any { return columnOf(m, col, func() int { return p.names.places(process, r.Field) }) })
 			})
 		}
 	}

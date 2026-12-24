@@ -17,7 +17,7 @@ import Nothing from "@/components/Nothing";
 import { Err, Field, Page } from "@/components/ui";
 import { Earlier } from "@/lib/continue";
 import { answersOf, isAmount, needsMore, OfferCard, PickAsk, unanswered } from "@/lib/pick";
-import { roundText } from "@/lib/rounds";
+import { roundFor, roundText } from "@/lib/rounds";
 import { date } from "@lowcode/core/format";
 import { said } from "@lowcode/core/said";
 import { tx } from "@lowcode/core/text";
@@ -60,7 +60,6 @@ function NewForm({ asked }: { asked: string }) {
   const [pick, setPick] = useState("");
   const round = state?.open.find((x) => x.id === pick) ?? state?.open[0];
   const closed = !!state && !round;
-  const askYear = byYear && !round?.fiscalYear;
   // inside an app the version may depend on what is asked for: that is asked first
   // nothing can be started before the answer is here, or when it cannot be read: which kinds there are is not known then
   const { data: told, error: lost, reload: askAgain } = useLoad(() => (key ? api.get<PickAsk>(`/api/pick-asks?type=${encodeURIComponent(key)}`).then((x) => ({ ...x, of: key })) : Promise.resolve(undefined)), [key]);
@@ -71,14 +70,16 @@ function NewForm({ asked }: { asked: string }) {
   useEffect(() => { setKind(""); setAmount(""); setOffer(undefined); }, [key]);
   const asks: PickAsk | undefined = ask && offer ? { ...ask, kind: ask.kind && offer.vars?.[ask.kind.key] ? undefined : ask.kind, amount: ask.amount && offer.vars?.[ask.amount.key] !== undefined ? undefined : ask.amount } : ask;
   const vars = { ...answersOf(asks, kind, amount), ...offer?.vars }, open = unanswered(asks, kind, amount);
-  const pickYear = !askYear && !round?.fiscalYear && !!ask?.years?.length;
-  const year = round?.fiscalYear ?? (Number(fy) || 0);
+  // a kind of request may belong to a round of its own: the year is that of this round
+  const now = roundFor(state, offer, round), yearOf = (o?: OfferCard) => roundFor(state, o, round)?.fiscalYear;
+  const askYear = byYear && !now?.fiscalYear, pickYear = !askYear && !now?.fiscalYear && !!ask?.years?.length;
+  const year = now?.fiscalYear ?? (Number(fy) || 0);
   const [starting, setStarting] = useState("");
   const [busy, setBusy] = useState(false), sending = useRef(false); // a second press in the same moment opens no second case
   const start = (o = offer) => {
     if (sending.current) return;
     sending.current = true; setBusy(true); setE(undefined);
-    api.post<Case>("/api/cases", { processKey: key, fiscalYear: round?.fiscalYear ?? (byYear || pickYear ? Number(fy) : 0), vars: o?.vars ? { ...vars, ...o.vars } : vars, title: title.trim(), round: o?.round ?? round?.id, continues: from?.id, offer: o?.key })
+    api.post<Case>("/api/cases", { processKey: key, fiscalYear: yearOf(o) ?? (Number(fy) || 0), vars: o?.vars ? { ...vars, ...o.vars } : vars, title: title.trim(), round: o?.round ?? round?.id, continues: from?.id, offer: o?.key })
       // the first step is the person's own most of the time: open it at once
       .then(async (c) => {
         const mine = (await askWork({ case: c.id, size: 1 }).catch(() => undefined))?.rows[0]?.work;
@@ -92,9 +93,9 @@ function NewForm({ asked }: { asked: string }) {
   if (offers?.length && !offer) return (
     <Page {...top}>
       {def?.description && <p className="nq-d">{def.description}</p>}
-      {state && <div className="rd-box" role="status">{round && state.open.length === 1 && <b>{round.name}</b>}<RoundLine s={state} at={round?.id} full /></div>}
+      {state && <div className="rd-box" role="status">{state.open.length > 1 ? state.open.map((x) => <div key={x.id}><b>{x.name}</b> <RoundLine s={state} at={x.id} /></div>) : <>{round && <b>{round.name}</b>}<RoundLine s={state} at={round?.id} full /></>}</div>}
       <Err e={e} />
-      <Offers list={offers} busy={busy ? starting : undefined} heading={t("Start a new request")} choose={(o) => { if (needsMore(ask!, o, askYear && !fy) || (!o.round && (state?.open.length ?? 0) > 1)) setOffer(o); else { setStarting(o.key); start(o); } }} />
+      <Offers list={offers} busy={busy ? starting : undefined} heading={t("Start a new request")} choose={(o) => { if (needsMore(ask!, o, byYear && !yearOf(o) && !fy) || (!o.round && (state?.open.length ?? 0) > 1)) setOffer(o); else { setStarting(o.key); start(o); } }} />
     </Page>
   );
   if (!ask) return <Page {...top}>{lost && <div className="err tf-lost" role="alert"><span>{t("What can be opened here could not be read")}</span><button type="button" className="btn-o" onClick={askAgain}>{t("Try again")}</button></div>}</Page>;
@@ -108,7 +109,7 @@ function NewForm({ asked }: { asked: string }) {
         {offer && <div className="of-c"><span><b>{tx(offer.label)}</b>{tx(offer.tag) && <span className="of-t">{tx(offer.tag)}</span>}</span><button type="button" className="link" onClick={() => setOffer(undefined)}>{t("Choose another kind")}</button></div>}
         {state && state.open.length > 1 && !offer?.round && <Field label={t("Round")}>
           <Dropdown value={round?.id} onChange={(v) => v && setPick(v)} options={state.open.map((x) => ({ value: x.id, label: x.name, hint: roundText({ open: [x] }).text }))} /></Field>}
-        {state && <div className="rd-box" role="status">{round && state.open.length === 1 && <b>{round.name}</b>}<RoundLine s={state} at={round?.id} full /></div>}
+        {state && (now || closed) && <div className="rd-box" role="status">{now && (state.open.length === 1 || offer?.round) && <b>{now.name}</b>}<RoundLine s={state} at={now?.id} full /></div>}
         {askYear && (
           <Field label={t("Fiscal year")}>
             <Dropdown value={fy} onChange={setFy} options={years.map((y) => ({ value: String(y), label: String(y) }))} />

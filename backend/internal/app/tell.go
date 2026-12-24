@@ -67,9 +67,14 @@ func (s *Service) tellMoved(ctx context.Context, c *store.Case, p *bpmn.Process,
 	if c.Test {
 		return
 	}
+	st := theStage(v, c.Stage)
+	came := c.Stage != from
+	if c.Instance.Status == engine.Cancelled && st != nil && st.Kind == "resolution" {
+		st, came = nil, false // given up: it only lies there, and did not end that way
+	}
 	if v != nil {
 		s.tell(ctx, by, c, v, p, "", func(n store.Notice) bool {
-			return n.When == "stage" && c.Stage != from && n.Stage == c.Stage || n.When == "closed" && over
+			return n.When == "stage" && came && n.Stage == c.Stage || n.When == "closed" && over
 		})
 	}
 	who := requesterOf(c)
@@ -80,7 +85,7 @@ func (s *Service) tellMoved(ctx context.Context, c *store.Case, p *bpmn.Process,
 	if c.Instance.Status == engine.Cancelled {
 		th, en = "ยุติเรื่องแล้ว", "closed"
 	}
-	if st := theStage(v, c.Stage); st != nil && st.Kind == "resolution" {
+	if st != nil && st.Kind == "resolution" {
 		th, en = st.Name, st.Name
 	}
 	s.send(ctx, who, "result", store.Text{Th: c.Number + " · " + th, En: c.Number + " · " + en}, store.Text{}, caseLink(c), nil)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { arcs, asList, daysLeft, fileColumns, inTime, nextSort, readAsk, ruleOf, ruleWord, pagesNear, share, sortWord, span, tabsOf, withoutGroups, hasGroups, leadLine, withQuick, writeAsk, yearDays } from "../packages/tables/src/caselist.ts";
+import { arcs, asList, daysLeft, fileColumns, inTime, nextSort, readAsk, ruleOf, ruleWord, pagesNear, share, sortWord, span, tabsOf, withoutGroup, withoutGroups, withSummary, hasGroups, leadLine, withQuick, writeAsk, yearDays } from "../packages/tables/src/caselist.ts";
 
 test("a list in the address comes back as it was", () => {
   const a = { list: "l1", q: "ถนน หลวง", rules: [{ field: "data.amount", op: "gte", value: "1000" }, { field: "status", op: "in", value: "running,failed" }, { field: "data.note", op: "eq", value: "a~b&c=d" }, { field: "dueAt", op: "empty" }], sort: "data.amount", desc: true, page: 3 };
@@ -93,6 +93,38 @@ test("a summary that loses its groups takes them out of the list", () => {
   assert.equal(n.groupBy, "stage");
   assert.deepEqual(withoutGroups({ id: "y", name: "y", columns: ["summary"] }).columns, ["title"]);
   assert.ok(hasGroups({ by: "stage" }) && hasGroups({ groups: [{ label: "a", where: [] }] }) && !hasGroups({}) && !hasGroups());
+});
+
+test("colours and cards let go of the groups too", () => {
+  const sum = { field: "summary", op: "in", value: "1" }, late = { field: "late", op: "eq", value: "true" };
+  const v = { name: "x", columns: ["title"], highlight: [{ color: "red", when: [sum] }, { color: "blue", when: [sum, late] }, { color: "green", column: "summary", when: [late] }, { color: "amber", when: [] }],
+    card: { tile: "summary", tileLabel: "State", tileWords: { "1": "One" }, title: "summary", figure: "data.sum" } }, n = withoutGroups(v);
+  assert.deepEqual(n.highlight, [{ color: "blue", when: [late] }, { color: "amber", when: [] }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(n.card)), { figure: "data.sum" });
+  assert.equal(withoutGroups({ ...v, highlight: [{ color: "red", when: [sum] }] }).highlight, undefined);
+  assert.equal(withoutGroups({ ...v, card: { tile: "stage", title: "number" } }).card!.tile, "stage");
+});
+
+test("a group that is taken out moves the later ones up wherever a rule names them", () => {
+  const g = (label: string) => ({ label, where: [] }), rule = (value?: string, op = "in") => ({ field: "summary", op, ...(value ? { value } : {}) }), other = { field: "stage", op: "in", value: "2,3" };
+  const v = { name: "x", columns: ["title", "summary"], summary: { figure: "data.sum", groups: [g("Waiting"), g("In review"), g("Done")] },
+    filters: [rule("2"), rule("1"), rule("1, 3,other,cancelled"), rule(undefined, "filled"), other], highlight: [{ color: "red", when: [rule("1", "eq")] }, { color: "green", when: [rule("3", "ne"), other] }] };
+  const n = withoutGroup(v, 0);
+  assert.deepEqual(n.summary, { figure: "data.sum", groups: [g("In review"), g("Done")] });
+  assert.deepEqual(n.filters, [rule("1"), rule("2,other,cancelled"), rule(undefined, "filled"), other]);
+  assert.deepEqual(n.highlight, [{ color: "green", when: [rule("2", "ne"), other] }]);
+  assert.deepEqual(withoutGroup(v, 2).filters, [rule("2"), rule("1"), rule("1,other,cancelled"), rule(undefined, "filled"), other]);
+  assert.ok(!("columns" in n)); // there are groups left to show
+});
+
+test("the last group, and another kind of groups", () => {
+  const v = { name: "x", columns: ["title", "summary"], lead: {}, summary: { groups: [{ label: "a", where: [] }] }, filters: [{ field: "summary", op: "in", value: "1,cancelled" }] };
+  const last = withoutGroup(v, 0);
+  assert.deepEqual([last.summary, last.columns, last.filters], [{ groups: [] }, ["title"], undefined]);
+  assert.deepEqual(withSummary(v, { by: "stage" }).filters, [{ field: "summary", op: "in", value: "cancelled" }]); // a place is no stage
+  assert.ok(!("filters" in withSummary(v, { ...v.summary, label: "In all" })));
+  const none = withSummary(v);
+  assert.ok("lead" in none && none.lead === undefined && none.summary === undefined && !JSON.stringify(none).includes("summary"));
 });
 
 test("the line under the title says whose cases, how many and how much", () => {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 )
@@ -48,6 +49,27 @@ func eachDecimals(f store.DataField, do func(path string, n int)) {
 func (names dashNames) decimals(process, field string) (int, bool) {
 	n, err := strconv.Atoi(names["decimals:"+process+"|"+field])
 	return n, err == nil
+}
+
+// places is how exact the total of a column is: two where nothing is said.
+func (names dashNames) places(process, field string) int {
+	if n, ok := names.decimals(process, field); ok {
+		return n
+	}
+	return 2
+}
+
+// mostDecimals are the most any case type gives a field, so that a table of
+// all of them cuts none.
+func (names dashNames) mostDecimals(field string) int {
+	most := 0
+	for k, v := range names {
+		if strings.HasPrefix(k, "decimals:") && strings.HasSuffix(k, "|"+field) {
+			n, _ := strconv.Atoi(v)
+			most = max(most, n)
+		}
+	}
+	return most
 }
 
 func (names dashNames) isMoney(process, field string) bool {

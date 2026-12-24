@@ -271,11 +271,14 @@ func (s *Service) offerBack(ctx context.Context, by Actor, a *store.App) error {
 	if err != nil {
 		return err
 	}
+	stays := func(u *store.UserProfile) bool {
+		return mayOpen(a, u.ID, u.Roles, s.Now()) || superuser(s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}))
+	}
 	for _, w := range ws {
 		if w.App != a.Key || w.Assignee == "" || w.Fixed || w.Role == "" || w.Test {
 			continue
 		}
-		if u, err := s.S.GetUser(ctx, w.Assignee); err == nil && (mayOpen(a, u.ID, u.Roles, s.Now()) || superuser(s.ExpandActor(ctx, Actor{ID: u.ID, Roles: u.Roles}))) {
+		if u, err := s.S.GetUser(ctx, w.Assignee); err == nil && stays(u) {
 			continue
 		}
 		from := w.Assignee
@@ -283,9 +286,10 @@ func (s *Service) offerBack(ctx context.Context, by Actor, a *store.App) error {
 		if err := s.audit(ctx, by, "work.release", "case", w.CaseID, map[string]any{"work": w.ID, "from": from}); err != nil {
 			return err
 		}
-		if err := s.S.PutWork(ctx, w); err != nil {
+		if err := s.putWork(ctx, w); err != nil {
 			return err
 		}
+		s.tellAgain(ctx, w, stays) // what is live still knows the access from before
 	}
 	return nil
 }

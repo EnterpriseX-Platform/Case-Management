@@ -106,15 +106,26 @@ func columnLabels(ctx context.Context, s *Service, lang string, keys []string) [
 	return out
 }
 
-// columnDecimals are the decimals of the columns that have some, by place.
-func columnDecimals(ctx context.Context, s *Service, keys []string) map[int]int {
+// columnDecimals are the decimals of the columns that have some, by place. As
+// with amounts the case type says it, also of the columns of its tables.
+func columnDecimals(ctx context.Context, s *Service, process string, keys []string) map[int]int {
 	cols, _ := s.ExportColumns(ctx)
-	out := map[int]int{}
+	said := map[string]int{}
 	for _, c := range cols {
-		for i, k := range keys {
-			if k == c.Key && c.Decimals != nil {
-				out[i] = *c.Decimals
-			}
+		if c.Decimals != nil {
+			said[c.Key] = *c.Decimals
+		}
+	}
+	names, out := s.processNames(ctx), map[int]int{}
+	for i, k := range keys {
+		n, ok := names.decimals(process, k)
+		if process == "" || names["kind:"+process+"|"+k] == "" {
+			most := names.mostDecimals(k) // another case type may write it more exactly than the one that said it
+			n, ok = said[k]
+			n, ok = max(n, most), ok || most > 2
+		}
+		if ok {
+			out[i] = n
 		}
 	}
 	return out
@@ -288,7 +299,7 @@ func (cc *caseCtx) data(r *caseRec, key string) any {
 	}
 	k := strings.TrimPrefix(key, "data.")
 	if table, col, inner := strings.Cut(k, "."); inner { // the total of a table, or its rows
-		return columnTotal(r.vars[table], col)
+		return exactTotal(r.vars[table], col, cc.names.places(r.c.ProcessKey, key))
 	}
 	return r.vars[k]
 }
@@ -369,7 +380,7 @@ func (s *Service) caseList(ctx context.Context, by Actor, f CaseListFilter, righ
 	lang := exportLang(ctx, "")
 	cc := s.newCaseCtx(ctx, by, lang, needsVars(cols, ruleFields(f.Where)))
 	q := strings.ToLower(f.Q)
-	t := &report.Table{Title: firstNonEmpty(f.Title, listTitle(lang)), Columns: columnLabels(ctx, s, lang, cols), Decimals: columnDecimals(ctx, s, cols), Money: columnMoney(ctx, s, f.Process, cols)}
+	t := &report.Table{Title: firstNonEmpty(f.Title, listTitle(lang)), Columns: columnLabels(ctx, s, lang, cols), Decimals: columnDecimals(ctx, s, f.Process, cols), Money: columnMoney(ctx, s, f.Process, cols)}
 	note := ""
 	for _, c := range cs {
 		if in := engine.AppOf(ctx); in != "" && c.App != in {
@@ -795,7 +806,7 @@ func (s *Service) ReportForFiles(ctx context.Context, by Actor, t *store.ReportT
 		return nil, invalid("the period ends before it starts")
 	}
 	lang := exportLang(ctx, t.Lang)
-	run := &ReportRun{lang: lang, Name: t.Name, From: from, To: to, GroupBy: t.GroupBy, Columns: columnLabels(ctx, s, lang, t.Columns), Keys: t.Columns, Decimals: columnDecimals(ctx, s, t.Columns), Money: columnMoney(ctx, s, t.Process, t.Columns)}
+	run := &ReportRun{lang: lang, Name: t.Name, From: from, To: to, GroupBy: t.GroupBy, Columns: columnLabels(ctx, s, lang, t.Columns), Keys: t.Columns, Decimals: columnDecimals(ctx, s, t.Process, t.Columns), Money: columnMoney(ctx, s, t.Process, t.Columns)}
 	if t.GroupBy != "" {
 		run.GroupLabel = groupLabel(lang, t.GroupBy)
 		if d, unit := timeField(t.GroupBy); unit != "" && dataField(d) != "" {
