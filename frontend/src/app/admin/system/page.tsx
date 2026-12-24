@@ -11,6 +11,7 @@ import { tx } from "@/lib/app";
 import { date, dt } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import { byPlace, PageUse, sizeOf } from "@/lib/pageuse";
+import { said } from "@lowcode/core/said";
 import { useLoad } from "@lowcode/core/useLoad";
 import Figures from "@/components/Figures";
 import Nothing from "@/components/Nothing";
@@ -31,8 +32,8 @@ function Line({ what, how, bad, children }: { what: string; how?: string; bad?: 
 
 /** After a restore nothing leaves the system until somebody has looked. */
 function Held({ h, done }: { h: NonNullable<State["hold"]>; done: () => void }) {
-  const [why, setWhy] = useState(""), [busy, setBusy] = useState(false), [e, setE] = useState<unknown>();
-  const release = () => { setBusy(true); setE(undefined); api.put("/api/system-hold", { on: false, why }).then(done).catch(setE).finally(() => setBusy(false)); };
+  const [why, setWhy] = useState(""), [busy, setBusy] = useState(false), [e, setE] = useState<string>();
+  const release = () => { setBusy(true); setE(undefined); api.put("/api/system-hold", { on: false, why }).then(done).catch((x) => setE(said(x))).finally(() => setBusy(false)); };
   return <section className="card" role="status"><h3>{t("Calls, e-mails and deadlines are held")}</h3>
     <p>{t("Nothing leaves the system and no deadline comes until somebody lets it run again. People can work.")}</p>
     <p className="small muted">{t("Since")} {dt(h.at)}: {h.why}</p>

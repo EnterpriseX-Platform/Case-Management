@@ -153,7 +153,17 @@ func main() {
 	calls := connector.New(os.Getenv("RULES_URL"), os.Getenv("RULES_TOKEN"))
 	calls.Allow = app.AllowedHost
 	svc := app.New(st, calls, []byte(secret))
-	defer svc.CloseSources() // after the last request
+	defer svc.CloseSources()      // after the last request
+	clock := svc.FollowClock(ctx) // before anything asks what time it is
+	go func() {
+		for t := time.NewTicker(time.Minute); ctx.Err() == nil; {
+			select {
+			case <-ctx.Done():
+			case <-t.C:
+				clock(ctx)
+			}
+		}
+	}()
 	svc.PlatformAdmins = strings.Split(envOr("PLATFORM_ADMINS", os.Getenv("ADMIN_EMAIL")), ",")
 	tenantKeys = svc.TenantKeys
 	svc.StartRuntime(ctx, os.Getenv("MODE")) // the cluster it runs in: docs/SERVICES.md

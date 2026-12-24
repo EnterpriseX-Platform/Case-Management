@@ -437,6 +437,7 @@ func TestNothingLeavesAfterARestore(t *testing.T) {
 	sent := 0
 	app.MailReady, app.Mailer = func() bool { return true }, func(app.Mail) error { sent++; return nil }
 	r := newRobust(t)
+	r.s.PlatformAdmins = []string{admin.ID}
 	publish(t, r.s, r.ctx, r.draft("m", robustHead+`<startEvent id="s"/><serviceTask id="ask" cm:url="http://erp.example"/><userTask id="a" cm:role="clerk"/><boundaryEvent id="late" attachedToRef="a"><timerEventDefinition><timeDuration>P1D</timeDuration></timerEventDefinition></boundaryEvent><userTask id="chase" cm:role="clerk"/><endEvent id="e"/>`+line("s", "ask", "a", "e")+line("late", "chase", "e")+flowEnd))
 	round := func() {
 		t.Helper()
@@ -449,14 +450,14 @@ func TestNothingLeavesAfterARestore(t *testing.T) {
 	late := r.start("m")
 	round() // it stands at a, its deadline runs
 	calling := r.start("m")
-	must(t, r.s.S.PutOutbox(r.ctx, &store.OutboxMsg{ID: "m1", Kind: "mail", To: "ann@example.test", Subject: "Hello", Body: "There is work", Status: "pending", NextRunAt: r.now}))
+	must(t, r.s.S.PutOutbox(r.ctx, &store.OutboxMsg{ID: "m1", Kind: "email", To: "ann@example.test", Subject: "Hello", Body: "There is work", Status: "pending", NextRunAt: r.now}))
 	r.now = r.now.AddDate(0, 0, 2)
-	calls := r.call.calls
+	calls := r.call.calls.Load()
 
 	must(t, r.s.HoldAll(r.ctx, true, "restored the backup of last night"))
 	round()
-	if r.call.calls != calls || sent != 0 || tokenAt(t, r.s, r.ctx, late.ID, "a") == nil || tokenAt(t, r.s, r.ctx, calling.ID, "ask") == nil {
-		t.Fatal("something left:", r.call.calls-calls, "calls,", sent, "mails")
+	if r.call.calls.Load() != calls || sent != 0 || tokenAt(t, r.s, r.ctx, late.ID, "a") == nil || tokenAt(t, r.s, r.ctx, calling.ID, "ask") == nil {
+		t.Fatal("something left:", r.call.calls.Load()-calls, "calls,", sent, "mails")
 	}
 	if p, err := r.s.SystemPage(r.ctx, admin); err != nil || p.Hold == nil || !p.Hold.Mine || p.Hold.Why == "" {
 		t.Fatalf("the administrator is not told: %+v %v", p, err)
@@ -469,7 +470,39 @@ func TestNothingLeavesAfterARestore(t *testing.T) {
 	}
 	must(t, r.s.SetHold(r.ctx, admin, false, "nothing is lost"))
 	round()
-	if r.call.calls == calls || sent != 1 || tokenAt(t, r.s, r.ctx, late.ID, "chase") == nil || tokenAt(t, r.s, r.ctx, calling.ID, "a") == nil {
-		t.Fatal("it does not go on:", r.call.calls-calls, "calls,", sent, "mails")
+	if r.call.calls.Load() == calls || sent != 1 || tokenAt(t, r.s, r.ctx, late.ID, "chase") == nil || tokenAt(t, r.s, r.ctx, calling.ID, "a") == nil {
+		t.Fatal("it does not go on:", r.call.calls.Load()-calls, "calls,", sent, "mails")
+	}
+}
+
+// ahead is a database whose clock differs from that of this computer.
+type ahead struct {
+	store.Store
+	by time.Duration
+}
+
+func (a *ahead) DatabaseTime(context.Context) (time.Time, error) { return time.Now().Add(a.by), nil }
+
+// Two servers whose clocks are minutes apart: each took the calls the other was
+// still making. Both go by the clock of the database.
+func TestServersGoByOneClock(t *testing.T) {
+	s := app.New(&ahead{newStore(t), 10 * time.Minute}, nil, []byte("x"))
+	look := s.FollowClock(context.Background())
+	near := func(want time.Duration) {
+		t.Helper()
+		for _, now := range []time.Time{s.Now(), s.E.Now()} {
+			if d := time.Until(now) - want; d.Abs() > 30*time.Second {
+				t.Errorf("off by %s, want %s", time.Until(now), want)
+			}
+		}
+	}
+	near(10 * time.Minute)
+	s.S.(*ahead).by = 0 // somebody set the clock right
+	look(context.Background())
+	near(0)
+	if db, ok := s.S.(*ahead).Store.(store.Clock); ok {
+		if at, err := db.DatabaseTime(context.Background()); err != nil || time.Since(at).Abs() > time.Hour {
+			t.Error(at, err)
+		}
 	}
 }
