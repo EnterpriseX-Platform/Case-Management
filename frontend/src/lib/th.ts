@@ -2107,6 +2107,7 @@ export const TH: Record<string, string> = {
   "nothing opens a case from this start by itself: a person or another system opens it": "จุดเริ่มนี้ยังเปิดเรื่องเองไม่ได้ ต้องให้คนหรือระบบอื่นเป็นผู้เปิด",
   "a part that starts by an event is not run yet: take it out": "ระบบยังไม่ทำงานส่วนที่เริ่มจากเหตุการณ์ ให้เอาส่วนนี้ออก",
   "the condition to stop before every one is done is not followed: everyone is waited for": "ระบบยังไม่ใช้เงื่อนไขหยุดก่อนครบทุกคน และจะรอจนครบทุกคน",
+  "this server may not call the address “{address}”: ask whoever looks after the server": "เซิร์ฟเวอร์นี้ไม่ได้รับอนุญาตให้เรียกที่อยู่ “{address}” ให้ติดต่อผู้ดูแลเครื่อง",
   "say where the case goes when no condition fits": "ระบุว่าเรื่องไปทางใดเมื่อไม่ตรงเงื่อนไขใดเลย",
   "only one outcome can be for every other case": "มีทางสำหรับกรณีอื่นได้ทางเดียว",
   "Save the drawing?": "บันทึกแผนผังหรือไม่",

@@ -42,6 +42,9 @@ func (s *Service) SecretValue(ctx context.Context, name string) string {
 	return ""
 }
 
+// AllowedHost is allowedHost for the steps that name an address themselves.
+func AllowedHost(host string) error { return allowedHost(host) }
+
 // allowedHost checks where the server may connect to on behalf of settings.
 func allowedHost(host string) error {
 	if allow := os.Getenv("CM_CONNECTOR_ALLOW"); allow != "" && !hostAllowed(host, allow) {

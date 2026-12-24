@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -77,6 +78,8 @@ func problemText(p Problem) string {
 		return "choose the decision table"
 	case "connector-none":
 		return "choose what the automation calls"
+	case "host-no":
+		return fmt.Sprintf("this server may not call the address %q", p.Args["address"])
 	case "message-none":
 		return "choose the message to wait for"
 	case "nobody":
@@ -295,6 +298,8 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 		case bpmn.ServiceTask:
 			if n.Ext["decision"] == "" && n.Ext["rule"] == "" && n.Ext["url"] == "" && n.Ext["connector"] == "" && n.Ext["action"] == "" {
 				say("error", "connector-none", id)
+			} else if u, err := url.Parse(n.Ext["url"]); n.Ext["url"] != "" && (err != nil || allowedHost(u.Hostname()) != nil) {
+				say("error", "host-no", id, "address", n.Ext["url"])
 			}
 		case bpmn.ReceiveTask:
 			if firstNonEmpty(n.MessageRef, n.Ext["message"], n.Name) == "" {

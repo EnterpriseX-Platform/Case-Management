@@ -23,6 +23,7 @@ const TEXTS: Record<string, string> = {
   "letter-signer": "the letter “{letter}” cannot be signed by itself: {people} people have the role “{role}”, and it needs exactly one, unless whoever finishes the step has it",
   "decision-none": "choose the rule table",
   "connector-none": "choose the integration",
+  "host-no": "this server may not call the address “{address}”: ask whoever looks after the server",
   "message-none": "write the name of the message",
   nobody: "say who does it",
   "role-empty": "nobody has the role “{role}” yet",

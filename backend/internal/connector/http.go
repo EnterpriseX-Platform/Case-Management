@@ -15,9 +15,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -29,22 +31,46 @@ type HTTP struct {
 	RulesURL   string
 	RulesToken string
 	Client     *http.Client
+	// Allow says whether a step may call a host; also asked when a call is
+	// sent on to another one. The rules service is a setting of the server.
+	Allow func(host string) error
 }
 
 func New(rulesURL, token string) *HTTP {
-	return &HTTP{RulesURL: strings.TrimRight(rulesURL, "/"), RulesToken: token, Client: &http.Client{Timeout: 30 * time.Second}}
+	h := &HTTP{RulesURL: strings.TrimRight(rulesURL, "/"), RulesToken: token}
+	h.Client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("the call is sent on again and again")
+		}
+		return h.allowed(r.URL.Hostname())
+	}}
+	return h
+}
+
+func (h *HTTP) allowed(host string) error {
+	if h.Allow == nil {
+		return nil
+	}
+	return h.Allow(host)
 }
 
 func (h *HTTP) Service(ctx context.Context, n *bpmn.Node, vars map[string]any) (map[string]any, error) {
-	url := n.Ext["url"]
-	if url == "" {
+	address := n.Ext["url"]
+	if address == "" {
 		return nil, nil // no connector configured: pass-through step
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return nil, fmt.Errorf("connector: the address cannot be read")
+	}
+	if err := h.allowed(u.Hostname()); err != nil {
+		return nil, fmt.Errorf("connector %s: %w", address, err)
 	}
 	method := strings.ToUpper(n.Ext["method"])
 	if method == "" {
 		method = http.MethodPost
 	}
-	return h.call(ctx, method, url, "", vars)
+	return h.call(ctx, method, address, "", vars)
 }
 
 func (h *HTTP) Rule(ctx context.Context, n *bpmn.Node, vars map[string]any) (map[string]any, error) {
@@ -66,9 +92,9 @@ func (h *HTTP) Rule(ctx context.Context, n *bpmn.Node, vars map[string]any) (map
 // being executed; it is sent so remote systems can drop duplicate calls.
 var KeyFunc func(context.Context) string
 
-func (h *HTTP) call(ctx context.Context, method, url, token string, body any) (map[string]any, error) {
+func (h *HTTP) call(ctx context.Context, method, address, token string, body any) (map[string]any, error) {
 	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +109,7 @@ func (h *HTTP) call(ctx context.Context, method, url, token string, body any) (m
 	}
 	resp, err := h.Client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("connector %s: %w", url, err)
+		return nil, fmt.Errorf("connector %s: %w", address, err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
@@ -93,7 +119,7 @@ func (h *HTTP) call(ctx context.Context, method, url, token string, body any) (m
 		return nil, &engine.BPMNError{Code: code, Message: fmt.Sprint(out["message"])}
 	}
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("connector %s: HTTP %d", url, resp.StatusCode)
+		return nil, fmt.Errorf("connector %s: HTTP %d", address, resp.StatusCode)
 	}
 	return out, nil
 }

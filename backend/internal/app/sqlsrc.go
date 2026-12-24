@@ -18,11 +18,13 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/logql"
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -72,7 +74,10 @@ func (s *Service) sqlConn(ctx context.Context, src *store.LogSource) (*pgx.Conn,
 	cfg.ConnectTimeout = 10 * time.Second
 	c, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("data source %s: %v", src.Name, err)
+		// the words of the driver name the account, the database and the server
+		ref := id.New()[:8]
+		slog.ErrorContext(ctx, "data source", "source", src.Name, "ref", ref, "err", err)
+		return nil, fmt.Errorf("data source %s cannot be reached; the log of the server says why (%s)", src.Name, ref)
 	}
 	return c, nil
 }

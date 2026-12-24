@@ -131,7 +131,9 @@ func main() {
 		}
 	}
 
-	svc := app.New(st, connector.New(os.Getenv("RULES_URL"), os.Getenv("RULES_TOKEN")), []byte(secret))
+	calls := connector.New(os.Getenv("RULES_URL"), os.Getenv("RULES_TOKEN"))
+	calls.Allow = app.AllowedHost
+	svc := app.New(st, calls, []byte(secret))
 	svc.PlatformAdmins = strings.Split(envOr("PLATFORM_ADMINS", os.Getenv("ADMIN_EMAIL")), ",")
 	tenantKeys = svc.TenantKeys
 	svc.StartRuntime(ctx, os.Getenv("MODE")) // the cluster it runs in: docs/SERVICES.md

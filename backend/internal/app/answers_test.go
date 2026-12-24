@@ -361,6 +361,14 @@ func TestProblems(t *testing.T) {
 			t.Errorf("%s: %q, want %s", x, got[x], level)
 		}
 	}
+	// an address the server may not call is said before, not at the first case
+	t.Setenv("CM_CONNECTOR_ALLOW", "erp.example")
+	for at, codes := range map[string]int{"http://erp.example/x": 0, "http://elsewhere.example": 1} {
+		v = k.draft("host", flow(`<serviceTask id="a" cm:url="`+at+`"/>`), nil)
+		if ps, _ = k.s.VersionProblems(k.ctx, designer, v.ID); len(ps) != codes {
+			t.Fatalf("%s: %+v", at, ps)
+		}
+	}
 	// a condition on a field nothing fills in, and "one per row" of a text
 	v = k.draft("vague", flow(`<userTask id="a" cm:role="clerk"><multiInstanceLoopCharacteristics cm:collection="name"/></userTask>`), &store.CaseModel{Data: []store.DataField{{Key: "name", Label: "Name", Type: "text"}}})
 	if ps, _ = k.s.VersionProblems(k.ctx, designer, v.ID); len(ps) != 1 || ps[0].Code != "each-not-list" {
