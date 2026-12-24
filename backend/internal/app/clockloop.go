@@ -56,14 +56,23 @@ func (s *Service) clockCal(ctx context.Context) businessCal {
 	return b
 }
 
+// clockState is where a rule stands.
+func (s *Service) clockState(ctx context.Context, key string) (*ClockState, error) {
+	st := &ClockState{}
+	if err := s.S.GetDoc(ctx, clockStateKind, key, st); err != nil && !isNotFound(err) {
+		return nil, err
+	}
+	return st, nil
+}
+
 // clockNote changes where a rule stands. Its lock is always the last one taken.
 func (s *Service) clockNote(ctx context.Context, process, rule string, change func(st *ClockState)) error {
 	key := process + "/" + rule
 	if err := s.S.Lock(ctx, "clock "+key); err != nil {
 		return err
 	}
-	st := &ClockState{}
-	if err := s.S.GetDoc(ctx, clockStateKind, key, st); err != nil && !isNotFound(err) {
+	st, err := s.clockState(ctx, key)
+	if err != nil {
 		return err
 	}
 	change(st)
@@ -98,8 +107,8 @@ func (s *Service) RunClockRetention(ctx context.Context) error {
 }
 
 func (s *Service) runRule(ctx context.Context, process string, r *ClockRule, room *int) error {
-	st := &ClockState{}
-	if err := s.S.GetDoc(ctx, clockStateKind, process+"/"+r.ID, st); err != nil && !isNotFound(err) {
+	st, err := s.clockState(ctx, process+"/"+r.ID)
+	if err != nil {
 		return err
 	}
 	var failed error

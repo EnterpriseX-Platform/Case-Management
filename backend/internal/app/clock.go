@@ -319,8 +319,8 @@ func (s *Service) clockSight(ctx context.Context, process string, r *ClockRule, 
 			out.Failed++
 		}
 	}
-	var st ClockState
-	if err := s.S.GetDoc(ctx, clockStateKind, process+"/"+r.ID, &st); err != nil && !isNotFound(err) {
+	st, err := s.clockState(ctx, process+"/"+r.ID)
+	if err != nil {
 		return out, err
 	}
 	out.Last = st.Last
@@ -488,8 +488,14 @@ func (s *Service) settle(ctx context.Context, by Actor, in, old *ClockPlan) erro
 		if !s.theirClock(ctx, by, in.Process, r.App) || was != nil && !s.theirClock(ctx, by, in.Process, was.App) {
 			return invalid("%s: choose the app the cases belong to", r.Name)
 		}
-		if fresh && len(r.next(s.clockCal(ctx), "", s.Now(), 1)) == 0 {
-			return invalid("%s: the day has passed", r.Name)
+		if fresh {
+			st, err := s.clockState(ctx, in.Process+"/"+r.ID)
+			if err != nil {
+				return err
+			}
+			if len(r.next(s.clockCal(ctx), st.Last, s.Now(), 1)) == 0 { // a day it opened cases for does not come again
+				return invalid("%s: the day has passed", r.Name)
+			}
 		}
 		if r.On {
 			if err := s.checkClock(ctx, in.Process, r); err != nil {

@@ -106,6 +106,24 @@ func TestADayOffThatHasPassed(t *testing.T) {
 	refusedAs(t, err, app.ErrInvalid, "Friday: the day has passed")
 }
 
+// A day its cases were opened for is used up, whatever time it gets.
+func TestADayComesOnce(t *testing.T) {
+	r := wmSetup(t, store.Binding{})
+	s, ctx := r.s, r.ctx
+	r.ask(t, nil)
+	p, err := s.SaveClock(ctx, sysAdmin, "ask", app.ClockPlan{Rules: []app.ClockRule{{Name: "Today", On: true, When: app.ClockWhen{Every: "once", Date: "2026-11-02", At: "16:30"}}}})
+	must(t, err)
+	*r.now = r.now.Add(time.Hour)
+	if n, err := s.RunClock(ctx); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	p.Rules[0].When.At = "18:00"
+	_, err = s.SaveClock(ctx, sysAdmin, "ask", *p)
+	refusedAs(t, err, app.ErrInvalid, "Today: the day has passed")
+	p.Rules[0].When.Date = "2026-11-03"
+	must(t, second(s.SaveClock(ctx, sysAdmin, "ask", *p)))
+}
+
 func TestWhatTheClockCouldNotOpen(t *testing.T) {
 	r := wmSetup(t, store.Binding{})
 	s, ctx := r.s, r.ctx
