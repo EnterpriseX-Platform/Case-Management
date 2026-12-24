@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,7 +23,9 @@ import (
 // answers puts data right in place and gives back the fields whose value is
 // only shown, and what to do once the values were worked out and checked: it
 // takes the shown values out again, so only answers are stored.
-func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, held map[string]any, extra ...string) (kept []string, strip func(), err error) {
+// f is the form as this person has it, whole as it was built: a total made of
+// what they may not see is worked out all the same.
+func (s *Service) answers(ctx context.Context, by Actor, f, whole *store.Form, data, held map[string]any, extra ...string) (kept []string, strip func(), err error) {
 	fs := fields(f)
 	held = ownCopy(held)
 	keys := map[string]map[string]any{}
@@ -66,6 +69,7 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 			data[k] = v
 		}
 	}
+	settled := map[string]bool{} // no condition changes where their value comes from
 	for _, fd := range fs {
 		k, _ := fd["key"].(string)
 		t, _ := fd["type"].(string)
@@ -73,8 +77,12 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 		switch {
 		case shownOnly(fd):
 			delete(data, k)
+			settled[k] = true
+		case strings.TrimSpace(strOf(fd["calc"])) != "": // worked out anew, whoever looks at it
+			settled[k] = true
 		case t == "display" || ro:
 			shown(k, fd)
+			settled[k] = true
 		case t == "table":
 			rows, _ := held[k].([]any)
 			if c, ok := copied[k].([]any); ok {
@@ -85,12 +93,15 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 					data[k] = start
 				}
 			}
+			if data[k] == nil && keptRows(fd, nil, rows) != nil { // rows that have to stay are not taken out by sending no table
+				delete(data, k)
+			}
 			if err := keepCells(fd, data, rows); err != nil {
 				return nil, nil, err
 			}
 		}
 	}
-	scoreFields(fs, data) // conditions may ask for a score
+	ComputeForm(whole, data, held) // conditions may ask for a score or a total
 	// what a choice from a list brings along; again below, when more is known
 	fill := func() error {
 		wrote, err := s.fillShown(ctx, fs, []spot{{data, held}}, []spot{{held, nil}})
@@ -100,20 +111,54 @@ func (s *Service) answers(ctx context.Context, by Actor, f *store.Form, data, he
 	if err := fill(); err != nil {
 		return nil, nil, err
 	}
-	// conditions are looked at once the shown values are the right ones
-	all := layer(held, data)
-	skipped := skippedPages(f, all)
-	for _, fd := range fs {
-		k, _ := fd["key"].(string)
-		pg, _ := fd["page"].(string)
-		if slices.Contains(kept, k) || !(locked(fd, all) || pg != "" && skipped[pg] || !visibleNow(fd, all)) {
-			continue
+	// Conditions are looked at once the shown values are the right ones. What a
+	// question that does not apply was sent with must not decide about another
+	// one either: they are looked at until nothing changes.
+	sent, off := maps.Clone(data), map[string]bool{}
+	settle := func() {
+		most := min(len(fs), 100) + 1 // so many questions may hang on each other one after the other
+		for round := range most + len(fs) + 1 {
+			ComputeForm(whole, data, held)
+			all := make(map[string]any, len(held)+len(data))
+			maps.Copy(all, held)
+			maps.Copy(all, data)
+			skipped, changed := skippedPages(f, all), false
+			for _, fd := range fs {
+				k, _ := fd["key"].(string)
+				if settled[k] {
+					continue
+				}
+				pg, _ := fd["page"].(string)
+				now := pg != "" && skipped[pg] || !visibleNow(fd, all) || locked(fd, all)
+				if now == off[k] || !now && round > most { // two that switch each other on and off end up off
+					continue
+				}
+				off[k], changed = now, true
+				if now {
+					shown(k, fd)
+				} else {
+					kept = slices.DeleteFunc(kept, func(x string) bool { return x == k })
+					if v, there := sent[k]; there {
+						data[k] = v
+					} else {
+						delete(data, k)
+					}
+				}
+				all[k] = held[k]
+				if v, there := data[k]; there {
+					all[k] = v
+				}
+			}
+			if !changed {
+				return
+			}
 		}
-		shown(k, fd)
 	}
+	settle()
 	if err := fill(); err != nil {
 		return nil, nil, err
 	}
+	settle() // what was brought along may be asked for by a condition
 	return kept, func() {
 		for _, k := range kept {
 			delete(data, k)
@@ -136,6 +181,7 @@ func ownCopy(vars map[string]any) map[string]any {
 // taken is the whole of it for a form somebody answers on a case: who may
 // change what, what the form asks, the values worked out here, and the checks.
 func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.Form, data, input map[string]any, extra ...string) error {
+	whole, held := f, layer(c.Instance.Vars, input)
 	if !isSystem(by) {
 		if err := s.checkWritable(ctx, by, c, f.Key, data); err != nil {
 			return err
@@ -149,19 +195,23 @@ func (s *Service) taken(ctx context.Context, by Actor, c *store.Case, f *store.F
 	}
 	var shown []string
 	strip := func() {}
-	if !isSystem(by) { // another system reports what it worked out itself
+	if !isSystem(by) { // the server itself reports what it worked out
+		known := held
+		if by.External() { // a program reads how it has to be sent; a page may send back what the case has
+			known = nil
+		} else {
+			tidyKinds(f, data)
+		}
 		var err error
-		if shown, strip, err = s.answers(ctx, by, f, data, layer(c.Instance.Vars, input), extra...); err != nil {
+		if shown, strip, err = s.answers(ctx, by, f, whole, data, held, extra...); err != nil {
+			return err
+		}
+		if err := specKinds(f, data, shown, known); err != nil {
 			return err
 		}
 	}
-	if by.External() {
-		if err := specKinds(f, data, shown); err != nil {
-			return err
-		}
-	}
-	ComputeForm(f, data, c.Instance.Vars)
-	if err := s.checkForm(ctx, c.VersionID, f, data, layer(c.Instance.Vars, input), shown); err != nil {
+	ComputeForm(whole, data, held)
+	if err := s.checkForm(ctx, c.VersionID, f, data, held, shown); err != nil {
 		return err
 	}
 	if err := s.onlyOnce(ctx, by, c, f, data); err != nil {
@@ -189,18 +239,30 @@ func skippedPages(f *store.Form, data map[string]any) map[string]bool {
 	out := map[string]bool{}
 	pages, _ := f.Schema["pages"].([]any)
 	for _, pg := range pages {
-		if m, ok := pg.(map[string]any); ok {
-			if cond, _ := m["skipIf"].(string); cond != "" {
-				if yes, err := evalVisible(cond, data); err == nil && yes {
-					out[fmt.Sprint(m["key"])] = true
-				}
+		m, ok := pg.(map[string]any)
+		if !ok {
+			continue
+		}
+		if yes, picked := condHolds(m["skip"], data); picked {
+			if yes {
+				out[fmt.Sprint(m["key"])] = true
+			}
+		} else if cond, _ := m["skipIf"].(string); cond != "" {
+			if yes, err := evalVisible(cond, data); err == nil && yes {
+				out[fmt.Sprint(m["key"])] = true
 			}
 		}
 	}
 	return out
 }
 
+// visibleNow says whether a question applies. A condition that was picked is
+// read as it was picked, like the page does: an expression made of it knows
+// the choice "1" only as the number.
 func visibleNow(fd, data map[string]any) bool {
+	if yes, picked := condHolds(fd["show"], data); picked {
+		return yes
+	}
 	cond, _ := fd["visibleIf"].(string)
 	if cond == "" {
 		return true
@@ -211,26 +273,87 @@ func visibleNow(fd, data map[string]any) bool {
 
 // locked says whether the field may not be changed for these answers.
 func locked(fd, data map[string]any) bool {
-	l, _ := fd["lock"].(map[string]any)
-	rules, _ := l["rules"].([]any)
-	anyRule, _ := l["any"].(bool)
-	n := 0
-	for _, r := range rules {
+	yes, picked := condHolds(fd["lock"], data)
+	return picked && yes
+}
+
+// condHolds says whether a picked condition is fulfilled, the way the page
+// sees it (packages/core/src/cond.ts, evalCond); not picked without a rule.
+func condHolds(cond any, data map[string]any) (yes, picked bool) {
+	c, _ := cond.(map[string]any)
+	anyRule, _ := c["any"].(bool)
+	for _, r := range listIn(c["rules"]) {
 		m, _ := r.(map[string]any)
-		if x, _ := m["field"].(string); x == "" {
+		if strOf(m["field"]) == "" {
 			continue
 		}
-		n++
-		src := condRule(m)
-		yes := false
-		if src != "" {
-			yes, _ = engine.EvalBool(src, data)
-		}
-		if yes == anyRule {
-			return anyRule
+		picked = true
+		if ruleHolds(m, data) == anyRule {
+			return anyRule, true
 		}
 	}
-	return n > 0 && !anyRule
+	return picked && !anyRule, picked
+}
+
+func ruleHolds(r, data map[string]any) bool {
+	key, op, want := strOf(r["field"]), strOf(r["op"]), strOf(r["value"])
+	if strOf(r["other"]) == "" && keyRe.MatchString(key) && op != "has" && !oneDay.MatchString(want) {
+		v := data[key]
+		switch op {
+		case "empty":
+			return emptyValue(v)
+		case "filled":
+			return !emptyValue(v)
+		case "eq":
+			return isWritten(v, want)
+		case "ne":
+			return !isWritten(v, want)
+		}
+		a, ok := number(v)
+		if x, text := v.(string); text {
+			a, ok = numberIn(x)
+		}
+		b, limit := numberIn(want)
+		if !ok || !limit { // nothing filled in fulfils no comparison
+			return false
+		}
+		switch op {
+		case "gt":
+			return a > b
+		case "gte":
+			return a >= b
+		case "lt":
+			return a < b
+		}
+		return a <= b
+	}
+	src := condRule(r)
+	if src == "" {
+		return false
+	}
+	yes, _ := engine.EvalBool(src, data)
+	return yes
+}
+
+// isWritten says whether a value is the one a condition names, which is
+// written as a text whatever the value is.
+func isWritten(v any, want string) bool {
+	switch x := v.(type) {
+	case nil:
+		return want == ""
+	case bool:
+		return strconv.FormatBool(x) == want
+	case string:
+		return x == want
+	}
+	n, ok := number(v)
+	w, is := numberIn(want)
+	return ok && is && n == w
+}
+
+func numberIn(s string) (float64, bool) {
+	n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	return n, err == nil
 }
 
 // condRule writes one picked condition as an expression, with the meaning the
@@ -330,6 +453,16 @@ func condOperand(o string) (expr string, plain bool) {
 		b, _ := json.Marshal(v)
 		return fmt.Sprintf("sum(filter(%s ?? [], string(.%s ?? %s) == %s), (.%s ?? 0))", table, by, none, b, col), false
 	}
+	if from, to, two := strings.Cut(rest, ":"); two { // the time between two dates; + counts the last day too
+		fn := map[string]string{"days": "daysBetween", "months": "monthsBetween"}[strings.TrimSuffix(kind, "+")]
+		if fn == "" || !keyRe.MatchString(from) || !keyRe.MatchString(to) {
+			return "", false
+		}
+		if strings.HasSuffix(kind, "+") {
+			to = "addDays(" + to + ", 1)"
+		}
+		return fmt.Sprintf("(%s(%s, %s) ?? 0)", fn, from, to), false
+	}
 	table, col, has := strings.Cut(rest, ".")
 	switch {
 	case !keyRe.MatchString(table):
@@ -410,11 +543,18 @@ func keepCells(fd, data map[string]any, held []any) error {
 		}
 		return out
 	}
-	used := map[int]bool{}
+	used, looks := make([]bool, len(held)), make([]string, len(held)) // each row is written out once, not for every row sent
 	match := func(i int, row map[string]any) map[string]any {
 		want := asJSON(shown(row))
 		fits := func(j int) map[string]any {
-			if h, ok := held[j].(map[string]any); ok && !used[j] && asJSON(shown(h)) == want {
+			h, ok := held[j].(map[string]any)
+			if !ok || used[j] {
+				return nil
+			}
+			if looks[j] == "" {
+				looks[j] = asJSON(shown(h))
+			}
+			if looks[j] == want {
 				used[j] = true
 				return h
 			}

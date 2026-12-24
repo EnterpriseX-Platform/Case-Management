@@ -423,10 +423,19 @@ func (s *Service) PublicSend(ctx context.Context, app, process, ticket, notice s
 	}
 	data = onlyAsked(f, data)
 	// everything a person can get wrong is found before a number is given out
-	ComputeForm(f, data, map[string]any{})
-	if err := s.checkForm(ctx, part.VersionID, f, data, nil, nil); err != nil {
+	tidyKinds(f, data)
+	shown, strip, err := s.answers(ctx, by, f, f, data, map[string]any{})
+	if err != nil {
 		return nil, err
 	}
+	if err := specKinds(f, data, shown, nil); err != nil {
+		return nil, err
+	}
+	ComputeForm(f, data, map[string]any{})
+	if err := s.checkForm(ctx, part.VersionID, f, data, nil, shown); err != nil {
+		return nil, err
+	}
+	strip()
 	if v, err := s.S.GetVersion(ctx, part.VersionID); err != nil {
 		return nil, err
 	} else if err := applyData(asTheForm(v.Model, f), nil, ownCopy(data)); err != nil {

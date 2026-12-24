@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -33,12 +34,41 @@ func ComputeForm(f *store.Form, data, caseVars map[string]any) {
 	}
 	fs := fields(f)
 	dropCalc(fs, data, 0)
-	caseVars = layer(caseVars, map[string]any{}) // a copy: what was worked out before is not a part of it
-	dropCalc(fs, caseVars, 99)
+	held := layer(caseVars, map[string]any{}) // a copy: what was worked out before is not a part of it
+	dropCalc(fs, held, 99)
 	scoreFields(fs, data)
-	for range 3 { // one may use another that stands further down
-		computeFields(fs, data, caseVars, 0)
+	// one may use another that stands further down, which uses another: until
+	// nothing changes any more. Two that ask for each other stop in the end.
+	w := &sums{read: map[string]*engine.Formula{}}
+	for range min(calcs(fs), 200) + 2 {
+		if !w.once(fs, data, []map[string]any{held}, 0) {
+			break
+		}
 	}
+	// a result whose parts were emptied goes away from the case too
+	for _, fd := range fs {
+		k, calc := strOf(fd["key"]), strOf(fd["calc"])
+		if _, there := data[k]; there || strings.TrimSpace(calc) == "" || caseVars[k] == nil {
+			continue
+		}
+		if slices.ContainsFunc(wordsRe.FindAllString(calc, -1), func(x string) bool { return x != k && caseVars[x] != nil }) {
+			data[k] = nil
+		}
+	}
+}
+
+// calcs counts the calculated fields and columns.
+func calcs(fs []map[string]any) int {
+	n := 0
+	for _, fd := range fs {
+		if strings.TrimSpace(strOf(fd["calc"])) != "" {
+			n++
+		}
+		if fd["type"] == "table" {
+			n += calcs(subFields(fd, "columns"))
+		}
+	}
+	return n
 }
 
 // dropCalc takes the calculated values out of what was sent: they are ours.
@@ -60,43 +90,66 @@ func dropCalc(fs []map[string]any, data map[string]any, depth int) {
 	}
 }
 
-func computeFields(fs []map[string]any, data, above map[string]any, depth int) {
+// sums works out the calculated values of one form. The formulas are read
+// once: a table has the same ones in every row.
+type sums struct{ read map[string]*engine.Formula }
+
+// once works everything out from what is there now, and says whether anything
+// came out different from before.
+func (w *sums) once(fs []map[string]any, data map[string]any, above []map[string]any, depth int) (changed bool) {
+	all := append(slices.Clip(above), data)
 	for _, fd := range fs { // tables first: fields add up their columns
-		k, _ := fd["key"].(string)
-		if t, _ := fd["type"].(string); t != "table" || depth > 3 {
+		if fd["type"] != "table" || depth > 3 {
 			continue
 		}
-		rows, _ := data[k].([]any)
-		for _, r := range rows {
-			if row, ok := r.(map[string]any); ok {
-				computeFields(subFields(fd, "columns"), row, layer(above, data), depth+1)
+		cols := subFields(fd, "columns")
+		for _, r := range listIn(data[strOf(fd["key"])]) {
+			if row, ok := r.(map[string]any); ok && w.once(cols, row, all, depth+1) {
+				changed = true
 			}
 		}
 	}
 	for _, fd := range fs {
-		k, _ := fd["key"].(string)
-		calc, _ := fd["calc"].(string)
+		k, calc := strOf(fd["key"]), strOf(fd["calc"])
+		old, had := data[k]
 		if strings.TrimSpace(calc) == "" {
 			if dec, ok := decimalsOf(fd); ok {
-				if n, ok := data[k].(float64); ok {
-					data[k] = roundTo(n, dec)
+				if n, ok := old.(float64); ok && roundTo(n, dec) != n {
+					data[k], changed = roundTo(n, dec), true
 				}
 			}
 			continue
 		}
-		v, err := engine.EvalAny(calc, layer(above, data))
-		if err != nil || v == nil {
+		v := w.value(fd, calc, all)
+		switch {
+		case v == nil && had:
 			delete(data, k)
-			continue
+			changed = true
+		case v != nil && !reflect.DeepEqual(old, v):
+			data[k], changed = v, true
 		}
-		if n, ok := number(v); ok {
-			if dec, ok := decimalsOf(fd); ok {
-				n = roundTo(n, dec)
-			}
-			v = n
-		}
-		data[k] = v
 	}
+	return changed
+}
+
+func (w *sums) value(fd map[string]any, calc string, all []map[string]any) any {
+	f := w.read[calc]
+	if f == nil {
+		f = &engine.Formula{Src: calc}
+		w.read[calc] = f
+	}
+	v, err := f.EvalIn(all...)
+	if err != nil {
+		return nil
+	}
+	n, ok := number(v)
+	if !ok {
+		return v
+	}
+	if dec, ok := decimalsOf(fd); ok {
+		return roundTo(n, dec)
+	}
+	return steady(n)
 }
 
 func number(v any) (float64, bool) {

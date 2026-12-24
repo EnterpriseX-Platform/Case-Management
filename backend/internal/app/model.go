@@ -17,6 +17,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -312,42 +313,71 @@ func checkDataFields(fs []store.DataField, depth int) (map[string]bool, error) {
 	return seen, nil
 }
 
-// recalcRows works out the calculated columns of the tables in vars.
-func recalcRows(fs []store.DataField, vars, above map[string]any) {
+// recalcRows works out the calculated columns of the tables in vars, and says
+// whether one came out different from before.
+func recalcRows(fs []store.DataField, vars, above map[string]any) (changed bool) {
 	for _, f := range fs {
 		if len(f.Columns) == 0 {
 			continue
 		}
 		rows, _ := vars[f.Key].([]any)
+		if len(rows) == 0 {
+			continue
+		}
+		all := layer(above, vars)
 		for _, r := range rows {
 			row, ok := r.(map[string]any)
 			if !ok {
 				continue
 			}
-			all := layer(above, vars)
-			recalcRows(f.Columns, row, all)
+			changed = recalcRows(f.Columns, row, all) || changed
 			for _, c := range f.Columns {
 				if c.Calc == "" {
 					continue
 				}
 				if v, err := engine.EvalAny(c.Calc, layer(all, row)); err == nil {
-					row[c.Key] = roundField(c, v)
+					changed = putWorked(c, row, v) || changed
 				}
 			}
 		}
 	}
+	return changed
 }
 
+// putWorked keeps what came out of the formula of a field.
+func putWorked(f store.DataField, in map[string]any, v any) (changed bool) {
+	if n, ok := v.(float64); ok {
+		v = steady(n)
+	}
+	v = roundField(f, v)
+	if old, had := in[f.Key]; had && reflect.DeepEqual(old, v) {
+		return false
+	}
+	in[f.Key] = v
+	return true
+}
+
+// recalc works the calculated fields out until nothing changes any more: one
+// may use another that stands further down.
 func recalc(m *CaseModel, vars map[string]any) {
-	recalcRows(m.Data, vars, nil)
-	for pass := 0; pass < 3; pass++ { // calc fields may depend on each other
+	n := 0
+	for _, f := range m.Data {
+		if n++; f.Calc == "" {
+			n += len(f.Columns) - 1
+		}
+	}
+	for range min(n, 200) + 2 {
+		changed := recalcRows(m.Data, vars, nil)
 		for _, f := range m.Data {
 			if f.Calc == "" {
 				continue
 			}
 			if v, err := engine.EvalAny(f.Calc, vars); err == nil {
-				vars[f.Key] = roundField(f, v)
+				changed = putWorked(f, vars, v) || changed
 			}
+		}
+		if !changed {
+			return
 		}
 	}
 }

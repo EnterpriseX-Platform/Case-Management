@@ -84,6 +84,9 @@ func checkFields(fs []map[string]any, depth int) error {
 		if !fieldTypes[t] {
 			return invalid("field %s: unknown type %q", k, t)
 		}
+		if _, err := wholePattern(strOf(fd["pattern"])); err != nil {
+			return invalid("%v: the format %q cannot be checked here; write it in another way", fd["label"], strOf(fd["pattern"]))
+		}
 		if err := checkDecimals(fd); err != nil {
 			return invalid("field %s: %v", k, err)
 		}
@@ -176,7 +179,7 @@ func validateForm(f *store.Form, data, held map[string]any, shown []string) erro
 				errs = append(errs, msg(fmt.Sprintf("at most %d characters", int(mx))))
 			}
 			if pat, _ := fd["pattern"].(string); pat != "" && sv != "" {
-				if re, err := regexp.Compile("^(?:" + pat + ")$"); err == nil && !re.MatchString(sv) {
+				if re, err := wholePattern(pat); err == nil && !re.MatchString(sv) {
 					errs = append(errs, msg("wrong format"))
 				}
 			}
@@ -220,6 +223,14 @@ func outsideLimits(fd map[string]any, n float64) string {
 		return fmt.Sprintf("must be ≤ %v", mx)
 	}
 	return ""
+}
+
+var pageLetter = regexp.MustCompile(`\\u([0-9A-Fa-f]{4})`)
+
+// wholePattern reads the format of a text: all of it has to fit. The page has
+// another way to write a letter by its number, \u0E01.
+func wholePattern(p string) (*regexp.Regexp, error) {
+	return regexp.Compile("^(?:" + pageLetter.ReplaceAllString(p, `\x{$1}`) + ")$")
 }
 
 func evalVisible(cond string, data map[string]any) (bool, error) {

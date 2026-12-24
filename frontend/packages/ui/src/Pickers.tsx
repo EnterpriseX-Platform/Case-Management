@@ -53,6 +53,11 @@ const OPS: Record<string, Op[]> = {
   text: [{ value: "eq", label: "is" }, { value: "ne", label: "is not" }, ...FILLED],
 };
 const opsOf = (k: string) => OPS[k] ?? OPS.text;
+/** A choice or a text that looks like a number or yes/no is marked as text: to the server "1" and 1 are two things. */
+const written = (f: PickField | undefined, r: CondRule, value: string): CondRule => {
+  const k = kindOf(f), text = !!f && !["number", "date", "boolean"].includes(k) && (value === "true" || value === "false" || (value.trim() !== "" && !isNaN(Number(value))));
+  return { ...r, value, kind: text ? "text" : undefined };
+};
 // a yes/no field may bring its own words: the outcome of an approval does
 const yesNo = (f?: PickField) => f?.options?.length ? f.options : [{ value: "true", label: t("Yes") }, { value: "false", label: t("No") }];
 
@@ -91,8 +96,8 @@ export function CondEditor({ cond, fields, onChange, disabled, add = "Add condit
               {!needs ? <span /> : r.other !== undefined
                 ? <Dropdown options={others} value={baseOf(r.other)} disabled={disabled} onChange={(v) => setRule(i, { ...r, other: v })} placeholder="Field" />
                 : f?.list ? <ListChoice f={{ key: "", label: "", type: "select", from: { list: f.list } }} v={r.value} ro={disabled} set={(v) => setRule(i, { ...r, value: v ?? "", kind: "text" })} a={{ "aria-label": t("Value") }} />
-                : opts?.length ? <Dropdown options={opts} value={r.value} disabled={disabled} onChange={(v) => setRule(i, { ...r, value: v })} placeholder="Value" />
-                : <input type={k === "date" ? "date" : k === "number" ? "number" : "text"} step="any" aria-label={t("Value")} placeholder={t("Value")} value={r.value ?? ""} disabled={disabled} onChange={(x) => setRule(i, { ...r, value: x.target.value })} />}
+                : opts?.length ? <Dropdown options={opts} value={r.value} disabled={disabled} onChange={(v) => setRule(i, written(f, r, v ?? ""))} placeholder="Value" />
+                : <input type={k === "date" ? "date" : k === "number" ? "number" : "text"} step="any" aria-label={t("Value")} placeholder={t("Value")} value={r.value ?? ""} disabled={disabled} onChange={(x) => setRule(i, written(f, r, x.target.value))} />}
               <RowsWhere of={r.field} fields={fields} disabled={disabled} onChange={(x) => setRule(i, { ...r, field: x })} />
               {needs && r.other && <RowsWhere of={r.other} fields={fields} disabled={disabled} onChange={(x) => setRule(i, { ...r, other: x })} />}
               {needs && others.length > 0 && <button type="button" className="link pk-swap" disabled={disabled}

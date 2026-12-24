@@ -1391,6 +1391,7 @@ export const TH: Record<string, string> = {
   "Move left": "เลื่อนไปซ้าย",
   "Move right": "เลื่อนไปขวา",
   "Must be a number": "ต้องเป็นตัวเลข",
+  "The number is too long to be kept exactly": "ตัวเลขยาวเกินกว่าจะเก็บได้ครบทุกหลัก",
   "Must be at least": "ต้องไม่น้อยกว่า",
   "Must be at most": "ต้องไม่เกิน",
   "At least": "อย่างน้อย",

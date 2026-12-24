@@ -356,12 +356,35 @@ function parse(src: string): Node {
   return n;
 }
 
+/** The names an expression asks for as `name ?? ""`: is anything filled in? */
+const asksBlank = new WeakMap<Node, string[]>();
+function blanks(n: Node): string[] {
+  const known = asksBlank.get(n);
+  if (known) return known;
+  const out: string[] = [];
+  const walk = (x: unknown): void => {
+    if (Array.isArray(x)) return x.forEach(walk);
+    if (!x || typeof x !== "object") return;
+    const y = x as Node;
+    if (y.k === "bin" && y.op === "??" && y.a.k === "id" && y.b.k === "lit" && y.b.v === "") out.push(y.a.n);
+    Object.values(x).forEach(walk);
+  };
+  walk(n);
+  asksBlank.set(n, out);
+  return out;
+}
+
 /** The value of an expression for this data; throws ExprError when it has none. */
 export function evaluate(src: string, data: Record<string, unknown>): unknown {
   const n = parse(src);
-  check(n, data);
-  const v = run(n, data);
-  return v === undefined ? null : v;
+  // files or choices that were all taken out again are as good as never given
+  const gone = blanks(n).filter((k) => { const v = own(data, k); return Array.isArray(v) && !v.length; });
+  const env = gone.length ? { ...data } : data;
+  for (const k of gone) delete env[k];
+  check(n, env);
+  const v = run(n, env);
+  // divided by nothing: no number, and nothing that could be kept
+  return v === undefined || (typeof v === "number" && !Number.isFinite(v)) ? null : v;
 }
 
 /** Whether something with this condition shows. A condition that cannot be worked out hides nothing: the server checks the field then too. */

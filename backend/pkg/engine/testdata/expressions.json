@@ -327,5 +327,13 @@
   {"expr":"sum(filter(items ?? [], string(.n ?? \"\") == \"2\"), (.price ?? 1))","data":{"items":[{"n":1,"ok":true,"price":10.5,"type":"ทดแทน"},{"price":2,"type":"new"},{"n":2,"ok":false,"type":"ทดแทน"},{"price":7}]},"want":1},
   {"expr":"sum(filter(items ?? [], string(.ok ?? false) == \"true\"), (.price ?? 0))","data":{"items":[{"n":1,"ok":true,"price":10.5,"type":"ทดแทน"},{"price":2,"type":"new"},{"n":2,"ok":false,"type":"ทดแทน"},{"price":7}]},"want":10.5},
   {"expr":"sum(filter(items ?? [], string(.ok ?? false) == \"false\"), (.price ?? 0))","data":{"items":[{"n":1,"ok":true,"price":10.5,"type":"ทดแทน"},{"price":2,"type":"new"},{"n":2,"ok":false,"type":"ทดแทน"},{"price":7}]},"want":9},
-  {"expr":"daysBetween(a, b)","data":{"a":"0001-01-01","b":"2026-01-01"},"want":739616}
+  {"expr":"daysBetween(a, b)","data":{"a":"0001-01-01","b":"2026-01-01"},"want":739616},
+  {"expr":"(docs ?? \"\") == \"\"","data":{"docs":[]},"want":true},
+  {"expr":"(docs ?? \"\") != \"\"","data":{"docs":[]},"want":false},
+  {"expr":"(docs ?? \"\") == \"\"","data":{"docs":["x"]},"want":false},
+  {"expr":"(docs ?? \"\") != \"\"","data":{"docs":["x"]},"want":true},
+  {"expr":"a / b","data":{"a":1,"b":0},"want":null},
+  {"expr":"a / b","data":{"a":0,"b":0},"want":null},
+  {"expr":"(a ?? 0) / (b ?? 0)","want":null},
+  {"expr":"a * b","data":{"a":1e+200,"b":1e+200},"want":null}
 ]

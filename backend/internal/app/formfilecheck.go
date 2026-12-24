@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
@@ -79,6 +80,8 @@ func (s *Service) checkFiles(ctx context.Context, f *store.Form, data, held map[
 	return walk(fields(f), data, "")
 }
 
+// fitsField looks every new file up, also where any kind is taken: a file that
+// is not here must not pass for the proof somebody was asked for.
 func (s *Service) fitsField(ctx context.Context, fd map[string]any, name string, v any, had map[string]bool) error {
 	refs := fileRefs(v)
 	if n, _ := fd["max"].(float64); n > 0 && len(refs) > int(n) {
@@ -90,7 +93,8 @@ func (s *Service) fitsField(ctx context.Context, fd map[string]any, name string,
 		words = append(words, strOf(k))
 	}
 	most, _ := fd["maxMB"].(float64)
-	if len(types) == 0 && most == 0 {
+	refs = slices.DeleteFunc(refs, func(id string) bool { return had[id] })
+	if len(refs) == 0 {
 		return nil
 	}
 	fs, err := s.files()
@@ -98,9 +102,6 @@ func (s *Service) fitsField(ctx context.Context, fd map[string]any, name string,
 		return err
 	}
 	for _, id := range refs {
-		if had[id] {
-			continue
-		}
 		m, err := fs.GetFile(ctx, id)
 		if err != nil || m.Deleted {
 			return invalid("%s: send the file again", name)

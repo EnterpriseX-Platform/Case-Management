@@ -7,6 +7,7 @@ import { said } from "@lowcode/core/said";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, BackStep, DataFieldDef, DataRuleDef, Field, Form, GroupState, SESSION_BACK, Work, workChanged } from "@/lib/api";
 import { asksNothing, computeForm, startValues, still } from "@lowcode/forms/formcalc";
+import { judged } from "@lowcode/forms/judged";
 import { brokenRules } from "@lowcode/forms/rules";
 import { dt, loopLabel } from "@lowcode/core/format";
 import { locale, t } from "@/lib/i18n";
@@ -184,7 +185,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   }, [flush]);
 
   // ---- pages: to read, and to fill in
-  const all = { ...vars, ...d };
+  const all = useMemo(() => (readOnly ? { ...vars, ...d } : judged(fields, d, vars, pages)), [readOnly, fields, d, vars, pages]);
   const act = activePages(alive(laid, (f) => isShown(f, all)), all);
   const pageOf = (f: Field) => f.page ?? pages?.[0]?.key;
   const toRead = readOnly ? [] : act.filter((p) => { const x = fields.filter((f) => pageOf(f) === p.key && !asksNothing(f)); return x.length > 0 && x.every(still); });
