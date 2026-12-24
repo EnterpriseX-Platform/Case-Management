@@ -1,0 +1,29 @@
+#!/bin/sh
+# The tests that keep data, over Postgres: in SHARDS parts at the same time, each
+# in a database of its own. PG is the server, e.g. cm:ci@db:5432.
+set -u
+SHARDS=${SHARDS:-6}
+O=$(mktemp -d)
+for p in app store starters; do
+  go test -c -o "$O/$p.test" "./internal/$p" || exit 1
+done
+run() { # name package pattern
+  ( cd "internal/$2" && CM_TEST_DATABASE_URL="postgres://$PG/$1?sslmode=disable" "$O/$2.test" -test.count=1 -test.timeout=20m -test.run "$3" ) >"$O/$1.out" 2>&1
+  echo $? >"$O/$1.code"
+}
+( cd internal/app && "$O/app.test" -test.list . ) | grep '^Test' >"$O/names" || exit 1
+i=0
+while [ $i -lt "$SHARDS" ]; do
+  run "t$i" app "^($(awk -v n="$SHARDS" -v i=$i 'NR%n==i' "$O/names" | paste -sd '|' -))\$" &
+  i=$((i+1))
+done
+run t$SHARDS store . &
+run t$((SHARDS+1)) starters . &
+wait
+bad=0
+for c in "$O"/*.code; do
+  n=${c%.code}
+  if [ "$(cat "$c")" = 0 ]; then echo "part $(basename "$n"): ok"; else bad=1; echo "part $(basename "$n"): FAILED"; grep -v '^ok' "$n.out" | tail -150; fi
+done
+echo "$(wc -l <"$O/names") tests of the app over Postgres"
+exit $bad
