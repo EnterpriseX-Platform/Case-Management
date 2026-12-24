@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/store"
+	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 )
 
 // The description of the API tells other systems what kind of value every
@@ -192,4 +194,44 @@ func wrongKind(fd map[string]any, v any, at string, depth int, known map[string]
 // year is one of the Buddhist era that nobody turned into a common one.
 func plainDay(x string) bool {
 	return dayOf(x) != "" && x[:4] < "2400" && (len(x) == 10 || x[10] == 'T')
+}
+
+// dataKinds holds values that come into a case without a form (it is opened
+// with them, or somebody who manages it puts them right) to the kinds of the
+// case data: a day is a day there too. What can be read in one way only is
+// written that way. ours says which values were sent just now; the others came
+// from another case and stay as they are.
+func (s *Service) dataKinds(ctx context.Context, p *bpmn.Process, v *store.Version, vars map[string]any, ours func(key string) bool) error {
+	if v.Model == nil || len(vars) == 0 {
+		return nil
+	}
+	m := v.Model
+	for _, key := range s.formKeys(ctx, p, v) { // a form may take more choices than the data names
+		if f, err := s.FormOf(ctx, v.ID, key); err == nil {
+			m = asTheForm(m, f)
+		}
+	}
+	var errs []string
+	for _, f := range m.Data {
+		x, there := vars[f.Key]
+		if !there || emptyValue(x) || f.Calc != "" || !ours(f.Key) {
+			continue
+		}
+		if one, ok := x.(string); ok && f.Type == "list" && len(f.Columns) == 0 {
+			x = []any{one}
+		}
+		x, err := coerce(f, x)
+		if err == nil && f.Type == "date" && !plainDay(fmt.Sprint(x)) {
+			err = fmt.Errorf("must be a date (YYYY-MM-DD)")
+		}
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", firstNonEmpty(f.Label, f.Key), err))
+			continue
+		}
+		vars[f.Key] = x
+	}
+	if len(errs) > 0 {
+		return invalid("%s", strings.Join(errs, "; "))
+	}
+	return nil
 }

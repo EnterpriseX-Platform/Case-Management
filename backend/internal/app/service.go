@@ -354,6 +354,7 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	if err := s.admit(ctx, by, v.ProcessKey, &in); err != nil {
 		return nil, err
 	}
+	sent := in.Vars
 	earlier, err := s.carry(ctx, by, v, &in)
 	if err != nil {
 		return nil, err
@@ -408,6 +409,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 	}
 	if !in.fromParent && !isSystem(by) {
 		if in.Vars, err = s.dropWorkedOut(ctx, v.ID, in.Vars); err != nil {
+			return nil, err
+		}
+		if err := s.dataKinds(ctx, p, v, in.Vars, func(k string) bool { _, ok := sent[k]; return ok }); err != nil {
 			return nil, err
 		}
 		if err := s.checkDataLists(ctx, v.Model, in.Vars, map[string]any{"fiscalYear": float64(fy)}); err != nil {
