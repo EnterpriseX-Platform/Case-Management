@@ -916,7 +916,8 @@ func TestUnknown(t *testing.T) {
 		row, err := d.Write(soon(t), link(t, "127.0.0.1", port, "127.0.0.0/8:"+strconv.Itoa(port)+";plain"), tb,
 			&connect.Change{Does: "change", Key: []string{id}, Rows: connect.All{}, Values: map[string]*string{"v": ptr("new")}, Back: &connect.Back{Columns: []string{"v"}}},
 			func(p []byte) error { proof = p; return nil })
-		if (proof != nil) != (c.word == commit) {
+		// cut during the update its answer may still have come through, or not
+		if (proof != nil) != (c.word == commit) && (c.word != update || c.how != "during") {
 			t.Errorf("%s: sent %v", name, proof != nil)
 		}
 		fate := connect.CannotSay
