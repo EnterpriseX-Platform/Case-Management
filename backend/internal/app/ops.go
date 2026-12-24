@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strings"
 	"sync/atomic"
@@ -47,10 +48,8 @@ func (s *Service) applyOps(ctx context.Context, c *store.Case, p *bpmn.Process, 
 	in := c.Instance
 	now := s.Now()
 	for _, t := range fx.CancelTimers { // disarm also covers jobs of the token
-		if !tokenAlive(in, t) {
-			if err := s.S.DeleteJobsByToken(ctx, in.ID, t); err != nil {
-				return err
-			}
+		if err := s.S.DeleteJobsByToken(ctx, in.ID, t); err != nil {
+			return err
 		}
 	}
 	for _, j := range fx.NewJobs {
@@ -170,6 +169,9 @@ func stands(in *engine.Instance, inc *store.IncidentRec) bool {
 		return in.Status != engine.Cancelled
 	}
 	t := findToken(in, inc.TokenID)
+	if inc.Timer != "" { // the step waits on, its time could not be kept
+		return t != nil && in.Status == engine.Running
+	}
 	return t != nil && t.Wait == engine.WaitIncident
 }
 
@@ -243,12 +245,61 @@ func (s *Service) RunQueues(ctx context.Context, worker string, queues []string,
 	if err != nil {
 		return 0, err
 	}
-	for _, j := range jobs {
-		if err := s.runJob(ctx, j); err != nil {
-			return 0, err
+	for i, j := range jobs {
+		err := s.runJob(ctx, j)
+		if err == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return i, err
+		}
+		// the call was made, but the case could not go on with the answer: the
+		// others are not to wait for it, nor the call to be made for ever
+		if err := s.jobStopped(ctx, j, err); err != nil {
+			return i, err
 		}
 	}
 	return len(jobs), nil
+}
+
+// jobStopped makes an incident of a job whose answer the case could not take.
+// When not even that works, the job waits longer each time.
+func (s *Service) jobStopped(ctx context.Context, j *store.JobRec, why error) error {
+	slog.ErrorContext(ctx, "job", "case", j.CaseID, "step", j.Node, "err", why)
+	if !errors.Is(why, ErrConflict) { // somebody else was busy with the case: only later
+		err := s.tx(ctx, func(ctx context.Context) error {
+			c, err := s.S.GetCase(ctx, j.CaseID)
+			if err != nil {
+				return err
+			}
+			if c.Instance.Status != engine.Running {
+				return s.S.DeleteJob(ctx, j.ID)
+			}
+			p, _, err := s.Process(ctx, c.VersionID)
+			if err != nil {
+				return err
+			}
+			fx, err := s.E.FailJob(ctx, p, c.Instance, j.TokenID, why)
+			if errors.Is(err, engine.ErrNotWaiting) {
+				return s.S.DeleteJob(ctx, j.ID)
+			}
+			if err != nil {
+				return err
+			}
+			if err := s.S.DeleteJob(ctx, j.ID); err != nil {
+				return err
+			}
+			Metrics.JobsFailed.Add(1)
+			return s.apply(ctx, SystemActor("job"), c, p, fx)
+		})
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+	}
+	j.Attempts++
+	j.Status, j.LastError, j.LeaseUntil = store.JobPending, why.Error(), nil
+	j.NextRunAt = s.Now().Add(backoff(j.Attempts))
+	return s.S.PutJob(ctx, j)
 }
 
 func (s *Service) runJob(ctx context.Context, j *store.JobRec) error {
@@ -397,6 +448,9 @@ func (s *Service) ResolveIncident(ctx context.Context, by Actor, incidentID, act
 		switch action {
 		case "retry":
 			mark("retried")
+			if inc.Timer != "" {
+				return &engine.Effects{}, s.timerAgain(ctx, inc)
+			}
 			return s.E.Retry(ctx, p, c.Instance, inc.TokenID, by.ID)
 		case "move":
 			mark("moved")

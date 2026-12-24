@@ -6,7 +6,10 @@
 // applies the effects inside one transaction.
 package engine
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type InstanceStatus string
 
@@ -120,6 +123,8 @@ type Timer struct {
 	TokenID    string    `json:"tokenId"`
 	Node       string    `json:"node"` // catch event / boundary / gateway target node
 	DueAt      time.Time `json:"dueAt"`
+	// Tries counts how often what it leads to could not be done.
+	Tries int `json:"tries,omitempty"`
 }
 
 type StartChild struct {
@@ -173,4 +178,37 @@ type Effects struct {
 	NewJobs       []Job        `json:"newJobs,omitempty"`
 	Incidents     []Incident   `json:"incidents,omitempty"`
 	Completed     bool         `json:"completed,omitempty"`
+}
+
+// forget drops work, timers and calls asked for by tokens that are done with
+// them, and sub-cases of calls that were taken back.
+func (fx *Effects) forget(work, timers, children []string) {
+	in := func(ids []string, id string) bool { return slices.Contains(ids, id) }
+	fx.NewWork = slices.DeleteFunc(fx.NewWork, func(x WorkItem) bool { return in(work, x.TokenID) })
+	fx.NewTimers = slices.DeleteFunc(fx.NewTimers, func(x Timer) bool { return in(timers, x.TokenID) })
+	fx.NewJobs = slices.DeleteFunc(fx.NewJobs, func(x Job) bool { return in(timers, x.TokenID) })
+	fx.StartChildren = slices.DeleteFunc(fx.StartChildren, func(x StartChild) bool { return in(children, x.ParentToken) })
+}
+
+// Then adds the effects of a later step to those of earlier ones that were
+// not applied yet: what the later step takes back is never asked for.
+func (fx *Effects) Then(b *Effects) *Effects {
+	if fx == nil {
+		return b
+	}
+	if b == nil {
+		return fx
+	}
+	fx.forget(b.CancelWork, b.CancelTimers, b.CancelChild)
+	fx.NewWork = append(fx.NewWork, b.NewWork...)
+	fx.CancelWork = append(fx.CancelWork, b.CancelWork...)
+	fx.NewTimers = append(fx.NewTimers, b.NewTimers...)
+	fx.CancelTimers = append(fx.CancelTimers, b.CancelTimers...)
+	fx.StartChildren = append(fx.StartChildren, b.StartChildren...)
+	fx.CancelChild = append(fx.CancelChild, b.CancelChild...)
+	fx.Outbound = append(fx.Outbound, b.Outbound...)
+	fx.NewJobs = append(fx.NewJobs, b.NewJobs...)
+	fx.Incidents = append(fx.Incidents, b.Incidents...)
+	fx.Completed = fx.Completed || b.Completed
+	return fx
 }

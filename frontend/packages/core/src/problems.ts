@@ -28,6 +28,9 @@ const TEXTS: Record<string, string> = {
   "role-empty": "nobody has the role “{role}” yet",
   "each-not-list": "“{field}” is not a table or a list: choose another",
   "no-otherwise": "say where the case goes when no condition fits",
+  "start-event": "nothing opens a case from this start by itself: a person or another system opens it",
+  "event-sub": "a part that starts by an event is not run yet: take it out",
+  "each-early": "the condition to stop before every one is done is not followed: everyone is waited for",
   panel: "{why}",
   flow: "{why}",
 };

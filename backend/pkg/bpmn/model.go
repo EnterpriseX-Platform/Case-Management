@@ -87,6 +87,8 @@ type MultiInstance struct {
 	Collection  string `json:"collection"` // variable holding a list
 	ElementVar  string `json:"elementVariable"`
 	Cardinality string `json:"cardinality,omitempty"`
+	// Completion is kept to say that it is not followed.
+	Completion string `json:"completion,omitempty"`
 }
 
 type Flow struct {

@@ -44,7 +44,7 @@ func (s *Service) straighten(ctx context.Context, c *store.Case, p *bpmn.Process
 		if err != nil {
 			return nil, err
 		}
-		fx = mergeFx(fx, x)
+		fx = fx.Then(x)
 	}
 	return fx, nil
 }

@@ -129,6 +129,9 @@ func walk(p *Process, parent *xnode, scope string) {
 					if lc := cc.child("loopCardinality"); lc != nil {
 						mi.Cardinality = strings.TrimSpace(lc.Text)
 					}
+					if cc := cc.child("completionCondition"); cc != nil {
+						mi.Completion = strings.TrimSpace(cc.Text)
+					}
 					n.MultiInstance = mi
 				case "extensionElements":
 					for _, e := range cc.Children {

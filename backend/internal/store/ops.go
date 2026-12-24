@@ -58,6 +58,7 @@ type IncidentRec struct {
 	Message    string         `json:"message"`
 	Letter     string         `json:"letter,omitempty"` // a letter that did not go out by itself: the case went on
 	Work       string         `json:"work,omitempty"`   // and the finished work it belongs to
+	Timer      string         `json:"timer,omitempty"`  // a time that came, and what it leads to could not be done
 	Status     IncidentStatus `json:"status"`
 	CreatedAt  time.Time      `json:"createdAt"`
 	ResolvedAt *time.Time     `json:"resolvedAt,omitempty"`

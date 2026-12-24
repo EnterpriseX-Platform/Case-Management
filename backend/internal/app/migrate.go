@@ -145,7 +145,7 @@ func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, dst 
 		if err != nil {
 			return err
 		}
-		all = mergeFx(all, fx)
+		all = all.Then(fx)
 	}
 	if all == nil {
 		return s.S.PutCase(ctx, c)

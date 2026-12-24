@@ -489,11 +489,9 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 			}
 		}
 	}
-	for _, t := range fx.CancelTimers {
-		if !tokenAlive(in, t) {
-			if err := s.S.DeleteTimersByToken(ctx, in.ID, t); err != nil {
-				return nil, err
-			}
+	for _, t := range fx.CancelTimers { // also of a token that went on: they belong to the step it left
+		if err := s.S.DeleteTimersByToken(ctx, in.ID, t); err != nil {
+			return nil, err
 		}
 	}
 	for _, tm := range fx.NewTimers {
@@ -558,7 +556,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 				if err := s.audit(ctx, by, "step.skip", "case", c.ID, map[string]any{"node": wi.Node}); err != nil {
 					return nil, err
 				}
-				skipped = mergeFx(skipped, ef)
+				skipped = skipped.Then(ef)
 				continue
 			}
 		}
@@ -662,33 +660,6 @@ func skip(b store.Binding, vars map[string]any) bool {
 	if b.Condition != "" {
 		ok, err := engine.EvalBool(b.Condition, vars)
 		return err == nil && !ok
-	}
-	return false
-}
-
-func mergeFx(a, b *engine.Effects) *engine.Effects {
-	if a == nil {
-		return b
-	}
-	if b == nil {
-		return a
-	}
-	a.NewWork = append(a.NewWork, b.NewWork...)
-	a.CancelWork = append(a.CancelWork, b.CancelWork...)
-	a.NewTimers = append(a.NewTimers, b.NewTimers...)
-	a.CancelTimers = append(a.CancelTimers, b.CancelTimers...)
-	a.StartChildren = append(a.StartChildren, b.StartChildren...)
-	a.CancelChild = append(a.CancelChild, b.CancelChild...)
-	a.Outbound = append(a.Outbound, b.Outbound...)
-	a.Completed = a.Completed || b.Completed
-	return a
-}
-
-func tokenAlive(in *engine.Instance, tok string) bool {
-	for _, t := range in.Tokens {
-		if t.ID == tok {
-			return true
-		}
 	}
 	return false
 }
@@ -1254,47 +1225,6 @@ func (s *Service) Signal(ctx context.Context, by Actor, name string, vars map[st
 	return s.S.Tx(ctx, func(ctx context.Context) error {
 		return s.deliver(ctx, by, &store.Case{ID: "-"}, engine.Outbound{Kind: "signal", Name: name, Vars: vars})
 	})
-}
-
-// RunTimers fires due timers; called periodically by the worker.
-func (s *Service) RunTimers(ctx context.Context) (int, error) {
-	fired := 0
-	for {
-		var batch int
-		err := s.tx(ctx, func(ctx context.Context) error {
-			ts, err := s.S.DueTimers(ctx, s.Now(), 50)
-			if err != nil {
-				return err
-			}
-			batch = len(ts)
-			for _, tm := range ts {
-				if err := s.S.DeleteTimer(ctx, tm.ID); err != nil {
-					return err
-				}
-				c, err := s.S.GetCase(ctx, tm.InstanceID)
-				if err != nil || c.Instance.Status != engine.Running {
-					continue
-				}
-				p, _, err := s.Process(ctx, c.VersionID)
-				if err != nil {
-					return err
-				}
-				fx, err := s.E.FireTimer(ctx, p, c.Instance, *tm)
-				if err != nil {
-					return err
-				}
-				if err := s.apply(ctx, SystemActor("timer"), c, p, fx); err != nil {
-					return err
-				}
-				fired++
-				Metrics.TimersFired.Add(1)
-			}
-			return nil
-		})
-		if err != nil || batch < 50 {
-			return fired, err
-		}
-	}
 }
 
 func contains(s []string, v string) bool {

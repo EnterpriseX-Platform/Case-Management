@@ -87,6 +87,12 @@ func problemText(p Problem) string {
 		return fmt.Sprintf("the letter %q is signed by the role %q, which %s people have: nobody would be chosen", p.Args["letter"], p.Args["role"], p.Args["people"])
 	case "each-not-list":
 		return fmt.Sprintf("%q is not a table, so nothing can be done once per row of it", p.Args["field"])
+	case "start-event":
+		return "nothing opens a case from this start by itself: a person or another system opens it"
+	case "event-sub":
+		return "a part that starts by an event is not run yet"
+	case "each-early":
+		return "the condition to stop before every one is done is not followed"
 	case "no-otherwise":
 		return "no way is marked for all other cases"
 	}
@@ -243,6 +249,12 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 				say("error", "flow", id, "why", fmt.Sprintf("it sends back to %q, which is not in the flow", t))
 			}
 		}
+		if n.Ext["eventSubProcess"] != "" {
+			say("error", "event-sub", id)
+		}
+		if n.MultiInstance != nil && n.MultiInstance.Completion != "" {
+			say("warning", "each-early", id)
+		}
 		if mi := n.MultiInstance; mi != nil && mi.Collection != "" {
 			switch k := engine.RowField(mi.Collection); {
 			case k == "":
@@ -254,6 +266,10 @@ func (s *Service) problems(ctx context.Context, v *store.Version) ([]Problem, er
 			}
 		}
 		switch n.Type {
+		case bpmn.StartEvent:
+			if n.Event != bpmn.EvNone && n.Parent == "" {
+				say("warning", "start-event", id)
+			}
 		case bpmn.UserTask, bpmn.ManualTask, bpmn.Task:
 			s.checkPeople(ctx, v, p, n, b, pn, say)
 			span(id, n.Ext["sla"])

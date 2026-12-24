@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,30 +155,86 @@ func (r *run) remove(t *Token) {
 
 // drain processes queued tokens until all are waiting or consumed.
 func (r *run) drain() error {
-	for guard := 0; len(r.q) > 0; guard++ {
+	for guard := 0; r.in.Status == Running; guard++ {
 		if guard > 100000 {
 			return errors.New("engine: step limit exceeded (infinite loop?)")
 		}
-		t := r.q[0]
-		r.q = r.q[1:]
-		if r.in.Status != Running {
-			return nil
-		}
-		if err := r.enter(t); err != nil {
-			var be *BPMNError
-			if errors.As(err, &be) {
-				if err := r.throwError(t, be.Code, be.Message); err != nil {
-					return err
-				}
+		if len(r.q) == 0 {
+			// everybody waits: a condition may have come true, or the last
+			// token a join waited for may have gone elsewhere
+			if r.evalConditions() {
 				continue
 			}
-			// Technical failure: park the token as an incident instead of
-			// failing the whole case. Operators retry, fix data or move it.
-			r.raiseIncident(t, err)
+			going, err := r.releaseJoin()
+			if err != nil {
+				return err
+			}
+			if !going {
+				break
+			}
+			continue
+		}
+		t := r.q[0]
+		r.q = r.q[1:]
+		if err := r.enter(t); err != nil {
+			if err := r.failed(t, err); err != nil {
+				return err
+			}
 		}
 	}
-	r.evalConditions()
+	r.stuck()
 	return nil
+}
+
+// failed: a business error is thrown into the model. After a technical one the
+// token is parked as an incident instead of failing the whole case: operators
+// retry, fix data or move it.
+func (r *run) failed(t *Token, err error) error {
+	var be *BPMNError
+	if errors.As(err, &be) {
+		return r.throwError(t, be.Code, be.Message)
+	}
+	r.raiseIncident(t, err)
+	return nil
+}
+
+// releaseJoin lets one inclusive join go on that nothing can reach any more.
+func (r *run) releaseJoin() (bool, error) {
+	for _, t := range r.in.Tokens {
+		n := r.p.Nodes[t.Node]
+		if t.Wait != WaitJoin || n == nil || n.Type != bpmn.InclusiveGateway || !r.nobodyComes(t.Scope, n) {
+			continue
+		}
+		r.gather(t, n)
+		if err := r.inclusiveSplit(t, n); err != nil {
+			return true, r.failed(t, err)
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// stuck: only joins are left waiting, each for a way that nobody walks any
+// more. Nothing could ever move the case, so somebody is told.
+func (r *run) stuck() {
+	if r.in.Status != Running {
+		return
+	}
+	var join *Token
+	for _, t := range r.in.Tokens {
+		switch t.Wait {
+		case WaitJoin:
+			if join == nil {
+				join = t
+			}
+		case WaitScope, WaitMulti: // what is inside says whether it goes on
+		default:
+			return
+		}
+	}
+	if join != nil {
+		r.raiseIncident(join, errors.New("the case waits here for a way that ended somewhere else"))
+	}
 }
 
 // asked forgets who a step was opened again for and what was asked: that was
@@ -627,27 +684,36 @@ func (r *run) join(t *Token, n *bpmn.Node, need int) bool {
 
 func (r *run) inclusiveJoin(t *Token, n *bpmn.Node) bool {
 	r.addWaiting(t, WaitJoin)
-	// fire only when no other live token of the scope can still reach n
+	if !r.nobodyComes(t.Scope, n) {
+		return false
+	}
+	r.gather(t, n)
+	return true
+}
+
+// nobodyComes: no other live token of the scope can still reach n.
+func (r *run) nobodyComes(scope string, n *bpmn.Node) bool {
 	for _, x := range r.in.Tokens {
-		if x.Scope != t.Scope || x.Node == n.ID {
-			continue
-		}
-		if r.canReach(x.Node, n.ID) {
+		if x.Scope == scope && x.Node != n.ID && r.canReach(x.Node, n.ID) {
 			return false
 		}
 	}
 	for _, x := range r.q {
-		if x.Scope == t.Scope && x.Node != n.ID && r.canReach(x.Node, n.ID) {
+		if x.Scope == scope && x.Node != n.ID && r.canReach(x.Node, n.ID) {
 			return false
 		}
 	}
+	return true
+}
+
+// gather makes the tokens that wait at join n one: t, which goes on.
+func (r *run) gather(t *Token, n *bpmn.Node) {
 	for _, x := range append([]*Token(nil), r.in.Tokens...) {
 		if x.Node == n.ID && x.Wait == WaitJoin && x.Scope == t.Scope {
 			r.remove(x)
 		}
 	}
 	t.Wait = WaitNone
-	return true
 }
 
 func (r *run) canReach(from, to string) bool {
@@ -660,6 +726,9 @@ func (r *run) canReach(from, to string) bool {
 			continue
 		}
 		seen[id] = true
+		if r.p.Nodes[id] == nil { // not moved to this version yet: nobody can say
+			return true
+		}
 		for _, fid := range r.p.Nodes[id].Outgoing {
 			tg := r.p.Flows[fid].Target
 			if tg == to {
@@ -752,6 +821,7 @@ func (r *run) cancelToken(t *Token) {
 	r.cancelScope(t.ID)
 	r.disarm(t)
 	if t.Wait == WaitCall {
+		r.fx.forget(nil, nil, []string{t.ID})
 		r.fx.CancelChild = append(r.fx.CancelChild, t.ID)
 	}
 	r.remove(t)
@@ -772,7 +842,10 @@ func (r *run) armBoundaries(t *Token, n *bpmn.Node) {
 	}
 }
 
+// disarm takes back what was asked for on behalf of t: kept work, timers and
+// calls, and those of this very run, which nobody has seen yet.
 func (r *run) disarm(t *Token) {
+	r.fx.forget([]string{t.ID}, []string{t.ID}, nil)
 	r.fx.CancelWork = append(r.fx.CancelWork, t.ID)
 	r.fx.CancelTimers = append(r.fx.CancelTimers, t.ID)
 }
@@ -847,38 +920,21 @@ func (r *run) matchBoundary(activity string, ev bpmn.EventKind, code string) *bp
 	return catchAll
 }
 
-func (r *run) evalConditions() {
-	for again := true; again && r.in.Status == Running; {
-		again = false
-		for _, t := range append([]*Token(nil), r.in.Tokens...) {
-			if t.Wait == WaitCondition {
-				if ok, _ := evalBool(t.Cond, r.vars(t)); ok {
-					r.remove(t)
-					t.Cond = ""
-					r.leave(t)
-					again = true
-				}
-			}
+// evalConditions moves the tokens whose condition is true now.
+func (r *run) evalConditions() bool {
+	moved := false
+	for _, t := range append([]*Token(nil), r.in.Tokens...) {
+		if t.Wait != WaitCondition {
+			continue
 		}
-		if again {
-			_ = r.drainNoCond()
+		if ok, _ := evalBool(t.Cond, r.vars(t)); ok {
+			r.remove(t)
+			t.Cond = ""
+			r.leave(t)
+			moved = true
 		}
 	}
-}
-
-func (r *run) drainNoCond() error {
-	q := r.q
-	r.q = nil
-	for len(q) > 0 {
-		t := q[0]
-		q = q[1:]
-		if err := r.enter(t); err != nil {
-			return err
-		}
-		q = append(q, r.q...)
-		r.q = nil
-	}
-	return nil
+	return moved
 }
 
 func (r *run) due(expr string) (time.Time, error) {
@@ -1020,9 +1076,17 @@ func (e *Engine) FireTimer(ctx context.Context, p *bpmn.Process, in *Instance, t
 	}
 	n := p.Nodes[tm.Node]
 	switch {
+	case n == nil: // the version the case moved to has no such timer
+		return r.fx, nil
 	case n.Type == bpmn.BoundaryEvent:
+		if n.AttachedTo != t.Node { // the deadline of a step the token has left
+			return r.fx, nil
+		}
 		r.fireBoundary(t, n)
 	case t.Wait == WaitEventGW:
+		if !slices.ContainsFunc(p.Nodes[t.Node].Outgoing, func(f string) bool { return p.Flows[f].Target == n.ID }) {
+			return r.fx, nil
+		}
 		r.resolveEventGW(t, n.ID)
 	case t.Wait == WaitTimer && t.Node == n.ID && n.Type == bpmn.UserTask: // the day of a round has come
 		r.ask(t, n)

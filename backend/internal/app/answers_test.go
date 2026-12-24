@@ -345,6 +345,22 @@ func TestProblems(t *testing.T) {
 	if _, err := k.s.Transition(k.ctx, designer, v.ID, "submit"); !errors.As(err, &refused) || !errors.Is(err, app.ErrInvalid) {
 		t.Fatalf("submitted: %v", err)
 	}
+	// what the flow may hold but nothing follows is said before it is published
+	v = k.draft("silent", cmHead+`<startEvent id="s"/><startEvent id="daily"><timerEventDefinition><timeCycle>R/P1D</timeCycle></timerEventDefinition></startEvent>
+	<userTask id="a" cm:role="clerk"><multiInstanceLoopCharacteristics><loopCardinality>3</loopCardinality><completionCondition>nrOfCompletedInstances &gt; 1</completionCondition></multiInstanceLoopCharacteristics></userTask><endEvent id="e"/>
+	<subProcess id="ev" triggeredByEvent="true"><startEvent id="m"><messageEventDefinition messageRef="x"/></startEvent><endEvent id="me"/><sequenceFlow id="9" sourceRef="m" targetRef="me"/></subProcess>
+	<sequenceFlow id="1" sourceRef="s" targetRef="a"/><sequenceFlow id="2" sourceRef="daily" targetRef="a"/><sequenceFlow id="3" sourceRef="a" targetRef="e"/></process></definitions>`, nil)
+	ps, err = k.s.VersionProblems(k.ctx, designer, v.ID)
+	k.ok(err)
+	got = map[string]string{}
+	for _, p := range ps {
+		got[p.Node+" "+p.Code] = p.Level
+	}
+	for x, level := range map[string]string{"daily start-event": "warning", "a each-early": "warning", "ev event-sub": "error", "m start-event": "", "s start-event": ""} {
+		if got[x] != level {
+			t.Errorf("%s: %q, want %s", x, got[x], level)
+		}
+	}
 	// a condition on a field nothing fills in, and "one per row" of a text
 	v = k.draft("vague", flow(`<userTask id="a" cm:role="clerk"><multiInstanceLoopCharacteristics cm:collection="name"/></userTask>`), &store.CaseModel{Data: []store.DataField{{Key: "name", Label: "Name", Type: "text"}}})
 	if ps, _ = k.s.VersionProblems(k.ctx, designer, v.ID); len(ps) != 1 || ps[0].Code != "each-not-list" {
