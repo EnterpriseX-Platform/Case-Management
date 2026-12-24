@@ -709,6 +709,9 @@ func (s *Service) runAction(ctx context.Context, by Actor, caseID, key string, d
 			return nil, err
 		}
 	}
+	if err := s.theirFiles(ctx, by, c, asked, data, c.Instance.Vars); err != nil {
+		return nil, err
+	}
 
 	switch act.Kind {
 	case "update":

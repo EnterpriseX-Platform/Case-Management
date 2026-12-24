@@ -206,7 +206,15 @@ func TestAnswersCannotTakeAFileOfThePage(t *testing.T) {
 	k.ok(err)
 	f.Owner = "page:home"
 	k.ok(fs.PutFile(k.ctx, f))
-	c := k.start(cl, "ask", map[string]any{"photo": map[string]any{"id": f.ID, "name": "a.png", "size": 1.0}})
+	named := map[string]any{"photo": map[string]any{"id": f.ID, "name": "a.png", "size": 1.0}}
+	if _, err := k.s.StartCase(k.ctx, cl, app.StartInput{ProcessKey: "ask", Title: "T", Vars: named}); err == nil {
+		t.Fatal("a case was opened with a file of the page")
+	}
+	c := k.start(cl, "ask", nil)
+	c, err = k.s.S.GetCase(k.ctx, c.ID)
+	k.ok(err)
+	c.Instance.Vars["photo"] = named["photo"] // answered before that was refused
+	k.ok(k.s.S.PutCase(k.ctx, c))
 	if l, err := k.s.CaseFiles(k.ctx, cl, c.ID, false); err != nil || len(l) != 0 {
 		t.Fatalf("the case took it: %+v %v", l, err)
 	}

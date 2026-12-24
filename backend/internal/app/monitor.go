@@ -530,6 +530,9 @@ func (s *Service) SetVars(ctx context.Context, by Actor, caseID string, vars map
 		if err := s.keepPlaces(ctx, c, vars); err != nil {
 			return nil, err
 		}
+		if err := s.theirFiles(ctx, by, c, nil, vars, c.Instance.Vars); err != nil {
+			return nil, err
+		}
 		if v, err := s.S.GetVersion(ctx, c.VersionID); err == nil {
 			if err := s.dataKinds(ctx, p, v, vars, func(k string) bool { return asJSON(vars[k]) != asJSON(c.Instance.Vars[k]) }); err != nil {
 				return nil, err

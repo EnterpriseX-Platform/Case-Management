@@ -411,6 +411,9 @@ func (s *Service) startCase(ctx context.Context, by Actor, in StartInput, parent
 		if in.Vars, err = s.dropWorkedOut(ctx, v.ID, in.Vars); err != nil {
 			return nil, err
 		}
+		if err := s.openedWith(ctx, by, p, v, sent); err != nil {
+			return nil, err
+		}
 		if err := s.dataKinds(ctx, p, v, in.Vars, func(k string) bool { _, ok := sent[k]; return ok }); err != nil {
 			return nil, err
 		}
@@ -1153,6 +1156,9 @@ func (s *Service) SaveDraft(ctx context.Context, by Actor, workID string, data m
 		if len(from) > 0 {
 			page = from[0].Page
 		}
+		if err := s.placeFiles(ctx, by, w, data); err != nil {
+			return err
+		}
 		if err := s.S.PutWorkDraft(ctx, w.ID, data, by.ID, page, now); errors.Is(err, store.ErrNotFound) {
 			return conflict("work item was already completed")
 		} else if err != nil {
@@ -1264,6 +1270,9 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 			for k := range systemVars {
 				delete(data, k)
 			}
+		}
+		if err := s.theirFiles(ctx, by, c, asked, data, layer(c.Instance.Vars, w.Input)); err != nil {
+			return err
 		}
 		// an approval must say approve or reject; without it the case silently took the "no" path
 		if f := decision; f != "" {
