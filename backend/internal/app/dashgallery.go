@@ -122,8 +122,8 @@ func (s *Service) CopyDashboard(ctx context.Context, by Actor, dashID, name stri
 		return nil, err
 	}
 	asNew(d)
-	if d.Name = strings.TrimSpace(name); d.Name == "" {
-		d.Name = x.Name
+	if d.Name, d.NameEn = strings.TrimSpace(name), ""; d.Name == "" {
+		d.Name, d.NameEn = x.Name, x.NameEn
 	}
 	return s.putDashboard(ctx, by, d, "copy", func(*store.Dashboard) error { return ErrForbidden })
 }

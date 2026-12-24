@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setIds } from "../src/lib/href.ts";
-import { litEntry } from "../src/lib/menulit.ts";
+import { hasCounts, litEntry } from "../src/lib/menulit.ts";
 
 const menu = [{ key: "h", kind: "home" }, { key: "w", kind: "work" }, { key: "n1", kind: "new", ref: "a" }, { key: "n2", kind: "new", ref: "b" }, { key: "l1", kind: "list", ref: "late" }, { key: "l2", kind: "list", ref: "all" }, { key: "c", kind: "cases" },
   { key: "d", kind: "dashboard", ref: "1" }, { key: "d2", kind: "dashboard", ref: "1/more" }, { key: "x", kind: "link", ref: "https://e.test" }] as const;
@@ -41,4 +41,11 @@ test("the same entry is lit when the address says the id", () => {
   assert.equal(lit("/cases/new", { type: "a" }), "n1");
   assert.equal(lit("/cases/new", { type: d }), undefined);
   setIds({});
+});
+
+test("the menu has numbers of the reader, none while it is seen as a role", () => {
+  assert.equal(hasCounts([{ kind: "work" }]), true);
+  assert.equal(hasCounts([{ kind: "work" }], "clerk"), false);
+  assert.equal(hasCounts([{ kind: "work", count: "none" }, { kind: "list" }]), false);
+  assert.equal(hasCounts([{ kind: "list", count: "own" }]), true);
 });

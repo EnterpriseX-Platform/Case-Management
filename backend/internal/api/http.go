@@ -842,6 +842,9 @@ func (s *Server) Handler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
+		for i, f := range fields {
+			fields[i] = f.In(langCookie(r))
+		}
 		fields = s.S.NamedFields(ctx, c, c.Instance.Vars, fields)
 		c.Labels = nil
 		repeats := s.S.CaseRepeats(ctx, c, fv)
@@ -954,7 +957,7 @@ func (s *Server) Handler() http.Handler {
 				var fields []store.DataField
 				for _, f := range s.S.ShownFields(ctx, v, c.Instance.Vars) {
 					if !fv.Hidden[f.Key] {
-						fields = append(fields, f)
+						fields = append(fields, f.In(langCookie(r)))
 					}
 				}
 				out["fields"] = s.S.NamedFields(ctx, c, vars, fields)

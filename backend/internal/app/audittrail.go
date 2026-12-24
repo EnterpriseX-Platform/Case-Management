@@ -123,6 +123,8 @@ type AuditPage struct {
 	Cases  map[string]string `json:"cases"`  // case id -> number
 	Before int64             `json:"before"` // ask for the next page with this; 0 = no more
 	Apps   []string          `json:"apps,omitempty"`
+	// AppNames are the names of the apps in it, by their keys.
+	AppNames map[string]store.Text `json:"appNames,omitempty"`
 }
 
 // auditApps are the apps whose trail a person may read; all = everything.
@@ -176,11 +178,11 @@ func (s *Service) SearchAudit(ctx context.Context, by Actor, q store.AuditQuery)
 		p.Before = as[len(as)-1].Seq
 	}
 	p.Items, p.Cases = s.auditShown(ctx, by, as)
-	ids := make([]string, 0, len(as))
+	ids, keys := make([]string, 0, len(as)), slices.Clone(q.Apps)
 	for _, a := range as {
-		ids = append(ids, a.Actor)
+		ids, keys = append(ids, a.Actor), append(keys, a.App)
 	}
-	p.People = s.People(ctx, ids...)
+	p.People, p.AppNames = s.People(ctx, ids...), s.appNames(ctx, keys...)
 	if p.Items == nil {
 		p.Items = []*store.Audit{}
 	}
@@ -252,7 +254,7 @@ func (s *Service) ExportAudit(ctx context.Context, by Actor, q store.AuditQuery)
 				res = "refused"
 			}
 			t.Rows = append(t.Rows, []any{a.Seq, a.At.Format("2006-01-02 15:04:05 -07:00"), p.People[a.Actor], a.Actor, a.Action, a.Entity,
-				firstNonEmpty(p.Cases[a.Ref], a.Ref), a.App, a.Rel, a.IP, res, detailText(a.Data)})
+				firstNonEmpty(p.Cases[a.Ref], a.Ref), firstNonEmpty(p.AppNames[a.App].In(langOf(ctx)), a.App), a.Rel, a.IP, res, detailText(a.Data)})
 		}
 		if q.Before = p.Before; q.Before == 0 {
 			break

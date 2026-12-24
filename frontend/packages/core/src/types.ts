@@ -70,10 +70,10 @@ export type Schema = { fields: Field[]; pages?: FormPage[]; /** lines to sign on
 export type SignLine = { label: string; /** the field with the name of who signs */ field?: string };
 export type Choice = { value: string; label: string; color?: string; /** still the words it was made with */ sample?: boolean };
 export type DataFieldDef = {
-  key: string; label: string; type: string; required?: boolean; requiredIn?: string[];
+  key: string; label: string; /** where people read English */ labelEn?: string; type: string; required?: boolean; requiredIn?: string[];
   from?: ChoiceFrom; other?: boolean;
   /** the form whose question this is: type and choices are changed there */ form?: string; /** its name was given here, not on the form */ named?: boolean;
-  options?: Choice[]; columns?: DataFieldDef[]; rowNo?: boolean; groupBy?: string; accept?: string[]; maxMB?: number; calc?: string; min?: number; max?: number; decimals?: number; unit?: string; total?: boolean; readOnly?: boolean; searchable?: boolean; personal?: "personal" | "sensitive"; purpose?: string; summary?: boolean; help?: string; caseOrganization?: boolean;
+  options?: Choice[]; columns?: DataFieldDef[]; rowNo?: boolean; groupBy?: string; accept?: string[]; maxMB?: number; calc?: string; min?: number; max?: number; decimals?: number; unit?: string; unitEn?: string; total?: boolean; readOnly?: boolean; searchable?: boolean; personal?: "personal" | "sensitive"; purpose?: string; summary?: boolean; help?: string; caseOrganization?: boolean;
 };
 export type DataRuleDef = { when?: string; check: string; message: string };
 /** An earlier step the work can be sent back to, and who did it. */

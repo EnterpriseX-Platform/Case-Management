@@ -154,6 +154,17 @@ func TestAppsDoNotMix(t *testing.T) {
 	if len(as) == 0 || slices.ContainsFunc(as, func(a *store.Audit) bool { return a.App != "alpha" }) {
 		t.Fatalf("the trail does not name the app: %+v", as)
 	}
+	// for people the app has its name, in the trail and in the register of requests
+	aud := app.Actor{ID: "aud", Roles: []string{app.RoleAuditor}}
+	if p, err := r.s.SearchAudit(r.ctx, aud, store.AuditQuery{Ref: ca.ID}); err != nil || p.AppNames["alpha"].Th != "alpha" || len(p.AppNames) != 1 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if _, err := r.s.AskPrivacy(r.in(amy, "alpha"), amy, "copy", "all of it", nil); err != nil {
+		t.Fatal(err)
+	}
+	if ms, err := r.s.PrivacyMatters(r.ctx, aud); err != nil || len(ms) != 1 || ms[0].AppName.Th != "alpha" {
+		t.Fatalf("%+v %v", ms, err)
+	}
 	if ap, _ := r.s.App(r.in(amy, "alpha"), amy, nil); len(ap.Menu) != 2 || len(ap.Roles) != 1 {
 		t.Fatalf("amy's menu: %+v", ap)
 	}
@@ -375,7 +386,7 @@ func TestAppInOneFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := importer.Parse(name, data, importer.Options{})
-	if err != nil || b.App == nil || len(b.Dashboards) != 1 {
+	if err != nil || b.App == nil || len(b.Dashboards) != 1 || !slices.Equal(b.Summary()["names"].([]string), []string{"Intake"}) {
 		t.Fatalf("%+v %v", b, err)
 	}
 	s2 := app.New(newStore(t), nil, []byte("x"))

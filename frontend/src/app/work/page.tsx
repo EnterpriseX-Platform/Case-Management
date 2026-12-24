@@ -6,6 +6,7 @@ import { askWork, WorkAsk, WorkRow, WorkRule } from "@/lib/worklist";
 import { groupsOf } from "@/lib/workgroups";
 import { Pages } from "@lowcode/tables/CaseTable";
 import { roleWords } from "@/lib/words";
+import { useQueueNames } from "@/lib/queues";
 import { t } from "@/lib/i18n";
 import { useOrgNames } from "@lowcode/core/orgs";
 import Link from "@/components/TLink";
@@ -56,6 +57,7 @@ const COLORS = [{ value: "red", label: "Red" }, { value: "amber", label: "Amber"
 
 export default function Inbox() {
   useOrgNames();
+  const queueName = useQueueNames();
   const s = useSession();
   const r = useRouter();
   const dlg = useDialog();
@@ -115,7 +117,7 @@ export default function Inbox() {
       case "step": return w.name;
       case "caseType": return procName(row.data?._processKey);
       case "stage": return row.data?._stage ?? "";
-      case "role": return w.queue ? `${t("Queue")} ${w.queue}` : roleWords(w.role) || t("Those responsible for this step");
+      case "role": return w.queue ? queueName(w.queue) : roleWords(w.role) || t("Those responsible for this step");
       case "assignee": return row.who || (w.assignee === s?.id ? s?.name : w.assignee) || "";
       case "received": return w.createdAt;
       case "due": return w.dueAt ?? "";

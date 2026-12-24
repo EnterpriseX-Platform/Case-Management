@@ -10,7 +10,7 @@ import { firstChoices } from "@lowcode/dashboards/reader";
 import TextPanel from "@lowcode/dashboards/TextPanel";
 import WidgetView from "@lowcode/dashboards/WidgetView";
 import PanelLines from "@lowcode/dashboards/PanelLines";
-import { periodName, periodNote } from "@lowcode/dashboards/words";
+import { inWords, periodName, periodNote } from "@lowcode/dashboards/words";
 import Help from "@lowcode/dashboards/Help";
 import { api, Case } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -29,7 +29,7 @@ type P = {
   /** what stands under it, instead of the way to the dashboard */ buttons?: React.ReactNode;
 };
 export function DashboardView({ id, match, c, vars, panel, title, lines, buttons }: P) {
-  const { data: d, error } = useLoad(() => api.get<Dash>(`/api/dashboards/${id}`), [id]);
+  const { data: d, error } = useLoad(() => api.get<Dash>(`/api/dashboards/${id}`).then(inWords), [id]);
   // "this budget year" is worked out as of today; the last days move by themselves
   const days = periodDays(usePeriod()), first = days?.from, last = days?.to;
   const period = useMemo(() => {

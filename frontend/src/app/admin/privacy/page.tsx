@@ -81,7 +81,7 @@ function MatterView({ m, name, onDone }: { m: Matter; name: (u?: string) => stri
   const send = (state = "") => api.post(`/api/privacy/requests/${m.id}`, { text, open: tell, state, risk, ...did }).then(() => { setText(""); setE(undefined); onDone(); }).catch((x) => setE(x.message));
   return <aside className="md-side pv-m">
     <h3>{t(kindText(m.kind))}</h3>
-    <p className="small muted">{name(m.user)}, {dt(m.at)}, {t("due")} {dt(m.dueAt)}{m.app && <>, {m.app}</>}</p>
+    <p className="small muted">{name(m.user)}, {dt(m.at)}, {t("due")} {dt(m.dueAt)}{m.app && <>, {tx(m.appName) || t("An app that is gone")}</>}</p>
     <p>{m.text}</p>
     {breach && <p className="small">{[m.risk && t(RISKS.find(([k]) => k === m.risk)?.[1] ?? ""), m.people ? `${m.people} ${t("people")}` : "", m.reported ? `${t("Reported to the PDPC")} ${dt(m.reported)}` : "", m.told ? `${t("People told")} ${dt(m.told)}` : ""].filter(Boolean).join(", ")}</p>}
     {(m.steps ?? []).map((x, i) => <div key={i} className="pv-a"><span>{x.text}</span><span className="small muted"> {name(x.by)}, {dt(x.at)}{!breach && !x.open && <>, {t("inner note")}</>}</span></div>)}

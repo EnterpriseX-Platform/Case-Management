@@ -1,6 +1,7 @@
 "use client";
 // What one person can open, and which role, name or rule gives it to them.
 import { api } from "@/lib/api";
+import { roleText } from "@/lib/app";
 import { date } from "@lowcode/core/format";
 import { t } from "@/lib/i18n";
 import type { AccessLine, Because, PersonAccess as Access } from "@/lib/persons";
@@ -13,7 +14,7 @@ export const REACH: Record<string, string> = { own: "Only their own", org: "Thei
 const DUTY: Record<string, string> = { owner: "Owner of the app", designer: "Designer of the app", approver: "Approver of the app", editor: "Editor of the app", dpo: "Data protection officer of the app", auditor: "Auditor of the app" };
 
 function why(b: Because): string {
-  const s = b.by === "role" ? `${t("Role")} ${b.what}` : b.by === "name" ? t("Let in by name") : b.by === "everyone" ? t("Open to everyone") : b.by === "duty" ? t(DUTY[b.what ?? ""] ?? "Duty in the app") : t("No rules are set for it, so it is open to everyone");
+  const s = b.by === "role" ? `${t("Role")} ${roleText(b.what)}` : b.by === "name" ? t("Let in by name") : b.by === "everyone" ? t("Open to everyone") : b.by === "duty" ? t(DUTY[b.what ?? ""] ?? "Duty in the app") : t("No rules are set for it, so it is open to everyone");
   return b.until ? `${s} (${t("until")} ${date(b.until)})` : s;
 }
 

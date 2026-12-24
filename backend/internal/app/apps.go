@@ -82,6 +82,27 @@ func (s *Service) liveApps(ctx context.Context) map[string]*liveApp {
 	})
 }
 
+// appNames are the names of apps by their keys, those never published too. An
+// app that is gone has none.
+func (s *Service) appNames(ctx context.Context, keys ...string) map[string]store.Text {
+	out := map[string]store.Text{}
+	if !slices.ContainsFunc(keys, func(k string) bool { return k != "" }) {
+		return out
+	}
+	live := s.liveApps(ctx)
+	as, _ := s.S.ListApps(ctx)
+	for _, a := range as {
+		if !contains(keys, a.Key) {
+			continue
+		}
+		out[a.Key] = a.Draft.Name
+		if la := live[a.Key]; la != nil && la.content.Name.String() != "" {
+			out[a.Key] = la.content.Name
+		}
+	}
+	return out
+}
+
 // stampIDs gives the copies in a release the ids their things have now. A thing
 // deleted since keeps the id of then; one that never had any goes by its name.
 // It asks the tables alone: ID would ask for the apps that are being prepared.

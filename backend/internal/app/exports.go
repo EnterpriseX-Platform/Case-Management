@@ -87,6 +87,7 @@ func (s *Service) ExportColumns(ctx context.Context) ([]ExportColumn, error) {
 }
 
 func columnLabels(ctx context.Context, s *Service, lang string, keys []string) []string {
+	ctx = WithLang(ctx, lang)
 	var names dashNames
 	cols, _ := s.ExportColumns(ctx)
 	byKey := map[string]string{}

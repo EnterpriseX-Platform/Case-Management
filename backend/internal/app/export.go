@@ -254,8 +254,9 @@ func variantOf(no int) string { return fmt.Sprintf("~v%d", no) }
 // AppFile is an app in a pack: what a release holds, with the case types
 // named by key. Who may open the app and people by name stay behind.
 type AppFile struct {
-	Key     string           `json:"key"`
-	Content store.AppContent `json:"content"`
+	Key       string           `json:"key"`
+	Content   store.AppContent `json:"content"`
+	Calendars []CalendarFile   `json:"calendars,omitempty"`
 }
 
 // ExportWholeApp packages an app in one file: its case types, pages,
@@ -274,10 +275,14 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 	if err != nil {
 		return nil, "", err
 	}
+	cals, err := s.packCalendars(ctx, key)
+	if err != nil {
+		return nil, "", err
+	}
 	c.Menu = slices.Clone(c.Menu)
-	for i := range c.Menu { // the calendars of the app stay here: there the entry shows those made there
-		if c.Menu[i].Kind == "calendar" {
-			c.Menu[i].Ref = ""
+	for i := range c.Menu { // a calendar that is not of the app stays here: there the entry shows those of the app
+		if m := &c.Menu[i]; m.Kind == "calendar" && !slices.ContainsFunc(cals, func(f CalendarFile) bool { return f.ID == m.Ref }) {
+			m.Ref = ""
 		}
 	}
 	parts := make([]store.AppPart, 0, len(c.Parts))
@@ -338,7 +343,7 @@ func (s *Service) ExportWholeApp(ctx context.Context, by Actor, key string) ([]b
 	}
 	c.Screens, c.Dashboards, c.Reports, c.Views = nil, nil, nil, nil
 	c.Linked = withoutHands(c.Linked)
-	if err := p.put("app.json", AppFile{Key: key, Content: c}); err != nil {
+	if err := p.put("app.json", AppFile{Key: key, Content: c, Calendars: cals}); err != nil {
 		return nil, "", err
 	}
 	manifest := map[string]any{"name": c.Name.String(), "version": fmt.Sprintf("r%d", a.Live), "app": "app.json", "processes": procs,
@@ -442,6 +447,16 @@ func (s *Service) ImportAppDraft(ctx context.Context, by Actor, f *AppFile, vers
 			}
 		}
 		c.Roles[i].Roles = keep
+	}
+	if len(f.Calendars) > 0 {
+		if !s.mayDesign(by, a) {
+			return nil, ErrForbidden
+		}
+		at, err := s.importCalendars(ctx, by, f.Key, f.Calendars)
+		if err != nil {
+			return nil, err
+		}
+		c.Menu = calendarsAt(c.Menu, at)
 	}
 	return s.SaveApp(ctx, by, f.Key, AppEdit{Rev: a.Rev, Draft: &c})
 }

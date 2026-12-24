@@ -3,19 +3,19 @@ import type { Rule } from "@lowcode/ui/RuleList";
 import { arrange } from "./arrange.ts";
 export type { Rule };
 export type Measure = {
-  id?: string; label: string; agg: string; field?: string; where?: Rule[]; process?: string; goal?: number;
+  id?: string; label: string; /** where people read English, like the others that end in En */ labelEn?: string; agg: string; field?: string; where?: Rule[]; process?: string; goal?: number;
   /** calc: worked out from the measures with the ids a and b */ op?: string; a?: string; b?: string;
   /** the measure that is the target */ goalFrom?: string; hide?: boolean;
   /** where it differs from the panel */ groupBy?: string; dateField?: string; format?: NumberFormat;
   /** the colour it is drawn in: "1".."8" of the stages, or their word */ tone?: string;
 };
 /** How a figure is written, on screen, in print and in Excel. */
-export type NumberFormat = { scale?: string; unit?: string; decimals?: number; limits?: { from: number; color: string }[]; words?: { value: number; text: string }[] };
+export type NumberFormat = { scale?: string; unit?: string; unitEn?: string; decimals?: number; limits?: { from: number; color: string }[]; words?: { value: number; text: string }[] };
 /** A field the reader may filter the whole page by. */
 export type ReaderFilter = { field: string; label?: string; many?: boolean; first?: Rule[] };
 export type Widget = {
-  id?: string; type: string; title: string; w: number; source?: string; measures?: Measure[]; groupBy?: string; splitBy?: string;
-  where?: Rule[]; chart?: string; limit?: number; text?: string; compare?: boolean; compareTo?: string; process?: string; columns?: string[];
+  id?: string; type: string; title: string; titleEn?: string; w: number; source?: string; measures?: Measure[]; groupBy?: string; splitBy?: string;
+  where?: Rule[]; chart?: string; limit?: number; text?: string; textEn?: string; compare?: boolean; compareTo?: string; process?: string; columns?: string[];
   pos?: Pos; queries?: { ref: string; expr: string; legend?: string; hide?: boolean; source?: string }[]; viz?: string; options?: Record<string, any>;
   transform?: Record<string, any>[]; links?: { title: string; url: string }[]; repeat?: string; row?: boolean; collapsed?: boolean;
   dateField?: string; sort?: string; help?: string;
@@ -28,7 +28,7 @@ export type Pos = { x: number; y: number; w: number; h: number };
 export type DashVar = { name: string; label?: string; type: string; query?: string; options?: string[]; multi?: boolean; includeAll?: boolean; default?: string[]; hidden?: boolean };
 export type Annotation = { name: string; query: string; color?: string; text?: string; hidden?: boolean };
 export type Dash = {
-  /** for addresses */ id?: string; /** the name menus and pages hold for it */ key?: string; name: string; owner?: string; roles?: string[]; days?: number; process?: string; where?: Rule[]; widgets: Widget[]; refresh?: number; updatedAt?: string;
+  /** for addresses */ id?: string; /** the name menus and pages hold for it */ key?: string; name: string; nameEn?: string; owner?: string; roles?: string[]; days?: number; process?: string; where?: Rule[]; widgets: Widget[]; refresh?: number; updatedAt?: string;
   from?: string; to?: string; variables?: DashVar[]; annotations?: Annotation[]; folder?: string; report?: Report; filters?: ReaderFilter[];
   rev?: number; official?: boolean; draft?: DashDraft;
 };

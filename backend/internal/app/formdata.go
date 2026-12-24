@@ -104,7 +104,7 @@ func keepOffice(now, was store.DataField) store.DataField {
 	now.Personal, now.Purpose, now.Summary, now.Searchable = was.Personal, was.Purpose, was.Summary, was.Searchable
 	now.HiddenFor, now.ReadOnlyFor, now.Mask, now.UnmaskFor, now.LogView = was.HiddenFor, was.ReadOnlyFor, was.Mask, was.UnmaskFor, was.LogView
 	now.CaseOrganization = was.CaseOrganization && now.Type == "org"
-	now.Help = was.Help
+	now.Help, now.LabelEn, now.UnitEn = was.Help, was.LabelEn, was.UnitEn
 	return now
 }
 

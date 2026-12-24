@@ -9,6 +9,7 @@ package importer
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -465,16 +466,19 @@ var wordKinds = map[string]string{"process": store.KindProcess, "form": store.Ki
 
 // Summary describes what a commit would create.
 func (b *Bundle) Summary() map[string]any {
-	keys := []string{}
+	keys, names := []string{}, []string{}
 	for _, p := range b.Processes {
-		keys = append(keys, p.Key)
+		keys, names = append(keys, p.Key), append(names, cmp.Or(p.Name, p.Key))
 	}
-	out := map[string]any{"processes": keys, "forms": len(b.Forms), "screens": len(b.Screens), "cases": len(b.Cases), "dashboards": len(b.Dashboards), "reports": len(b.Reports)}
+	out := map[string]any{"processes": keys, "names": names, "forms": len(b.Forms), "screens": len(b.Screens), "cases": len(b.Cases), "dashboards": len(b.Dashboards), "reports": len(b.Reports)}
 	if len(b.Lists) > 0 {
 		out["lists"] = len(b.Lists)
 	}
 	if b.App != nil {
 		out["app"] = b.App.Key
+		if n := len(b.App.Calendars); n > 0 {
+			out["calendars"] = n
+		}
 	}
 	return out
 }

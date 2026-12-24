@@ -18,7 +18,7 @@ import { NewsBar } from "./News";
 import { Foot, NoticeBar } from "./Notice";
 import { useNotice } from "@/lib/privacy";
 import { AppMenuNav, appEntries, HeaderSearch, Shortcuts, YearSwitch } from "./AppNav";
-import { AppView, partLook, tx, useApp } from "@/lib/app";
+import { AppView, partLook, roleText, tx, useApp } from "@/lib/app";
 import { appOf, hasPage, isAt, only, PICTURE } from "@/lib/menus";
 import { cameFrom, into, stayIn, useMenus } from "@/lib/useMenus";
 import AppSwitch, { hrefOf } from "./AppSwitch";
@@ -119,7 +119,7 @@ function useCounts(ws: string, me?: string) {
 
 /** What one sees while looking at the draft of an app. */
 function DraftBar({ app }: { app: AppView }) {
-  return <div className="viewas">{t("Preview of the draft")} <b>{tx(app.name)}</b>, <span className="va-dd"><Dropdown placeholder="Seen as yourself" value={app.roles.length === 1 ? app.roles[0].key : undefined} options={(app.allRoles ?? []).map((r) => ({ value: r.key, label: `${t("seen as")} ${tx(r.name) || r.key}` }))}
+  return <div className="viewas">{t("Preview of the draft")} <b>{tx(app.name)}</b>, <span className="va-dd"><Dropdown placeholder="Seen as yourself" value={app.roles.length === 1 ? app.roles[0].key : undefined} options={[{ value: "", label: t("Seen as yourself") }, ...(app.allRoles ?? []).map((r) => ({ value: r.key, label: `${t("seen as")} ${tx(r.name) || r.key}` }))]}
       onChange={(v) => { setDraft({ app: app.key, id: app.id, as: v || undefined }); location.assign(withTenant(`/a/${app.key}/home`)); }} /></span>, {t("no case can be opened from here")}{" "}
     <button className="link" onClick={() => { const k = app.key; setDraft(null); location.assign(withTenant(`/designer/apps/${k}?tab=publish`)); }}>{t("Stop")}</button></div>;
 }
@@ -250,7 +250,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       )}
       <Waiting />
       <main className="main" id="main" tabIndex={-1}>
-        {asRole && <div className="viewas">{t("Viewing as")} <b>{asRole}</b>, {t("read-only preview")} <button className="link" onClick={() => setViewAs("")}>{t("Stop")}</button></div>}
+        {asRole && <div className="viewas">{t("Viewing as")} <b>{asRole.split(",").map(roleText).join(", ")}</b>, {t("read-only preview")} <button className="link" onClick={() => setViewAs("")}>{t("Stop")}</button></div>}
         {app?.preview && !inDesigner() && <DraftBar app={app} />}
         {app?.paused && !app.preview && <div className="viewas">{t("This app is closed: only those who look after it can see it.")}</div>}
         {!/^\/(news|studio|designer|admin)\b/.test(path) && <NewsBar l={news} />}

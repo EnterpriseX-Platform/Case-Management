@@ -5,6 +5,9 @@ import type { AppMenu } from "./app";
 import { same, toIds } from "./href.ts";
 
 type Entry = Pick<AppMenu, "key" | "kind" | "ref">;
+/** Whether there are numbers beside the menu to ask for. Seen as a role there are none: the numbers are those of the reader, not of the role. */
+export const hasCounts = (menu: Pick<AppMenu, "kind" | "count">[], as?: string): boolean => !as && menu.some((m) => (m.kind === "work" ? m.count !== "none" : !!m.count && m.count !== "none"));
+
 /** Where one is; from: the entry one was at before (a case is opened out of a list). */
 export type Spot = { path: string; list?: string | null; type?: string | null; from?: string };
 

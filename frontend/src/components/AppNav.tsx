@@ -12,8 +12,9 @@ import { menuHref, tx, type AppView } from "@/lib/app";
 import { fiscal, t } from "@/lib/i18n";
 import { usePagePath, usePathname, useRouter, useSearchParams } from "@/lib/nav";
 import { chooseYear, usePeriod } from "@/lib/period";
-import { litEntry } from "@/lib/menulit";
+import { hasCounts, litEntry } from "@/lib/menulit";
 import { pin, pinned, usePlaces, type Place } from "@/lib/places";
+import { draftOf } from "@/lib/tenant";
 
 /** An entry one can go to: of the app's menu, or of the workspace outside apps. */
 export type Entry = { key: string; label: string; href: string; group?: string; /** its own frame: loaded anew */ out?: boolean };
@@ -21,7 +22,7 @@ export const appEntries = (app: AppView | null): Entry[] => (app?.menu ?? []).ma
 
 function useMenuCounts(app: AppView, year: number) {
   const [n, setN] = useState<Record<string, number>>({}), path = usePagePath();
-  const any = app.menu.some((m) => m.kind === "work" ? m.count !== "none" : m.count && m.count !== "none");
+  const any = hasCounts(app.menu, draftOf()?.as);
   useEffect(() => {
     if (!any) return setN({});
     let on = true;

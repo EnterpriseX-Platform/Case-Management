@@ -199,7 +199,8 @@ type ChoiceFrom struct {
 type DataField struct {
 	Key        string   `json:"key"`
 	Label      string   `json:"label"`
-	Type       string   `json:"type"` // text longtext number money date boolean enum list user org reference
+	LabelEn    string   `json:"labelEn,omitempty"` // where people read English
+	Type       string   `json:"type"`              // text longtext number money date boolean enum list user org reference
 	Required   bool     `json:"required,omitempty"`
 	RequiredIn []string `json:"requiredIn,omitempty"` // stages in which it must be filled
 	Options    []Option `json:"options,omitempty"`
@@ -221,6 +222,7 @@ type DataField struct {
 	MaxMB      *float64 `json:"maxMB,omitempty"`
 	Decimals   *int     `json:"decimals,omitempty"` // of a number, 0-6; as it is when not set
 	Unit       string   `json:"unit,omitempty"`     // written after a number
+	UnitEn     string   `json:"unitEn,omitempty"`
 	ReadOnly   bool     `json:"readOnly,omitempty"`
 	Searchable bool     `json:"searchable,omitempty"`
 	Summary    bool     `json:"summary,omitempty"` // show in case header
@@ -245,6 +247,21 @@ type DataField struct {
 	// the form. Named: its label was given in the case data, not on the form.
 	Form  string `json:"form,omitempty"`
 	Named bool   `json:"named,omitempty"`
+}
+
+// In is the field with its label and unit in a language, or in the other when it has none.
+func (f DataField) In(lang string) DataField {
+	if f.Label = (Text{Th: f.Label, En: f.LabelEn}).In(lang); f.Unit != "" {
+		f.Unit = Text{Th: f.Unit, En: f.UnitEn}.In(lang)
+	}
+	if len(f.Columns) > 0 {
+		cols := make([]DataField, len(f.Columns))
+		for i, c := range f.Columns {
+			cols[i] = c.In(lang)
+		}
+		f.Columns = cols
+	}
+	return f
 }
 
 // DataRule is a validation across fields, e.g. approved <= requested.

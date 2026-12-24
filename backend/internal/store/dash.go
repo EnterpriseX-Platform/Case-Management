@@ -15,6 +15,7 @@ type ReaderFilter struct {
 type NumberFormat struct {
 	Scale    string        `json:"scale,omitempty"` // "" | thousand | million
 	Unit     string        `json:"unit,omitempty"`
+	UnitEn   string        `json:"unitEn,omitempty"`
 	Decimals *int          `json:"decimals,omitempty"` // nil: as many as needed, at most 2
 	Limits   []NumberLimit `json:"limits,omitempty"`
 	Words    []NumberWord  `json:"words,omitempty"`
@@ -30,4 +31,29 @@ type NumberLimit struct {
 type NumberWord struct {
 	Value float64 `json:"value"`
 	Text  string  `json:"text"`
+}
+
+// In is the dashboard with its words in a language, or in the other where it has none.
+func (d *Dashboard) In(lang string) *Dashboard {
+	n := *d
+	n.Name, n.Widgets = Text{Th: d.Name, En: d.NameEn}.In(lang), make([]Widget, len(d.Widgets))
+	for i, w := range d.Widgets {
+		w.Title, w.Text = Text{Th: w.Title, En: w.TitleEn}.In(lang), Text{Th: w.Text, En: w.TextEn}.In(lang)
+		ms := make([]Measure, len(w.Measures))
+		for j, m := range w.Measures {
+			m.Label = Text{Th: m.Label, En: m.LabelEn}.In(lang)
+			if m.Format != nil {
+				f := *m.Format
+				if m.Format = &f; f.Unit != "" { // the English of a unit that was taken away says nothing
+					f.Unit = Text{Th: f.Unit, En: f.UnitEn}.In(lang)
+				}
+			}
+			ms[j] = m
+		}
+		if len(ms) > 0 {
+			w.Measures = ms
+		}
+		n.Widgets[i] = w
+	}
+	return &n
 }

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setLanguage } from "@lowcode/core/i18n";
 import { answer, answerOf, LEAVE, readFile, ready, type Missing } from "../packages/dashboards/src/importing.ts";
 import { drawnAs, lacks, lineMeasure, suggest, tiles, withKind } from "../packages/dashboards/src/kinds.ts";
 import type { Dash, Measure, Rule, Widget } from "../packages/dashboards/src/model.ts";
 import { colorOf, plainFormat, say, tidy, write } from "../packages/dashboards/src/figures.ts";
 import { firstChoices, focusOn, focusRules, forFile, GROUP, ownSide, readReader, setFilter, switched, writeReader } from "../packages/dashboards/src/reader.ts";
-import { colName, groupName, headName, periodNote } from "../packages/dashboards/src/words.ts";
+import { colName, groupName, headName, inWords, periodNote } from "../packages/dashboards/src/words.ts";
 
 const w = (p: Partial<Widget>): Widget => ({ type: "chart", title: "", w: 6, ...p });
 const m = (p: Partial<Measure>): Measure => ({ label: "", agg: "count", ...p });
@@ -114,4 +115,14 @@ test("a table says what its groups are, a panel when the period does not hold fo
   assert.equal(periodNote(w({ measures: [m({ dateField: "any" }), m({})] })), ""); // one figure of the panel follows the page
   assert.equal(periodNote(w({ measures: [m({ dateField: "any" }), m({ agg: "calc" })] })) !== "", true);
   assert.equal(periodNote(w({ type: "text", dateField: "any" })), "");
+});
+
+test("a dashboard is read in English where it has the words, and stays as it is", () => {
+  const d: Dash = { name: "รายปี", nameEn: "By year", widgets: [w({ title: "ยอด", titleEn: "Totals", measures: [m({ label: "ขอ", labelEn: "Asked for", format: { unit: "บาท", unitEn: "baht" } }), m({ label: "เรื่อง" })] })] };
+  const en = inWords(d), [asked, cases] = en.widgets[0].measures!;
+  assert.deepEqual([en.name, en.widgets[0].title, asked.label, say(5, asked.format), cases.label], ["By year", "Totals", "Asked for", "5 baht", "เรื่อง"]);
+  assert.deepEqual(tidy(d.widgets[0].measures![0].format!)!.unitEn, "baht", "kept when something else about the figure changes");
+  setLanguage("th");
+  assert.equal(inWords(d), d);
+  setLanguage("en");
 });

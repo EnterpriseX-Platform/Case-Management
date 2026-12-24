@@ -64,9 +64,10 @@ function Packs() {
           <div className="mt">
             <h3>{t("Preview result")}</h3>
             <table className="tbl"><tbody>
-              <tr><td>{t("Case types")}</td><td>{(p.summary.processes ?? []).join(", ") || "-"}</td></tr>
+              <tr><td>{t("Case types")}</td><td>{(p.summary.names ?? []).join(", ") || "-"}</td></tr>
               <tr><td>{t("Forms")}</td><td>{p.summary.forms}</td></tr>
               <tr><td>{t("Screens")}</td><td>{p.summary.screens}</td></tr>
+              {!!p.summary.calendars && <tr><td>{t("Calendars")}</td><td>{p.summary.calendars}</td></tr>}
             </tbody></table>
             {(p.warnings ?? []).map((w) => <div key={w} className="warn">{w}</div>)}
             <div className="bar"><button className="btn" onClick={() => send(true)}>{t("Import")}</button></div>

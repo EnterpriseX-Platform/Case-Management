@@ -251,6 +251,7 @@ func (s *Service) sendReport(ctx context.Context, d *store.Dashboard) error {
 	if langOf(ctx) == "" { // sent by the clock: in the language of the office
 		ctx = WithLang(ctx, "th")
 	}
+	d = d.In(langOf(ctx))
 	// the figures in the mail leave the system like a table; without that right
 	// only the link goes out, with the files the owner may make
 	var body string
@@ -294,6 +295,7 @@ func (s *Service) ReportText(ctx context.Context, d *store.Dashboard) (string, e
 	from, to, f := dashWindow(d.From, d.To, d.Days, now)
 	f.Process, f.Where = d.Process, slices.Concat(d.Where, FirstChoices(d))
 	lang, names := langOf(ctx), s.processNames(ctx)
+	d = d.In(lang)
 	vars := map[string]string{}
 	for _, v := range d.Variables {
 		switch {

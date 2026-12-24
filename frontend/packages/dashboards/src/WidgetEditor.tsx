@@ -150,6 +150,7 @@ function MeasureRow({ i, ms, w, single, subjects, onChange, onRemove }: {
   return (
     <div className="db-measure">
       <div className="db-mname"><input value={m.label} onChange={(x) => onChange({ label: x.target.value })} aria-label={t("Label")} />{!single && !m.hide && w.type !== "pivot" && <TonePick value={toneOf(m.tone)} label={m.label} onChange={(tone) => onChange({ tone })} />}{onRemove && <button type="button" className="fb-x" aria-label={`${t("Remove")}: ${m.label}`} onClick={onRemove}>×</button>}</div>
+      <input value={m.labelEn ?? ""} placeholder={t("Name in English")} aria-label={`${t("Name in English")}: ${m.label}`} onChange={(x) => onChange({ labelEn: x.target.value || undefined })} />
       <div className="db-mof">
         <Dropdown options={[...AGGS, ...(single && !calc ? [] : [{ value: "calc", label: "Calculated from two figures" }])].map((a) => ({ ...a, label: t(a.label) }))} value={m.agg} onChange={pickAgg} />
         {m.agg !== "count" && !calc && <Dropdown options={m.agg === "distinct" ? kinds : numbers} value={m.field} onChange={(v) => onChange({ field: v })} placeholder={t("Of")} />}
