@@ -189,7 +189,7 @@ func (s *Service) handles(ctx context.Context, by Actor, acc CaseAccess, c *stor
 	if c.Test {
 		return true
 	}
-	if by.ID == "" || by.External() || strings.HasPrefix(by.ID, webPrefix) || by.ID == c.CreatedBy || by.ID == requesterOf(c) {
+	if by.ID == "" || by.External() || strings.HasPrefix(by.ID, webPrefix) || by.ID == c.OpenedBy() || by.ID == requesterOf(c) {
 		return false
 	}
 	if acc.Can("manage") {

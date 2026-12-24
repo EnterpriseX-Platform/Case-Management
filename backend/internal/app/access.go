@@ -143,7 +143,7 @@ func (s *Service) Access(ctx context.Context, by Actor, c *store.Case) CaseAcces
 		}
 		return s.ownCases(ctx, e, c, user) && scopeMatches(e, c, by, user)
 	})
-	if c.CreatedBy == by.ID && a.Level == "none" {
+	if c.OpenedBy() == by.ID && a.Level == "none" {
 		// whoever opened a case can always follow it
 		a.Level = "view"
 	}
@@ -200,7 +200,7 @@ func scopeMatches(e store.AccessEntry, c *store.Case, by Actor, u *store.UserPro
 		var ok bool
 		switch r.Field {
 		case "createdBy":
-			ok = testRule(store.ViewRule{Field: "data.__v", Op: r.Op, Value: r.Value}, ruleFacts{Data: map[string]any{"__v": c.CreatedBy}})
+			ok = testRule(store.ViewRule{Field: "data.__v", Op: r.Op, Value: r.Value}, ruleFacts{Data: map[string]any{"__v": c.OpenedBy()}})
 		case "status":
 			ok = testRule(store.ViewRule{Field: "data.__v", Op: r.Op, Value: r.Value}, ruleFacts{Data: map[string]any{"__v": c.Status}})
 		default:

@@ -406,9 +406,13 @@ func (s *Service) loadCases(ctx context.Context, by Actor, w store.Widget, page 
 		}
 		row := caseRow{c: c, get: func(field string) any { return view.caseField(ctx, c, field, now) }}
 		for _, x := range recordsOf([]caseRow{row}, w.Rows, func(c *store.Case, path string) int { return view.decimals(ctx, c, path) }) {
-			if page.ok(c.ProcessKey, x.get) && matchAll(w.Where, x.get) {
-				out = append(out, x)
+			fits := func(get getter) bool { return page.ok(c.ProcessKey, get) && matchAll(w.Where, get) }
+			if contains(dates, "closed") && len(c.Reopened) > 0 { // what it was at a closing is not what it is now
+				x.fits = fits
+			} else if !fits(x.get) {
+				continue
 			}
+			out = append(out, x)
 		}
 	}
 	return out, note, nil
@@ -443,7 +447,7 @@ func (s *Service) scopeAllows(ctx context.Context, by Actor, user *store.UserPro
 	}
 	return merge(es, func(e store.AccessEntry) bool {
 		return !scoped(e) || s.ownCases(ctx, e, c, user) && scopeMatches(e, c, by, user)
-	}).Can("view") || c.CreatedBy == by.ID
+	}).Can("view") || c.OpenedBy() == by.ID
 }
 
 // caseField is a column or filter value as the person may see it: grouping
@@ -516,22 +520,22 @@ func caseField(c *store.Case, field string, now time.Time) any {
 		return c.ID
 	case "cycleHours":
 		if c.Status == "completed" {
-			return c.UpdatedAt.Sub(c.CreatedAt).Hours()
+			return c.Ran().Hours()
 		}
 		return nil
 	case "ageHours":
 		if c.Status == "running" {
-			return now.Sub(c.CreatedAt).Hours()
+			return c.Age(now).Hours()
 		}
 		return nil
 	case "cycleDays":
 		if c.Status == "completed" {
-			return c.UpdatedAt.Sub(c.CreatedAt).Hours() / 24
+			return c.Ran().Hours() / 24
 		}
 		return nil
 	case "ageDays":
 		if c.Status == "running" {
-			return now.Sub(c.CreatedAt).Hours() / 24
+			return c.Age(now).Hours() / 24
 		}
 		return nil
 	case "fiscalYear":
@@ -543,7 +547,7 @@ func caseField(c *store.Case, field string, now time.Time) any {
 	if d, unit := timeField(field); unit != "" {
 		if d == "created" {
 			return bucket(c.CreatedAt.In(time.Local), unit)
-		} else if d == "closed" && isClosed(c) {
+		} else if d == "closed" && c.IsClosed() {
 			return bucket(c.UpdatedAt.In(time.Local), unit)
 		}
 		return nil

@@ -303,7 +303,7 @@ func (s *Service) relatedPerson(ctx context.Context, rel string, c *store.Case) 
 			return u
 		}
 	case strings.HasPrefix(rel, "requester."):
-		u, err := s.S.GetUser(ctx, c.CreatedBy)
+		u, err := s.S.GetUser(ctx, c.OpenedBy())
 		if err != nil || u == nil {
 			return ""
 		}
@@ -336,7 +336,7 @@ func (s *Service) excludedPeople(ctx context.Context, r *store.Routing, c *store
 	for _, k := range r.NotSame {
 		switch k {
 		case "requester":
-			out[c.CreatedBy], out[requesterOf(c)] = true, true
+			out[c.OpenedBy()], out[requesterOf(c)] = true, true
 		case "previous":
 			for _, w := range s.workDone(ctx, c.ID) {
 				if w.CompletedBy != "" && w.Node != node && w.Extra == nil {

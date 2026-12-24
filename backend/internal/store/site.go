@@ -98,7 +98,7 @@ func (m *Memory) CountService(ctx context.Context, app, processKey string, since
 		if c.Status == "completed" {
 			out.Finished++
 			if c.Erased == nil && c.UpdatedAt.After(since) { // erasing it changed the time
-				out.Took = append(out.Took, [2]time.Time{c.CreatedAt, c.UpdatedAt})
+				out.Took = append(out.Took, [2]time.Time{c.UpdatedAt.Add(-c.Ran()), c.UpdatedAt})
 			}
 		}
 	}
@@ -106,14 +106,14 @@ func (m *Memory) CountService(ctx context.Context, app, processKey string, since
 }
 
 func (p *Postgres) CountService(ctx context.Context, app, processKey string, since time.Time) (*ServiceCount, error) {
-	const from = `(SELECT status, created_at, CASE WHEN data->'erased' IS NULL THEN (data->>'updatedAt')::timestamptz END AS done FROM %s
+	const from = `(SELECT status, created_at + make_interval(secs => COALESCE((data->>'closedFor')::float8, 0)) AS began, CASE WHEN data->'erased' IS NULL THEN (data->>'updatedAt')::timestamptz END AS done FROM %s
 		WHERE tenant_id=$1 AND process_key=$3 AND data->>'app'=$2 AND COALESCE(data->>'test','')<>'true' AND COALESCE(data->>'unnumbered','')<>'true')`
 	all := "(" + fmt.Sprintf(from, "cm_case") + " UNION ALL " + fmt.Sprintf(from, "cm_case_archive") + ") x"
 	out := &ServiceCount{}
 	if err := p.q(ctx).QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status='completed') FROM `+all, p.tenant(ctx), app, processKey).Scan(&out.Received, &out.Finished); err != nil {
 		return nil, err
 	}
-	rows, err := p.q(ctx).Query(ctx, `SELECT created_at, done FROM `+all+` WHERE status='completed' AND done > $4 ORDER BY done DESC LIMIT 5000`, p.tenant(ctx), app, processKey, since)
+	rows, err := p.q(ctx).Query(ctx, `SELECT began, done FROM `+all+` WHERE status='completed' AND done > $4 ORDER BY done DESC LIMIT 5000`, p.tenant(ctx), app, processKey, since)
 	if err != nil {
 		return nil, err
 	}

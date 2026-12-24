@@ -232,7 +232,7 @@ func (s *Service) wording(ctx context.Context, c *store.Case, v *store.Version, 
 	own := map[string]string{"case.number": c.Number, "case.title": c.Title, "org.name": s.orgName(ctx)}
 	if x := theStage(v, c.Stage); x != nil {
 		own["case.stage"] = x.Name
-		if user == c.CreatedBy {
+		if user == c.OpenedBy() {
 			own["case.stage"], _ = publicStage(x, x.Name)
 		}
 	}

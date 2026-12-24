@@ -61,7 +61,7 @@ type TalkIn struct {
 	Files []store.FileRef `json:"files"`
 }
 
-func askedFor(c *store.Case, user string) bool { return user == c.CreatedBy || user == requesterOf(c) }
+func askedFor(c *store.Case, user string) bool { return user == c.OpenedBy() || user == requesterOf(c) }
 
 // onlyOpen: the person reads the discussion as the one who asked for the
 // case, so what the office says among itself is not for them.
@@ -264,7 +264,7 @@ func (s *Service) tellTalk(ctx context.Context, by Actor, c *store.Case, x, root
 			}
 		}
 	} else if x.Open {
-		people = append(people, c.CreatedBy, requesterOf(c))
+		people = append(people, c.OpenedBy(), requesterOf(c))
 	}
 	slices.Sort(people)
 	name := s.nameOf(ctx, by.ID)

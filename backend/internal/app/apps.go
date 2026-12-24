@@ -345,7 +345,7 @@ func (s *Service) appSees(ctx context.Context, by Actor, c *store.Case) string {
 	if by.duty(la.app, "auditor", "dpo") {
 		level = "view"
 	}
-	if c.CreatedBy == by.ID {
+	if c.OpenedBy() == by.ID {
 		level = "work"
 	}
 	org := ""

@@ -104,7 +104,7 @@ func (s *Service) appWithout(ctx context.Context, by Actor, la *liveApp, process
 // ruleSees reports whether a rule of an app reaches a case; org keeps the
 // organisation of the person between calls.
 func (s *Service) ruleSees(ctx context.Context, by Actor, r store.AppPartRule, c *store.Case, org *string) bool {
-	if r.See == "all" || c.CreatedBy == by.ID {
+	if r.See == "all" || c.OpenedBy() == by.ID {
 		return true
 	}
 	if r.See != "org" && r.See != "below" {

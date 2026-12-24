@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -214,6 +215,30 @@ func (c *Case) Closings() []Closing {
 		out = append(out, Closing{At: c.UpdatedAt, Was: c.Status, Ran: c.Ran()})
 	}
 	return out
+}
+
+// ClosedIn is the case as it was when it was closed the last time within a
+// span: its state, the closing time and how long it had run. nil: it was not
+// closed within it.
+func (c *Case) ClosedIn(in func(time.Time) bool) *Case {
+	for i, x := range slices.Backward(c.Closings()) {
+		if !in(x.At) {
+			continue
+		}
+		if i == len(c.Reopened) {
+			return c
+		}
+		was := *c
+		was.Status, was.UpdatedAt, was.Reopened = x.Was, x.At, c.Reopened[:i]
+		was.ClosedFor = int64((x.At.Sub(c.CreatedAt) - x.Ran) / time.Second)
+		return &was
+	}
+	return nil
+}
+
+// Age is how long a running case is there, without the time it was closed.
+func (c *Case) Age(now time.Time) time.Duration {
+	return now.Sub(c.CreatedAt) - time.Duration(c.ClosedFor)*time.Second
 }
 
 // OpenAt: the case was there and not closed at that time.

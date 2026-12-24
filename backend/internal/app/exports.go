@@ -390,7 +390,7 @@ func (s *Service) caseList(ctx context.Context, by Actor, f CaseListFilter, righ
 			continue
 		}
 		if c.Test || f.Status != "" && c.Status != f.Status || f.Stage != "" && c.Stage != f.Stage ||
-			f.FiscalYear != 0 && c.FiscalYear != f.FiscalYear || f.Mine && c.CreatedBy != by.ID ||
+			f.FiscalYear != 0 && c.FiscalYear != f.FiscalYear || f.Mine && c.OpenedBy() != by.ID ||
 			f.From != nil && c.CreatedAt.Before(*f.From) || f.To != nil && c.CreatedAt.After(*f.To) {
 			continue
 		}
@@ -864,8 +864,13 @@ func (s *Service) ReportForFiles(ctx context.Context, by Actor, t *store.ReportT
 			continue
 		}
 		r := cc.rec(ctx, c)
+		if t.DateField == "closed" { // as it was then, if it was opened again since
+			if x := c.ClosedIn(spanOf(from, to)); x != nil {
+				r.c = x
+			}
+		}
 		get := cc.getter(ctx, r)
-		if t.DateField != "updated" && !inPeriod(c, get, firstNonEmpty(t.DateField, "created"), from, to) {
+		if t.DateField != "updated" && !inPeriod(r.c, get, firstNonEmpty(t.DateField, "created"), from, to) {
 			continue
 		}
 		if !matchAll(t.Where, get) {

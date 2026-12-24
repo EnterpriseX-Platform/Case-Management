@@ -155,7 +155,7 @@ func TestUnarchive(t *testing.T) {
 	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Millisecond)
 	st := testStore(t, "t-"+id.New())
 	sc := st.(store.Scaler)
-	c := &store.Case{ID: "c", Number: "N-1", ProcessKey: "p", VersionID: "v", Status: "completed", CreatedAt: now.AddDate(0, -3, 0), UpdatedAt: now.AddDate(0, -2, 0)}
+	c := &store.Case{ID: "c", Number: "N-1", App: "front", ProcessKey: "p", VersionID: "v", Status: "completed", CreatedAt: now.AddDate(0, -3, 0), UpdatedAt: now.AddDate(0, -2, 0)}
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -198,5 +198,40 @@ func TestUnarchive(t *testing.T) {
 		if err != nil || len(es) != 2 || es[0].Type != "one" {
 			t.Fatalf("round %d: %d events, %v", round, len(es), err)
 		}
+	}
+}
+
+// Closed in January, opened again in March, closed on the 6th of April in the
+// night: each closing counts on its day, whatever day the counting begins at.
+func TestDailySummaryOfAReopenedCase(t *testing.T) {
+	if os.Getenv("CM_TEST_DATABASE_URL") == "" {
+		t.Skip("CM_TEST_DATABASE_URL not set")
+	}
+	ctx, day := context.Background(), func(m time.Month, d, h int) time.Time { return time.Date(2026, m, d, h, 0, 0, 0, time.Local) }
+	st := testStore(t, "t-"+id.New())
+	c := &store.Case{ID: "c", Number: "N-1", App: "front", ProcessKey: "p", VersionID: "v", Status: "completed", CreatedAt: day(1, 5, 12), UpdatedAt: day(1, 15, 12)}
+	c.Reopened = []store.Reopened{{At: day(3, 2, 12), Was: c.Status, ClosedAt: c.UpdatedAt, Ran: int64(c.Ran() / time.Second)}}
+	c.ClosedFor = int64(day(3, 2, 12).Sub(c.UpdatedAt) / time.Second)
+	c.UpdatedAt = day(4, 6, 3)
+	if err := st.PutCase(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	sc := st.(store.Scaler)
+	for _, from := range []time.Time{day(1, 1, 0), day(4, 6, 20), day(1, 1, 0)} {
+		if err := sc.RollupDaily(ctx, from); err != nil {
+			t.Fatal(err)
+		}
+		ms, err := sc.DailyMetrics(ctx, day(1, 1, 0), day(12, 31, 0), "p")
+		if err != nil || len(ms) != 3 || ms[0].Started != 1 || ms[0].Completed != 0 || ms[1].Completed != 1 || ms[1].CycleHours < 239 || ms[1].CycleHours > 241 ||
+			ms[2].Completed != 1 || ms[2].CycleHours < c.Ran().Hours()-1 || ms[2].CycleHours > c.Ran().Hours()+1 {
+			t.Fatalf("from %s: %+v %v", from, ms, err)
+		}
+	}
+	n, err := st.CountService(ctx, "front", "p", day(4, 1, 0))
+	if err != nil || n.Finished != 1 || len(n.Took) != 1 {
+		t.Fatalf("%+v %v", n, err)
+	}
+	if took := n.Took[0][1].Sub(n.Took[0][0]); took < c.Ran()-time.Second || took > c.Ran()+time.Second {
+		t.Errorf("it took %s, not %s", took, c.Ran())
 	}
 }

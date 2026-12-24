@@ -95,24 +95,30 @@ func (p *Postgres) Unarchive(ctx context.Context, id string) (int, error) {
 }
 
 func (p *Postgres) RollupDaily(ctx context.Context, from time.Time) error {
-	day := from.Truncate(24 * time.Hour)
 	return p.exec(ctx, `
 		WITH c AS (
-		  SELECT process_key, created_at, status, (data->>'updatedAt')::timestamptz AS updated_at FROM cm_case WHERE tenant_id=$1
+		  SELECT process_key, created_at, status, data FROM cm_case WHERE tenant_id=$1
 		  UNION ALL
-		  SELECT process_key, created_at, status, (data->>'updatedAt')::timestamptz FROM cm_case_archive WHERE tenant_id=$1
+		  SELECT process_key, created_at, status, data FROM cm_case_archive WHERE tenant_id=$1
+		), ends AS ( -- a case that was opened again has several
+		  SELECT process_key, status AS was, (data->>'updatedAt')::timestamptz AS at,
+		         extract(epoch FROM (data->>'updatedAt')::timestamptz-created_at)::float8 - coalesce((data->>'closedFor')::float8, 0) AS ran
+		    FROM c WHERE status IN ('completed','cancelled')
+		  UNION ALL
+		  SELECT process_key, r->>'was', (r->>'closedAt')::timestamptz, (r->>'ran')::float8
+		    FROM c CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(data->'reopened')='array' THEN data->'reopened' ELSE '[]'::jsonb END) r
 		), days AS (
 		  SELECT process_key, created_at::date AS day, count(*) AS started, 0 AS completed, 0 AS cancelled, 0::float8 AS hours
-		    FROM c WHERE created_at >= $2 GROUP BY 1, 2
+		    FROM c WHERE created_at >= date_trunc('day', $2::timestamptz) GROUP BY 1, 2
 		  UNION ALL
-		  SELECT process_key, updated_at::date, 0, count(*) FILTER (WHERE status='completed'), count(*) FILTER (WHERE status='cancelled'),
-		         coalesce(sum(extract(epoch FROM updated_at-created_at)/3600) FILTER (WHERE status='completed'), 0)
-		    FROM c WHERE status IN ('completed','cancelled') AND updated_at >= $2 GROUP BY 1, 2
+		  SELECT process_key, at::date, 0, count(*) FILTER (WHERE was='completed'), count(*) FILTER (WHERE was='cancelled'),
+		         coalesce(sum(ran/3600) FILTER (WHERE was='completed'), 0)
+		    FROM ends WHERE at >= date_trunc('day', $2::timestamptz) GROUP BY 1, 2
 		)
 		INSERT INTO cm_metric_daily (tenant_id, day, process_key, started, completed, cancelled, cycle_hours)
 		SELECT $1, day, process_key, sum(started), sum(completed), sum(cancelled), sum(hours) FROM days GROUP BY day, process_key
 		ON CONFLICT (tenant_id, day, process_key) DO UPDATE SET started=EXCLUDED.started, completed=EXCLUDED.completed,
-		  cancelled=EXCLUDED.cancelled, cycle_hours=EXCLUDED.cycle_hours`, p.tenant(ctx), day)
+		  cancelled=EXCLUDED.cancelled, cycle_hours=EXCLUDED.cycle_hours`, p.tenant(ctx), from)
 }
 
 func (p *Postgres) DailyMetrics(ctx context.Context, from, to time.Time, processKey string) ([]DayMetric, error) {

@@ -69,7 +69,11 @@ func recordsOf(rows []caseRow, of string, decimals func(c *store.Case, path stri
 					case "move.to":
 						return now.Stage
 					case "move.days":
-						return now.At.Sub(was.At).Hours() / 24
+						end := now.At
+						if was.Left != nil { // closed in between
+							end = *was.Left
+						}
+						return end.Sub(was.At).Hours() / 24
 					}
 					return r.get(field)
 				}})

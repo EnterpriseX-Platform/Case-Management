@@ -486,7 +486,7 @@ func (s *Service) checkCaseChange(ctx context.Context, by Actor, c *store.Case, 
 		r.Refuse("%s", "you may not correct this case")
 		return
 	}
-	if isClosed(c) {
+	if c.IsClosed() {
 		r.Refuse("%s: %s", "the case is closed", c.Number)
 		return
 	}

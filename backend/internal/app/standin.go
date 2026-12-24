@@ -82,7 +82,7 @@ func requesterOf(c *store.Case) string {
 			return x
 		}
 	}
-	return c.CreatedBy
+	return c.OpenedBy()
 }
 
 func (s *Service) bindingOf(ctx context.Context, versionID, node string) *store.Binding {
