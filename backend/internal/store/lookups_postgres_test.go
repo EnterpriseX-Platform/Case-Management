@@ -36,13 +36,17 @@ func TestStepsFindTheirRowsByIndex(t *testing.T) {
 		SELECT $1, 'n'||i, 'u'||i%50, now(), jsonb_build_object('link', '/work/w'||i, 'kind', 'queue') FROM generate_series(1,5000) i`, tenant)
 	do(`INSERT INTO cm_timer(tenant_id,id,instance_id,token_id,due_at,data)
 		SELECT $1, 't'||i, 'c'||i/2, 'k'||i, now(), '{}' FROM generate_series(1,5000) i`, tenant)
+	do(`INSERT INTO cm_case(tenant_id,id,number,process_key,version_id,status,created_at,data)
+		SELECT $1, 'c'||i, 'N'||i, 'p'||i%7, 'v', 'running', now()-i*interval '1 minute', '{}' FROM generate_series(1,5000) i`, tenant)
+	do(`ANALYZE cm_case`)
 	do(`ANALYZE cm_notification`)
 	do(`ANALYZE cm_timer`)
 	do(`SET ROLE cm_app`)
 	do(`SELECT set_config('cm.tenant',$1,false)`, tenant)
 	for _, x := range []struct{ index, sql string }{
-		{"cm_notification_about", `UPDATE cm_notification SET read=true WHERE tenant_id='` + tenant + `' AND NOT read AND link='/work/w7' AND data->>'kind'=ANY('{queue}')`}, // SettleNotifications
-		{"cm_timer_token", `DELETE FROM cm_timer WHERE tenant_id='` + tenant + `' AND instance_id='c7' AND token_id='k14'`},                                                  // DeleteTimersByToken
+		{"cm_notification_about", `UPDATE cm_notification SET read=true WHERE tenant_id='` + tenant + `' AND NOT read AND link='/work/w7' AND data->>'kind'=ANY('{queue}')`},         // SettleNotifications
+		{"cm_timer_token", `DELETE FROM cm_timer WHERE tenant_id='` + tenant + `' AND instance_id='c7' AND token_id='k14'`},                                                          // DeleteTimersByToken
+		{"cm_case_created", `SELECT data FROM cm_case WHERE tenant_id='` + tenant + `' AND (created_at,id)<(now()-interval '1 day','x') ORDER BY created_at DESC, id DESC LIMIT 10`}, // FindCases, the next page
 	} {
 		rows, err := c.Query(ctx, "EXPLAIN "+x.sql)
 		if err != nil {
@@ -59,4 +63,5 @@ func TestStepsFindTheirRowsByIndex(t *testing.T) {
 	do(`RESET ROLE`)
 	do(`DELETE FROM cm_notification WHERE tenant_id=$1`, tenant)
 	do(`DELETE FROM cm_timer WHERE tenant_id=$1`, tenant)
+	do(`DELETE FROM cm_case WHERE tenant_id=$1`, tenant)
 }

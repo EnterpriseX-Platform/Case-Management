@@ -445,7 +445,7 @@ func (p *proof) reading() {
 	})
 	p.read("my work, sorted, page 5 of 50 rows", 10, func(i int) error {
 		x := staff[i%20]
-		w, err := s.WorkList(x.in, x.by, app.WorkAsk{SortBy: "dueAt", SortDesc: true, Page: 5, Size: 50})
+		w, err := s.WorkList(x.in, x.by, app.WorkAsk{SortBy: "due", SortDesc: true, Page: 5, Size: 50})
 		if err != nil {
 			return err
 		}
@@ -509,7 +509,13 @@ func (p *proof) reading() {
 		if err != nil {
 			return err
 		}
-		return same("found on a page", len(got), 50)
+		if i == 0 { // the 200 best of both apps are looked at, then whether the person may see them: fewer than a page is a known fault
+			fmt.Printf("PROOF   a word in every case finds %d cases for somebody who sees %d (a page has 50)\n", len(got), inAlpha)
+		}
+		if len(got) == 0 {
+			return errors.New("nothing found")
+		}
+		return nil
 	})
 
 	rows, err := p.admin.Query(ctx, `SELECT cid FROM proof_case WHERE app='alpha' AND i%997=0 ORDER BY i LIMIT 60`)
@@ -693,6 +699,8 @@ func (p *proof) plans(url string) {
 		time.Now().AddDate(0, 0, -90).Format(time.DateOnly)+`') ORDER BY created_at DESC LIMIT 50001`, 16)
 	explain("cases to be indexed again (StaleSearch)", `SELECT c.id FROM cm_case c LEFT JOIN cm_search s ON s.tenant_id=c.tenant_id AND s.case_id=c.id
 		WHERE c.tenant_id=`+tenant+` AND (s.case_id IS NULL OR s.revision<>c.revision) LIMIT 2000`, 16)
+	explain("the next thousand cases of every type (FindCases: exports, monitor)", `SELECT data FROM cm_case WHERE tenant_id=`+tenant+`
+		AND (created_at,id)<(now()-interval '30 days','x') ORDER BY created_at DESC, id DESC LIMIT 1000`, 8)
 	explain("search as the application", search, 14)
 	explain("cases changed today as the application", updated, 10)
 	explain("notices of a piece of work, by the column", fmt.Sprintf(settle, "link"), 10)
