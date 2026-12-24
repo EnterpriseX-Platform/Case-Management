@@ -81,11 +81,13 @@ export function opensApp(a: SystemApp, w: Wearer): boolean {
   if (!l.length) return false;
   if (a.area) return w.acc ? !!w.acc.areas[a.area] && w.acc.areas[a.area] !== "none" : !!a.roles?.some(w.has);
   if (!a.care) return true;
-  return !w.viewing && (ADMIN.some(w.has) || l.some((i) => holds(i, w)));
+  return !w.viewing && (ADMIN.some(w.has) || l.some((i) => holds(i, w) && !(i.area === "lists" && w.has("cm:designer")))); // a designer has the lists in the studio
 }
 
 export const isAt = (i: MenuItem, path: string) => path === i.href || path === i.also || (!i.exact && path.startsWith(i.href + "/"));
 const claims = (a: SystemApp, path: string) => !!a.more?.test(path) || a.items.some((i) => isAt(i, path));
+/** Whether this app has the page; null: no app has it, as the profile. */
+export const hasPage = (path: string, key?: string | null) => { const l = SYSTEM_APPS.filter((a) => claims(a, path)); return l.length ? l.some((a) => a.key === key) : null; };
 /** Whether only one app has this page: then being there says which app one is in. */
 export const only = (path: string) => SYSTEM_APPS.filter((a) => claims(a, path)).length === 1;
 

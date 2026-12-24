@@ -188,7 +188,9 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const go = (i: number) => {
     setPi(i);
     flush();
-    requestAnimationFrame(() => root.current?.scrollIntoView({ block: "start" }));
+    // the answer scrolls by itself beside what is read
+    const own = root.current?.querySelector(".tf-side-b");
+    requestAnimationFrame(() => (own && read ? own.scrollTo(0, 0) : root.current?.scrollIntoView({ block: "start" })));
   };
   const show = (key: string, row?: number) => {
     setSheetOpen(true);
@@ -328,7 +330,7 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
       {ask === "points" && (
         <div className="tf-ask" role="group" aria-label={t("Points to correct")}>
           <b>{todo.filter((p) => !p.done).length} {t("points are not marked as dealt with")}</b>
-          <div className="tf-row"><span className="tf-state" /><button type="button" className="btn-o" onClick={() => { setAsk(""); root.current?.querySelector(".fl-pts")?.scrollIntoView({ block: "center" }); }}>{t("Back to the points")}</button>
+          <div className="tf-row"><span className="tf-state" /><button type="button" className="btn-o" onClick={() => { setAsk(""); setSheetOpen(false); requestAnimationFrame(() => root.current?.querySelector(".fl-pts")?.scrollIntoView({ block: "center" })); }}>{t("Back to the points")}</button>
             <button type="button" className="btn" disabled={busy} onClick={() => submit(yes.current, true)}>{t("Send anyway")}</button></div>
         </div>
       )}
@@ -356,9 +358,10 @@ export default function TaskForm({ work: w, form, vars, rules, me, readOnly, bac
   const mark = ask === "back" ? asking(back?.find((b) => b.node === to), marks, setMarks) : null;
   if (two) return (
     <Ask.Provider value={mark}><div className={"tf tf-split" + (read ? " tf-two" : "")} ref={root}>
-      <div className="tf-read">{read}{about}{split && <ReadOnlyForm parts={partsOf(toRead, fields, all, pages?.[0]?.key)} data={d} />}</div>
+      <div className="tf-read">{read}{about}{split && <div className="tf-own"><ReadOnlyForm parts={partsOf(toRead, fields, all, pages?.[0]?.key)} data={d} /></div>}</div>
       <div className={"tf-side" + (sheetOpen ? " on" : "")}>
-        <button type="button" className="tf-open" aria-expanded={sheetOpen} onClick={() => setSheetOpen(!sheetOpen)}>{t(sheetOpen ? "Back to reading" : "Give your answer")}</button>
+        {read && !sheetOpen && e && <div className="err tf-said" role="alert">{e}</div>}
+        {read && <button type="button" className="tf-open" aria-expanded={sheetOpen} onClick={() => setSheetOpen(!sheetOpen)}>{t(sheetOpen ? "Back to reading" : "Give your answer")}</button>}
         <div className="tf-side-b">{parts}{errors}{sheet}{fill}</div>{bar}</div>{who.node}
     </div></Ask.Provider>
   );

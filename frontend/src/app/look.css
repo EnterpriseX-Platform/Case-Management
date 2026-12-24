@@ -121,14 +121,10 @@ html[data-bar="light"] .hdr .hdr-search input[type="search"] { background: var(-
 html[data-bar="light"] .hdr-year .dd-btn { background: transparent; border: 1px solid var(--cds-border-subtle); } html[data-bar="light"] .hdr-av:hover span { background: #c6c6c6; }
 .ap-sign { display: inline-grid; place-items: center; flex: none; border-radius: min(var(--cm-radius, 0px), 9px); background: var(--cds-interactive); color: var(--cds-text-on-color, #fff); font-weight: 600; line-height: 1; } .ap-sign svg { display: block; }
 .shell-app .hdr-brand { font-size: 16px; } .shell-app .hdr-org { font-size: 13px; opacity: .8; }
-.side-brand { display: none; }
 .side .sc-a.here { color: var(--cm-rail-in, var(--cds-text-primary)); } .side .sc-a.here::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: currentColor; }
 @media (min-width: 861px) {
-  html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .side { top: 0; z-index: 51; padding-top: 0; }
-  html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .hdr { left: 264px; } html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .hdr .hdr-brand { display: none; }
-  html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .side-brand { display: flex; align-items: center; gap: 12px; min-height: var(--hdr); padding: 10px 12px; margin: 0 0 12px; color: var(--cm-rail-in, var(--cds-text-primary)); font-size: 16px; line-height: 24px; position: sticky; top: 0; z-index: 1; background: var(--cm-rail, var(--cds-layer-01)); }
-  .side-brand b { font-weight: 600; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } .side-brand:hover { text-decoration: none; }
-  .side-brand .hdr-logo { height: 32px; max-width: 72px; object-fit: contain; margin: 0; flex: none; } html[data-rail="dark"] .side-brand .hdr-logo { background: #fff; padding: 3px; border-radius: 4px; }
+  html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .side { top: 0; z-index: 51; padding-top: 8px; }
+  html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .hdr { left: 264px; }
   html[data-lk-nav="top"] .shell-app.side-off:not(.shell-wide) .main { padding-top: var(--lk-top, 24px); }
 }
 @media (min-width: 861px) and (max-width: 1056px) { html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .hdr { left: 232px; } }

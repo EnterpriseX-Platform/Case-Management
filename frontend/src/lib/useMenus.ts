@@ -34,7 +34,7 @@ function usePlatform(s: Session | null | undefined) {
 export function useMenus(s: Session | null | undefined) {
   const acc = useMyAccess(), apps = useMyApps(s?.id), news = useNews(s?.id), platform = usePlatform(s);
   const w: Wearer = { has: (r) => has(s, r), acc, duties: apps.flatMap((a) => a.duties ?? []), news: !!(news?.items.length || news?.mayWrite || news?.mayApprove), platform, viewing: typeof window !== "undefined" && !!viewingAs() };
-  return { apps, news, mine: s ? SYSTEM_APPS.filter((a) => opensApp(a, w)) : [], entries: (a: SystemApp) => entriesOf(a, w) };
+  return { apps, news, read: !!acc, mine: s ? SYSTEM_APPS.filter((a) => opensApp(a, w)) : [], entries: (a: SystemApp) => entriesOf(a, w) };
 }
 
 const CAME = "cm.inApp"; // the app one works in, in this window

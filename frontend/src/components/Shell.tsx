@@ -17,11 +17,11 @@ import { Foot, NoticeBar } from "./Notice";
 import { useNotice } from "@/lib/privacy";
 import { AppMenuNav, appEntries, HeaderSearch, Shortcuts, YearSwitch } from "./AppNav";
 import { AppView, partLook, tx, useApp } from "@/lib/app";
-import { appOf, isAt, only, PICTURE } from "@/lib/menus";
-import { cameFrom, stayIn, useMenus } from "@/lib/useMenus";
+import { appOf, hasPage, isAt, only, PICTURE } from "@/lib/menus";
+import { cameFrom, into, stayIn, useMenus } from "@/lib/useMenus";
 import AppSwitch, { hrefOf } from "./AppSwitch";
 import Link from "@/components/TLink";
-import { usePathname, useRouter } from "@/lib/nav";
+import { usePathname, useRouter, useSearchParams } from "@/lib/nav";
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { api, Incident, Notification, Work, WORK_CHANGED } from "@/lib/api";
 import { signOut } from "@/lib/oidc";
@@ -126,6 +126,13 @@ function Waiting() {
   return on ? <div className="wait" role="progressbar" aria-label={t("Loading…")}><i /></div> : null;
 }
 
+/** Keeps the app one is in for this step of the history, also when only the words after the ? change. */
+function Stay({ path, app, read }: { path: string; app: string; /** the rights are known, and so whether the app is theirs */ read: boolean }) {
+  const q = useSearchParams().toString();
+  useEffect(() => { const came = cameFrom(), k = only(path) || !came || (read && hasPage(path, came) === false) ? app : came; stayIn(k); }, [path, app, read, q]);
+  return null;
+}
+
 export default function Shell({ children }: { children: React.ReactNode }) {
   const s = useSession();
   const theme = useTheme();
@@ -160,9 +167,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("keydown", h);
   }, [nav]);
   const { inApp: withApp, app, error: appError } = useApp(!!s);
-  const { apps, news, mine, entries: entriesOf } = useMenus(s);
+  const { apps, news, read, mine, entries: entriesOf } = useMenus(s);
   const ws = appOf(path, mine, ready ? cameFrom() : null), items = entriesOf(ws);
-  useEffect(() => { if (!s?.id || withApp || path.startsWith("/login")) return; const k = only(path) ? ws.key : cameFrom(); if (k) stayIn(k); }, [s?.id, withApp, path, ws.key]);
   const [notice, setNotice] = useNotice(s?.id);
   const counts = useCounts(withApp ? "" : ws.key, s?.id);
   const part = partLook(app), open4all = ready && forAll(path, s);
@@ -192,11 +198,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const entries = withApp ? appEntries(app) : mine.flatMap((a) => entriesOf(a).map((i) => ({ key: i.href, label: t(i.label), href: i.href, group: t(a.name), out: i.platform }))).filter((x, n, all) => all.findIndex((y) => y.key === x.key) === n);
 
   const sign = withApp && app && <AppSign name={first} logo={logo} sign={look.design?.sign} size={28} />;
-  const brand = withApp ? <>{sign}<b>{first}</b></> : <>{logo ? <img className="hdr-logo" src={logo} alt="" /> : <Mark size={28} />}<b>{theme.product || "Case Management"}</b></>;
+  const brand = <>{logo ? <img className="hdr-logo" src={logo} alt="" /> : <Mark size={28} />}<b>{theme.product || "Case Management"}</b></>;
 
   return (
     <div className={"shell" + (withApp ? " shell-app" : "") + (inApp ? " shell-wide" : "") + (off && !inApp ? " side-off" : "")}>
-      <SignInAgain /><IdleNotice me={s.id} />
+      <SignInAgain /><IdleNotice me={s.id} />{!withApp && <Suspense><Stay path={path} app={ws.key} read={read} /></Suspense>}
       <a className="skip" href="#main">{t("Skip to content")}</a>
       <header className="hdr">
         <button className="hdr-menu" aria-label={t(nav || (!off && !inApp) ? "Put the menu away" : "Menu")} aria-expanded={inApp ? nav : nav || !off} aria-controls="side" onClick={fold}><Icon name={nav ? "close" : "menu"} size={22} /></button>
@@ -215,7 +221,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       {nav && <div className="side-bg" onClick={() => setNav(false)} />}
       {(!inApp || nav) && (
         <aside id="side" className={"side" + (nav ? " open" : "") + (inApp ? " side-app" : "")}>
-          {withApp && <Link href="/home" className="side-brand">{brand}</Link>}
           {withApp && app && <Suspense><AppMenuNav app={app} /></Suspense>}
           {withApp && app?.mayEdit && !app.preview && <a className="side-a side-edit" href={withTenant(`/designer/apps/${app.key}`)}><span>{t("Change this app")}</span></a>}
           {withApp && !app?.preview && apps.filter((a) => a.key === appKey()).map((a) => <Fragment key={a.key}>
@@ -224,7 +229,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {!withApp && items.map((i) => {
             const on = isAt(i, path), c = "side-a" + (on ? " on" : ""), n = i.count && counts[i.count];
             const inner = <><i className="side-i"><Icon name={PICTURE[i.href] ?? "page"} /></i><span>{t(i.label)}</span>{n ? <span className="side-n">{n}</span> : null}</>;
-            return i.platform ? <a key={i.href} href={hrefOf(i)} data-anew className={c}>{inner}</a> : <Link key={i.href} href={i.href} className={c} aria-current={on ? "page" : undefined}>{inner}</Link>;
+            return i.platform ? <a key={i.href} href={hrefOf(i)} data-anew className={c}>{inner}</a> : <Link key={i.href} href={only(i.href) ? i.href : into(i.href, ws.key)} className={c} aria-current={on ? "page" : undefined}>{inner}</Link>;
           })}
           {(withApp || ws.key === "workspace") && <Shortcuts entries={entries} me={s.id} />}
           <div className="side-more">

@@ -30,7 +30,7 @@
 button.as-b:hover, .as-b[aria-expanded="true"] { background: var(--cds-shell-hover); } .as-b:focus-visible { outline: 2px solid var(--cm-shell-fg, #fff); outline-offset: 1px; }
 .as-n { flex: 1; min-width: 0; display: grid; } .as-n small { font-size: 11px; line-height: 16px; opacity: .78; } .as-n b { font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-c { flex: none; width: 8px; height: 8px; margin: -4px 2px 0 4px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-.as .hdr-logo { height: 28px; max-width: 72px; margin: 0; }
+.as .hdr-logo { height: 28px; max-width: 72px; margin: 0; } .as .as-s .hdr-logo { width: 32px; height: 32px; max-width: 32px; object-fit: contain; }
 .as-pop { position: absolute; z-index: 60; top: 50px; left: 0; width: 640px; max-width: calc(100vw - 24px); max-height: calc(var(--vh100) - var(--hdr) - 16px); overflow-y: auto; padding: 12px; background: var(--cds-layer-01); color: var(--cds-text-primary); border: 1px solid var(--cds-border-subtle); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
 .as-pop h2 { margin: 12px 8px 4px; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--cds-text-secondary); } .as-pop > h2:first-child { margin-top: 0; } .as-pop p { margin: 8px; }
 .as-pop input { width: 100%; height: 40px; margin: 0 0 4px; padding: 0 12px; border: 1px solid var(--cds-border-strong); border-radius: 8px; background: var(--cds-field); color: var(--cds-text-primary); font: inherit; font-size: 14px; }
@@ -78,8 +78,8 @@ h2 { font-size: 16px; line-height: 24px; font-weight: 600; } h3 { font-size: 15p
 .more-pop:not([hidden]) { display: grid; } html .more .more-pop.more-pop :is(.btn-s, .btn-o) { width: 100%; height: auto; min-height: 40px; padding: 8px 12px; justify-content: flex-start; border: 0; border-radius: 6px; background: none; color: var(--cds-text-primary); font-weight: 400; text-align: start; }
 html .more .more-pop.more-pop :is(.btn-s, .btn-o):hover:not(:disabled) { background: var(--cds-layer-hover); } html .more .more-pop.more-pop :is(.btn-s, .btn-o):disabled { color: var(--cds-text-disabled, #8d8d8d); }
 /* a page on one white sheet; what fills the whole window, and a title on a band, needs none */
-html[data-lk-sheet="whole"]:not([data-lk-head="band"]) .main :is(.page:not(.page-task, .page .page, :has(> :is(.fb, .studio, .ex, .db-pe))), .wq:not(.page .wq)) { padding: 20px 24px 24px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-card-r, 8px); }
-@media (max-width: 860px) { html[data-lk-sheet="whole"]:not([data-lk-head="band"]) .main :is(.page:not(.page-task, .page .page, :has(> :is(.fb, .studio, .ex, .db-pe))), .wq:not(.page .wq)) { margin: -4px -8px 0; padding: 14px 14px 20px; } }
+@media screen { html[data-lk-sheet="whole"]:not([data-lk-head="band"]) .main :is(.page:not(.page-task, .page .page, :has(> :is(.fb, .studio, .ex, .db-pe))), .wq:not(.page .wq)) { padding: 20px 24px 24px; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle); border-radius: var(--cm-card-r, 8px); } }
+@media screen and (max-width: 860px) { html[data-lk-sheet="whole"]:not([data-lk-head="band"]) .main :is(.page:not(.page-task, .page .page, :has(> :is(.fb, .studio, .ex, .db-pe))), .wq:not(.page .wq)) { margin: -4px -8px 0; padding: 14px 14px 20px; } }
 
 /* what one narrows a list with stands in one line above it, as wide as it has to be */
 .filters { gap: 8px; margin-bottom: 12px; } .filters > * { min-width: 200px; margin-bottom: 0; }
@@ -221,3 +221,7 @@ html[data-lk-sheet="whole"]:not([data-lk-head="band"]) .main :is(.page:not(.page
 .page-over { font-size: 13px; line-height: 20px; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
 .tf-main .fsection { scroll-margin-top: calc(var(--hdr) + 16px); }
 .tp-btn .dd-caret { display: inline-block; margin: 0 2px 3px 8px; } .main .page > .ex { margin-inline: calc(-1 * var(--px)); margin-bottom: 24px; }
+/* the switcher where room is short, and beside a menu as high as the window */
+@media (max-width: 1056px) { .as-b { width: 100%; min-width: 0; } .as-one { width: auto; } }
+@media (max-width: 860px) { .page-head > .actions:has(.more) { margin-left: auto; justify-content: flex-end; } }
+@media (min-width: 861px) { html[data-lk-nav="rail"] .shell-app:not(.shell-wide, .side-off) .as-pop { max-width: calc(100vw - 340px); } }

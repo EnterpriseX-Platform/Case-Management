@@ -69,13 +69,17 @@ export default function TaskPage() {
   };
 
   const mine = data.form?.schema?.fields ?? [], short = !w.note && mine.filter((x) => !still(x)).length <= 4;
-  const ownRead = mine.some((x) => still(x) && !asksNothing(x)); // the form brings along what is to be read
+  // the form brings along pages to read: they are what is decided on, earlier forms stay folded
+  const at0 = data.form?.schema?.pages ?? [], on = (k: string) => mine.filter((x) => (x.page ?? at0[0]?.key) === k && !asksNothing(x));
+  const ownRead = at0.some((p) => on(p.key).length > 0 && on(p.key).every(still)) && at0.some((p) => on(p.key).some((x) => !still(x)));
   // a step without fields to read still needs the case in front of the person
   const bare = !mine.length && !!sent && !sent.forms.length;
-  const deciding = !!w.decision || !!data.group || (short && (!!sent?.forms.length || !!unread));
+  const voting = !!data.group && !data.group.done; // a step after a group is an ordinary one
+  const deciding = !!w.decision || voting || (short && (!!sent?.forms.length || !!unread));
   // read on the left and answer on the right, unless the designer put something else beside the form
-  const alone = !data.screen || data.screen.layout.rows.every((x) => x.cols.length < 2 || x.cols.every((c) => c.widget !== "form"));
-  const beside = !done && !taken && w.ui !== "external" && deciding && alone && (bare || !!unread || !!sent?.forms.length);
+  const alone = !data.screen || data.screen.layout.rows.some((x) => x.cols.length === 1 && x.cols[0].widget === "form" && (x.cols[0].width || 12) >= 12);
+  const may = !done && !taken && w.ui !== "external" && alone, waits = may && (!!w.decision || voting || short) && !sent && !unread;
+  const beside = may && deciding && (bare || !!unread || !!sent?.forms.length);
   const request = (
     <>
       <Request title={w.caseTitle} fields={data.fields} vars={data.vars} sent={sent} skip={here} asked={asked} deciding={deciding && !(beside && ownRead)} beside={beside}>
@@ -117,8 +121,8 @@ export default function TaskPage() {
       {w.note && !done && <div className="tf-asked"><b>{cv?.people?.[w.noteBy ?? ""] ?? w.noteBy} {t("sent this back to be changed")}</b>{!repeats(w.note, data.points ?? []) && <p>{w.note}</p>}
         <span className="small muted">{t("When you submit, it returns straight to them.")}</span></div>}
       {!!w.input?.round && <Rounds list={(data.repeats ?? []).filter((x) => x.node === w.node)} mine={[]} />}
-      {!beside && (sent || unread) && request}
-      {(sent || unread) && <ScreenRenderer screen={data.screen ?? undefined} fold
+      {!beside && !waits && request}
+      {!waits && <ScreenRenderer screen={data.screen ?? undefined} fold
         ctx={{ form: body, c: cv?.case, version: cv?.version, audit: cv?.audit ?? [], children: cv?.children ?? [], vars: data.vars, fields: data.fields, people: cv?.people ?? {} }} />}
       <div className="small"><Link href={`/cases/${w.caseId}`}>{t("Open the whole case")} {w.caseNumber}</Link></div>
     </Page>

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { appOf, entriesOf, only, opensApp, PICTURE, SYSTEM_APPS, type Wearer } from "../src/lib/menus.ts";
+import { appOf, entriesOf, hasPage, only, opensApp, PICTURE, SYSTEM_APPS, type Wearer } from "../src/lib/menus.ts";
 import { TH } from "../src/lib/th.ts";
 
 const all = { operations: "manage", studio: "manage", dashboards: "manage" }, none = { operations: "none", studio: "none", dashboards: "none" };
@@ -38,6 +38,9 @@ test("roles beside the administrator keep what they had", () => {
   const keeper = who([], { acc: { areas: { ...none, lists: "work" }, explore: false } as unknown as Wearer["acc"] });
   assert.deepEqual(apps(keeper), ["workspace", "data"]);
   assert.deepEqual(menu(keeper, "data"), ["/admin/lists"]);
+  // the right to the lists, which every designer has, opens no administration
+  assert.deepEqual(apps(who(["cm:designer"], { acc: { areas: { ...none, studio: "manage", lists: "work" }, explore: false } as unknown as Wearer["acc"] })), ["workspace", "studio"]);
+  assert.equal(hasPage("/dashboards", "settings"), false); assert.equal(hasPage("/dashboards", "studio"), true); assert.equal(hasPage("/profile", "studio"), null);
   // a designer has the lists in the studio, and no administration for their sake
   assert.deepEqual(apps(who(["cm:designer"], { acc: { areas: { ...none, studio: "manage" }, explore: false } as unknown as Wearer["acc"] })), ["workspace", "studio"]);
 });

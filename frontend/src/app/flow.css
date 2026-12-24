@@ -149,17 +149,23 @@
 .fl-score-t tbody tr:last-child > * { border-bottom: 0; }
 
 /* ---- deciding: what was handed in on the left, the answer in view on the right */
-.tf-two > .tf-read { padding: 0; background: none; border: 0; box-shadow: none; } .tf-two .rq { margin-bottom: 0; }
-.tf-two .tf-side { top: calc(var(--hdr) + 16px); max-height: calc(var(--vh100) - var(--hdr) - 32px); }
-.tf-side .tf-bar { position: sticky; bottom: 0; } .tf-open { display: none; }
-.tf-split:has(.tf-side .fl-score) { grid-template-columns: minmax(0, 1fr) minmax(400px, 480px); }
-.tf-lost { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; } .tf-unread { margin: 0 0 8px; }
-.tf-two .rq-all { padding-bottom: 8px; } .tf-two .rq-part .ro-part dl { gap: 12px 32px; }
-@media (max-width: 1000px) {
-  .tf-split > .tf-side { position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 40; max-height: 80dvh; border-radius: 0; box-shadow: 0 -4px 16px rgb(0 0 0 / .12); }
-  .tf-split > .tf-side:not(.on) > :not(.tf-open) { display: none; }
-  .tf-open { display: block; flex: none; height: 48px; margin: 8px 16px; padding: 0 16px; border: 0; font: inherit; font-weight: 600; cursor: pointer; background: var(--cds-interactive); color: var(--cds-text-on-color, #fff); border-radius: var(--cm-radius, 0); }
-  .tf-side.on > .tf-open { height: 44px; margin: 0; background: none; color: var(--cds-link); border-bottom: 1px solid var(--cds-border-subtle); border-radius: 0; }
-  .page-task:has(.tf-split) { padding-bottom: 72px; }
+html .page-task .tf-split.tf-two > .tf-read { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.tf-two .rq { margin-bottom: 0; } .tf-two .rq-all { padding-bottom: 8px; } .tf-two .ro-part dl { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px 32px; }
+.tf-two > .tf-read > :is(.tf-own, .case-data) { margin-top: 12px; padding: 0 16px 16px; background: var(--cds-layer-01); } .tf-two > .tf-read > .fl-pts { margin-top: 12px; }
+.tf-two > .tf-side { top: calc(var(--hdr) + 16px); max-height: calc(var(--vh100) - var(--hdr) - 32px); } .tf-side .tbl-in th { top: 0; }
+.tf-open, .tf-said { display: none; }
+.tf-lost { justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 0; background: var(--say-bad); } .tf-unread { margin: 0 0 8px; }
+@media (min-width: 1001px) {
+  .tf-two > .tf-side > .tf-bar { position: sticky; bottom: 0; }
 }
-@media print { .tf-open { display: none; } }
+@media (min-width: 1001px) and (max-width: 1279px) { .tf-split.tf-two:has(.tf-side .tbl-in) { grid-template-columns: minmax(0, 1fr) 400px; } }
+@media (min-width: 1280px) { .tf-two:has(.tf-side .fl-score) { grid-template-columns: minmax(0, 1fr) 480px; } }
+/* on a phone the answer is one button at the foot; pressed, it opens as a sheet over what is read */
+@media screen and (max-width: 1000px) {
+  .tf-split.tf-two { display: block; }
+  html .page-task .tf-split.tf-two > .tf-side { position: sticky; top: auto; bottom: 0; z-index: 40; margin: 16px calc(-1 * var(--px)) 0; max-height: min(calc(var(--vh100) * .8), calc(var(--vh100) - var(--hdr) - 16px)); border: 0; border-top: 1px solid var(--cds-border-subtle); border-radius: 0; box-shadow: 0 -4px 16px rgb(0 0 0 / .12); }
+  .tf-two > .tf-side:not(.on) > :not(.tf-open, .tf-said) { display: none; } .tf-two .tf-said { display: flex; margin: 8px var(--px) 0; min-height: 0; padding: 8px 12px; }
+  .tf-two .tf-open { display: block; flex: none; height: 48px; margin: 8px var(--px); padding: 0 16px; border: 0; font: inherit; font-weight: 600; cursor: pointer; background: var(--cds-interactive); color: var(--cds-text-on-color, #fff); border-radius: var(--cm-radius, 0); }
+  .tf-two > .tf-side.on > .tf-open { height: 44px; margin: 0; background: none; color: var(--cds-link); border-bottom: 1px solid var(--cds-border-subtle); border-radius: 0; }
+}
+@media print { .tf-split { display: block; } .tf-split > .tf-side { position: static; max-height: none; box-shadow: none; } .tf-side-b { overflow: visible; } }

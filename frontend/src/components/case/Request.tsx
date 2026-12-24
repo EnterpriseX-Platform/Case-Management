@@ -8,6 +8,7 @@ import { HandedIn, leading, valuesOf } from "@/lib/request";
 import { dt } from "@lowcode/core/format";
 import { useOrgNames } from "@lowcode/core/orgs";
 import { useLoad } from "@lowcode/core/useLoad";
+import { waitFor } from "@lowcode/core/waiting";
 import { activePages } from "@lowcode/forms/FormRenderer";
 import ReadOnlyForm, { partsOf } from "@lowcode/forms/ReadOnlyForm";
 import { shown } from "@lowcode/ui/Tone";
@@ -21,7 +22,7 @@ const filled = (v: unknown) => v !== undefined && v !== null && v !== "" && !(Ar
  */
 export function useHandedIn(work?: Work): { sent?: HandedIn; error?: string; again: () => void } {
   const id = work?.id;
-  const x = useLoad(() => (id ? api.get<HandedIn>(`/api/work/${id}/handed-in`).then((y) => ({ id, forms: y.forms ?? [], vars: y.vars ?? {} }))
+  const x = useLoad(() => (id ? waitFor(api.get<HandedIn>(`/api/work/${id}/handed-in`)).then((y) => ({ id, forms: y.forms ?? [], vars: y.vars ?? {} }))
     .catch((e) => { if (e instanceof ApiError && e.status === 404) return { id, forms: [], vars: {} }; throw e; }) : Promise.resolve(undefined)), [id]);
   return { sent: x.data?.id === id ? x.data : undefined, error: x.error, again: x.reload };
 }
