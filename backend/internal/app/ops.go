@@ -261,7 +261,11 @@ func (s *Service) RunJobs(ctx context.Context, worker string, limit int) (int, e
 // each kind of worker can be deployed and scaled separately.
 func (s *Service) RunQueues(ctx context.Context, worker string, queues []string, limit int) (int, error) {
 	var failed error
+	began := time.Now()
 	for i := range limit {
+		if time.Since(began) > queueTurn {
+			return i, failed // others wait for their turn
+		}
 		// one at a time: the calls before it would use up the lease of the next
 		jobs, err := s.S.LeaseJobs(ctx, worker, queues, s.Now(), jobLease, 1)
 		if err != nil {
@@ -286,6 +290,9 @@ func (s *Service) RunQueues(ctx context.Context, worker string, queues []string,
 	}
 	return limit, failed
 }
+
+// queueTurn is how long one organisation may keep a worker while others wait.
+var queueTurn = 10 * time.Second
 
 // jobLease is longer than any call may take.
 const jobLease = 2 * time.Minute

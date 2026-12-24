@@ -184,9 +184,14 @@ func (p *Postgres) Tx(ctx context.Context, fn func(ctx context.Context) error) e
 	// a rollback also undoes a change of cm.tenant made inside: forget it, so
 	// that the next user of the connection sets its own
 	defer delete(conn.Conn().PgConn().CustomData(), connTenant)
-	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		return fn(context.WithValue(ctx, txKey{}, tx))
 	})
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && (pe.Code == "40P01" || pe.Code == "40001") { // two waited for each other: this one is undone and may try again
+		return fmt.Errorf("%w (%s)", ErrStale, pe.Message)
+	}
+	return err
 }
 
 func js(v any) []byte { b, _ := json.Marshal(v); return b }

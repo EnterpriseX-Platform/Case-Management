@@ -60,7 +60,7 @@ type Token struct {
 	Cond    string `json:"cond,omitempty"`
 	Error   string `json:"error,omitempty"` // incident message
 	Came    int    `json:"came,omitempty"`  // how many ways this token stands for at a join that somebody must help
-	Via     string `json:"via,omitempty"`   // the flow this token came to a join by
+	Via     string `json:"via,omitempty"`   // the flow this token came to a join by; several, with a comma between, for one that stands for others
 	Done    bool   `json:"done,omitempty"`  // the step is done, only the way on was not found
 	Key     string `json:"key,omitempty"`   // the call was made before: the next one is made under the same key
 }

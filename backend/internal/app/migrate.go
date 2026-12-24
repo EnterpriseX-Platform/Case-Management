@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/internal/id"
@@ -69,7 +71,7 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 		if t, ok := req.Mapping[node]; ok {
 			return t, dst.Nodes[t] != nil
 		}
-		if n := dst.Nodes[node]; n != nil && n.Type == src.Nodes[node].Type {
+		if n := dst.Nodes[node]; n != nil && n.Type == src.Nodes[node].Type && samePart(src, dst, node, node, req.Mapping) {
 			return node, true
 		}
 		return "", false
@@ -97,6 +99,11 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 		for _, n := range lost {
 			unm[n] = true
 			cm.Error = fmt.Sprintf("step %s has no mapping", n)
+		}
+		for a, b := range cm.Moves {
+			if cm.Error == "" && !reachable(src, dst, a, b, req.Mapping) {
+				cm.Error = (&engine.PartError{Step: nodeName(dst, b)}).Error()
+			}
 		}
 		res.Cases = append(res.Cases, cm)
 		todo = append(todo, c)
@@ -134,7 +141,7 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 			if err := s.auditCase(ctx, by, "case.migrate", c, map[string]any{"job": res.JobID, "fromVersion": req.From, "toVersion": req.To, "before": before.Vars, "tokens": before.Tokens}); err != nil {
 				return err
 			}
-			return s.migrateCase(ctx, by, c, src, dst, req.To, moves)
+			return s.migrateCase(ctx, by, c, src, dst, req.To, moves, req.Mapping)
 		})
 		if err != nil {
 			res.Cases[i].Error = err.Error()
@@ -149,45 +156,112 @@ func (s *Service) Migrate(ctx context.Context, by Actor, req MigrationRequest) (
 	return res, nil
 }
 
-func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, src, dst *bpmn.Process, toVersion string, moves map[string]string) error {
+func (s *Service) migrateCase(ctx context.Context, by Actor, c *store.Case, src, dst *bpmn.Process, toVersion string, moves, mapping map[string]string) error {
 	in := c.Instance
 	in.VersionID, c.VersionID = toVersion, toVersion
-	to := map[string]string{}
+	to, was := map[string]string{}, map[string]string{}
 	for _, t := range in.Tokens {
-		if moves[t.Node] != t.Node || src.Nodes[t.Node] == nil || dst.Nodes[t.Node].Type != src.Nodes[t.Node].Type {
-			to[t.ID] = moves[t.Node] // another kind of step under the same id begins anew as well
+		if sameCall(src, dst, t.Node, moves[t.Node], mapping) && (t.MIInner || t.Wait == engine.WaitCall || t.Wait == engine.WaitMulti) {
+			was[t.ID], t.Node = t.Node, moves[t.Node] // the sub-cases go on
+		} else if !sameStep(src, dst, t.Node, moves[t.Node], mapping) {
+			to[t.ID] = moves[t.Node]
 			continue
 		}
 		// same step exists: keep token and its open work item
 		in.History = append(in.History, engine.HistoryEntry{At: s.Now(), Node: t.Node, Event: "migrate", Token: t.ID, By: by.ID})
 	}
-	fx, err := s.E.MoveTokens(ctx, src, dst, in, to, by.ID)
-	if err != nil {
+	// before anything moves: what goes on after that sets its own deadlines
+	if err := s.keepClocks(ctx, c, src, dst, to, was); err != nil {
 		return err
 	}
-	if err := s.keepClocks(ctx, c, src, dst, to); err != nil {
+	fx, err := s.E.MoveTokens(ctx, src, dst, in, to, by.ID)
+	if err != nil {
 		return err
 	}
 	return s.apply(ctx, by, c, dst, fx)
 }
 
+// samePart: step a of src stands in the same part of the flow as step b of
+// dst, and so does that part.
+func samePart(src, dst *bpmn.Process, a, b string, mapping map[string]string) bool {
+	x, y := src.Nodes[a], dst.Nodes[b]
+	if x == nil || y == nil || x.Parent == "" || y.Parent == "" {
+		return x != nil && y != nil && x.Parent == y.Parent
+	}
+	return cmp.Or(mapping[x.Parent], x.Parent) == y.Parent && samePart(src, dst, x.Parent, y.Parent, mapping)
+}
+
+// reachable: a case at step a may be moved to b: b stands in no part of the
+// flow, or in one the case is in already.
+func reachable(src, dst *bpmn.Process, a, b string, mapping map[string]string) bool {
+	in := dst.Nodes[b].Parent
+	for x := src.Nodes[a]; in != "" && x != nil; x = src.Nodes[x.Parent] {
+		if x.Parent != "" && cmp.Or(mapping[x.Parent], x.Parent) == in && samePart(src, dst, x.Parent, in, mapping) {
+			return true
+		}
+	}
+	return in == ""
+}
+
+// sameStep: whoever is at a stays there in the new version. Another kind of
+// step under the same id begins anew, and so does a wait for something else.
+func sameStep(src, dst *bpmn.Process, a, b string, mapping map[string]string) bool {
+	x, y := src.Nodes[a], dst.Nodes[b]
+	return a == b && x != nil && y != nil && x.Type == y.Type && samePart(src, dst, a, b, mapping) && waitsFor(x) == waitsFor(y)
+}
+
+// waitsFor is the event a step stands for. A deadline that changed goes on
+// from when it began, and what a wait is called says nothing.
+func waitsFor(n *bpmn.Node) [3]string {
+	if n.Type != bpmn.IntermediateCatchEvent && n.Type != bpmn.ReceiveTask {
+		return [3]string{}
+	}
+	ref := ""
+	switch {
+	case n.Event == bpmn.EvSignal:
+		ref = cmp.Or(n.SignalRef, n.Name)
+	case n.Type == bpmn.ReceiveTask:
+		ref = cmp.Or(n.MessageRef, n.Ext["message"], n.Name)
+	case n.Event == bpmn.EvMessage:
+		ref = cmp.Or(n.MessageRef, n.Name)
+	}
+	return [3]string{string(n.Event), ref, n.ConditionExp}
+}
+
+// sameCall: the step that opens a sub-case was only drawn again.
+func sameCall(src, dst *bpmn.Process, a, b string, mapping map[string]string) bool {
+	x, y := src.Nodes[a], dst.Nodes[b]
+	return x != nil && y != nil && dst.Nodes[a] == nil && src.Nodes[b] == nil && x.Type == bpmn.CallActivity && y.Type == x.Type &&
+		x.CalledElem == y.CalledElem && reflect.DeepEqual(x.MultiInstance, y.MultiInstance) && samePart(src, dst, a, b, mapping)
+}
+
+func nodeName(p *bpmn.Process, node string) string {
+	if n := p.Nodes[node]; n != nil && n.Name != "" {
+		return n.Name
+	}
+	return node
+}
+
 // keepClocks carries the deadlines of the steps that are kept over to the new
 // version. One that was drawn again under another id is known by its time and
 // goes on; one that is new starts now; one that is gone is dropped. What
-// already came does not come again.
-func (s *Service) keepClocks(ctx context.Context, c *store.Case, src, dst *bpmn.Process, moved map[string]string) error {
+// already came does not come again. was says which step a token stood at that
+// is under another id by now.
+func (s *Service) keepClocks(ctx context.Context, c *store.Case, src, dst *bpmn.Process, moved, was map[string]string) error {
 	all, err := s.S.ListTimers(ctx, c.ID)
 	if err != nil {
 		return err
 	}
 	for _, t := range c.Instance.Tokens {
-		if _, ok := moved[t.ID]; ok || src.Nodes[t.Node] == nil {
+		old := *t
+		old.Node = cmp.Or(was[t.ID], t.Node)
+		if _, ok := moved[t.ID]; ok || src.Nodes[old.Node] == nil {
 			continue
 		}
-		was, is := engine.Clocks(src, t), engine.Clocks(dst, t)
+		had, is := engine.Clocks(src, &old), engine.Clocks(dst, t)
 		same := map[string]*bpmn.Node{} // old id -> what it is now
 		take := func(eq func(a, b *bpmn.Node) bool) {
-			for _, a := range was {
+			for _, a := range had {
 				if same[a.ID] != nil {
 					continue
 				}
@@ -199,7 +273,7 @@ func (s *Service) keepClocks(ctx context.Context, c *store.Case, src, dst *bpmn.
 		}
 		take(func(a, b *bpmn.Node) bool { return a.ID == b.ID })
 		take(func(a, b *bpmn.Node) bool { return a.TimerExpr == b.TimerExpr })
-		for _, a := range was {
+		for _, a := range had {
 			for _, tm := range all {
 				if tm.TokenID != t.ID || tm.Node != a.ID {
 					continue

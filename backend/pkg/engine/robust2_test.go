@@ -84,7 +84,7 @@ func TestMovedStuckJoinKeepsWhoCame(t *testing.T) {
 // A step that is done, or a call that was answered, moved to a version where it has another id.
 func TestMovedDoneStepIsNotAskedAgain(t *testing.T) {
 	ver := func(a, typ string) *bpmn.Process {
-		return proc(t, `<startEvent id="s"/><`+typ+` id="`+a+`" cm:url="http://x"/><userTask id="b"/><endEvent id="e"/>`+flow("1", "s", a)+cflow("2", a, "b", "way == 1")+flow("3", "b", "e"))
+		return proc(t, `<startEvent id="s"/><`+typ+` id="`+a+`" name="Ask" cm:url="http://x"/><userTask id="b"/><endEvent id="e"/>`+flow("1", "s", a)+cflow("2", a, "b", "way == 1")+flow("3", "b", "e"))
 	}
 	e, ctx := eng(), context.Background()
 	p := ver("a", "userTask")

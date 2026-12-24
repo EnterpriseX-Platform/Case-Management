@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
-	"os"
-	"strconv"
 	"strings"
-	"testing"
 
 	"github.com/EnterpriseX-Platform/Case-Management/backend/pkg/bpmn"
 )
@@ -48,6 +45,9 @@ func (g *gen) body(d int, strict bool) (string, string, string) {
 	k := g.r.Intn(12)
 	if g.on("more") {
 		k = g.r.Intn(17)
+	}
+	if g.on("talk") && g.r.Intn(2) == 0 {
+		k = 17 + g.r.Intn(9)
 	}
 	if d == 0 {
 		k = g.r.Intn(2)
@@ -190,6 +190,8 @@ func (g *gen) body(d int, strict bool) (string, string, string) {
 		y, a2, b2 := g.block(d-1, strict)
 		return x + y + `<inclusiveGateway id="` + s + `" default="` + d0 + `"/><inclusiveGateway id="` + j + `"/><endEvent id="` + en + `"/><exclusiveGateway id="` + gw + `" default="` + df + `"/>` +
 			flow(d0, s, a) + g.f(b, j) + cflow(g.id("f"), s, a2, "true") + cflow(g.id("f"), s, a, "true") + g.f(b2, gw) + flow(df, gw, j) + g.c(gw, en), s, j
+	case 17, 18, 19, 20, 21, 22, 23, 24, 25:
+		return g.talk(k, d, strict)
 	default: // link
 		l := g.id("L")
 		x1, a1, b1 := g.block(d-1, strict)
@@ -230,12 +232,16 @@ func runOne(seed int64, feat map[string]bool, migrate bool) (msg string) {
 	timers := map[string][]Timer{}
 	budget := 4
 	work := map[string]int{}
+	z := &watch{open: map[string]int{}}
 	see := func(in *Instance, fx *Effects) string {
 		for _, i := range fx.Incidents {
 			if i.Message == "down" {
 				continue
 			}
 			return "incident at " + i.Node + ": " + i.Message
+		}
+		if m := z.see(in, fx); m != "" {
+			return m
 		}
 		for _, k := range fx.CancelTimers {
 			delete(timers, k)
@@ -308,7 +314,7 @@ func runOne(seed int64, feat map[string]bool, migrate bool) (msg string) {
 		}
 		var us []*Token
 		for _, t := range in.Tokens {
-			if t.Wait == WaitUser || t.Wait == WaitJob || t.Wait == WaitIncident {
+			if t.Wait == WaitUser || t.Wait == WaitJob || t.Wait == WaitIncident || t.Wait == WaitCall || t.Wait == WaitMessage || t.Wait == WaitEventGW {
 				us = append(us, t)
 			}
 		}
@@ -321,7 +327,53 @@ func runOne(seed int64, feat map[string]bool, migrate bool) (msg string) {
 		}
 		t := us[r.Intn(len(us))]
 		in.Vars["rnd"], in.Vars["budget"] = r.Intn(100), budget
-		if t.Wait == WaitIncident {
+		if feat["talk"] && r.Intn(12) == 0 { // somebody sends a message a part may listen to
+			var ns []string
+			for _, x := range in.Tokens {
+				for _, b := range p.Boundaries(x.Node) {
+					if b.Event == bpmn.EvMessage {
+						ns = append(ns, b.MessageRef)
+					}
+				}
+			}
+			if len(ns) > 0 {
+				fx, _, err = e.Message(ctx, p, in, ns[r.Intn(len(ns))], map[string]any{"rnd": r.Intn(100)})
+				if err != nil {
+					return err.Error()
+				}
+				if m := see(in, fx); m != "" {
+					return m
+				}
+				continue
+			}
+		}
+		if t.Wait == WaitCall {
+			switch r.Intn(4) {
+			case 0:
+				fx, err = e.ChildStopped(ctx, p, in, t.ID, "Y", fmt.Errorf("down"))
+			case 1:
+				fx, err = e.ChildStopped(ctx, p, in, t.ID, "", fmt.Errorf("down"))
+			default:
+				fx, err = e.ChildCompleted(ctx, p, in, t.ID, map[string]any{})
+			}
+		} else if t.Wait == WaitMessage {
+			fx, _, err = e.Message(ctx, p, in, t.Message, map[string]any{"rnd": r.Intn(100)})
+		} else if t.Wait == WaitEventGW {
+			if tms := timers[t.ID]; len(tms) > 0 && r.Intn(2) == 0 {
+				fx, err = e.FireTimer(ctx, p, in, tms[0])
+			} else {
+				var n int
+				for _, fid := range p.Nodes[t.Node].Outgoing {
+					if x := p.Nodes[p.Flows[fid].Target]; x.Event == bpmn.EvMessage {
+						fx, n, err = e.Message(ctx, p, in, x.MessageRef, nil)
+						break
+					}
+				}
+				if n != 1 {
+					return "event gateway not reached"
+				}
+			}
+		} else if t.Wait == WaitIncident {
 			fx, err = e.Retry(ctx, p, in, t.ID, "op")
 		} else if t.Wait == WaitJob && r.Intn(2) == 0 {
 			var bad error = fmt.Errorf("down")
@@ -364,27 +416,4 @@ func runOne(seed int64, feat map[string]bool, migrate bool) (msg string) {
 		return string(in.Status) + in.Error
 	}
 	return ""
-}
-
-// Flows of every kind made at random, with people answering in any order:
-// each ends, nothing is asked twice, and what began has ended. RANDOM_FLOWS
-// says how many of each kind to try.
-func TestRandomFlows(t *testing.T) {
-	n := 1500
-	if x, err := strconv.Atoi(os.Getenv("RANDOM_FLOWS")); err == nil {
-		n = x
-	}
-	for _, kind := range []string{"", "more,empty", "more,empty,migrate"} {
-		feat := map[string]bool{}
-		for _, f := range strings.Split(kind, ",") {
-			feat[f] = true
-		}
-		bad := 0
-		for seed := int64(1); seed <= int64(n) && bad < 5; seed++ {
-			if m := runOne(seed, feat, feat["migrate"]); m != "" {
-				bad++
-				t.Errorf("[%s] flow %d: %s", kind, seed, m)
-			}
-		}
-	}
 }

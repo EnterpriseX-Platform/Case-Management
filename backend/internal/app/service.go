@@ -616,6 +616,7 @@ func (s *Service) applyOnce(ctx context.Context, by Actor, c *store.Case, p *bpm
 // the case above waits for.
 func (s *Service) outward(ctx context.Context, by Actor, c *store.Case, p *bpmn.Process, fx *engine.Effects) error {
 	in := c.Instance
+	deep, _ := ctx.Value(openDepth{}).(int)
 	for _, sc := range fx.StartChildren {
 		if t := findToken(c.Instance, sc.ParentToken); t == nil || t.Wait != engine.WaitCall {
 			continue // the sub-case before it was done at once, and that was enough
@@ -626,8 +627,14 @@ func (s *Service) outward(ctx context.Context, by Actor, c *store.Case, p *bpmn.
 				title += ": " + x
 			}
 		}
-		_, err := s.startCase(ctx, SystemActor("call", by.Roles...), StartInput{ProcessKey: sc.ProcessKey,
+		if deep >= maxOpen {
+			return errOpenCircle
+		}
+		_, err := s.startCase(context.WithValue(ctx, openDepth{}, deep+1), SystemActor("call", by.Roles...), StartInput{ProcessKey: sc.ProcessKey,
 			FiscalYear: c.FiscalYear, Title: title, Vars: sc.Vars, ParentID: c.ID, testParent: c.Test, fromParent: true}, sc.ParentToken)
+		if errors.Is(err, errOpenCircle) {
+			return err // once, not once for every case on the way here
+		}
 		if err != nil {
 			return fmt.Errorf("call activity %s: %w", sc.ProcessKey, err)
 		}
@@ -643,8 +650,11 @@ func (s *Service) outward(ctx context.Context, by Actor, c *store.Case, p *bpmn.
 		for _, k := range kids {
 			if k.Instance != nil && k.Instance.ParentToken == pt && k.Instance.Status == engine.Running {
 				kp, _, err := s.Process(ctx, k.VersionID)
-				if err == nil {
-					_ = s.apply(ctx, by, k, kp, s.E.Cancel(ctx, kp, k.Instance, by.ID))
+				if err != nil {
+					return err
+				}
+				if err := s.apply(ctx, by, k, kp, s.E.Cancel(ctx, kp, k.Instance, by.ID)); err != nil {
+					return err // somebody works on it right now: all of this is done over
 				}
 			}
 		}
@@ -721,19 +731,29 @@ func tokenWaiting(in *engine.Instance, tok string) bool {
 	return false
 }
 
-type tellDepth struct{}
+type openDepth struct{}
 
-// maxTell is how often a message may lead to the next one within one step.
+// maxOpen is how many sub-cases may open one from the other within one step.
+// Rows that are done one after the other, each at once, count as well.
+const maxOpen = 1000
+
+var errOpenCircle = invalid("case types open each other in a circle")
+
+// told is the way a message has come within one step: from case to case.
+type told struct {
+	kind, name, caseID string
+	from               *told
+}
+
+type toldKey struct{}
+
+// maxTell is how often one case may get the same message on that way.
 const maxTell = 50
 
 // deliver routes thrown messages to related cases (parent, children,
 // related) and signals to every waiting case, using the subscription index.
 func (s *Service) deliver(ctx context.Context, by Actor, from *store.Case, ob engine.Outbound) error {
-	deep, _ := ctx.Value(tellDepth{}).(int)
-	if deep > maxTell {
-		return invalid("%s %q goes round in a circle: every case it reaches sends it again", ob.Kind, ob.Name)
-	}
-	ctx = context.WithValue(ctx, tellDepth{}, deep+1)
+	way, _ := ctx.Value(toldKey{}).(*told)
 	subs, err := s.S.FindSubscriptions(ctx, ob.Kind, ob.Name)
 	if err != nil {
 		return err
@@ -756,6 +776,15 @@ func (s *Service) deliver(ctx context.Context, by Actor, from *store.Case, ob en
 		if err != nil {
 			return err
 		}
+		again := 0
+		for x := way; x != nil; x = x.from {
+			if x.kind == ob.Kind && x.name == ob.Name && x.caseID == c.ID {
+				again++
+			}
+		}
+		if again > maxTell {
+			return invalid("%s %q goes round in a circle: every case it reaches sends it again", ob.Kind, ob.Name)
+		}
 		var fx *engine.Effects
 		var n int
 		if ob.Kind == "signal" {
@@ -767,7 +796,7 @@ func (s *Service) deliver(ctx context.Context, by Actor, from *store.Case, ob en
 			return err
 		}
 		if n > 0 {
-			if err := s.apply(ctx, by, c, p, fx); err != nil {
+			if err := s.apply(context.WithValue(ctx, toldKey{}, &told{ob.Kind, ob.Name, c.ID, way}), by, c, p, fx); err != nil {
 				return err
 			}
 		}
@@ -1199,6 +1228,9 @@ func (s *Service) Cancel(ctx context.Context, by Actor, caseID, reason string) (
 		return nil, err
 	}
 	return s.withCase(ctx, caseID, func(ctx context.Context, c *store.Case, p *bpmn.Process) (*engine.Effects, error) {
+		if c.Instance.Status != engine.Running {
+			return nil, conflict("case %s is closed", c.Number)
+		}
 		if err := s.audit(ctx, by, "case.cancel", "case", c.ID, map[string]any{"reason": reason}); err != nil {
 			return nil, err
 		}
