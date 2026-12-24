@@ -366,6 +366,9 @@ func (s *Service) numbered(ctx context.Context, by Actor, c *store.Case, w *stor
 	}
 	for _, x := range ws {
 		if x.ID != w.ID {
+			if x, err = s.S.HoldWork(ctx, x.ID); err != nil { // somebody may have taken it since
+				return err
+			}
 			x.CaseNumber = no
 			if err := s.S.PutWork(ctx, x); err != nil {
 				return err

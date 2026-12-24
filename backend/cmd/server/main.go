@@ -57,6 +57,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -416,9 +417,20 @@ func schedule(ctx context.Context, st store.Store, svc *app.Service) {
 	}
 }
 
-// loop polls fn; when it found work it runs again immediately.
 // tenantKeys lists the tenants background work runs for (set in main).
 var tenantKeys = func(ctx context.Context) []string { return []string{""} }
+
+// unbroken: a fault in one piece of background work is written down and does not
+// take the others with it.
+func unbroken(ctx context.Context, name string, fn func(ctx context.Context) (int, error)) (n int, err error) {
+	defer func() {
+		if x := recover(); x != nil {
+			slog.ErrorContext(ctx, "panic", "in", name, "err", x, "stack", string(debug.Stack()))
+			err = fmt.Errorf("%s failed: %v", name, x)
+		}
+	}()
+	return fn(ctx)
+}
 
 // loop runs fn every period for each tenant, at once again while there was work.
 func loop(ctx context.Context, every time.Duration, name string, fn func(ctx context.Context) (int, error)) {
@@ -431,7 +443,7 @@ func loop(ctx context.Context, every time.Duration, name string, fn func(ctx con
 			if tk != "" {
 				c = store.WithTenant(ctx, tk)
 			}
-			k, e := fn(c)
+			k, e := unbroken(c, name, fn)
 			n += k
 			if e != nil {
 				err = e

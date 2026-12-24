@@ -428,6 +428,14 @@ must be whole, a sample of files must open and be what was sent in, and no
 table may be empty that has rows in the real system. The result is kept in the
 real system for the evidence set. Run it on a schedule, for example monthly.
 
+After a real restore the system knows nothing of what happened since the backup,
+but the other systems do. Start only `MODE=api` first, and look before the
+services that act by themselves (engine, integration, scheduler, notify) are
+started: deadlines that passed meanwhile are due at once, e-mail that was still
+waiting in the backup is sent again, and a call that was made after the backup
+is made again. If the step had been reached before the backup it comes under the
+key the other system knows; a step reached later is a new one, with a new key.
+
 ## Personal data
 
 Admin > Personal data: requests (30 days) and breaches (72 hours), the register

@@ -47,11 +47,20 @@ func (s *Service) RunTimers(ctx context.Context) (int, error) {
 				tm = nil
 				return err
 			}
+			// The case first: whoever takes the timer away after this has changed
+			// the case, which cannot be saved here then, and this is done again.
+			tm = nil
+			c, err := s.S.GetCase(ctx, x.InstanceID)
+			if errors.Is(err, store.ErrNotFound) {
+				c = nil
+			} else if err != nil {
+				return err
+			}
 			if tm, err = s.timer(ctx, x.InstanceID, x.ID); err != nil || tm == nil || tm.DueAt.After(s.Now()) {
 				tm = nil // done, taken away or put off meanwhile
 				return err
 			}
-			return s.fireTimer(ctx, tm)
+			return s.fireTimer(ctx, c, tm)
 		})
 		switch {
 		case err == nil && tm != nil:
@@ -82,16 +91,13 @@ func (s *Service) timer(ctx context.Context, caseID, id string) (*engine.Timer, 
 	return nil, nil
 }
 
-func (s *Service) fireTimer(ctx context.Context, tm *engine.Timer) error {
+// fireTimer does what a timer of case c is for; nil is a case that is gone.
+func (s *Service) fireTimer(ctx context.Context, c *store.Case, tm *engine.Timer) error {
 	if err := s.S.DeleteTimer(ctx, tm.ID); err != nil {
 		return err
 	}
-	c, err := s.S.GetCase(ctx, tm.InstanceID)
-	if errors.Is(err, store.ErrNotFound) || err == nil && c.Instance.Status != engine.Running {
+	if c == nil || c.Instance.Status != engine.Running {
 		return nil
-	}
-	if err != nil {
-		return err
 	}
 	p, _, err := s.Process(ctx, c.VersionID)
 	if err != nil {

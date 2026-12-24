@@ -473,16 +473,20 @@ func (s *Service) RunSLA(ctx context.Context) (int, error) {
 	if err != nil {
 		return n, err
 	}
+	var failed error
 	for _, w := range due {
 		changed, err := s.escalate(ctx, w)
-		if err != nil {
-			return n, err
+		if ctx.Err() != nil {
+			return n, ctx.Err()
 		}
-		if changed {
+		if err != nil { // one that cannot be done never holds up the others
+			slog.ErrorContext(ctx, "deadline", "case", w.CaseID, "step", w.Node, "err", err)
+			failed = err
+		} else if changed {
 			n++
 		}
 	}
-	return n, nil
+	return n, failed
 }
 
 // escalate looks at the work again first: since it was found late somebody may

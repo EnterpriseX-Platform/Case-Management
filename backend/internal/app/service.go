@@ -1169,7 +1169,10 @@ func (s *Service) Complete(ctx context.Context, by Actor, workID string, data ma
 	}
 	var out *store.Case
 	err := s.tx(ctx, func(ctx context.Context) error {
-		w, err := s.S.GetWork(ctx, workID)
+		// held to the end: a second click waits here and then sees that it is
+		// done. It used to go on with the case as the first one left it, and the
+		// next step was answered with what was filled in for this one.
+		w, err := s.S.HoldWork(ctx, workID)
 		if err != nil {
 			return err
 		}
