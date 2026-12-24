@@ -93,5 +93,5 @@ export const only = (path: string) => SYSTEM_APPS.filter((a) => claims(a, path))
 export function appOf(path: string, mine: SystemApp[], came?: string | null): SystemApp {
   const has = SYSTEM_APPS.filter((a) => claims(a, path)), own = mine.filter((a) => has.includes(a)), last = mine.find((a) => a.key === came);
   if (!has.length) return last ?? SYSTEM_APPS[0];
-  return own.find((a) => a === last) ?? own[0] ?? has[0];
+  return own.find((a) => a === last) ?? own[0] ?? last ?? mine[0] ?? has[0]; // a page of an app one does not have: the menu stays
 }

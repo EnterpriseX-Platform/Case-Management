@@ -18,7 +18,7 @@ import { useNotice } from "@/lib/privacy";
 import { AppMenuNav, appEntries, HeaderSearch, Shortcuts, YearSwitch } from "./AppNav";
 import { AppView, partLook, tx, useApp } from "@/lib/app";
 import { appOf, isAt, only, PICTURE } from "@/lib/menus";
-import { cameFrom, goInto, useMenus } from "@/lib/useMenus";
+import { cameFrom, stayIn, useMenus } from "@/lib/useMenus";
 import AppSwitch, { hrefOf } from "./AppSwitch";
 import Link from "@/components/TLink";
 import { usePathname, useRouter } from "@/lib/nav";
@@ -162,7 +162,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { inApp: withApp, app, error: appError } = useApp(!!s);
   const { apps, news, mine, entries: entriesOf } = useMenus(s);
   const ws = appOf(path, mine, ready ? cameFrom() : null), items = entriesOf(ws);
-  useEffect(() => { if (s?.id && !withApp && only(path)) goInto(ws.key); }, [s?.id, withApp, path, ws.key]);
+  useEffect(() => { if (!s?.id || withApp || path.startsWith("/login")) return; const k = only(path) ? ws.key : cameFrom(); if (k) stayIn(k); }, [s?.id, withApp, path, ws.key]);
   const [notice, setNotice] = useNotice(s?.id);
   const counts = useCounts(withApp ? "" : ws.key, s?.id);
   const part = partLook(app), open4all = ready && forAll(path, s);
@@ -201,7 +201,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <header className="hdr">
         <button className="hdr-menu" aria-label={t(nav || (!off && !inApp) ? "Put the menu away" : "Menu")} aria-expanded={inApp ? nav : nav || !off} aria-controls="side" onClick={fold}><Icon name={nav ? "close" : "menu"} size={22} /></button>
         {!withApp && <Link href="/home" className="hdr-brand" aria-label={theme.product || "Case Management"}>{brand}</Link>}
-        <AppSwitch name={withApp ? first : t(ws.name)} sign={sign} here={withApp ? `/${appKey()}` : ws.key} apps={apps} mine={mine} first={(a) => entriesOf(a)[0]} accent={theme.accent} />
+        <AppSwitch name={withApp ? first || (appError ? t("Choose an app") : "") : t(ws.name)} sign={sign} here={withApp ? `/${appKey()}` : ws.key} apps={apps} mine={mine} first={(a) => entriesOf(a)[0]} accent={theme.accent} />
         {theme.org && <span className="hdr-org">{theme.org}</span>}
         <HeaderSearch entries={entries} me={s.id} />
         <Link href="/search" className="hdr-i hdr-small" aria-label={t("Search")}><Icon name="search" size={22} /></Link>
@@ -224,7 +224,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {!withApp && items.map((i) => {
             const on = isAt(i, path), c = "side-a" + (on ? " on" : ""), n = i.count && counts[i.count];
             const inner = <><i className="side-i"><Icon name={PICTURE[i.href] ?? "page"} /></i><span>{t(i.label)}</span>{n ? <span className="side-n">{n}</span> : null}</>;
-            return i.platform ? <a key={i.href} href={hrefOf(i)} className={c}>{inner}</a> : <Link key={i.href} href={i.href} className={c} aria-current={on ? "page" : undefined}>{inner}</Link>;
+            return i.platform ? <a key={i.href} href={hrefOf(i)} data-anew className={c}>{inner}</a> : <Link key={i.href} href={i.href} className={c} aria-current={on ? "page" : undefined}>{inner}</Link>;
           })}
           {(withApp || ws.key === "workspace") && <Shortcuts entries={entries} me={s.id} />}
           <div className="side-more">

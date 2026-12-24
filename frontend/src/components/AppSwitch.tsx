@@ -9,7 +9,7 @@ import { tx, type MyApp } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import type { MenuItem, SystemApp } from "@/lib/menus";
 import { withTenant } from "@/lib/tenant";
-import { goInto } from "@/lib/useMenus";
+import { into } from "@/lib/useMenus";
 
 /** The address of an entry of the platform's own apps, also from inside an app and from outside every organisation. */
 export const hrefOf = (i: MenuItem) => (i.platform ? i.href : withTenant(i.href));
@@ -28,9 +28,10 @@ export default function AppSwitch({ name, sign, here, apps, mine, first, accent 
   }, [open]);
   const label = <span className="as-n"><small>{t("App")}</small><b>{name}</b></span>;
   if (apps.length + mine.length < 2) return <div className="as"><span className="as-b as-one">{sign}{label}</span></div>;
-  const made = apps.map((a) => ({ key: `/${a.key}`, name: tx(a.name), who: a.description, n: a.work, href: withTenant(`/a/${a.key}/home`), into: "",
+  const made = apps.map((a) => ({ key: `/${a.key}`, name: tx(a.name), who: a.description, n: a.work, href: withTenant(`/a/${a.key}/home`),
     sign: <span className="as-s" style={{ ["--cds-interactive" as string]: isHex(a.theme?.accent) ? a.theme!.accent : accent }}><AppSign name={tx(a.name)} logo={a.theme?.logo} sign={a.theme?.design?.sign} size={32} /></span> }));
-  const own = (care: boolean) => mine.filter((a) => !!a.care === care).map((a) => ({ key: a.key, name: t(a.name), who: t(a.who), n: 0, href: first(a) ? hrefOf(first(a)!) : withTenant("/home"), into: a.key, sign: <span className="as-s as-own"><Icon name={a.icon} /></span> }));
+  const to = (a: SystemApp) => { const i = first(a); return i?.platform ? i.href : into(i ? hrefOf(i) : withTenant("/home"), a.key); };
+  const own = (care: boolean) => mine.filter((a) => !!a.care === care).map((a) => ({ key: a.key, name: t(a.name), who: t(a.who), n: 0, href: to(a), sign: <span className="as-s as-own"><Icon name={a.icon} /></span> }));
   const want = q.trim().toLowerCase();
   const sets = [{ h: "To work in", l: [...own(false).slice(0, 1), ...made, ...own(false).slice(1)] }, { h: "To build and look after", l: own(true) }]
     .map((x) => ({ ...x, l: x.l.filter((a) => !want || `${a.name} ${a.who ?? ""}`.toLowerCase().includes(want)) })).filter((x) => x.l.length);
@@ -40,7 +41,7 @@ export default function AppSwitch({ name, sign, here, apps, mine, first, accent 
     {open && <nav className="as-pop" id={id} aria-label={t("Apps")}>
       {apps.length + mine.length > MANY && <input type="search" autoFocus value={q} placeholder={t("Find an app")} aria-label={t("Find an app")} onChange={(e) => setQ(e.target.value)} />}
       {sets.map((x) => <Fragment key={x.h}><h2>{t(x.h)}</h2><ul>{x.l.map((a) => <li key={a.key}>
-        <a href={a.href} aria-current={a.key === here ? "true" : undefined} onClick={() => a.into && goInto(a.into)}>{a.sign}<span><b>{a.name}</b>{a.who && <small>{a.who}</small>}</span>{a.n > 0 && <i className="as-w" title={t("Waits for you")}>{a.n}</i>}</a></li>)}</ul></Fragment>)}
+        <a href={a.href} data-anew aria-current={a.key === here ? "true" : undefined}>{a.sign}<span><b>{a.name}</b>{a.who && <small>{a.who}</small>}</span>{a.n > 0 && <i className="as-w" title={t("Waits for you")}>{a.n}</i>}</a></li>)}</ul></Fragment>)}
       {!sets.length && <p className="muted small">{t("No app has this name.")}</p>}
     </nav>}
   </div>;

@@ -5737,4 +5737,5 @@ export const TH: Record<string, string> = {
   "Only its parts": "เฉพาะแต่ละส่วน",
   "One sheet": "แผ่นเดียวทั้งหน้า",
   "Organisations of the platform": "หน่วยงานทั้งหมด",
+  "Choose an app": "เลือกแอป",
 };

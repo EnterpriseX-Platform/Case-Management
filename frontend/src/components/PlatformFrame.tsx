@@ -31,7 +31,7 @@ export function PlatformShell({ at, children, wide }: { at: string; children: Re
     </header>
     {nav && <div className="side-bg" onClick={() => setNav(false)} />}
     {/* loaded anew: the frame around the pages of an organisation must not come up here */}
-    <aside id="side" className={"side" + (nav ? " open" : "")}><nav aria-label={t(me.name)}>{entries(me).map((i) => <a key={i.href} href={hrefOf(i)} className={"side-a" + (isAt(i, at) ? " on" : "")} aria-current={isAt(i, at) ? "page" : undefined}><i className="side-i"><Icon name={PICTURE[i.href] ?? "page"} /></i><span>{t(i.label)}</span></a>)}</nav></aside>
+    <aside id="side" className={"side" + (nav ? " open" : "")}><nav aria-label={t(me.name)}>{entries(me).map((i) => <a key={i.href} href={hrefOf(i)} data-anew className={"side-a" + (isAt(i, at) ? " on" : "")} aria-current={isAt(i, at) ? "page" : undefined}><i className="side-i"><Icon name={PICTURE[i.href] ?? "page"} /></i><span>{t(i.label)}</span></a>)}</nav></aside>
     <main className="main" id="main" tabIndex={-1}><div className={"platform-main" + (wide ? " ru-main" : "")}>{children}</div></main>
   </div>;
 }

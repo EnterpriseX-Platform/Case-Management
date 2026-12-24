@@ -17,6 +17,6 @@ export default function More({ children }: { children: React.ReactNode }) {
   if (!Children.toArray(children).length) return null;
   return <div className="more" ref={box}>
     <button ref={btn} type="button" className="more-b" aria-expanded={open} aria-controls={id} aria-label={t("More")} title={t("More")} onClick={() => setOpen(!open)}><Icon name="more" size={20} /></button>
-    <div className="more-pop" id={id} hidden={!open} onClick={() => setOpen(false)}>{children}</div>
+    <div className="more-pop" id={id} hidden={!open} onClick={() => { btn.current?.focus(); setOpen(false); }}>{children}</div>
   </div>;
 }

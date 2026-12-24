@@ -59,3 +59,8 @@ test("a ready-made style taken before the white sheet keeps its open page", asyn
   assert.equal(over(BASE, { design: { style: "official", table: "lines" } }).design?.sheet, "parts");
   assert.equal(over(BASE, { design: { style: "official", sheet: "whole" } }).design?.sheet, "whole");
 });
+test("a page of an app the person does not have keeps the menu they had", () => {
+  const mine = SYSTEM_APPS.filter((a) => ["workspace", "checks"].includes(a.key));
+  assert.equal(appOf("/admin/files", mine, "checks").key, "checks");
+  assert.equal(appOf("/admin/files", mine, null).key, "workspace");
+});

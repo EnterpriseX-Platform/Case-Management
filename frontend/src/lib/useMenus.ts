@@ -38,5 +38,22 @@ export function useMenus(s: Session | null | undefined) {
 }
 
 const CAME = "cm.inApp"; // the app one works in, in this window
-export const cameFrom = () => { try { return sessionStorage.getItem(tkey(CAME)); } catch { return null; } };
+const INTO = "in"; // the app chosen in the switcher, in the address until the page has come up
+/** The app one is in: the one just chosen, that of this step of the history (Back), or the last one of this window. */
+export const cameFrom = () => {
+  const chosen = new URLSearchParams(location.search).get(INTO) ?? (history.state?.cmIn as string | undefined);
+  if (chosen) return chosen;
+  try { return sessionStorage.getItem(tkey(CAME)); } catch { return null; }
+};
 export const goInto = (key: string) => { try { sessionStorage.setItem(tkey(CAME), key); } catch { /* storage blocked */ } };
+/** The address that opens a page in this app. */
+export const into = (href: string, key: string) => `${href}${href.includes("?") ? "&" : "?"}${INTO}=${encodeURIComponent(key)}`;
+/** Remembers the app for this window and for this step of the history, and takes it out of the address. */
+export function stayIn(key: string) {
+  goInto(key);
+  const u = new URL(location.href), had = u.searchParams.has(INTO);
+  if (!had && history.state?.cmIn === key) return;
+  u.searchParams.delete(INTO);
+  // without the marks of the router it takes the new address over; with them it leaves the entry alone
+  history.replaceState(had ? { cmIn: key } : { ...history.state, cmIn: key }, "", u.pathname + u.search + u.hash);
+}
